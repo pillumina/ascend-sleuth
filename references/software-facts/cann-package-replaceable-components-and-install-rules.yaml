@@ -1,0 +1,47 @@
+id: cann-package-replaceable-components-and-install-rules
+type: software-fact
+title: CANN 安装包拆包与子组件替换规则（ops 仅 6 个可替换组件、仅 --full 生效、同一 install-path 组合）
+summary: CANN 子包与子组件安装/替换的硬规则：ops 只有 6 个可独立替换组件、tk/nnal 只能整包换、替换必须 --full、所有包同一 install-path。
+
+sources:
+  - type: official-doc
+    url: "https://gitcode.com/Ascend/MindSpeed-Agent/blob/master/skills/common/diagnose/cann-package-split-diagnose/SKILL.md"
+    version: "Ascend/MindSpeed-Agent commit 1341199eec44a398c28a267aa03b4df4bfc919db（2026-12-22）：关键概念速查、安装/替换命令速查、实战坑 2/3/4/6"
+    fetched_at: 2026-12-23
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [cross]
+  frameworks: [cann, vllm-ascend]
+  categories: [precision, performance, interrupt]
+
+related_references: [cann-package-split-bisect, cann-stack-version-bisect]
+
+status: active
+last_verified: 2026-12-23
+
+content:
+  claim: >-
+    CANN 安装包只有固定粒度的组合与替换方式：toolkit 与 nnal 不能拆着换，只能作为整包子包安装和判断；
+    ops 子包中只有 6 个组件可单独升级替换——组A 为 hccl + hixl + cv，组B 为 math + nn + transformer；
+    这 6 个之外的组件（legacy/opbase/dvpp/ras 等）不能单独替换，落在它们头上只能整包换。子组件 .run
+    替换必须使用 --full --install-path=<path>，用 --install 或 --run 会打印 Usage 并报 RC=1、替换不生效；
+    所有子包与子组件必须装到同一个 --install-path 目录才能组合成一套环境；安装顺序为 toolkit → nnal → ops
+    （nnal 安装前需 source toolkit 的 set_env.sh，ops 安装前需 source toolkit + nnal 的 set_env.sh）。
+    ops 子组件 .run 需先用 --noexec --extract=<dir> 从 ops 大包拆到 run_package/ 获取；实际组件清单以
+    解包后的 run_package/ 为准，不预先固化。每次组合必须独立全新安装，禁止用 cp -a 复制环境（目录会保留
+    指向原 good 的软链，且 set_env.sh 的 version_dirpath 硬编码绝对路径，会污染原 good 的 hccl 库）。
+    判断「装好」的标准是日志 RC=0 且出现 ALL_DONE，并确认关键产物文件存在（如 libhcomm.so、libhccl.so），
+    不以 nohup 进程是否退出判断。
+  evidence: >-
+    Ascend/MindSpeed-Agent commit 1341199eec44a398c28a267aa03b4df4bfc919db
+    skills/common/diagnose/cann-package-split-diagnose/SKILL.md:58-63（ops 可独立替换的 6 个组件与组A/组B、
+    tk/nnal 不能拆着换、安装顺序、整包安装、子组件替换必须 --full、同一 --install-path）；
+    SKILL.md:170-195（安装/替换命令速查，含 --noexec --extract 与 --full --install-path 写法）；
+    SKILL.md:221-225（严禁 cp -a 复制环境的软链与 version_dirpath 硬编码原因）；
+    SKILL.md:229-231（判定装好：RC=0 + ALL_DONE + 关键产物存在）；
+    SKILL.md:233-236（子组件不支持 --install，会打印 Usage + RC=1）；
+    SKILL.md:242-245（组件清单按实际解包 run_package 为准，不照搬上次名单）。
+  details: >-
+    适用边界：来源未钉死 CANN 版本，可独立替换组件清单以实际解包的 run_package/ 为准（来源自述组件清单按实际包来，
+    不预设）；与拆包定位流程 cann-package-split-bisect 配套使用。

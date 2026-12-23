@@ -1,0 +1,136 @@
+id: vllm-infer-precision-precheck-funnel
+type: methodology
+title: vLLM 推理精度预检分诊（E1–E3 入口分诊 → L0–L6 预检漏斗 → 怀疑算子报告与 Dump 分流）
+summary: vLLM-Ascend 推理精度问题进入 msprobe dump 前看：E1/E2/E3 入口分诊、L0–L6 逐层排除顺序、随机性算子误报与输入口径核对。
+
+sources:
+  - type: official-doc
+    url: "https://gitcode.com/Ascend/MindSpeed-Agent/blob/master/skills/common/diagnose/dump-debug/SKILL.md"
+    version: "Ascend/MindSpeed-Agent commit 1341199eec44a398c28a267aa03b4df4bfc919db（2026-12-22）：形态定义、环境确认与固定随机性、阶段一预检 L0–L6 要点与判定纪律、阶段二 Dump 分流"
+    fetched_at: 2026-12-23
+    verification: cross-checked-source
+  - type: official-doc
+    url: "https://gitcode.com/Ascend/MindSpeed-Agent/blob/master/skills/common/diagnose/dump-debug/references/precheck-flow.md"
+    version: "Ascend/MindSpeed-Agent commit 1341199eec44a398c28a267aa03b4df4bfc919db（2026-12-22）：入口分诊 E1–E3、L0–L6 漏斗、CANN 差异分支、B/C 分支、判定铁律与证据落盘"
+    fetched_at: 2026-12-23
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [cross]
+  frameworks: [vllm-ascend]
+  categories: [precision]
+
+related_references: [vllm-infer-precision-triage, vllm-infer-precision-ablation-matrix, ascend-garbled-output-triage, rl-inference-precision-triage, msprobe-accuracy-checker, msprobe-data-dump, cann-package-split-bisect, cann-stack-version-bisect]
+
+status: active
+last_verified: 2026-12-23
+
+content:
+  scope: >-
+    覆盖推理精度问题从入口分诊到选定 Dump 范围的预检阶段；逐层 dump、compare 与单算子复现的操作步骤见
+    vllm-infer-precision-triage 与 msprobe 工具词条；乱码类机制分流见 ascend-garbled-output-triage；
+    CANN 子包/组件差异定位见 cann-package-split-bisect，三维度版本二分见 cann-stack-version-bisect。
+  flow:
+    - step: 1
+      name: 入口分诊：按复现形态选分支（E1/E2/E3）
+      action: >-
+        先固化现场再分流：复现脚本与完整请求体；同一 prompt、同一 max_tokens 连续 3 次请求的原始响应
+        （文本、token ids、logprobs、状态码；token ids 需服务端 return_token_ids=true，老版本不返回时
+        退化为文本比对并在报告「限制」中声明）；环境快照（vllm / vllm-ascend 的 __file__、版本、commit
+        与 dirty 状态、CANN 与 msprobe 实际导入路径与版本）。三个入口：E1 单 curl 可稳定复现（同 prompt、
+        同 max_tokens 连续 3 次复现同一异常）→ A 分支 L0–L6；E2 单推不复现、仅 RL 中复现（RL rollout、
+        pause-resume、sleep-wake 后才出现）→ B 分支；E3 单 curl 正常但数据集掉点 → C 分支。请求崩溃走
+        首个 traceback 的报错签名；无法稳定复现时训推一致性只给排查建议，不代为执行。
+      check: "E1/E2/E3 归类；现场固化三项齐全（复现脚本、3 次原始响应、环境快照）"
+      when_to_use: 进入任何预检步骤之前
+    - step: 2
+      name: 明确问题形态与可比前提（乱码 / 复读 / 错 token）
+      action: >-
+        适用前提是「同一份权重、同一套服务配置，唯一变量只有运行模式或环境」，判定依据是同配置同权重下
+        bad/good 输出不一致，而不是「回答得对不对」。三种形态：乱码（输出为无意义字符、编码错乱或非法
+        token 片段，无法还原语义）；复读（同一 token、词组或句子循环重复，无法正常推进或终止）；错 token
+        （输出仍是可正常解码的合法文本，但与 good 基线存在 token id 不一致的位置）。错 token 的判据是
+        token 级逐位比对、不是语义对错，且必须给出首个不一致位置（从第 N 个 token 起）；拿不出该位置
+        即视为证据不足，不得下结论。三种形态会随偏差放大互相转化（错 token → 复读 → 乱码），定位路径
+        一致，都必须收敛到首个偏差算子，而不是最后一个出错的算子。
+      check: "是否满足同源可比（同权重同配置、唯一变量）；是否给出首个不一致 token 位置"
+      when_to_use: 判定问题是否属于该路径以及归类现象时
+    - step: 3
+      name: 固定随机性并完成环境确认
+      action: >-
+        固定整轮定位共用的 SEED 并写入运行记录目录，bad/good 两侧复用：random.seed / np.random.seed /
+        torch.manual_seed；torch_npu.npu.manual_seed（多卡 manual_seed_all）；关闭 dropout（model.eval()
+        或 rm_dropout=True）；采样 temperature=0 并固定 seed；算子 torch.use_deterministic_algorithms(True)
+        与通信 HCCL_DETERMINISTIC=TRUE；msprobe seed_all(seed=SEED, mode=True, rm_dropout=True)。环境侧
+        确认 msprobe 已安装并记录版本与标杆注册情况；图模式采集需源码编译打入 aclgraph_dump 模块；
+        记录 bad/good 各自 set_env 与 CANN 路径。
+      check: "逐项随机源固定清单；两侧环境快照各一份；SEED 与变更记录在运行记录目录"
+      when_to_use: 开始 A/B/C 分支前（缺一项 bad/good 就不可比）
+    - step: 4
+      name: A 分支 L0–L3：权重、配置环境、采样、图模式逐层排除
+      action: >-
+        按变量顺序推进，L0–L3 命中即早退，但每个「命中」必须单变量回代（能把该变量换回去复现/消失）
+        才能写成定位结论，只发现差异不回代只能记为嫌疑。L0 权重校验：比较 good/bad 模型目录清单、
+        分片大小与关键哈希，检查 readlink -f 与容器挂载；不一致 → 权重根因。L1 配置与环境比对：两侧
+        环境快照 diff、pip freeze diff、CANN/NNAL/ATB/driver 版本、GPU 侧超参（dtype、量化、TP/PP/DP/EP、
+        max-model-len、attention backend、VLLM_*）与启动脚本 diff，有精度相关差异 → 配置/版本根因。
+        L2 开关采样：temperature=0 加固定随机源重放 3 次——关闭后内容稳定且正确 → 采样根因；关闭后
+        仍漂移 → 非确定性命中；关闭后稳定但仍错 → 未命中进 L3；logprob 漂移单独记录、不作判据。
+        L3 开关图模式：同脚本同权重仅切换 --enforce-eager（或 cudagraph 开关）各跑 3 次，仅一侧复现 →
+        图模式问题。
+      check: "每层判定依据与单变量回代记录；未命中层写「未生成」证据及原因；禁止跳级"
+      when_to_use: E1 单请求可复现且 L1 未落入 CANN 差异分支时
+    - step: 5
+      name: L1 CANN 差异分支：两侧均为 NPU 时让用户二选一
+      action: >-
+        当 L1 比对的两侧都是 NPU 环境（两套 NPU 服务脚本/环境，不是 NPU vs GPU）且差异落在 CANN
+        （toolkit / nnal / ops 版本或子包不同）时，不得直接判为根因，也不得自行进入 Dump；必须询问
+        用户在「拆包定位」与「整网 Dump 比对」之间二选一：拆包定位用于直接定位到 CANN 的具体子包或
+        组件（按 toolkit / nnal / ops 逐层二分，走 cann-package-split-bisect）；整网 Dump 比对用于先用
+        数值证据确认该 CANN 差异是否真的导致精度问题（bad/good 各采首 token 整网比对）。无论选哪条，
+        报告都要写明两侧 CANN 完整版本组合（toolkit/nnal/ops 各自版本号与安装路径）及用户的选择与理由。
+      check: "是否两侧均为 NPU；是否记录 toolkit/nnal/ops 版本与安装路径；用户二选一留痕"
+      when_to_use: L1 比出 CANN 差异时
+    - step: 6
+      name: L4–L5 算子预检与 Profiling：两层都做完再汇总怀疑算子
+      action: >-
+        L4 算子精度预检：按 task:"tensor" + level:"L1" 采集真实张量后逐 rank 运行 msprobe acc_check；
+        accuracy_checking_result_*.csv 出现 error，或 details 低余弦、inf/nan、可复现翻转才算命中；
+        warning 与 SKIP 既不算命中也不算通过（SKIP 多因缺 CPU 高精度标杆，需补标杆后重跑）。
+        随机性算子（Dropout / rand* / bernoulli / multinomial / 采样类等）报 error 默认判为疑似误报：
+        CPU 标杆与 NPU 的 RNG 序列不同，同输入输出必然不同；记为已排除（随机性），不计根因、不结束
+        流程——关闭随机源重跑若报错消失则确认误报，仍报错则升级为高优先级怀疑算子。L4 与 L5 都不早退：
+        L5 对比两侧同 prompt、step、warmup 下的算子选择差异（融合/替换/fallback/额外 cast），两层都
+        完成后汇总「怀疑算子报告」（算子名、来源层、证据文件、置信度、已排除项），再请用户选择定向
+        Dump、全局 Dump 或暂不 Dump（暂不则按怀疑算子交付并标注未做 dump 确认）。
+      check: "acc_check result/details 的 error 与 warning/SKIP 区分；随机性算子单列已排除项；L5 完成后再汇总报告并征询用户"
+      when_to_use: L0–L3 均未命中时
+    - step: 7
+      name: B 分支（仅 RL 复现）与 C 分支（数据集掉点，先比输入再比输出）
+      action: >-
+        B 分支：检查 vLLM-Ascend 路径下 tests/e2e/pull_request/one_card/rlhf 用例，跑全量 RL 用例
+        （可用模型减层 + 复用脚本加速，只做功能验证），顺序 test_pause_resume.py → test_sleep_wake.py →
+        全量 rlhf；注意被 skip 用例在模块导入期设置环境变量（如 VLLM_BATCH_INVARIANT=1）会污染整个
+        pytest 进程；出现 bad case 后进入 Dump 分流。C 分支：先做 C2 输入口径核对——逐样本比对两侧
+        输入 token 长度与 prompt token id：每条样本差值都是同一个固定偏移 d≠0 → 高度怀疑 chat template /
+        system prompt / BOS / add_generation_prompt / tokenizer 版本导致配置未对齐，单变量回代确认后
+        直接定位、不进 Dump；长度一致但 token id 不同 → 查 tokenizer / vocab / special token；输入完全
+        一致后再看单推是否掉点（掉点 → 逐条回放 bad case 并开确定性看是否复现；不掉点 → 统计首 token
+        对齐率等回答分布，只输出训推一致性排查建议）。确定性下不复现的偶发问题只建议排查流同步/异步
+        执行（如 ASCEND_LAUNCH_BLOCKING），不代为执行。
+      check: "C2 输入 token 长度差分布与 verdict 文件落盘；B 分支用例顺序与 bad case 结果；只建议项未越界执行"
+      when_to_use: E1 不成立、按 E2/E3 进入时
+    - step: 8
+      name: 阶段二 Dump 分流与交付边界
+      action: >-
+        预检给出怀疑算子或 bad case 后由用户选定范围：D1 定向 Dump（怀疑算子明确，task:"tensor" +
+        list:[怀疑算子]，bad/good 各一份，逐元素比对）；D2 全局 Dump（用户选全局，或 L0–L5 均未命中，
+        采首 token step:[0] 整网模块级 dump → msprobe compare → API 级定向）；D3 Batch 一致性（换 batch
+        或并发结果就变，转 batch 不变性验证系列）；RE 图模式（图/非图各采一份，先比图模式独有的融合
+        算子与层）。逐元素比对判定分流：输入一致、输出首偏 → 根因在算子内核自身；输入已偏、输出跟随 →
+        回溯上游首偏点。最终交付必须是「可疑算子 + 其 bad/good 输入输出 dump 数据 + 调用源码（文件:行）」，
+        dump 定位本身不替代交付；每层结束立即把命令、原始输出与 diff 报告落盘。
+      check: "D1/D2/D3/RE 选择条件与用户确认记录；三项交付物齐全；每层证据已落盘"
+      when_to_use: 预检给出怀疑算子或 bad case 之后
+  verified_by_testing: false
+  test_scenarios: []
