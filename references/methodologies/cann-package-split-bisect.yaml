@@ -1,0 +1,84 @@
+id: cann-package-split-bisect
+type: methodology
+title: CANN 拆包二分定位（good/bad 基线 → toolkit/nnal/ops 子包二分 → ops 六组件二分）
+summary: CANN 版本或环境差异但不知落在哪个子包时看：用 good/bad 两套安装包建基线，先二分 toolkit/nnal/ops，再二分 ops 可替换组件。
+
+sources:
+  - type: official-doc
+    url: "https://gitcode.com/Ascend/MindSpeed-Agent/blob/master/skills/common/diagnose/cann-package-split-diagnose/SKILL.md"
+    version: "Ascend/MindSpeed-Agent commit 1341199eec44a398c28a267aa03b4df4bfc919db（2026-12-22）：判定标准、三子包与六组件二分流程、安装替换命令速查、实战坑与报告模板"
+    fetched_at: 2026-12-23
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [cross]
+  frameworks: [vllm-ascend, cann]
+  categories: [precision, performance, interrupt]
+
+related_references: [cann-stack-version-bisect, cann-package-replaceable-components-and-install-rules, vllm-infer-precision-precheck-funnel]
+
+status: active
+last_verified: 2026-12-23
+
+content:
+  scope: >-
+    用于两侧均为 NPU、已确认差异在 CANN 子包/组件时的逐层二分定位；安装与替换命令的硬规则见
+    cann-package-replaceable-components-and-install-rules；不限问题类别（乱码、报错、性能下降、结果错误
+    均可作为异常信号），但「正常/异常」判据必须由用户提供并在全程复用。
+  flow:
+    - step: 1
+      name: 向用户确认异常信号与验证命令，检查前置条件
+      action: >-
+        本流程不预设「正常/异常」判断标准：先向用户确认异常现象（如乱码、具体报错 ImportError: libhcomm.so、
+        算子失败、OOM、性能明显变慢/吞吐下降、输出结果错误）与复现/验证命令（接口调用、日志查看、指标读取），
+        后续每轮用同一信号判定。再确认：good/bad 两套包目录各含 toolkit/nnal/ops 三个 .run；vLLM 源码目录为
+        editable 安装并可由 python -m vllm.entrypoints.openai.api_server 启动；用户提供完整 vLLM 启动命令
+        （含 TP/DP/EP 与端口，原样使用）；空闲卡数满足启动命令所需卡数；机器是否多人共用（若是，所有进程
+        操作必须按 PID）；查看 ops 包文件名确认是 A3-ops 还是 950-ops，并确认 CANN 版本。
+      check: "用户异常信号与验证命令已记录；good/bad 包齐全；空闲卡数 ≥ 启动命令并行数；是否多人共用已确认"
+      when_to_use: 开始任何安装或替换前
+    - step: 2
+      name: 用全 good / 全 bad 建立可复现基线
+      action: >-
+        将 good、bad 两套包分别上传并独立全新安装：全 good 装到 installs/good，全 bad 装到 installs/bad，
+        安装顺序 toolkit → nnal → ops（nnal 前 source toolkit 的 set_env.sh，ops 前 source toolkit+nnal）。
+        分别用用户给的启动命令启动 vLLM、用用户的验证命令确认：全 good 必须得到「正常」，全 bad 必须得到
+        「异常」，且两者稳定可复现，才说明问题在该 CANN 包；若 good 也异常说明环境本身不行，若 bad 也正常说明
+        问题不在该包。每轮验证后清理自己启动的 NPU 进程并确认卡已释放；清理必须按记录的 PID 精确 kill
+        （含 EngineCore/VLLMWorker 子进程），禁止全局 pkill 或按命令名模糊匹配，避免误杀他人进程。
+      check: "全 good → 正常、全 bad → 异常，两侧基线均可复现；进程按 PID 清理、npu-smi 确认释放"
+      when_to_use: 第 1 步完成之后
+    - step: 3
+      name: 二分三个子包（先判 ops，再判 toolkit / nnal）
+      action: >-
+        独立全新安装组合 good tk + good nnal + bad ops 到 combo1（严禁用 cp -a 复制 good 环境：软链和
+        set_env.sh 里硬编码的绝对路径会把组合目录指回原 good 并污染其 hccl 库）。用同一启动与验证命令判断：
+        异常 → 问题必在 ops 子包，进入第 4 步；正常 → 问题在 toolkit 或 nnal，分别用 bad tk、bad nnal 替换
+        定位到具体子包后直接出报告，不再下拆（tk/nnal 只能整包换，不能拆着换）。
+      check: "combo1 正常/异常结论；若为 tk 或 nnal 则报告到子包为止；组合环境为独立全新安装而非复制"
+      when_to_use: 基线成立后
+    - step: 4
+      name: ops 内只对 6 个可独立替换组件做分组二分与逐个二分
+      action: >-
+        仅对 ops 里可独立替换的 6 个组件二分：组A = hccl + hixl + cv，组B = math + nn + transformer；
+        组件清单以每次 --noexec --extract 后 run_package/ 里实际存在的组件为准，不照搬名单。第一轮：把组A
+        覆盖为 good、组B 保持 bad（用 good 对应组件 .run 以 --full --install-path=<组合目录> 覆盖），异常 →
+        问题在组A，正常 → 问题在组B。第二轮：在命中的组内逐个把组件覆盖为 good（每次只换一个、其余保持
+        bad），某组件换为 good 后由异常变正常即问题组件。若两轮定位不到，说明坏点不在这 6 个组件里（可能在
+        legacy/opbase/dvpp/ras 等不可拆分组件或 ops 整包层面），直接报告并建议整包替换 bad → good。每轮只
+        改变一个变量，且每轮都要重新启动验证。
+      check: "每轮组合与结果逐条记录；每次替换仅改变一个变量；结果据本次实测写出、不写死组件名"
+      when_to_use: 第 3 步判定问题在 ops 子包后
+    - step: 5
+      name: 按固定结构出报告并以产物判断安装是否完成
+      action: >-
+        报告包含六部分：用户判定标准、环境、基线、子包二分、组件二分（每轮组合与结果）、最终定位结果与
+        修复建议；结论按实际路径三选一——问题在 tk/nnal 只报子包，问题在 ops 六组件内报具体组件并给修复
+        方式，问题在 ops 但不在六组件内建议整包替换。判定「装好」看日志 RC=0 且出现 ALL_DONE、关键产物
+        文件存在（如 libhcomm.so、libhccl.so；缺 libhcomm.so 会触发 vLLM ImportError: libhcomm.so /
+        libhccl.so），不要用 nohup 进程是否退出或挂起来判断。安装到 NFS 很慢时优先本地盘，用 nohup 加
+        轮询日志中的 exec 阶段/ALL_DONE 判断完成。
+      check: "报告六部分齐全；三选一结论与证据一致；安装完成按 RC=0 + ALL_DONE + 产物判断"
+      when_to_use: 定位收敛后
+  verified_by_testing: false
+  test_scenarios: []

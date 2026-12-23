@@ -1,0 +1,76 @@
+id: cann-stack-version-bisect
+type: methodology
+title: CANN / torch_npu / vllm-ascend 三维度版本二分（首尾确认区间 → 二分首个问题版本）
+summary: 推理回归与版本相关时看：按 CANN 安装包、torch_npu wheel、vllm-ascend commit 建候选序列，先测首尾确认区间，再二分首个问题版本。
+
+sources:
+  - type: official-doc
+    url: "https://gitcode.com/Ascend/MindSpeed-Agent/blob/master/skills/common/diagnose/version-bisect/SKILL.md"
+    version: "Ascend/MindSpeed-Agent commit 1341199eec44a398c28a267aa03b4df4bfc919db（2026-12-22）：适用维度、使用流程与环境判定、公共注意事项、通用二分算法、特殊情况处理、输出报告格式"
+    fetched_at: 2026-12-23
+    verification: cross-checked-source
+
+applies_to:
+  platforms: [cross]
+  frameworks: [cann, torch_npu, vllm-ascend]
+  categories: [precision, performance, interrupt]
+
+related_references: [cann-package-split-bisect, ascend-garbled-output-triage, cann-package-replaceable-components-and-install-rules]
+
+status: active
+last_verified: 2026-12-23
+
+content:
+  scope: >-
+    适用于「异常与版本/commit 相关、需要定位首个引入版本」的推理回归；CANN 子包/组件级定位见
+    cann-package-split-bisect；流程只定义三维度对象与二分算法，候选版本清单、启动脚本、验收命令由用户提供。
+  flow:
+    - step: 1
+      name: 确认定位维度、验收标准与环境类型
+      action: >-
+        三个维度选一：CANN（CANN 安装包 .run 版本，适用 CANN 升级导致异常）、torch_npu（torch_npu .whl
+        包版本，适用 torch_npu 升级导致异常）、vllm-ascend（git commit，适用 vllm-ascend 代码变更导致异常）。
+        向用户确认：运行环境路径（Conda 环境名或 Docker 容器名）、用户提供的 vLLM 拉起脚本内容（不是服务器
+        上路径）、API 验证命令、服务端口（用于精确杀进程与健康检查）、验证成功标准（如 response 包含
+        choices）。环境类型判定：容器内存在 /.dockerenv 为 Docker（命令通过 docker exec 执行）；存在
+        CONDA_DEFAULT_ENV 为 Conda（激活环境并设置 CANN 环境变量后执行）。
+      check: "维度三选一；验收成功标准、启动脚本、端口、环境类型齐全"
+      when_to_use: 开始任何二分之前
+    - step: 2
+      name: 准备候选版本并执行进程与环境纪律
+      action: >-
+        按所选维度列出候选版本/commit 序列；启动 vLLM 前检查 NPU 卡是否空闲，不 kill 已有进程；启动服务时
+        记录 PID（nohup ... & echo $!），关闭时用 kill <PID> 精确杀进程（不知道 PID 时按服务端口用
+        lsof -ti:<port> 或 fuser <port>/tcp 查），禁止使用 pkill -f，也绝对不 kill 他人进程。复杂 shell
+        脚本用 base64 编码传输；含 JSON 的参数写入文件执行，避免 shell 嵌套引号截断；密码、代理凭据不写入
+        skill 文件，日志脱敏；验证 API 时使用单独连接；任何时候遇到不确定的情况停下来询问用户。
+      check: "记录 PID 并按 PID 清理；无 pkill -f；凭据未落盘"
+      when_to_use: 每轮安装/拉起服务与验证时
+    - step: 3
+      name: Phase 1 测试首尾版本，确认问题区间
+      action: >-
+        先测最旧版本 v1：若异常 → 最早版本已有问题（报告请检查基线环境）；再测最新版本 vn：若正常 →
+        所有版本均正常（附上最新版本运行结果）；否则问题区间确认落在 v1..vn 之间，进入 Phase 2。每轮测试
+        按用户验证 Success 标准判定「正常 / 异常」，并记录该版本关键信息。
+      check: "v1 与 vn 的测试结果；区间已确认或已判定全正常/全异常"
+      when_to_use: 候选序列确定后
+    - step: 4
+      name: Phase 2 二分查找首个问题版本或 commit
+      action: >-
+        low = 0、high = n-1；当 low < high 时取 mid = (low + high) // 2：若 v_mid 正常则 low = mid + 1
+        （问题在更晚版本），否则 high = mid（问题在该版本或更早）；循环至 low == high，输出 v_low 为首个
+        问题版本/commit，回归范围记为 v_{low-1} 与 v_{low} 之间。报告包含定位维度、总版本数/commit 数、
+        测试数、测试范围 v1~vn、运行环境类型、验证标准、逐版本测试历史（标出首个异常）、首个问题版本/commit
+        与回归范围；所有版本均正常时说明未发现异常版本。
+      check: "每轮 mid 判定与区间收敛记录；首个问题版本与回归范围已写入报告"
+      when_to_use: Phase 1 确认区间异常后
+    - step: 5
+      name: 特殊情况处理
+      action: >-
+        上传失败 → 提示检查网络和路径权限并重试；安装失败 → 检查日志并询问用户是否跳过；服务拉起失败 →
+        提供 vLLM server 日志最后 100 行并询问是否判定为 BAD。不要把无法拉起直接当成版本本身有问题，
+        也不要默默跳过失败版本。
+      check: "失败轮次的处理方式与用户确认已记录"
+      when_to_use: 某一轮步骤失败时
+  verified_by_testing: false
+  test_scenarios: []
