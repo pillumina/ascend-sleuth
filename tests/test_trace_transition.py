@@ -10,6 +10,7 @@
 import argparse
 import base64
 import hashlib
+import importlib.util
 import io
 import json
 import shutil
@@ -697,6 +698,35 @@ class WriterTest(_TraceCase):
         self.assertEqual(doc["sedimented"]["state"], "none")
         self.assertEqual(doc["sedimented"]["case_id"], "")
         self.assertEqual(doc["sedimented"]["inbox_path"], "")
+
+
+class OffloadSessionLockTest(_TraceCase):
+    """外置模式下 sedimented 回写必须和后台写入器抢同一把按会话写锁。"""
+
+    def test_transition_and_writer_share_per_session_lock(self):
+        helper = ROOT / "dsh-plugins" / "dsh-sleuth-trace-offload" / "py" / "trace_offload_store.py"
+        spec = importlib.util.spec_from_file_location("trace_offload_store_for_lock_test", helper)
+        store = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(store)
+        self.make()
+        lock = store._lock_path(self.dir, "s1")
+        self.assertEqual(tt.offload_lock_path(self.traces, "s1"), lock)
+
+        store._acquire_lock(lock)
+        try:
+            with mock.patch.object(tt, "OFFLOAD_LOCK_WAIT_SEC", 0.05):
+                with self.assertRaises(tt.Fail) as caught:
+                    tt.apply_transition(ROOT, self.traces, "s1",
+                                        args(field="sedimented", state="submitted"))
+            self.assertEqual(caught.exception.code, "E_IO")
+            self.assertIn("等不到 trace 写锁", caught.exception.message)
+            self.assertIsNone(self.load().get("sedimented"))
+        finally:
+            store._release_lock(lock)
+
+        tt.apply_transition(ROOT, self.traces, "s1", args(field="sedimented", state="submitted"))
+        self.assertEqual(self.load()["sedimented"]["state"], "submitted")
+        self.assertFalse(lock.exists())
 
 
 CANDS = (

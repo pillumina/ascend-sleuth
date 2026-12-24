@@ -472,6 +472,10 @@ async function main() {
         { toolName: 'edit', args: { path: 'traces/evidence/demo/note.txt' } },
         { toolName: 'apply_patch', args: { patch: '*** Begin Patch\n*** Add File: traces/evidence/demo/patched.md\n+cited\n*** End Patch' } },
         { toolName: 'write', args: { file_path: 'README.md' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field sedimented --state submitted --inbox-path postmortems/inbox/demo.md --json' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field=sedimented --state knowledge --case-id DEMO-1 --json' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py a --field sedimented --state submitted --json && python3 scripts/trace_transition.py b --field sedimented --state submitted --json' } },
+        { toolName: 'bash', args: { command: 'for s in a b; do python3 scripts/trace_transition.py "$s" --field sedimented --state submitted --json; done' } },
       ]
       for (const c of allowed) {
         assert.equal(
@@ -491,6 +495,13 @@ async function main() {
         { toolName: 'apply_patch', args: { patch: '*** Begin Patch\n*** Update File: traces/evidence/../x.yaml\n@@\n-a\n+b\n*** End Patch' } },
         { toolName: 'bash', args: { command: 'printf hi > traces/evidence/demo/a.txt' } },
         { toolName: 'bash', args: { command: 'python3 scripts/trace_begin.py --slug demo' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --to resolved --kind root_cause' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field report --report-source field --report-result resolved' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field candidate --candidate-index 0' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_begin.py --slug demo --field sedimented' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field sedimented --state submitted; python3 scripts/trace_begin.py --slug demo' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py a --field sedimented --state submitted && python3 scripts/trace_transition.py b --to resolved --kind root_cause' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py a --field sedimented --state submitted > traces/a.yaml' } },
       ]
       for (const c of denied) {
         const denial = checkTraceWriteToolGuard({ ...c, cwd: root, sleuthRoot: root })
@@ -542,6 +553,8 @@ async function main() {
       }
       assert.doesNotMatch(buildMainBypassContext('full'), /YAML、证据或报告/)
       assert.doesNotMatch(buildMainBypassContext('off'), /YAML 或证据文件/)
+      assert.match(buildMainBypassContext('full'), /to-postmortem.*trace_transition\.py --field sedimented/)
+      assert.match(buildMainBypassContext('off'), /knowledge-groom.*trace_transition\.py --field sedimented/)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
