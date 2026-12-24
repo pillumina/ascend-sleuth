@@ -53,9 +53,11 @@ dsh-sleuth-panels 的 client 产物里还有第四个源文件 `settings-client.
 - **vllm-kb**：由 dsh-sleuth-vllm-kb 的 client 注册进子 slot `ascend-sleuth.settings.vllm-kb`；
 - **Async Trace**：由 dsh-sleuth-trace-offload 的 client 注册进子 slot `ascend-sleuth.settings.async-trace`。
 
-两个子插件先注册各自的 `settings.section` 兜底入口；看到聚合页声明的子 slot 后撤销兜底，只贡献各自行里的配置内容。聚合页卸载时子插件恢复自己的兜底入口；只装其中一个插件时，另一个行不显示。列表顺序固定为 vllm-kb → Async Trace，状态变化不重排。一次只展开一行；首次进入全部收起，之后恢复上次展开的行；只装一个插件时自动展开它。收起只是隐藏，不卸载面板，未保存的编辑不会丢。
+两个子插件先注册各自的 `settings.section` 兜底入口；看到聚合页声明的子 slot 后撤销兜底，只贡献各自行里的配置内容。聚合页卸载时子插件恢复自己的兜底入口。列表顺序固定为 vllm-kb → Async Trace，状态变化不重排。一次只展开一行；首次进入全部收起，之后恢复上次展开的行；只装一个插件时自动展开它。收起只是隐藏，不卸载面板，未保存的编辑不会丢。
 
-状态由子插件通过子 slot 的 `onStatus({ tone, label })` 上报，聚合页不读各自的接口。vllm-kb 按已保存的生效端点与已注册的工具行报告「未配置 / 可用 / 仅截图转文字 / 未启用 · 工具行关闭 / 状态未知」；Async Trace 按已保存的 `enabled` 与报告档位报告「未启用 / 已启用 · 完整报告 / 已启用 · 轻量档」。未保存的草稿不算生效，保存后或下一次状态轮询才更新。`settings-ui-smoke.mjs` 覆盖这些生命周期、展开记忆与状态文案。
+**已知能力始终列出**：子插件未装或没有加载时，能力行保留，显示状态与补装指引，但不渲染配置面板和开关。状态来自宿主 `ascend-plugins-status`（与知识库页「DSH 插件」块共用 `scripts/plugins_sync.py`），不是靠行是否出现来猜：`install` 显示「未安装」，`sync` 显示「版本落后」，`enable` 显示「已安装 · 待启用」，`keep` 且重启标记覆盖该包时显示「已安装 · 待重启」，否则显示「已安装 · 未加载」；查询失败或端点不可用时显示「状态未知」，不冒充「未安装」或「未启用」。子插件加载进子 slot 后同一行自动转为可交互。缺包或版本落后时设置页顶部提示默认 DSH 插件未补齐，并给出「安装/更新 DSH 插件」入口；不能直接安装时指向知识库页或终端命令。
+
+已安装行的状态由子插件通过子 slot 的 `onStatus({ tone, label })` 上报，聚合页不读各自的接口。vllm-kb 按已保存的生效端点与已注册的工具行报告「未配置 / 可用 / 仅截图转文字 / 未启用 · 工具行关闭 / 状态未知」；Async Trace 按已保存的 `enabled` 与报告档位报告「未启用 / 已启用 · 完整报告 / 已启用 · 轻量档」。未保存的草稿不算生效，保存后或下一次状态轮询才更新。未安装或未加载的能力行不显示这些已安装状态文案。`settings-ui-smoke.mjs` 覆盖这些生命周期、展开记忆、插件缺失/未知/待重启状态与补装后恢复。
 
 ## 图标
 
@@ -77,5 +79,5 @@ dsh-sleuth-panels 的 client 产物里还有第四个源文件 `settings-client.
   同 id、默认子页与切换各渲染出对应内容、视图缺失时有说明、图标与 `icon.svg` 同形。
 - `node scripts/check_panel_bundle.js`：产物里三个注册面齐、会话里只剩一个 tab、三个界面首屏各发出
   一条 RPC。
-- `node dsh-plugins/dsh-sleuth-panels/test/settings-ui-smoke.mjs`：统一设置页的能力列表、展开记忆、状态徽标、单插件兜底、聚合页卸载恢复。
+- `node dsh-plugins/dsh-sleuth-panels/test/settings-ui-smoke.mjs`：统一设置页的能力列表、展开记忆、状态徽标、单插件兜底、聚合页卸载恢复，以及未安装/状态未知/待重启的提示与补装后恢复。
 - `node scripts/build_panel_bundle.js --check`：`lib/` 与源文件一致。
