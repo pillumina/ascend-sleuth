@@ -44,6 +44,8 @@ import json
 import os
 import re
 import sys
+import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -812,6 +814,57 @@ def _present(doc: dict, field: str) -> bool:
 
 
 # ── 主流程 ──────────────────────────────────────────────────────────────────
+# 外置模式的写入器（dsh-plugins/dsh-sleuth-trace-offload/py/trace_offload_store.py）
+# 按会话持有 traces/.offload-locks/<stem>.lock。这里必须拿同一把锁：只拿
+# .transition-write 时两边各写各的，后台重算会覆盖刚写好的 sedimented。
+# 目录锁的取法、等待与过期清理和写入器的 _lock_path/_acquire_lock 保持一致。
+OFFLOAD_LOCK_DIR = ".offload-locks"
+OFFLOAD_LOCK_WAIT_SEC = 20.0
+OFFLOAD_LOCK_STALE_SEC = 120.0
+
+
+def _rmtree_small(directory: Path) -> None:
+    for entry in directory.iterdir():
+        if entry.is_file():
+            entry.unlink(missing_ok=True)
+    try:
+        directory.rmdir()
+    except OSError:
+        pass
+
+
+def offload_lock_path(traces: Path, sid: str) -> Path:
+    directory = traces / OFFLOAD_LOCK_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / f"{sid}.lock"
+
+
+@contextmanager
+def offload_session_lock(traces: Path, sid: str):
+    """与后台写入器互斥的按会话写锁；等不到或清理失败时都如实报错。"""
+    lock = offload_lock_path(traces, sid)
+    deadline = time.time() + OFFLOAD_LOCK_WAIT_SEC
+    while True:
+        try:
+            os.mkdir(lock)
+            (lock / "pid").write_text(str(os.getpid()), encoding="utf-8")
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > OFFLOAD_LOCK_STALE_SEC:
+                    _rmtree_small(lock)
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.time() > deadline:
+                raise Fail("E_IO", f"等不到 trace 写锁：{lock}（后台写入器可能仍在写，稍后重试）")
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        _rmtree_small(lock)
+
+
 def apply_transition(root: Path, traces: Path, sid: str, args) -> dict:
     """锁必须包住「读 → CAS → 生成 → 写 → 校验」整段。
 
@@ -827,7 +880,8 @@ def apply_transition(root: Path, traces: Path, sid: str, args) -> dict:
         if not held:
             raise Fail("E_IO", "写锁不可用：本机既没有 fcntl 也没有 msvcrt，"
                               "拒绝在不加锁的情况下写状态")
-        return _apply_locked(root, traces, sid, args)
+        with offload_session_lock(traces, sid):
+            return _apply_locked(root, traces, sid, args)
 
 
 def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:

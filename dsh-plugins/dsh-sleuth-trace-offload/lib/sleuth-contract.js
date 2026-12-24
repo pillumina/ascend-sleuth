@@ -185,6 +185,25 @@ function isDeniedTracesPath(targetPath, cwd, sleuthRoot) {
 }
 
 /**
+ * 收尾流程只回写来源 trace 的工作流字段（沉淀状态），不写诊断内容；写入器会保留这块。
+ * 允许逐单串联或循环调用 trace_transition.py --field sedimented，但不能夹带其它 trace
+ * 脚本，也不能通过管道、重定向、命令替换改变执行者或绕过保护的写入口。
+ */
+function allowsSedimentedTransition(cmd) {
+  if (/[<>|`]|\$\(/.test(cmd)) return false
+  let sawTransition = false
+  for (const segment of String(cmd).split(/&&|;|\r?\n/)) {
+    const match = FORBIDDEN_TRACE_SCRIPT_INTERP_RE.exec(segment)
+      || FORBIDDEN_TRACE_SCRIPT_DIRECT_RE.exec(segment)
+    if (!match) continue
+    sawTransition = true
+    if (!/^trace_transition$/i.test(match[1])) return false
+    if (!/--field(?:=|\s+)['"]?sedimented['"]?\b/i.test(segment)) return false
+  }
+  return sawTransition
+}
+
+/**
  * Synchronous pre-tool guard check for main agents when Trace Offload is enabled.
  * Blocks writes/edits to `traces/` except evidence files under `traces/evidence/`, and blocks
  * trace-bookkeeping scripts (allowing `trace_transition.py --field sedimented`, all read
@@ -232,6 +251,9 @@ export function checkTraceWriteToolGuard({ toolName, args, cwd, sleuthRoot }) {
     const scriptMatch = FORBIDDEN_TRACE_SCRIPT_INTERP_RE.exec(cmd) || FORBIDDEN_TRACE_SCRIPT_DIRECT_RE.exec(cmd)
     if (scriptMatch) {
       const scriptName = scriptMatch[1]
+      if (allowsSedimentedTransition(cmd)) {
+        return undefined
+      }
       return `Trace 外置模式已开启：禁止主代理运行 ${scriptName}.py。请用 trace_note 记录关键判断；工作流字段由面板或后台写入器维护。`
     }
 
@@ -253,8 +275,8 @@ export function buildMainBypassContext(reportMode = 'full') {
   return [
     '【Trace 外置模式已开启】',
     reportOff
-      ? '后台插件会从会话事件自动生成 traces/ 记录；当前为轻量档，不生成报告。主代理只负责诊断判断：不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML 或报告文件；证据文件可写入 traces/evidence/。允许只读 traces/*.yaml 与 traces/*.report.md。'
-      : '后台插件会从会话事件自动生成 traces/ 记录和报告。主代理只负责诊断判断：不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML 或报告文件；证据文件可写入 traces/evidence/。允许只读 traces/*.yaml 与 traces/*.report.md。',
+      ? '后台插件会从会话事件自动生成 traces/ 记录；当前为轻量档，不生成报告。主代理只负责诊断判断：诊断期间不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML 或报告文件；证据文件可写入 traces/evidence/。允许只读 traces/*.yaml 与 traces/*.report.md。'
+      : '后台插件会从会话事件自动生成 traces/ 记录和报告。主代理只负责诊断判断：诊断期间不要执行 trace_*.py，不要直接新建或修改 traces/ 下的 YAML 或报告文件；证据文件可写入 traces/evidence/。允许只读 traces/*.yaml 与 traces/*.report.md。',
     '每完成一个关键判断或收到用户反馈，就尽快调用 trace_note；一次可传多条 notes，但不要把整轮判断攒到最后一次调用。每条包含 step（1–6，按实际步骤原样填）、action（沿用现有动作词表）、output（给用户的结论或动作）、reason（判断依据）。hit/quickly_check 必填 case，feedback 必填 outcome，triage 必填 routed，reference_lookup 必填 purpose 与 outcome。',
     '可附带：summary（收尾时给人读的摘要）、last_action（还在等什么）、missing（缺什么材料）、excluded_cases、cases_used（本单最终用过的 case：{id, compat_state, used_fields}）、sediment_candidates、evidence_refs（工具调用 id、文件路径或命令行；不要填会话事件序号）。',
     'summary 的写法：全路收尾按现象（含读数）、排除链、根因、处置、状态五块写，合计不超过 600 字；第一句先写能单独读懂的问题与结论，状态条标题取这一句。快路一句话即可。知道来源（工单、群、会话标识）时在开头写明。transition.summary 只是旧入口的兜底，不要用它代替 note 级 summary。',
@@ -262,7 +284,7 @@ export function buildMainBypassContext(reportMode = 'full') {
     reportOff
       ? '第一次判断用 scope 声明本次是 quick 还是 full；当前为轻量档，收尾不需要带 report: true（即使带了也不会生成报告）。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。'
       : '第一次判断用 scope 声明本次是 quick 还是 full；全路收尾判断带 report: true。收尾判断可带 transition：{to: "resolved"|"escalated"|"archived"|"in_progress", kind, severity, fix_emitted, stop_reason, note}。step 回退就写实际步骤，不再使用隐藏的 step 标记。全路收尾的回复里说明报告在后台生成，完成后在 Ascend Sleuth 面板查看。',
-    '不要调用任何 trace_*.py 记账脚本，也不要等待报告写完；继续诊断并按正常流程回复用户。',
+    '诊断期间不要调用任何 trace_*.py 记账脚本，也不要等待报告写完；用户显式发起 /to-postmortem 或 /knowledge-groom 后，按对应 skill 用 trace_transition.py --field sedimented 回写来源 trace 的沉淀状态是允许的。继续诊断并按正常流程回复用户。',
   ].join('\n')
 }
 
