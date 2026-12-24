@@ -72,21 +72,28 @@ WHERE_LABEL_SRC = {
 
 def _git_common_dir(root: Path):
     """git common dir 的绝对路径；失败返回 None（不抛）。"""
-    try:
-        r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                           capture_output=True, text=True, cwd=str(root), encoding="utf-8", errors="replace")
-        if r.returncode == 0 and r.stdout.strip():
-            return Path(r.stdout.strip())
-    except Exception:
-        pass
-    try:  # 老版本 git 没有 --path-format，退回相对路径 + 手工解析
-        r = subprocess.run(["git", "rev-parse", "--git-common-dir"],
-                           capture_output=True, text=True, cwd=str(root), encoding="utf-8", errors="replace")
-        if r.returncode == 0 and r.stdout.strip():
-            p = Path(r.stdout.strip())
-            return p if p.is_absolute() else (root / p).resolve()
-    except Exception:
-        pass
+    root = Path(root).resolve()
+    for args in (
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        ["git", "rev-parse", "--git-common-dir"],
+    ):
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, cwd=str(root),
+                               encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        if r.returncode != 0:
+            continue
+        # 老版本 git（如 2.28）不认识 --path-format，会把它原样打进 stdout 多一行；
+        # 取最后一行才是路径。相对路径按 root 解析，否则父目录会退化成 "."，
+        # traces/ 等共享件就变成相对路径（面板读时间线时报「必须是绝对路径」）。
+        lines = [line.strip() for line in (r.stdout or "").splitlines() if line.strip()]
+        if not lines:
+            continue
+        p = Path(lines[-1])
+        if not p.is_absolute():
+            p = root / p
+        return p.resolve()
     return None
 
 
@@ -214,7 +221,7 @@ def resolve_traces(root: Path) -> Path:
     "记录了但看不见"与"读不到就当成没有"同时发生。无 git 环境退化为传入的 root。
     """
     main = main_checkout(Path(root))
-    return (main if main is not None else Path(root)) / CHECKOUT_DIRS["traces"]
+    return ((main if main is not None else Path(root)) / CHECKOUT_DIRS["traces"]).resolve()
 
 
 @contextmanager
