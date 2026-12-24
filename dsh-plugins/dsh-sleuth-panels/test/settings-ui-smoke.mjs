@@ -2,7 +2,8 @@
 // 验证：单独装 vllm-kb / Async Trace 仍有自己的设置入口；装上面板包后只保留一个
 // 「Ascend Sleuth」入口；页内是能力列表（无页签）：默认全收起、点一行原地展开且一次只展开一项、
 // 记住上次展开项、只装一个插件时自动展开、状态徽标由子 plugin 通过 onStatus 上报、
-// 收起只是隐藏不卸载、聚合页卸载后兜底恢复。
+// 收起只是隐藏不卸载、聚合页卸载后兜底恢复；已知能力始终列出，插件未装/未加载时保留行并
+// 显示状态与补装指引（不渲染开关、不标成未启用），状态查询失败不误报未安装，补装后自动可交互。
 
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -185,7 +186,10 @@ const rt = makeReact()
 const ReactMock = rt.React
 const styles = { insert() { return () => {} } }
 const settingsSource = readFileSync(join(HERE, '..', '..', 'sleuth-console', 'settings-client.js'), 'utf8')
-const settingsPlugin = new Function('React', 'styles', settingsSource)(ReactMock, styles)
+function makeSettingsPlugin(hostMock) {
+  return new Function('React', 'styles', 'host', settingsSource)(ReactMock, styles, hostMock === undefined ? null : hostMock)
+}
+const settingsPlugin = makeSettingsPlugin(null)
 let settingsModuleSeq = 0
 async function loadClient(rel) {
   let entry = null
@@ -223,6 +227,21 @@ function badgeOf(cap) {
 function tabButtons(tree) {
   const out = []
   walk(tree, (n) => { if (n.type === 'button' && n.props && n.props.role === 'tab') out.push(n) })
+  return out
+}
+function switchesIn(tree) {
+  const out = []
+  walk(tree, (n) => { if (n.type === 'button' && n.props && n.props.role === 'switch') out.push(n) })
+  return out
+}
+function nodeByClass(tree, tag, cls) {
+  let out = null
+  walk(tree, (n) => { if (n.type === tag && n.props && n.props.className === cls) out = n })
+  return out
+}
+function buttonsWithText(tree, text) {
+  const out = []
+  walk(tree, (n) => { if (n.type === 'button' && textOf(n).indexOf(text) >= 0) out.push(n) })
   return out
 }
 
@@ -315,7 +334,7 @@ console.log('统一设置页冒烟')
     '聚合页卸载后子 slot 贡献被清理')
 }
 
-// 8) 只装 Async Trace：只显示一行，并且自动展开它；手动收起后保持收起
+// 8) 只装 Async Trace：两行都列出、已装的自动展开、未装的行给出提示；手动收起后保持收起
 {
   store.clear()
   rt.reset()
@@ -328,15 +347,19 @@ console.log('统一设置页冒烟')
   const calls = []
   let tree = renderSettings(entry, slots, rt, calls)
   let caps = capsIn(tree)
-  check(caps.length === 1 && caps[0].props['data-id'] === 'async-trace', '只装 Async Trace 时只显示一行', JSON.stringify(caps.map((c) => c.props['data-id'])))
-  check(caps[0].props['data-open'] === 'true' && bodyOf(caps[0]).props.hidden === false, '只装一个插件时自动展开它')
+  check(caps.length === 2 && caps.map((c) => c.props['data-id']).join(',') === 'vllm-kb,async-trace',
+    '只装 Async Trace 时仍列出全部已知能力', JSON.stringify(caps.map((c) => c.props['data-id'])))
+  check(capById(tree, 'async-trace').props['data-open'] === 'true'
+    && bodyOf(capById(tree, 'async-trace')).props.hidden === false, '只装一个插件时自动展开它')
+  check(capById(tree, 'vllm-kb').props['data-state'] === 'unknown'
+    && !textOf(capById(tree, 'vllm-kb')).includes('未安装'), '查询不到插件状态时未装的那行不冒充未安装')
   check(calls.length === 1 && calls[0].key === 'ascend-sleuth.settings.async-trace', '没有 vllm-kb 时不渲染空面板')
-  headOf(caps[0]).props.onClick()
+  headOf(capById(tree, 'async-trace')).props.onClick()
   tree = renderSettings(entry, slots, rt, calls)
-  check(capsIn(tree)[0].props['data-open'] === 'false', '单项时手动收起后保持收起（不被重新展开）')
+  check(capById(tree, 'async-trace').props['data-open'] === 'false', '单项时手动收起后保持收起（不被重新展开）')
   rt.reset()
   tree = renderSettings(entry, slots, rt, calls)
-  check(capsIn(tree)[0].props['data-open'] === 'true', '单项重新进入仍自动展开')
+  check(capById(tree, 'async-trace').props['data-open'] === 'true', '单项重新进入仍自动展开')
   agg()
 }
 
@@ -452,6 +475,161 @@ async function mountVllmStatus(config, tools, mutate) {
   check(st && st.tone === 'warn' && st.label === '状态未知', 'vllm-kb 读不到工具行时 → warn / 状态未知（不冒充关闭）', JSON.stringify(st))
   rt.reset()
 }
+
+console.log('\n设置页的已知能力与插件缺失提示')
+async function mountMissingTrace(options) {
+  store.clear()
+  rt.reset()
+  const slots = createSlots()
+  const vllm = await loadClient('dsh-plugins/dsh-sleuth-vllm-kb/client.js')
+  const ctx = { slots, inject() {} }
+  vllm.apply(ctx)
+  const opts = options || {}
+  const baseStatus = {
+    ok: true, state: 'ok', profile: 'desktop', channel: 'cli',
+    total: 7, ready: 1, pending_count: 1, summary: '1/7 已就绪，1 个待装', can_apply: true,
+    packages: [
+      { name: 'dsh-sleuth-vllm-kb', state: 'keep', kind: 'link', text: 'dsh-sleuth-vllm-kb：link 安装（指向本仓）' },
+      { name: 'dsh-sleuth-trace-offload', state: 'install', kind: '未登记', text: 'dsh-sleuth-trace-offload：未装' },
+    ],
+    restart_pending: { active: false, packages: [] },
+  }
+  const status = JSON.parse(JSON.stringify(opts.status || baseStatus))
+  if (opts.patch) {
+    const patch = opts.patch(status)
+    if (patch) Object.assign(status, patch)
+  }
+  const updatedStatus = JSON.parse(JSON.stringify(baseStatus))
+  updatedStatus.pending_count = 0
+  updatedStatus.summary = '7/7 已就绪，全部最新'
+  updatedStatus.packages[1] = { name: 'dsh-sleuth-trace-offload', state: 'keep', kind: 'link', text: 'dsh-sleuth-trace-offload：link 安装（指向本仓）' }
+  const hostCalls = []
+  const hostMock = {
+    call(endpoint, args) {
+      hostCalls.push({ endpoint, args })
+      if (endpoint === 'ascend-plugins-status') {
+        if (opts.statusError) return Promise.reject(new Error(opts.statusError))
+        return Promise.resolve(JSON.parse(JSON.stringify(status)))
+      }
+      if (endpoint === 'ascend-plugins-apply') {
+        return Promise.resolve({
+          ok: true, state: 'done', message: '已完成；刷新页面即可生效。',
+          status: JSON.parse(JSON.stringify(updatedStatus)),
+        })
+      }
+      return Promise.reject(new Error('unexpected ' + endpoint))
+    },
+  }
+  const agg = makeSettingsPlugin(hostMock).apply(ctx)
+  const entry = slots.entries('settings.section')[0]
+  const calls = []
+  let tree = renderSettings(entry, slots, rt, calls)
+  await flush()
+  tree = renderSettings(entry, slots, rt, calls)
+  return { tree, slots, ctx, entry, calls, agg, hostCalls }
+}
+
+{
+  const mounted = await mountMissingTrace()
+  let tree = mounted.tree
+  let caps = capsIn(tree)
+  check(caps.length === 2 && caps.map((c) => c.props['data-id']).join(',') === 'vllm-kb,async-trace',
+    '只装 vllm-kb 时设置页仍列出 Async Trace 行', JSON.stringify(caps.map((c) => c.props['data-id'])))
+  let traceCap = capById(tree, 'async-trace')
+  check(traceCap.props['data-state'] === 'missing', '插件状态 install → 未安装', String(traceCap.props['data-state']))
+  check(JSON.stringify(badgeOf(traceCap)) === JSON.stringify({ tone: 'warn', text: '未安装' }),
+    '未安装行显示「未安装」徽标', JSON.stringify(badgeOf(traceCap)))
+  check(textOf(traceCap).includes('诊断报告异步生成'), 'Async Trace 行带“诊断报告异步生成”说明')
+  check(textOf(traceCap).includes('知识库') && textOf(traceCap).includes('安装/更新 DSH 插件'),
+    '未安装行给出知识库页与安装/更新 DSH 插件的补装指引')
+  check(!textOf(traceCap).includes('未启用'), '未安装行不标成「未启用」')
+  check(switchesIn(traceCap).length === 0, '未安装行不渲染开关')
+  check(mounted.calls.length === 1 && mounted.calls[0].key === 'ascend-sleuth.settings.vllm-kb',
+    '未安装的 Async Trace 不渲染配置面板', JSON.stringify(mounted.calls.map((c) => c.key)))
+  const notice = nodeByClass(tree, 'div', 'sse-notice')
+  check(notice !== null && textOf(notice).includes('默认 DSH 插件未补齐')
+    && textOf(notice).includes('1/7 已就绪'), '设置页顶部提示默认 DSH 插件未补齐', notice ? textOf(notice) : 'none')
+  const applyButtons = notice ? buttonsWithText(notice, '安装/更新 DSH 插件') : []
+  check(applyButtons.length === 1, '顶部提示提供安装/更新入口')
+
+  applyButtons[0].props.onClick()
+  await flush()
+  tree = renderSettings(mounted.entry, mounted.slots, rt, mounted.calls)
+  check(mounted.hostCalls.some((c) => c.endpoint === 'ascend-plugins-apply'),
+    '点击安装/更新后调用宿主插件安装端点', JSON.stringify(mounted.hostCalls.map((c) => c.endpoint)))
+  check(textOf(tree).includes('已完成；刷新页面即可生效。'), '安装结果提示显示在设置页')
+
+  // 补装后刷新/热加载：子插件注册进声明的子 slot，同一行自动转为可配置
+  const trace = await loadClient('dsh-plugins/dsh-sleuth-trace-offload/client.js')
+  trace.apply(mounted.ctx)
+  await flush()
+  tree = renderSettings(mounted.entry, mounted.slots, rt, mounted.calls)
+  traceCap = capById(tree, 'async-trace')
+  check(traceCap.props['data-state'] === 'ready' && headOf(traceCap) !== null,
+    '插件加载后 Async Trace 行自动转为可交互', String(traceCap.props['data-state']))
+  check(mounted.calls.some((c) => c.key === 'ascend-sleuth.settings.async-trace'),
+    '插件加载后渲染对应的配置面板')
+  check(!textOf(traceCap).includes('未安装'), '插件加载后不再显示未安装提示')
+  mounted.agg()
+}
+
+{
+  const mounted = await mountMissingTrace({ statusError: '端点不可达' })
+  const tree = mounted.tree
+  const traceCap = capById(tree, 'async-trace')
+  check(traceCap !== null && traceCap.props['data-state'] === 'unknown',
+    '插件状态查询失败 → 状态未知', traceCap ? String(traceCap.props['data-state']) : 'none')
+  check(JSON.stringify(badgeOf(traceCap)) === JSON.stringify({ tone: 'warn', text: '状态未知' }),
+    '查询失败时不显示「未安装」或「未启用」徽标', JSON.stringify(badgeOf(traceCap)))
+  const txt = textOf(traceCap)
+  check(!txt.includes('未安装') && !txt.includes('未启用'), '查询失败时页面文字也不误报未安装/未启用', txt)
+  check(txt.includes('知识库') && txt.includes('scripts/install.py'), '查询失败时给出可核对的补装指引')
+  check(switchesIn(traceCap).length === 0, '状态未知时不渲染开关')
+  const notice = nodeByClass(tree, 'div', 'sse-notice')
+  check(notice !== null && textOf(notice).includes('无法确认默认 DSH 插件是否齐全'),
+    '状态查询失败时顶部提示无法确认，不冒充缺失', notice ? textOf(notice) : 'none')
+  mounted.agg()
+}
+
+{
+  let mounted = await mountMissingTrace({
+    patch: (status) => {
+      status.pending_count = 0
+      status.summary = '1/7 已就绪，全部最新'
+      status.packages[1] = { name: 'dsh-sleuth-trace-offload', state: 'keep', kind: 'link', text: '已安装' }
+    },
+  })
+  let traceCap = capById(mounted.tree, 'async-trace')
+  check(traceCap.props['data-state'] === 'not-loaded' && badgeOf(traceCap).text === '已安装 · 未加载',
+    '已安装但未加载 → 明确提示刷新/重启', JSON.stringify(badgeOf(traceCap)))
+  mounted.agg()
+
+  mounted = await mountMissingTrace({
+    patch: (status) => {
+      status.pending_count = 0
+      status.summary = '1/7 已就绪，全部最新'
+      status.packages[1] = { name: 'dsh-sleuth-trace-offload', state: 'keep', kind: 'link', text: '已安装' }
+      status.restart_pending = { active: true, packages: ['dsh-sleuth-trace-offload'], written_at_ms: 1,
+        message: '已安装或更新 1 个插件，需完全退出并重开 DSH Desktop 生效：dsh-sleuth-trace-offload' }
+    },
+  })
+  traceCap = capById(mounted.tree, 'async-trace')
+  check(traceCap.props['data-state'] === 'restart' && badgeOf(traceCap).text === '已安装 · 待重启',
+    '已安装待重启 → 显示「已安装 · 待重启」', JSON.stringify(badgeOf(traceCap)))
+  mounted.agg()
+
+  mounted = await mountMissingTrace({
+    patch: (status) => {
+      status.packages[1] = { name: 'dsh-sleuth-trace-offload', state: 'sync', kind: '快速', text: '版本落后' }
+    },
+  })
+  traceCap = capById(mounted.tree, 'async-trace')
+  check(traceCap.props['data-state'] === 'outdated' && badgeOf(traceCap).text === '版本落后',
+    '已安装但版本落后 → 显示「版本落后」', JSON.stringify(badgeOf(traceCap)))
+  mounted.agg()
+  rt.reset()
+}
+
 globalThis.fetch = realFetch
 
 console.log('\n通过 ' + passed + ' 条，失败 ' + failures.length + ' 条')

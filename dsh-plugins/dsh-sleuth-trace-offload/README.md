@@ -18,7 +18,7 @@ DeepSeek Harness（DSH）插件：按 issue #794 的设计，把诊断 trace 中
 <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload"
 ```
 
-插件默认关闭，安装后不会改变原手工 trace 路径；在 DSH 设置页的 Ascend Sleuth → Async Trace 里开启。当前只支持 DSH 0.3.0-rc.2 到 <0.4.0。`scripts/panel_install.js --all` 也会把它与面板包等其余六个包一起安装。
+插件默认关闭，安装后不会改变原手工 trace 路径；在 DSH 设置页的 Ascend Sleuth → Async Trace 里开启。当前只支持 DSH 0.3.0-rc.2 到 <0.4.0。`scripts/panel_install.js --all` 也会把它与面板包等其余六个包一起安装。只更新仓库或重启 DSH 不会把新插件写进已有 profile：旧环境升级后，Ascend Sleuth 设置页仍会列出 Async Trace 并标出「未安装」和补装指引；按上面的命令补装，或在设置页/知识库页点「安装/更新 DSH 插件」，刷新或重启加载后才出现配置开关（默认仍为关闭）。
 
 ## 模块边界
 

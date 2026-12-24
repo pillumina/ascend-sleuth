@@ -120,6 +120,11 @@ B、C、D 三条路用的是同一个插件管理器，差别只在谁去调它�
 `panel_install.js --all` 与 `skills/preload-panel` 的常驻安装路都按七个包走；七个包分开登记，
 装面板不会带上另外六个。
 
+只更新仓库或重启 DSH 不会把新增的默认插件写进已有 profile。旧环境升级后，Ascend Sleuth
+设置页仍会列出 vllm-kb 与 Async Trace 等已知能力；缺少插件的那一行显示「未安装」和补装指引，
+不渲染开关，也不标成「未启用」。在设置页顶部或知识库页的「DSH 插件」块点「安装/更新 DSH 插件」
+补装后，刷新或重启加载即可恢复配置；Async Trace 默认仍为关闭。
+
 自动收尾 `dsh-sleuth-autoclose` 单独登记 bundle，面板包不再代插它的行：代插会让这一行按面板包的
 `node_modules` 解析，而面板包以 `link:` 装进 profile 时那里是空的，行会停在「启用但未激活」。
 面板页的开关只启停后台任务。
