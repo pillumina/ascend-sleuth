@@ -729,6 +729,42 @@ class OffloadSessionLockTest(_TraceCase):
         self.assertFalse(lock.exists())
 
 
+class SedimentAuditTest(_TraceCase):
+    def test_submitted_records_history_and_survives_next_write(self):
+        self.make()
+        tt.apply_transition(ROOT, self.traces, "s1", args(
+            field="sedimented", state="submitted",
+            inbox_path="postmortems/inbox/x.md", by="agent", source="agent"))
+        doc = self.load()
+        self.assertEqual(doc["status"], "in_progress")
+        self.assertNotIn("transitions", doc)
+        self.assertEqual(doc["sedimented"]["state"], "submitted")
+        self.assertEqual(len(doc["sediment_history"]), 1)
+        entry = doc["sediment_history"][0]
+        self.assertEqual((entry["from"], entry["to"], entry["by"], entry["source"]),
+                         ("none", "submitted", "agent", "agent"))
+        self.assertEqual(entry["inbox_path"], "postmortems/inbox/x.md")
+        self.assertTrue(entry["at"])
+
+        tt.apply_transition(ROOT, self.traces, "s1", args(
+            field="sedimented", state="knowledge", case_id="DEMO-1", by="user", source="panel"))
+        doc = self.load()
+        self.assertEqual([e["to"] for e in doc["sediment_history"]], ["submitted", "knowledge"])
+        self.assertEqual(doc["sedimented"]["state"], "knowledge")
+        self.assertEqual(doc["sedimented"]["case_id"], "DEMO-1")
+        self.assertEqual(doc["sediment_history"][-1]["by"], "user")
+        self.assertEqual(doc["sediment_history"][-1]["source"], "panel")
+
+    def test_state_must_be_in_vocab(self):
+        path = self.make()
+        before = path.read_bytes()
+        with self.assertRaises(tt.Fail) as caught:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(field="sedimented", state="done"))
+        self.assertEqual(caught.exception.code, "E_SCHEMA")
+        self.assertEqual(path.read_bytes(), before)
+
+
 CANDS = (
     "sediment_candidates:\n"
     "  - kind: reference\n"

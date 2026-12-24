@@ -144,6 +144,7 @@ sedimented:                           # 沉淀状态（零推断：动作发生�
   state: none                         # none → submitted（to-postmortem 产出草稿时）→ knowledge（升 Tier 2）/ archived（仅 Tier 3）
   case_id: ""                         # 已沉淀的 case id（state=knowledge/archived 时）
   inbox_path: ""                      # 草稿路径（state=submitted 时）
+sediment_history: []                  # 沉淀状态回写的审计（写入口自动追加 at/from/to/by/source，可带 case_id、inbox_path）
 sediment_candidates: []               # 结构化沉淀候选（与报告第 8 节同源）——resume 时不必重读报告即可知道能沉淀什么：
                                       #   - kind: reference          # case | reference | triage
                                       #     summary: 可复用的结构事实（跨事故稳定）；只对本案成立的属 case

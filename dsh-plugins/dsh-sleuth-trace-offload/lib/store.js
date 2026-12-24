@@ -98,6 +98,37 @@ export async function runStore({ root, plan, command = 'apply', python = '' }) {
   })
 }
 
+// 外置模式下主代理回写沉淀状态的受控入口：走仓库的 trace_transition.py，
+// 由它校验词表、拿后台写入器的同一把按会话锁并追加审计。
+export async function runTraceTransition({
+  root, python = '', session, state, caseId = '', inboxPath = '',
+  by = 'agent', source = 'agent', timeout = 60_000,
+}) {
+  const py = await resolvePython(python)
+  if (!py) return { ok: false, code: 'E_NO_PYTHON', message: '未找到带 PyYAML 的 Python 3（可在设置 trace_offload.python 指定）' }
+  const argv = [
+    join(root, 'scripts', 'trace_transition.py'), String(session), '--root', root,
+    '--field', 'sedimented', '--state', String(state), '--by', String(by), '--source', String(source), '--json',
+  ]
+  if (caseId) argv.push('--case-id', String(caseId))
+  if (inboxPath) argv.push('--inbox-path', String(inboxPath))
+  try {
+    const res = await execFileAsync(py.cmd, [...py.args, ...argv], {
+      cwd: root, timeout, maxBuffer: 1024 * 1024, windowsHide: true, env: pythonEnv(),
+    })
+    const text = String(res.stdout || '').trim()
+    try { return JSON.parse(text) } catch {
+      return { ok: false, code: 'E_BAD_OUTPUT', message: text.slice(0, 500) || 'trace_transition 没有输出 JSON' }
+    }
+  } catch (err) {
+    const out = String((err && err.stdout) || '').trim()
+    if (out) {
+      try { return JSON.parse(out) } catch {}
+    }
+    return { ok: false, code: 'E_EXEC', message: String((err && err.message) || err) }
+  }
+}
+
 export async function runReportLint({ root, reportPath, tracePath, python = '', timeoutMs = 30_000 }) {
   const py = await resolvePython(python)
   if (!py) return { ok: false, output: '未找到带 PyYAML 的 Python 3' }

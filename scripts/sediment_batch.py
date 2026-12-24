@@ -41,8 +41,8 @@ import yaml
 
 from exec_log_path import resolve_traces
 from _trace_state import is_terminal as _is_terminal, load_vocab as _load_vocab
-from _stdio import write_text_lf
 from _cli import main_entry
+import trace_transition as tt
 
 # 终态判定改由判据库给出（`trace-status.yaml` 是唯一来源）；保留常量名给旧调用点。
 TERMINAL = {s["value"] for s in _load_vocab(__import__("pathlib").Path(__file__).resolve().parents[1])["statuses"]
@@ -50,8 +50,6 @@ TERMINAL = {s["value"] for s in _load_vocab(__import__("pathlib").Path(__file__)
 DONE_SEDIMENT = {"submitted", "knowledge", "archived"}
 REAL_CASE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 PLACEHOLDER = re.compile(r"pending-investigation|^$")
-SED_LINE = re.compile(r"^sedimented:[^\n]*$", re.M)
-SED_STATE_LINE = re.compile(r"^(\s+)state:\s*\S+\s*$", re.M)
 
 
 def load_trace(path: Path):
@@ -223,54 +221,34 @@ def render_text(rows, unreadable, show_all: bool):
 
 
 # ── 回写 sedimented.state（动作发生时写；零推断） ─────────────────────────────
-def rewrite_sedimented(text: str, inbox_path: str):
-    """把顶层 `sedimented` 改成 submitted。返回 (新文本, 是否改过)。
+def mark_submitted(traces_dir: Path, sessions, inbox_path: str, apply: bool,
+                   root: Path | None = None):
+    """逐单把 sedimented.state 改成 submitted。
 
-    只做定点替换，不整份 dump：trace 是 agent 写的 YAML，带注释与块标量（`>`/`|`），
-    yaml.safe_dump 会把它们全部抹平——回写一次就毁掉一份现场记录。
+    和面板、to-postmortem 共用 trace_transition 这个唯一写入口：它拿外置写入器的
+    同一把按会话写锁，按词表校验，并追加 sediment_history 审计；不再直接改文件。
     """
-    val = f'sedimented: {{state: submitted, inboxPath: "{inbox_path}"}}' if inbox_path else \
-          "sedimented: {state: submitted}"
-    m = SED_LINE.search(text)
-    if m:
-        line = m.group(0)
-        if line.strip() == "sedimented:":
-            # 块写法：只改块里的 state 那一行，保留 case_id / inbox_path 等其余键
-            head = text[:m.end()]
-            tail = text[m.end():]
-            sm = SED_STATE_LINE.search(tail)
-            if sm and sm.start() < (tail.find("\n" + "\n") if "\n\n" in tail else len(tail)):
-                indent = sm.group(1)
-                new_tail = tail[:sm.start()] + f"{indent}state: submitted" + tail[sm.end():]
-                return head + new_tail, True
-            return text, False
-        return text[:m.start()] + val + text[m.end():], True
-    sep = "" if text.endswith("\n") else "\n"
-    return text + sep + val + "\n", True
-
-
-def mark_submitted(traces_dir: Path, sessions, inbox_path: str, apply: bool):
     written, skipped, failed = [], [], []
+    repo_root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    traces_dir = Path(traces_dir)
     for sid in sessions:
-        p = Path(traces_dir) / (sid + ".yaml")
+        p = traces_dir / (sid + ".yaml")
         if not p.exists():
             failed.append((sid, "trace 不存在"))
             continue
-        before = p.read_text(encoding="utf-8")
-        after, changed = rewrite_sedimented(before, inbox_path)
-        if not changed:
-            skipped.append((sid, "没找到可改的 sedimented 块（块写法里缺 state 行）"))
-            continue
         try:
-            doc = yaml.safe_load(after) or {}
+            tt.apply_transition(repo_root, traces_dir, sid, argparse.Namespace(
+                dry_run=not apply, to=None, scheme_version=None, expect_sha256=None,
+                field="sedimented", state="submitted", case_id=None,
+                inbox_path=inbox_path or None, by="agent", source="agent",
+                retract_report=False,
+            ))
+        except tt.Fail as exc:
+            failed.append((sid, exc.message))
+            continue
         except Exception as exc:
-            failed.append((sid, f"改完解析失败：{exc}"))
+            failed.append((sid, str(exc)))
             continue
-        if sed_state(doc) != "submitted":
-            failed.append((sid, "改完读回来不是 submitted，按未落地处理"))
-            continue
-        if apply:
-            write_text_lf(p, after)
         written.append(sid)
     return written, skipped, failed
 
@@ -290,7 +268,8 @@ def main(argv=None):
     traces_dir = resolve_traces(root)
 
     if args.mark_submitted:
-        written, skipped, failed = mark_submitted(traces_dir, args.mark_submitted, args.inbox_path, args.apply)
+        written, skipped, failed = mark_submitted(traces_dir, args.mark_submitted, args.inbox_path,
+                                                  args.apply, root=root)
         for sid in written:
             print(("[写入] " if args.apply else "[将写] ") + sid)
         for sid, why in skipped:

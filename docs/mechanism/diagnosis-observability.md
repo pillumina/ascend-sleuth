@@ -90,6 +90,7 @@ flowchart LR
 | `outcome` | 最终状态、是否给出 fix | 反馈捕获与误诊率的分母 | 顶层 `status`、`resolved_at`、`outcome.fix_emitted` |
 | `feedback` | 现场回报：案例 id、结果、确认日期 | 反馈捕获、误诊率 | 顶层 `feedback` |
 | `sedimented` | 沉淀状态与案例 id（只记 case 位置） | 面板的沉淀漏斗（诊断数 → 沉淀数 → 转正数） | 顶层 `sedimented` |
+| `sediment_history` | 每次沉淀状态回写的时间、前后状态、操作者与来源 | 回查谁在何时把单标成 `submitted` / `knowledge` / `archived` | 顶层 `sediment_history` |
 | `sediment_candidates` | 结构化沉淀候选（case / reference / triage）与进度 | 「这单能沉淀什么」与「产出了哪些先验词条」 | 顶层 `sediment_candidates` |
 | `cost.tokens` | 未缓存输入、缓存读、缓存写、输出，本会话累计 | 会话成本中位数与 P90、按动作占比 | 会话日志按 `(turn, step)` 去重、定稿优先 |
 | `cost.window` | 窗口内调用次数、耗时、四类 token，加窗口外调用数与超过 10 分钟的长调用 | 单次诊断成本（跨会话比较哪类问题贵） | 轨迹的 `created_at` 与 `ended_at` 切窗口 |

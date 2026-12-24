@@ -52,7 +52,12 @@ session id 解析到 `traces/<id>.yaml`（`traces/` 锚主检出，用 `python3 
 
 **谁该进这批，先问脚本，别凭记忆**：`python3 scripts/sediment_batch.py` 只读清点——按「已收尾 / 有报告 / 有候选」列出还没沉淀的单，同一问题的多条 session 并成一组，并打印直接可用的批量命令；`--json` 给起草时读（含每组的报告文件名与候选正文，不必重读全部事件）。它不改 `status`、不改 `feedback.outcome`（那两条是诊断侧的事），也不判断该不该入库。
 
-**回写一次做完**：草稿落 inbox 后逐单跑 `python3 scripts/trace_transition.py <session> --field sedimented --state submitted --inbox-path <草稿路径> --json`，把这几单的 `sedimented` 置 `submitted`。它只动 `sedimented` 与 `updated_at`，不追加收尾记录，也不重排其余字段；写不进去时会返回明确错误码。
+**回写一次做完**：草稿落 inbox 后，把这几单的 `sedimented` 置 `submitted`：
+
+- **Trace 外置模式**（当前会话有 `trace_sediment_state` 工具，或上下文写着「Trace 外置模式已开启」）：逐单调用 `trace_sediment_state`，传 `session`（来源 trace 的单号，`traces/<session>.yaml` 的文件名主干）、`state: "submitted"`、`inboxPath`（草稿相对仓库根的路径）；不要跑 `trace_*.py`。
+- **手工模式**：逐单跑 `python3 scripts/trace_transition.py <session> --field sedimented --state submitted --inbox-path <草稿路径> --by agent --source agent --json`。
+
+两种走法都只动 `sedimented`、`sediment_history`（审计）与 `updated_at`，不追加收尾记录，也不重排其余字段；写不进去时会返回明确错误码。外置模式下如果工具不可用，提示用户更新或重启 DSH 插件，或到 Ascend Sleuth 面板标为已提交沉淀，不要改用 shell 绕过写保护。
 
 **二进制文档（`.docx`/`.doc`/`.pptx`/`.xlsx`/`.rtf`/`.epub`）预处理**：客户报告、排查记录、汇报材料常是这些格式，先取到文本再走上面四种输入。**约束是不变量，不是工具**——只要满足三条：①文本取自原文件（不凭标题或上下文编造）②出处可核验 ③材料不外传（客户/内部文档不上传第三方服务）。工具怎么选、能不能装，都是这三条之下的实现细节。
 
@@ -161,7 +166,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 
 **结算与提 PR 的粒度（别每次结单都开 PR）**：诊断现场回报 fix 结果后，trace 里记 `feedback` 事件即可（`feedback.outcome: pending` → 现场确认后置 `resolved`）。**现场回报的结算与入库随知识整理走一次**——知识整理收尾的结算步骤跑 `settle_trace_feedback.py`，把计数写进条目使用记录，一个知识变更 PR 覆盖当期全部变更。本地连着定位多个问题时，不要每结单一个就提一个 PR：计数只影响候选排序（排序对时效不敏感），而结算游标是 gitignored 的共享运行时件、不进 git。理由是三条写入点的**git 归属刻意不同**：现场记录含客户信息故不进 git，条目使用记录是学习环的持久知识故必须入库，指标时序按知识整理的人复核汇总故不等每次反馈。
 
-**回写来源 trace 的沉淀状态（诊断收尾）**：若本次沉淀来源是一个诊断 trace（输入提到 `traces/<session_id>.yaml`，或用户从诊断面板"沉淀此案例"触发），产出草稿落 inbox 后**回写该 trace 的 `sedimented.state: submitted`**（动作发生时写，零推断）——诊断面板据此显示"已提交沉淀待审"，不再重复提示沉淀。转正（`knowledge`/`archived`）由用户在面板/对话确认时更新，本 skill 不写。
+**回写来源 trace 的沉淀状态（诊断收尾）**：若本次沉淀来源是一个诊断 trace（输入提到 `traces/<session_id>.yaml`，或用户从诊断面板"沉淀此案例"触发），产出草稿落 inbox 后**回写该 trace 的 `sedimented.state: submitted`**（外置模式用 `trace_sediment_state` 工具，手工模式用 `trace_transition.py`，见上文；动作发生时写，零推断）——诊断面板据此显示"已提交沉淀待审"，不再重复提示沉淀。转正（`knowledge`/`archived`）由用户在面板/对话确认时更新，本 skill 不写。
 
 ## 收尾 evolve-check（伴随演进评估，默认执行）
 
