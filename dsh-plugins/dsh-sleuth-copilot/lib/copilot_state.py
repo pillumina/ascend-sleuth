@@ -611,6 +611,8 @@ def main(argv=None) -> int:
 
     try:
         traces = Path(args.traces) if args.traces else Path(resolve_traces(root))
+        # 面板契约：state 下发的 tracesDir 必须是绝对路径（Host 不把相对路径当沙箱根）。
+        traces = traces.resolve()
     except Exception as exc:
         return _fail("E_TRACES_RESOLVE", "解析 traces 目录失败：" + str(exc))
 
