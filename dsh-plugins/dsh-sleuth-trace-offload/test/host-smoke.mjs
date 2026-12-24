@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Deterministic acceptance-level tests for dsh-sleuth-trace-offload v2.
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   buildPlan as rawBuildPlan, extractRawNotes, validateNote, buildReportSnapshotText, isValidReportFile,
 } from '../lib/collector.js'
-import { runStore, pythonEnv, runPython } from '../lib/store.js'
+import { runStore, runTraceTransition, pythonEnv, runPython } from '../lib/store.js'
 import { extractJsonObject, validateReportPayload } from '../lib/report.js'
 import { apply, TRACE_NOTE_TOOL } from '../lib/index.js'
 import { normalizeConfig } from '../lib/core.js'
@@ -472,10 +472,8 @@ async function main() {
         { toolName: 'edit', args: { path: 'traces/evidence/demo/note.txt' } },
         { toolName: 'apply_patch', args: { patch: '*** Begin Patch\n*** Add File: traces/evidence/demo/patched.md\n+cited\n*** End Patch' } },
         { toolName: 'write', args: { file_path: 'README.md' } },
-        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field sedimented --state submitted --inbox-path postmortems/inbox/demo.md --json' } },
-        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field=sedimented --state knowledge --case-id DEMO-1 --json' } },
-        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py a --field sedimented --state submitted --json && python3 scripts/trace_transition.py b --field sedimented --state submitted --json' } },
-        { toolName: 'bash', args: { command: 'for s in a b; do python3 scripts/trace_transition.py "$s" --field sedimented --state submitted --json; done' } },
+        { toolName: 'bash', args: { command: "python3 - <<'PY'\nwith open('traces/' + sid + '.yaml', 'r', encoding='utf-8') as f:\n    print(f.read())\nPY" } },
+        { toolName: 'bash', args: { command: "python3 - <<'PY'\nfrom pathlib import Path\ntext = Path('traces/x.yaml').read_text(encoding='utf-8')\nprint(text)\nPY" } },
       ]
       for (const c of allowed) {
         assert.equal(
@@ -499,9 +497,9 @@ async function main() {
         { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field report --report-source field --report-result resolved' } },
         { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field candidate --candidate-index 0' } },
         { toolName: 'bash', args: { command: 'python3 scripts/trace_begin.py --slug demo --field sedimented' } },
-        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field sedimented --state submitted; python3 scripts/trace_begin.py --slug demo' } },
-        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py a --field sedimented --state submitted && python3 scripts/trace_transition.py b --to resolved --kind root_cause' } },
-        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py a --field sedimented --state submitted > traces/a.yaml' } },
+        { toolName: 'bash', args: { command: 'python3 scripts/trace_transition.py 2026-12-24-demo --field sedimented --state submitted --inbox-path postmortems/inbox/demo.md --json' } },
+        { toolName: 'bash', args: { command: 'for s in a b; do python3 scripts/trace_transition.py "$s" --field sedimented --state submitted --json; done' } },
+        { toolName: 'bash', args: { command: "python3 - <<'PY'\nwith open('traces/' + sid + '.yaml', 'w', encoding='utf-8') as f:\n    f.write('x')\nPY" } },
       ]
       for (const c of denied) {
         const denial = checkTraceWriteToolGuard({ ...c, cwd: root, sleuthRoot: root })
@@ -553,8 +551,83 @@ async function main() {
       }
       assert.doesNotMatch(buildMainBypassContext('full'), /YAML、证据或报告/)
       assert.doesNotMatch(buildMainBypassContext('off'), /YAML 或证据文件/)
-      assert.match(buildMainBypassContext('full'), /to-postmortem.*trace_transition\.py --field sedimented/)
-      assert.match(buildMainBypassContext('off'), /knowledge-groom.*trace_transition\.py --field sedimented/)
+      assert.match(buildMainBypassContext('full'), /to-postmortem.*trace_sediment_state/)
+      assert.match(buildMainBypassContext('off'), /knowledge-groom.*trace_sediment_state/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('trace_sediment_state tool writes through trace_transition with agent attribution', async () => {
+    const root = await makeRoot()
+    try {
+      const { ctx, registeredTools } = makeFakeCtx()
+      const calls = []
+      let reply = { ok: true }
+      apply(ctx, {
+        repo: root,
+        runTransition: async (args) => { calls.push(args); return reply },
+      })
+      const tool = registeredTools.find((t) => t.name === 'trace_sediment_state')
+      assert.ok(tool, 'trace_sediment_state should be registered')
+      assert.deepEqual(tool.parameters.required, ['session', 'state'])
+      const session = makeFakeSession(root, 'session-sediment')
+      const exec = { agent: { session } }
+      let res = await tool.execute({
+        session: '2026-12-24-demo', state: 'submitted', inboxPath: 'postmortems/inbox/demo.md',
+      }, exec)
+      assert.equal(res.ok, true)
+      assert.deepEqual(calls[0], {
+        root, python: '', session: '2026-12-24-demo', state: 'submitted',
+        caseId: '', inboxPath: 'postmortems/inbox/demo.md',
+      })
+      res = await tool.execute({ session: '2026-12-24-demo', state: 'knowledge', caseId: 'DEMO-1' }, exec)
+      assert.equal(res.ok, true)
+      assert.equal(calls[1].caseId, 'DEMO-1')
+      assert.equal(calls[1].state, 'knowledge')
+      for (const bad of [
+        { session: '2026-12-24-demo', state: 'done' },
+        { session: '../bad', state: 'submitted' },
+        { session: '2026-12-24-demo', state: 'submitted', caseId: '../bad' },
+      ]) {
+        res = await tool.execute(bad, exec)
+        assert.equal(res.ok, false, JSON.stringify(bad))
+      }
+      assert.equal(calls.length, 2, 'invalid args must not reach trace_transition')
+      reply = { ok: false, code: 'E_NOT_FOUND', message: '这一单不在这台机器上' }
+      res = await tool.execute({ session: 'missing', state: 'submitted' }, exec)
+      assert.equal(res.ok, false)
+      assert.equal(res.code, 'E_NOT_FOUND')
+      assert.match(res.message, /不在/)
+      assert.equal((await tool.execute({ session: 'x', state: 'submitted' })).ok, false, 'needs a session context')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  await test('runTraceTransition writes sedimented through the real trace_transition script', async () => {
+    const root = await makeRoot()
+    try {
+      await cp(join(REPO, 'scripts'), join(root, 'scripts'), { recursive: true })
+      await cp(join(REPO, 'trace-status.yaml'), join(root, 'trace-status.yaml'))
+      const tracePath = join(root, 'traces', 'sediment-smoke.yaml')
+      await writeFile(tracePath, [
+        'session_id: sediment-smoke',
+        'status: resolved',
+        'updated_at: "2026-12-24T00:00:00+08:00"',
+        'summary: 示例',
+        'sedimented: {state: none}',
+        'trace: []',
+        '',
+      ].join('\n'), 'utf8')
+      const res = await runTraceTransition({
+        root, python: process.env.SLEUTH_TEST_PYTHON || '', session: 'sediment-smoke',
+        state: 'submitted', inboxPath: 'postmortems/inbox/demo.md',
+      })
+      assert.equal(res.ok, true, JSON.stringify(res))
+      assert.equal(res.changed.includes('sediment_history'), true)
+      const text = await readFile(tracePath, 'utf8')
+      assert.match(text, /state: "submitted"/)
+      assert.match(text, /sediment_history:/)
+      assert.match(text, /"by": "agent"/)
+      assert.match(text, /"source": "agent"/)
+      assert.match(text, /inbox_path: "postmortems\/inbox\/demo.md"/)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
@@ -826,6 +899,12 @@ async function main() {
         guards[0]({ name: 'write', arguments: { file_path: 'traces/evidence/other/a.md' }, agent: { session: other } }),
         undefined,
       )
+      const maintenance = makeFakeSession(root, 'session-maintenance')
+      assert.equal(
+        guards[0]({ name: 'write', arguments: { file_path: join(root, 'traces', 'x.yaml') }, agent: { session: maintenance } }),
+        undefined,
+        'a non-diagnosis session in the same repo is outside the offload write guard',
+      )
 
       const noteArgs = { notes: [{ step: 2, action: 'run_check', output: '继续查', reason: '看端口配置' }] }
       const refused = await registeredTools[0].execute(noteArgs, { agent: { session } })
@@ -937,8 +1016,8 @@ flowchart TD
         reportLint: () => ({ ok: true, output: '' }),
       }
       apply(ctx, { repo: root, ...plugin })
-      assert.equal(registeredTools.length, 1)
-      assert.equal(registeredTools[0].name, 'trace_note')
+      assert.equal(registeredTools.length, 2)
+      assert.deepEqual(registeredTools.map((t) => t.name).sort(), ['trace_note', 'trace_sediment_state'])
       const session = makeFakeSession(root, 'session-integration')
       const send = async (ev) => {
         session.events.push(ev)
@@ -1331,7 +1410,7 @@ flowchart TD
         reportModel: async () => { reportCalls += 1; throw new Error('lightweight must not call report model') },
         reportLint: () => ({ ok: true, output: '' }),
       })
-      assert.equal(registeredTools.length, 1)
+      assert.equal(registeredTools.length, 2)
       const session = makeFakeSession(root, 'session-light')
       const send = async (ev) => {
         session.events.push(ev)
@@ -1483,7 +1562,7 @@ flowchart TD
         },
         reportLint: () => ({ ok: true, output: '' }),
       })
-      assert.equal(registeredTools.length, 1)
+      assert.equal(registeredTools.length, 2)
       const mkSend = (session) => async (ev) => {
         session.events.push(ev)
         session.seq = Math.max(session.seq, ev.seq)

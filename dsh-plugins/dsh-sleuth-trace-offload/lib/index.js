@@ -17,7 +17,7 @@ import {
   looksLikeDiagnoseEvent,
 } from './sleuth-contract.js'
 import { buildPlan, buildReportSnapshotText, extractRawNotes, validateNote } from './collector.js'
-import { runStore, runReportLint, resolvePython } from './store.js'
+import { runStore, runTraceTransition, runReportLint, resolvePython } from './store.js'
 import { buildReportPrompt, extractJsonObject, validateReportPayload, reportTempName } from './report.js'
 
 export const name = 'dsh-sleuth-trace-offload'
@@ -214,7 +214,9 @@ export function apply(ctx, pluginConfig = {}) {
   const injectedReportModel = typeof pluginConfig?.reportModel === 'function' ? pluginConfig.reportModel : null
   const injectedReportLint = typeof pluginConfig?.reportLint === 'function' ? pluginConfig.reportLint : null
   const injectedRunStore = typeof pluginConfig?.runStore === 'function' ? pluginConfig.runStore : null
+  const injectedRunTransition = typeof pluginConfig?.runTransition === 'function' ? pluginConfig.runTransition : null
   const callStore = (args) => (injectedRunStore ? injectedRunStore(args) : runStore(args))
+  const callTransition = (args) => (injectedRunTransition ? injectedRunTransition(args) : runTraceTransition(args))
   const activity = []
   const sessions = new Map()
   const activeSubagentIds = new Set()
@@ -224,7 +226,7 @@ export function apply(ctx, pluginConfig = {}) {
   }
 
   let toolsService = null
-  let toolDisposer = null
+  const toolDisposers = new Map()
   let disposed = false
 
   function sessionAwareNoteTool() {
@@ -245,33 +247,109 @@ export function apply(ctx, pluginConfig = {}) {
     }
   }
 
-  function ensureToolRegistered(enabled) {
+  function sessionAwareSedimentTool() {
+    return {
+      name: 'trace_sediment_state',
+      description: '在 Trace 外置模式下回写来源 trace 的沉淀状态。to-postmortem 产出草稿后传 session（来源 trace 的单号，traces/<session>.yaml 的文件名主干）与 state=submitted、inboxPath；knowledge-groom 转正后传 state=knowledge 或 archived 与 caseId。工具内部走 trace_transition 的词表、按会话写锁与 sediment_history 审计；只改沉淀这一条轴，不改 status、ending、报告或 trace 事件。',
+      parameters: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          session: { type: 'string', description: '来源 trace 的单号：traces/<session>.yaml 的文件名主干（不是 DSH 会话号）' },
+          state: { type: 'string', enum: ['none', 'submitted', 'knowledge', 'archived'], description: '沉淀状态；to-postmortem 只写 submitted，knowledge/archived 由 knowledge-groom 转正时写' },
+          caseId: { type: 'string', description: '升格后的 case id；state=knowledge/archived 时由 knowledge-groom 传' },
+          inboxPath: { type: 'string', description: '草稿相对仓库根的路径；state=submitted 时由 to-postmortem 传' },
+        },
+        required: ['session', 'state'],
+      },
+      output: {
+        schema: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean' },
+            message: { type: 'string' },
+            code: { type: 'string' },
+          },
+          required: ['ok', 'message'],
+        },
+        render: (_args, value) => [{ type: 'text', text: value.message || (value.ok ? '已记录沉淀状态' : '沉淀状态写入失败') }],
+      },
+      host: 'independent',
+      async execute(args, exec) {
+        const sess = exec && exec.agent && exec.agent.session
+        if (!sess) return { ok: false, message: 'trace_sediment_state 只能在会话内调用' }
+        const root = rootForSession(sess)
+        if (!root) return { ok: false, message: '找不到 ascend-sleuth 检出，无法回写沉淀状态' }
+        let cfg = {}
+        try { cfg = readOffloadConfigSync(root) } catch {}
+        if (!cfg || cfg.enabled !== true) {
+          return { ok: false, message: 'Trace 外置模式未开启：请按对应 skill 用 trace_transition.py --field sedimented 回写' }
+        }
+        const st = sessions.get(sess.id)
+        if (st && st.manualFallback) {
+          return { ok: false, message: '本会话已退回手工 trace：请用 trace_transition.py --field sedimented 回写沉淀状态' }
+        }
+        const session = String(args && args.session || '').trim()
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/.test(session)) {
+          return { ok: false, message: '来源 trace 单号不合法：填 traces/<单号>.yaml 的文件名主干' }
+        }
+        const state = String(args && args.state || '')
+        if (!['none', 'submitted', 'knowledge', 'archived'].includes(state)) {
+          return { ok: false, message: 'state 只能是 none、submitted、knowledge、archived' }
+        }
+        const caseId = args && args.caseId !== undefined ? String(args.caseId).trim() : ''
+        if (caseId && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,120}$/.test(caseId)) {
+          return { ok: false, message: 'caseId 不合法' }
+        }
+        const inboxPath = args && args.inboxPath !== undefined ? String(args.inboxPath).trim() : ''
+        const res = await callTransition({
+          root, python: cfg.python || '', session, state, caseId, inboxPath,
+        })
+        if (res && res.ok) {
+          return { ok: true, message: `已记录：${session} 的沉淀状态 → ${state}${caseId ? '（' + caseId + '）' : ''}` }
+        }
+        return {
+          ok: false,
+          code: String((res && res.code) || 'E_WRITE'),
+          message: String((res && res.message) || '沉淀状态写入失败'),
+        }
+      },
+    }
+  }
+
+  function ensureToolsRegistered(enabled) {
     if (!toolsService || disposed) return
-    if (enabled && !toolDisposer) {
-      try {
-        const ret = toolsService.register(sessionAwareNoteTool())
-        toolDisposer = typeof ret === 'function' ? ret : () => {}
-      } catch (err) {
-        stats.lastError = `trace_note 工具注册失败：${String(err && err.message || err)}`
+    if (enabled) {
+      for (const tool of [sessionAwareNoteTool(), sessionAwareSedimentTool()]) {
+        if (toolDisposers.has(tool.name)) continue
+        try {
+          const ret = toolsService.register(tool)
+          toolDisposers.set(tool.name, typeof ret === 'function' ? ret : () => {})
+        } catch (err) {
+          stats.lastError = `${tool.name} 工具注册失败：${String(err && err.message || err)}`
+        }
       }
-    } else if (!enabled && toolDisposer) {
-      try { toolDisposer() } catch {}
-      toolDisposer = null
+    } else if (toolDisposers.size) {
+      for (const dispose of toolDisposers.values()) {
+        try { dispose() } catch {}
+      }
+      toolDisposers.clear()
     }
   }
 
   function syncToolForConfig(root) {
     if (!root) return
     const cfg = readOffloadConfigSync(root)
-    ensureToolRegistered(cfg.enabled === true)
+    ensureToolsRegistered(cfg.enabled === true)
   }
 
   ctx.inject(['tools'], (toolsCtx) => {
     toolsService = (toolsCtx && toolsCtx.tools) || (toolsCtx && typeof toolsCtx.get === 'function' ? toolsCtx.get('tools') : null)
     if (configuredRepo) syncToolForConfig(configuredRepo)
     return () => {
-      try { if (toolDisposer) toolDisposer() } catch {}
-      toolDisposer = null
+      for (const dispose of toolDisposers.values()) {
+        try { dispose() } catch {}
+      }
+      toolDisposers.clear()
       toolsService = null
     }
   })
@@ -626,6 +704,9 @@ export function apply(ctx, pluginConfig = {}) {
     if (!sleuthRoot || !enabled) return undefined
     const st = sessions.get(sess.id)
     if (st && st.manualFallback) return undefined
+    // 外置写保护只约束进入诊断/外置 trace 的会话；同一个仓库里的普通维护会话
+    // 不该因为仓库开了 trace_offload 就被禁写 traces/。
+    if (!isDiagnosisSession(sess)) return undefined
     return checkTraceWriteToolGuard({ toolName: exec.name, args: exec.arguments, cwd, sleuthRoot })
   })
 
@@ -802,8 +883,10 @@ export function apply(ctx, pluginConfig = {}) {
       if (st.timer) clearTimeout(st.timer)
     }
     sessions.clear()
-    try { if (toolDisposer) toolDisposer() } catch {}
-    toolDisposer = null
+    for (const dispose of toolDisposers.values()) {
+      try { dispose() } catch {}
+    }
+    toolDisposers.clear()
   })
 }
 

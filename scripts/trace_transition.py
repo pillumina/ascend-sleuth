@@ -64,7 +64,7 @@ from _yaml import load_text  # noqa: E402
 from exec_log_path import log_lock, resolve_traces  # noqa: E402
 
 TOUCHED = {"status", "ending", "resolved_at", "updated_at", "stop_reason", "transitions",
-           "sedimented", "sediment_candidates", "summary", "severity", "fix_emitted",
+           "sedimented", "sediment_history", "sediment_candidates", "summary", "severity", "fix_emitted",
            # 三段时间线 + 修订记录（--field content）：写入口允许改，verify_untouched
            # 不能把它们判成越权改动。
            "incident_env", "incident_timeline", "failure_process", "upstream_timeline",
@@ -924,9 +924,30 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
     elif args.field == "sedimented":
         if not args.state:
             raise Fail("E_SCHEMA", "需要一个 --state", requirements=["sedimented.state"])
+        allowed = set(vocab.get("sedStates") or []) or {"none", "submitted", "knowledge", "archived"}
+        if args.state not in allowed:
+            raise Fail("E_SCHEMA", f"sedimented.state={args.state!r} 不在词表里", requirements=sorted(allowed))
+        previous = doc.get("sedimented") if isinstance(doc.get("sedimented"), dict) else {}
+        before_state = str(previous.get("state") or "none")
+        before_case = str(previous.get("case_id") or "")
+        before_inbox = str(previous.get("inbox_path") or "")
+        after_case = "" if args.state == "none" else str(args.case_id or before_case)
+        after_inbox = "" if args.state == "none" else str(args.inbox_path or before_inbox)
+        stamp = now_iso()
         block = sedimented_block(doc, args.state, args.case_id or "", args.inbox_path or "")
         new_text = put_block(text, "sedimented", block)
-        new_text = put_block(new_text, "updated_at", scalar_block("updated_at", now_iso()))
+        new_text = put_block(new_text, "updated_at", scalar_block("updated_at", stamp))
+        if (before_state, before_case, before_inbox) != (args.state, after_case, after_inbox):
+            history = [row for row in (doc.get("sediment_history") or []) if isinstance(row, dict)]
+            entry = {"at": stamp, "from": before_state, "to": str(args.state),
+                     "by": str(getattr(args, "by", "cli") or "cli"),
+                     "source": str(getattr(args, "source", "cli") or "cli")}
+            if after_case:
+                entry["case_id"] = after_case
+            if after_inbox:
+                entry["inbox_path"] = after_inbox
+            history.append(entry)
+            new_text = put_block(new_text, "sediment_history", list_block("sediment_history", history))
         before = doc
     else:
         derived = derive(doc, set())

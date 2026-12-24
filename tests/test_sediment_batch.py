@@ -141,43 +141,7 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(bad, ["2026-10-01-444-d"])
 
 
-class RewriteSedimentedTest(unittest.TestCase):
-    def test_single_line_form(self):
-        text = 'session_id: x\nsedimented: {state: knowledge, caseId: "VLLM-ASC-1"}\nstatus: resolved\n'
-        new, changed = sb.rewrite_sedimented(text, "postmortems/inbox/x.case.yaml")
-        self.assertTrue(changed)
-        doc = __import__("yaml").safe_load(new)
-        self.assertEqual(doc["sedimented"]["state"], "submitted")
-        self.assertEqual(doc["sedimented"]["inboxPath"], "postmortems/inbox/x.case.yaml")
-        self.assertEqual(doc["status"], "resolved", "回写不许碰别的顶层字段")
-
-    def test_block_form_only_touches_state_line(self):
-        text = ("session_id: x\n"
-                "sedimented:\n"
-                "  state: none\n"
-                "  case_id: \"\"\n"
-                "feedback:\n  outcome: pending\n")
-        new, changed = sb.rewrite_sedimented(text, "")
-        self.assertTrue(changed)
-        doc = __import__("yaml").safe_load(new)
-        self.assertEqual(doc["sedimented"]["state"], "submitted")
-        self.assertEqual(doc["sedimented"]["case_id"], "", "块里其余键要留着")
-        self.assertEqual(doc["feedback"]["outcome"], "pending")
-
-    def test_absent_key_is_appended(self):
-        text = "session_id: x\nstatus: resolved\n"
-        new, changed = sb.rewrite_sedimented(text, "")
-        self.assertTrue(changed)
-        doc = __import__("yaml").safe_load(new)
-        self.assertEqual(doc["sedimented"]["state"], "submitted")
-
-    def test_comments_and_block_scalars_survive(self):
-        text = ("# 头注释\nsession_id: x\nsummary: >\n  多行结论\n"
-                "sedimented: {state: none}\n")
-        new, _ = sb.rewrite_sedimented(text, "")
-        self.assertIn("# 头注释", new)
-        self.assertIn("summary: >", new)
-
+class MarkSubmittedTest(unittest.TestCase):
     def test_mark_submitted_dry_run_does_not_write(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
@@ -201,6 +165,27 @@ class RewriteSedimentedTest(unittest.TestCase):
             self.assertEqual(written, ["2026-10-01-666-f"])
             doc = yaml.safe_load(p.read_text(encoding="utf-8"))
             self.assertEqual(doc["sedimented"]["state"], "submitted")
+            self.assertEqual(doc["sedimented"]["inbox_path"], "postmortems/inbox/a.yaml")
+            self.assertEqual(doc["sediment_history"][-1]["from"], "none")
+            self.assertEqual(doc["sediment_history"][-1]["to"], "submitted")
+            self.assertEqual(doc["sediment_history"][-1]["by"], "agent")
+            self.assertEqual(doc["sediment_history"][-1]["source"], "agent")
+            self.assertEqual(doc["status"], "resolved", "回写不许碰别的顶层字段")
+            self.assertNotIn("transitions", doc)
+
+    def test_comments_and_block_scalars_survive(self):
+        import yaml
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            p = write_trace(d, "2026-10-01-777-g",
+                            "# 头注释\nsession_id: x\nstatus: resolved\nsummary: >\n  多行结论\n"
+                            "sedimented: {state: none}\n")
+            _, _, failed = sb.mark_submitted(d, ["2026-10-01-777-g"], "", apply=True)
+            self.assertEqual(failed, [])
+            text = p.read_text(encoding="utf-8")
+            self.assertIn("# 头注释", text)
+            self.assertIn("summary: >", text)
+            self.assertEqual(yaml.safe_load(text)["summary"].strip(), "多行结论")
 
     def test_missing_session_is_failure_not_silence(self):
         with tempfile.TemporaryDirectory() as t:
