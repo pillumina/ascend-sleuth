@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.31.0'
+    const PLUGIN_VERSION = '0.31.1'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -539,8 +539,8 @@ window.__ModuleLoader__.load({
       'sediment.manualState': '手动改状态',
       'sediment.manualTitle': '手动改 PR 状态',
       'sediment.prompt.sub': '预览将填入输入框的指令',
-      'sediment.prompt.prWhatNoTarget': '会做什么：先问你远端、base 与平台，再提一个 PR，包含 {n} 份已决定草稿；开完就停，不自行合入、不改诊断记录。',
-      'sediment.prompt.prWhat': '会做什么：在 {target} 提一个 PR，包含 {n} 份已决定草稿；开完就停，不自行合入、不改诊断记录。',
+      'sediment.prompt.prWhatNoTarget': '会做什么：先问你远端、base 与平台，再按批次提交 {n} 份草稿；开完就停，不自行合入、不改诊断记录。',
+      'sediment.prompt.prWhat': '会做什么：在 {target} 按批次提交 {n} 份草稿；开完就停，不自行合入、不改诊断记录。',
       'sediment.undo.summary': '会做什么：把这份草稿移到已撤销目录（可移回复活）、清掉评估状态、把来源诊断的沉淀状态改回「未沉淀」；不改诊断状态。',
       'sediment.manualSub': '平台查不到时按人工确认写 PR 记录，来源记为「手动确认」；下次查合入仍以平台结果为准。',
       'sediment.manualDone': 'PR 状态已手动记为：{state}',
@@ -709,7 +709,7 @@ window.__ModuleLoader__.load({
       'sediment.detail.stale': '需重跑：{reason}',
       'sediment.row.stale': '评估过期',
       'sediment.detail.staleLabel': '评估过期',
-      'sediment.detail.stalePrNote': '合入前复核报评估过期时，先重跑 groom 再更新 PR。',
+      'sediment.detail.stalePrNote': '等待审核时无需重评。修改后重新提交前，复核受影响的草稿。',
       'sediment.detail.target': '比较基准',
       'sediment.detail.targetWarnings': '目标提示',
       'sediment.targetState.ref_missing': '目标基准不可用',

@@ -59,7 +59,9 @@ except ImportError:  # pragma: no cover - 环境问题，明确报错而不是�
 from exec_log_path import log_lock, resolve_traces
 import pr_status
 from groom_common import (
-    draft_cases, dump_json, find_drafts, load_assessment, now_iso, repo_root, shared_inbox,
+    assessment_action, assessment_guard, assessment_path, draft_cases, dump_json,
+    find_drafts, load_assessment, now_iso,
+    repo_root, shared_inbox,
 )
 from _cli import main_entry
 
@@ -190,8 +192,8 @@ def writeback_trace(root: Path, traces: Path, session: str, state: str, case_id:
 def resolve_case_id(doc: dict, draft, decision: str, knowledge: dict,
                     override: str | None) -> tuple[str | None, str | None]:
     """终态决定对应的 Case ID。缺失或指错就返回原因，不猜。"""
-    human = doc.get("human_decision") or {}
-    candidate = str(human.get("candidate_case") or "").strip()
+    assessment = doc.get("assessment") or {}
+    candidate = str(assessment.get("candidate_case") or "").strip()
     if decision in ("covered", "variant"):
         if not candidate:
             return None, f"{decision} 决定没有 candidate_case"
@@ -217,14 +219,20 @@ def resolve_case_id(doc: dict, draft, decision: str, knowledge: dict,
 
 
 def move_draft(draft, done_dir: Path, apply: bool) -> list[str]:
-    """把草稿移进 .done。移动不删除，移回即复活。"""
+    """把草稿移进 .done；源已消失且落点仍在时视为上轮已完成。"""
     if draft.layout == "directory":
         target = done_dir / draft.key
-        if target.exists():
+        source = draft.case_path.parent
+        if source.resolve() == target.resolve():
+            return [str(target)]
+        if target.exists() and source.exists():
             raise RuntimeError(f"落点已存在：{target}")
+        if not source.exists() and not target.exists():
+            raise RuntimeError(f"草稿与归档落点都不存在：{draft.key}")
         if apply:
             done_dir.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(draft.case_path.parent), str(target))
+            if source.exists():
+                shutil.move(str(source), str(target))
         return [str(target)]
     target = done_dir / draft.key
     sources = [draft.case_path]
@@ -233,6 +241,13 @@ def move_draft(draft, done_dir: Path, apply: bool) -> list[str]:
     moved = []
     for src in sources:
         dst = target / src.name
+        if not src.exists() and dst.exists():
+            moved.append(str(dst))
+            continue
+        if src.exists() and dst.exists():
+            raise RuntimeError(f"源文件与归档落点同时存在：{src}、{dst}")
+        if not src.exists():
+            raise RuntimeError(f"草稿文件与归档落点都不存在：{src}")
         if apply:
             target.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dst))
@@ -253,8 +268,7 @@ def append_log(inbox: Path, entry: dict) -> None:
 def plan_one(doc: dict, draft, root: Path, knowledge: dict, override: str | None,
              postmortem: str | None = None) -> dict:
     """算出一份草稿的收尾计划；未通过的项带 status=error + reason。"""
-    human = doc.get("human_decision") or {}
-    decision = str(human.get("decision") or "")
+    decision = assessment_action(doc)
     result = {
         "draft": draft.key, "decision": decision, "status": "error",
         "case_id": None, "state": None, "session": None,
@@ -267,9 +281,6 @@ def plan_one(doc: dict, draft, root: Path, knowledge: dict, override: str | None
     if decision not in TERMINAL:
         result["status"] = "ignored"
         result["reason"] = f"不是终态决定（{decision or '未决定'}），不动 trace、不移动草稿"
-        return result
-    if not doc.get("human_decision_valid", False):
-        result["reason"] = "人的批准没有绑定当前评估/内容（approval-stale），先重新确认"
         return result
     gate = doc.get("promotion_gate") or {}
     if gate.get("blocked_reason"):
@@ -339,10 +350,85 @@ def unmerged_prs(root: Path, keys) -> tuple:
     return out, missing, merged, None
 
 
+def _archive_files(draft, inbox: Path, apply: bool) -> list[str]:
+    """将已有评估和草稿一起出队，避免留下无草稿的活跃评估。"""
+    done = inbox / ".done"
+    sidecar = assessment_path(inbox, draft.key)
+    target = done / draft.key / "assessment.yaml"
+    if not apply:
+        return move_draft(draft, done, apply=False) + ([str(target)] if sidecar.exists() else [])
+    with log_lock(assessment_guard(inbox)) as guarded:
+        if not guarded:
+            raise RuntimeError("评估正在写入，稍后重试")
+        if not sidecar.exists():
+            return move_draft(draft, done, apply=True)
+        if target.exists() or (draft.layout == "directory" and
+                               (draft.case_path.parent / target.name).exists()):
+            raise RuntimeError(f"已存在同名评估，保留本地草稿：{target}")
+        with log_lock(sidecar) as locked:
+            if not locked:
+                raise RuntimeError("评估文件正在写入，稍后重试")
+            moved = move_draft(draft, done, apply=True)
+            sidecar.rename(target)
+            return moved + [str(target)]
+
+
+def _run_archive(root: Path, inbox: Path, selected: list, args) -> int:
+    """本地归档无复用价值的草稿；不改 Trace，也不清除 PR 记录。"""
+    try:
+        ledger = pr_status.load_ledger(root)
+    except Exception as exc:
+        print(f"PR 记录读不出：{exc}", file=sys.stderr)
+        return 2
+    prs = ledger.get("prs") if isinstance(ledger.get("prs"), dict) else {}
+    results, failed = [], False
+    for draft in selected:
+        entry = prs.get(draft.key)
+        state = str((entry or {}).get("state") or "unknown").lower() if isinstance(entry, dict) else ""
+        result = {"draft": draft.key, "decision": "archive", "case_id": None,
+                  "state": None, "session": None, "trace": "skipped", "moved": [],
+                  "status": "ready", "reason": args.reason}
+        if draft.key in prs and state != "closed":
+            result["status"] = "error"
+            result["reason"] = f"仍有在途或状态未确认的 PR（{state}），不能本地归档"
+        else:
+            try:
+                result["moved"] = _archive_files(draft, inbox, apply=args.apply)
+            except Exception as exc:
+                result["status"] = "error"
+                result["reason"] = f"草稿移动失败：{exc}"
+        if result["status"] == "error":
+            failed = True
+        elif args.apply:
+            try:
+                append_log(inbox, {
+                    "at": now_iso(), "draft": draft.key, "decision": "archive",
+                    "case_id": None, "state": None, "session": None, "trace": "skipped",
+                    "moved": result["moved"], "status": "closed", "reason": args.reason,
+                    "mode": "local-archive",
+                })
+            except Exception as exc:
+                result["status"] = "error"
+                result["reason"] = f"草稿已移动，但本地归档日志写失败：{exc}"
+                failed = True
+        results.append(result)
+    if args.json:
+        print(dump_json({"applied": bool(args.apply), "inbox": str(inbox), "results": results}))
+    else:
+        print_plan(results, args.apply, inbox)
+    return 2 if failed else 0
+
+
 def run(args) -> int:
     if args.allow_open_pr:
         print("--allow-open-pr 已不支持：合入前不写知识终态。"
               "先查合入状态，合入后再收尾。", file=sys.stderr)
+        return 2
+    if args.archive and not str(args.reason or "").strip():
+        print("--archive 需要非空 --reason，说明为什么没有复用价值", file=sys.stderr)
+        return 2
+    if args.reason and not args.archive:
+        print("--reason 只配合 --archive 使用", file=sys.stderr)
         return 2
     root = repo_root(Path(args.repo).resolve() if args.repo else Path.cwd())
     inbox = shared_inbox(root)
@@ -370,6 +456,8 @@ def run(args) -> int:
                                                   "reason": "已出队"} for key in closed]}))
                 return 0
     selected = list(drafts.values()) if not args.draft_key else [drafts[k] for k in args.draft_key if k in drafts]
+    if args.archive:
+        return _run_archive(root, inbox, selected, args)
     blocked, missing, merged = {}, [], []
     if selected:
         blocked, missing, merged, ledger_error = unmerged_prs(root, [d.key for d in selected])
@@ -523,7 +611,10 @@ def main(argv=None) -> int:
                     help="记录是 merged 时也按本地证据收尾（跳过合入提交内容核对；默认走 "
                          "groom_close_after_merge.py）")
     ap.add_argument("--allow-open-pr", action="store_true",
-                    help="已废弃：合入前不允许收尾，传了会报错")
+                     help="已废弃：合入前不允许收尾，传了会报错")
+    ap.add_argument("--archive", action="store_true",
+                    help="无在途 PR 时本地归档无复用价值草稿；不改 Trace")
+    ap.add_argument("--reason", default=None, help="--archive 的归档原因（必填）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     if not args.draft_key and not args.all:

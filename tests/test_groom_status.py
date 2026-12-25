@@ -18,7 +18,10 @@ from tests.groom_fixtures import (  # noqa: E402
 )
 from groom_status import print_decision_prompts, status_rows  # noqa: E402
 import groom_common  # noqa: E402
-from groom_common import assessment_path, case_fingerprint, work_order_id  # noqa: E402
+from groom_common import (  # noqa: E402
+    assessment_path, canonical_content_sha, case_fingerprint, work_order_id,
+)
+import pr_status  # noqa: E402
 
 
 class StatusTest(unittest.TestCase):
@@ -68,6 +71,10 @@ class StatusTest(unittest.TestCase):
         row = next(r for r in rows if r["draft"] == "draft-a")
         self.assertFalse(row["stale"], row)
         self.assertEqual(row["proposed_novelty"], "new_pattern")
+        self.assertEqual(row["group"], "ready")
+        self.assertEqual(row["human_decision"], "new_pattern")
+        self.assertTrue(row["human_decision_valid"])
+        self.assertFalse(row["needs_reapproval"])
 
     def test_knowledge_progress_makes_assessment_stale(self):
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-B.yaml",
@@ -91,6 +98,7 @@ class StatusTest(unittest.TestCase):
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
         row = next(r for r in rows if r["draft"] == "draft-b")
         self.assertTrue(row["stale"])
+        self.assertEqual(row["group"], "unassessed")
         self.assertIn("未评估", row["stale_reasons"])
 
     def test_check_stale_cli_exits_two(self):
@@ -104,56 +112,57 @@ class StatusTest(unittest.TestCase):
         p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta), "--check-stale")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
-    def test_decision_prompt_is_answerable_without_writing(self):
+    def test_ready_assessment_does_not_create_question_prompt(self):
         p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta),
                    "--decision-prompt")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("### draft-a", p.stdout)
-        self.assertIn("请选择", p.stdout)
-        self.assertIn("1. 同意建议", p.stdout)
-        self.assertIn("groom_decide", p.stdout)
+        self.assertIn("没有待回答", p.stdout)
+        self.assertNotIn("groom_decide", p.stdout)
         self.assertNotIn("已记录", p.stdout)
 
     def test_decision_prompt_does_not_offer_invalid_decision(self):
-        rows = [{"draft": "draft-x", "proposed_novelty": "ambiguous",
+        rows = [{"draft": "draft-x", "group": "question", "proposed_novelty": "ambiguous",
                  "candidate_case": None, "confidence": "low", "stale": False,
                  "human_decision": None, "rationale": "", "review_reasons": []}]
         out = io.StringIO()
         with redirect_stdout(out):
-            print_decision_prompts(rows)
+            print_decision_prompts(rows, draft_key="draft-x")
         text = out.getvalue()
-        self.assertIn("1. 先重跑/补证据", text)
+        self.assertIn("改判 new_pattern", text)
         self.assertNotIn("同意建议：ambiguous", text)
-        self.assertIn("reject", text)
+        self.assertNotIn("reject", text)
+        self.assertNotIn("defer", text)
+        self.assertIn("groom_answer", text)
 
     def test_duplicate_proposal_offers_covered(self):
         # agent 判精确重复（duplicate）时，人决定层没有这个枚举项，同意项要落到 covered。
-        rows = [{"draft": "draft-dup", "proposed_novelty": "duplicate",
+        rows = [{"draft": "draft-dup", "group": "question", "proposed_novelty": "duplicate",
                  "candidate_case": "CASE-A", "confidence": "high", "stale": False,
                  "human_decision": None, "rationale": "同一根因与失效机制", "review_reasons": []}]
         out = io.StringIO()
         with redirect_stdout(out):
-            print_decision_prompts(rows)
+            print_decision_prompts(rows, draft_key="draft-dup")
         text = out.getvalue()
         self.assertIn("1. 同意建议：covered（CASE-A）", text)
         self.assertNotIn("先重跑/补证据", text)
         self.assertIn("duplicate", text)
 
-    def test_stale_approval_gets_reapproval_prompt(self):
-        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", "draft-a",
-                   "--decision", "new_pattern", "--by", "owner-a", "--note", "initial")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    def test_stale_legacy_approval_does_not_create_stale_or_question(self):
         path = assessment_path(self.inbox, "draft-a")
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["human_decision"] = {"decision": "new_pattern", "assessment_id": "0" * 64,
+                                 "content_sha256": "0" * 64}
         doc["human_decision_valid"] = False
         path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
         row = next(r for r in rows if r["draft"] == "draft-a")
-        self.assertTrue(row["needs_reapproval"], row)
+        self.assertFalse(row["stale"], row)
+        self.assertEqual(row["group"], "ready")
+        self.assertFalse(row["needs_reapproval"], row)
         out = io.StringIO()
         with redirect_stdout(out):
             print_decision_prompts(rows)
-        self.assertIn("重新确认", out.getvalue())
+        self.assertIn("没有待回答", out.getvalue())
 
     def test_freshness_git_calls_are_shared_between_drafts(self):
         """同一评估基准的草稿共用 ref 解析、祖先判定与知识库 diff。
@@ -198,6 +207,97 @@ class StatusTest(unittest.TestCase):
         self.assertTrue(row["stale"])
         self.assertTrue(any("解析失败" in r for r in row["stale_reasons"]), row)
 
+    def test_closed_pr_preserves_fresh_assessment_without_automatic_resubmit(self):
+        ledger = pr_status.empty_ledger()
+        ledger["prs"]["draft-a"] = {
+            "platform": "github", "repo": "owner/repo", "number": 7,
+            "url": "https://github.com/owner/repo/pull/7", "state": "closed",
+        }
+        pr_status.save_ledger(self.repo, ledger)
+        rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+        row = next(r for r in rows if r["draft"] == "draft-a")
+        self.assertFalse(row["stale"])
+        self.assertEqual(row["group"], "deferred")
+        self.assertIn("关闭原因", row["next_action"])
+
+    def test_main_progress_does_not_reopen_submitted_drafts(self):
+        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/PARALLEL.yaml",
+                   cid="PARALLEL", title="another PR")
+        advanced = commit_all(self.repo, "merge another PR")
+        ledger = pr_status.empty_ledger()
+        ledger["prs"]["draft-a"] = {
+            "platform": "github", "repo": "owner/repo", "number": 7,
+            "url": "https://github.com/owner/repo/pull/7", "state": "open",
+        }
+        pr_status.save_ledger(self.repo, ledger)
+        rows = status_rows(self.repo, advanced, self.inbox)
+        row = next(r for r in rows if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "in_flight")
+        self.assertFalse(row["stale"])
+
+    def test_open_and_unknown_pr_are_in_flight(self):
+        for state in ("open", "unknown"):
+            with self.subTest(state=state):
+                ledger = pr_status.empty_ledger()
+                ledger["prs"]["draft-a"] = {
+                    "platform": "github", "repo": "owner/repo", "number": 7,
+                    "url": "https://github.com/owner/repo/pull/7", "state": state,
+                }
+                pr_status.save_ledger(self.repo, ledger)
+                rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+                row = next(r for r in rows if r["draft"] == "draft-a")
+                self.assertEqual(row["group"], "in_flight")
+                self.assertEqual(row["pr_state"], state)
+                self.assertFalse(row["stale"])
+
+    def test_question_and_deferred_groups_are_distinct(self):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"].update(proposed_novelty="ambiguous", confidence="low",
+                                 review_required=True, disposition="question")
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "pending-human-review"}
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        row = next(r for r in status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+                   if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "question")
+        doc["assessment"]["disposition"] = "deferred"
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "binding-mismatch"}
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        row = next(r for r in status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+                   if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "deferred")
+
+    def test_question_summary_caps_at_ten_and_sorts_priority(self):
+        rows = [{"draft": f"draft-{i:02d}", "group": "question",
+                 "proposed_novelty": "ambiguous", "confidence": "low",
+                 "age_days": i, "high_risk": False} for i in range(12)]
+        rows[3]["high_risk"] = True
+        rows[3]["age_days"] = 0
+        rows[4]["age_days"] = 30
+        out = io.StringIO()
+        with redirect_stdout(out):
+            print_decision_prompts(rows)
+        text = out.getvalue()
+        summaries = [line for line in text.splitlines() if line.startswith("- ")]
+        self.assertEqual(len(summaries), 10)
+        self.assertIn("draft-03", summaries[0])
+        self.assertIn("high_risk", summaries[0])
+        self.assertIn("draft-04", summaries[1])
+        self.assertIn("另有 2 条", text)
+        self.assertNotIn("###", text)
+        self.assertNotIn("groom_decide", text)
+
+    def test_multi_case_draft_is_deferred_with_split_reason(self):
+        doc = yaml.safe_load(self.draft.read_text(encoding="utf-8"))
+        doc["cases"].append(dict(doc["cases"][0], id="DRAFT-B"))
+        self.draft.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+                              encoding="utf-8")
+        row = next(r for r in status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+                   if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "deferred")
+        self.assertFalse(row["stale"])
+        self.assertIn("恰好 1 条", row["deferred_reasons"][0])
+
 
 class TargetRefTest(unittest.TestCase):
     """每份评估按自己的目标 ref 判新鲜度；兜底 ref 不再跨 ref 误报「知识前进」。"""
@@ -221,6 +321,10 @@ class TargetRefTest(unittest.TestCase):
 
     def assess(self, commit, target_ref=None, key="draft-a"):
         doc = {
+            "draft_sha256": case_fingerprint(yaml.safe_load(
+                (self.inbox / "draft-a.case.yaml").read_text(encoding="utf-8"))["cases"][0]),
+            "content_binding": {"sha256": canonical_content_sha(yaml.safe_load(
+                (self.inbox / "draft-a.case.yaml").read_text(encoding="utf-8"))["cases"][0])},
             "assessment": {"proposed_novelty": "new_pattern", "confidence": "high",
                            "rationale": "different", "review_required": False},
             "provenance": {"compared_against_commit": commit,

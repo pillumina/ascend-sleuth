@@ -592,5 +592,89 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(decision["human_decision"], "new_pattern")
 
 
+class SubmissionCleanupTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="groom-cleanup-records-")
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = init_repo(Path(self.tmp.name) / "repo")
+        self.inbox = self.repo / "postmortems" / "inbox"
+        self.head = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+
+    def record(self, key="draft-a", status="closed"):
+        record = {
+            "schema": "groom-submission/v1", "draft": key,
+            "action": "new_pattern", "decision": "new_pattern",
+            "case_id": "CASE-A", "submitted_case_id": "CASE-A",
+            "category": "interrupt", "candidate_case": "",
+            "assessment_id": "a" * 64, "assessed_commit": self.head,
+            "assessed_content_sha256": "b" * 64,
+            "submitted_content_sha256": "b" * 64,
+            "target_path": "knowledge/inference/vllm-ascend/interrupt/CASE-A.yaml",
+            "base_commit": self.head, "head_commit": self.head, "head": self.head,
+            "status": status,
+            "validation": {"content_sha256": "b" * 64, "cosign": True},
+        }
+        record["submission_id"] = groom_common.compute_submission_id(record)
+        return record
+
+    def write_sidecar(self, record):
+        doc = {
+            "assessment_id": record["assessment_id"],
+            "content_binding": {"sha256": record["assessed_content_sha256"]},
+            "assessment": {"proposed_novelty": record["action"],
+                           "candidate_case": record["candidate_case"]},
+            "submission": {k: v for k, v in record.items() if k != "status"},
+            "provenance": {"compared_against_commit": self.head},
+        }
+        path = assessment_path(self.inbox, record["draft"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(path, dump_yaml(doc))
+        return path
+
+    def test_cleanup_records_deletes_only_successful_matching_submission(self):
+        record = self.record()
+        sidecar = self.write_sidecar(record)
+        other = self.write_sidecar(self.record("draft-b"))
+        report = groom_cleanup.cleanup_records(
+            [record], self.repo, self.head, self.head, apply=True, post_merge=True)
+        self.assertTrue(report["ok"], report)
+        self.assertFalse(sidecar.exists())
+        self.assertTrue(other.exists())
+        log = (self.inbox / ".groom" / "cleanup-log.jsonl").read_text(encoding="utf-8")
+        decision = json.loads(log.splitlines()[-1])["decisions"][0]
+        self.assertEqual(decision["submission_id"], record["submission_id"])
+        self.assertTrue(decision["validation"]["cosign"])
+
+    def test_missing_sidecar_after_log_failure_resumes_as_already_deleted(self):
+        record = self.record()
+        report = groom_cleanup.cleanup_records(
+            [record], self.repo, self.head, self.head, apply=True, post_merge=True)
+        self.assertTrue(report["ok"], report)
+        self.assertIn("draft-a", report["already_deleted"]["assessments"])
+        self.assertNotIn("draft-a", report["deleted"]["kept"])
+
+    def test_old_record_does_not_delete_new_submission(self):
+        record = self.record()
+        replacement = self.record()
+        replacement["assessment_id"] = "c" * 64
+        replacement["submission_id"] = groom_common.compute_submission_id(replacement)
+        sidecar = self.write_sidecar(replacement)
+        report = groom_cleanup.cleanup_records(
+            [record], self.repo, self.head, self.head, apply=True, post_merge=True)
+        self.assertTrue(sidecar.exists())
+        self.assertIn("draft-a", report["deleted"]["kept"])
+        self.assertIn("assessment_id", report["kept_reasons"]["draft-a"])
+
+    def test_failed_record_is_rejected_before_deletion(self):
+        record = self.record(status="error")
+        sidecar = self.write_sidecar(record)
+        report = groom_cleanup.cleanup_records(
+            [record], self.repo, self.head, self.head, apply=True, post_merge=True)
+        self.assertFalse(report["ok"])
+        self.assertTrue(sidecar.exists())
+        self.assertIn("invalid-cleanup-record",
+                      [finding["code"] for finding in report["findings"]])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -127,6 +127,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> \
 
 ## 失败与降级
 
+- 明确无复用价值不是子 agent 的第六种分类。主 agent 只有在证据足以支持这一结论、且草稿没有在途 PR 时，才记录原因并走 `groom_close_draft.py --archive --reason` 的本地归档；材料保留在 `.done/`，来源 trace 不改写成正式入库状态。
 - 子 agent 不可用 / 超时 / 返回非 JSON：重试一次；仍失败就把该草稿标 `ambiguous` + 人工复核，
   不要把"没有结果"当成 `new_pattern`。
 - 没有子 agent 机制：主 agent 按比较 agent 的同一提示顺序执行，返回同一 schema；不得跳过逐条覆盖。

@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tests.groom_fixtures import (  # noqa: E402
     commit_all, git, init_repo, run_py, write_case, write_draft,
 )
-from groom_common import assessment_path, canonical_content_sha  # noqa: E402
+from groom_common import assessment_path, canonical_content_sha, compute_submission_id  # noqa: E402
 import groom_sweep  # noqa: E402
 import pr_status  # noqa: E402
 
@@ -71,10 +71,28 @@ class SweepTest(unittest.TestCase):
         self.write_sidecar()
 
     def write_sidecar(self):
+        base_commit = git(self.repo, "rev-parse", f"{self.merge}^").stdout.strip()
+        submission = {
+            "schema": "groom-submission/v1", "draft": KEY,
+            "action": "new_pattern", "decision": "new_pattern",
+            "case_id": "DRAFT-A", "submitted_case_id": "DRAFT-A",
+            "category": "interrupt", "candidate_case": "",
+            "assessment_id": AID, "assessed_commit": self.merge,
+            "assessed_content_sha256": self.case_sha,
+            "submitted_content_sha256": self.case_sha,
+            "target_path": CASE_REL, "base_commit": base_commit,
+            "head_commit": self.merge, "head": self.merge,
+            "validation": {"content_sha256": self.case_sha, "cosign": True},
+        }
+        submission["submission_id"] = compute_submission_id(submission)
+        self.submission = submission
         doc = {
             "assessment_id": AID,
             "content_binding": {"sha256": self.case_sha},
             "category": "interrupt",
+            "draft_category": "interrupt",
+            "assessment": {"proposed_novelty": "new_pattern", "candidate_case": ""},
+            "submission": submission,
             "human_decision": {"decision": "new_pattern", "assessment_id": AID,
                                "content_sha256": self.case_sha, "by": "owner",
                                "decided_at": "2026-11-01T10:00:00+08:00",
@@ -112,7 +130,9 @@ class SweepTest(unittest.TestCase):
         entry = {"platform": "github", "repo": "owner/repo", "number": 7,
                  "url": "https://github.com/owner/repo/pull/7", "state": "merged",
                  "source": "platform", "checked_at": "2026-11-02T00:00:00+08:00",
-                 "body": self.marker_body(), "merge_commit": self.merge}
+                 "body": self.marker_body(), "merge_commit": self.merge,
+                 "head": self.merge, "submission_id": self.submission["submission_id"],
+                 "base": "main"}
         entry.update(extra)
         ledger["prs"][KEY] = entry
         pr_status.save_ledger(self.repo, ledger)
@@ -122,8 +142,14 @@ class SweepTest(unittest.TestCase):
                       "--no-check", "--no-cleanup", *args)
 
     def commit_with_remote(self, message):
-        git(self.repo, "commit", "--allow-empty", "-m", message)
+        # 构造普通合并：首父是提交前 base，第二父是 submission.head。
+        # 这样 first-parent diff 确实包含本 PR 的 Case，而不是只有同号空提交。
+        git(self.repo, "checkout", "-q", "-b", "merge-check", f"{self.merge}^")
+        git(self.repo, "merge", "--no-ff", self.merge, "-m", message)
+        merge = git(self.repo, "rev-parse", "HEAD").stdout.strip()
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "main")
+        return merge
 
     def trace_state(self):
         doc = yaml.safe_load((self.repo / "traces" / f"{self.sid}.yaml").read_text(encoding="utf-8"))
@@ -172,7 +198,9 @@ class SweepTest(unittest.TestCase):
         self.write_ledger()
         log = self.inbox / ".groom" / "cleanup-log.jsonl"
         log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text(json.dumps({"ok": True, "head": self.merge}) + "\n", encoding="utf-8")
+        log.write_text(json.dumps({"ok": True, "head": self.merge, "complete": True,
+                                   "decisions": [{"draft": KEY, "submission_id":
+                                                  self.submission["submission_id"]}]}) + "\n", encoding="utf-8")
         p = self.sweep("--apply", "--json")
         payload = json.loads(p.stdout)
         self.assertEqual(payload["results"][0]["status"], "already-done")
@@ -198,8 +226,8 @@ class SweepTest(unittest.TestCase):
         p = self.sweep("--apply", "--json")
         payload = json.loads(p.stdout)
         self.assertEqual(payload["merged"], 1)
-        self.assertEqual(len(payload["results"]), 1)
-        self.assertEqual(set(payload["results"][0]["drafts"]), {KEY, "draft-b"})
+        self.assertCountEqual([r["draft"] for r in payload["results"]], [KEY, "draft-b"])
+        self.assertFalse(payload["ok"])  # 第二份草稿只有台账，没有本地提交证据
 
     def test_cleanup_with_kept_items_is_not_done(self):
         self.write_ledger()
@@ -332,7 +360,8 @@ class SweepTest(unittest.TestCase):
     def test_evidence_accepts_platform_merged_sha(self):
         entry = {"platform": "github", "repo": "owner/repo", "number": 7,
                  "url": "https://github.com/owner/repo/pull/7", "state": "merged"}
-        fetched = {"ok": True, "state": "merged", "merge_commit": "a" * 40}
+        fetched = {"ok": True, "state": "merged", "merge_commit": "a" * 40,
+                   "base": "main", "head": self.merge, "url": entry["url"]}
         with mock.patch.object(groom_sweep, "_adapter_fetch", return_value=(fetched, None)):
             _, merge, _, source = groom_sweep._evidence(self.repo, entry)
         self.assertEqual(source, "platform")
@@ -471,7 +500,8 @@ class SweepTest(unittest.TestCase):
             hosts = ["gitlab.com"]
 
             def fetch(self, _entry):
-                return {"ok": True, "state": "merged", "merge_commit": "b" * 40}
+                return {"ok": True, "state": "merged", "merge_commit": "b" * 40,
+                        "url": "https://gitlab.com/owner/repo/-/merge_requests/7"}
 
         class GitHub:
             hosts = ["github.com"]
@@ -602,8 +632,7 @@ class SweepTest(unittest.TestCase):
     def test_git_merge_uses_matched_remote_for_bare_base(self):
         git(self.repo, "remote", "set-url", "origin", "https://github.com/fork/repo.git")
         git(self.repo, "remote", "add", "upstream", "https://github.com/owner/repo.git")
-        self.commit_with_remote("HCCL timeout (#7)")
-        upstream_sha = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        upstream_sha = self.commit_with_remote("HCCL timeout (#7)")
         git(self.repo, "update-ref", "refs/remotes/upstream/main", upstream_sha)
         # fork 的本地 main 上再来一个同号提交；用 upstream 时应选前一个。
         git(self.repo, "commit", "--allow-empty", "-m", "fork (#7)")

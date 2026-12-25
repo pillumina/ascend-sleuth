@@ -3,7 +3,9 @@
 import json
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -11,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tests.groom_fixtures import (  # noqa: E402
     init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
-from groom_common import assessment_path, sanitize_key, work_order_id  # noqa: E402
+from groom_common import assessment_path, update_assessment, work_order_id  # noqa: E402
 from groom_record import pr_marker  # noqa: E402
 
 
@@ -86,6 +88,30 @@ class RecordTest(unittest.TestCase):
     def load_sidecar(self):
         import yaml
         return yaml.safe_load(self.sidecar().read_text(encoding="utf-8"))
+
+    def write_sidecar(self, doc):
+        import yaml
+        self.sidecar().write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+                                  encoding="utf-8")
+
+    def legacy_decide(self, decision, candidate=None, by="owner-a", note="历史决定"):
+        """构造旧格式授权，仅用于验证兼容读取；新流程不再写这种授权。"""
+        doc = self.load_sidecar()
+        assessment = doc["assessment"]
+        previous = doc.get("human_decision")
+        history = list(doc.get("human_decision_history") or [])
+        if previous:
+            history.append(previous)
+        doc["human_decision_history"] = history
+        doc["human_decision"] = {
+            "decision": decision, "candidate_case": candidate, "by": by,
+            "decided_at": "2026-11-01T10:00:00+08:00", "note": note,
+            "assessment_id": doc["assessment_id"],
+            "content_sha256": doc["content_binding"]["sha256"],
+            "agent_proposal": dict(assessment),
+        }
+        doc["human_decision_valid"] = True
+        self.write_sidecar(doc)
 
     def test_fenced_agent_json_is_accepted(self):
         data = self.result()
@@ -243,7 +269,7 @@ class RecordTest(unittest.TestCase):
         self.assertIn(self.key, p.stdout + p.stderr)
 
     # ---------------------------------------------------------------- cases
-    def test_high_confidence_covered_is_review_required_not_decided(self):
+    def test_high_confidence_covered_is_ready_without_human_decision(self):
         target = self.order["candidates"][0]["id"]
         self.write_result(self.result({target: {
             "classification": "covered", "confidence": "high",
@@ -256,10 +282,64 @@ class RecordTest(unittest.TestCase):
         a = doc["assessment"]
         self.assertEqual(a["proposed_novelty"], "covered")
         self.assertEqual(a["candidate_case"], target)
-        self.assertTrue(a["review_required"])
+        self.assertFalse(a["review_required"])
+        self.assertEqual(a["disposition"], "ready")
         self.assertIsNone(doc["human_decision"])
-        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertIsNone(doc["promotion_gate"]["blocked_reason"])
+        self.assertEqual(doc["review_state"], "ready")
         self.assertEqual(doc["provenance"]["compared_against_commit"], self.meta_doc["commit"])
+
+    def test_high_confidence_variant_and_duplicate_are_ready(self):
+        for classification in ("variant", "duplicate"):
+            with self.subTest(classification=classification):
+                target = self.order["candidates"][0]["id"]
+                evidence = ({"root_cause": "same", "mechanism": "same", "fix": "different"}
+                            if classification == "variant" else
+                            {"root_cause": "same", "mechanism": "same", "fix": "same"})
+                self.write_result(self.result({target: {
+                    "classification": classification, "confidence": "high",
+                    "evidence": evidence, "rationale": "证据支持该动作",
+                }}))
+                p = self.run_record()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                doc = self.load_sidecar()
+                self.assertEqual(doc["assessment"]["proposed_novelty"], classification)
+                self.assertFalse(doc["assessment"]["review_required"])
+                self.assertIsNone(doc["promotion_gate"]["blocked_reason"])
+
+    def test_reviewer_confirm_does_not_create_human_gate(self):
+        target = self.order["candidates"][0]["id"]
+        self.write_result(self.result({target: {
+            "classification": "covered", "confidence": "high",
+            "evidence": {"root_cause": "same", "mechanism": "same", "fix": "same"},
+        }}))
+        write_json(self.results / f"{self.key}.review.json", {
+            "draft_key": self.key, "work_order_id": work_order_id(self.order),
+            "snapshot_commit": self.order["snapshot"]["commit"],
+            "draft_sha256": self.order["draft"]["case_sha256"],
+            "verdict": "confirm", "issues": [],
+        })
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["assessment"]["proposed_novelty"], "covered")
+        self.assertFalse(doc["assessment"]["review_required"])
+        self.assertIsNone(doc["promotion_gate"]["blocked_reason"])
+
+    def test_reviewer_insufficient_is_deferred_not_question(self):
+        self.write_result(self.result())
+        write_json(self.results / f"{self.key}.review.json", {
+            "draft_key": self.key, "work_order_id": work_order_id(self.order),
+            "snapshot_commit": self.order["snapshot"]["commit"],
+            "draft_sha256": self.order["draft"]["case_sha256"],
+            "verdict": "insufficient", "issues": ["缺现场结果"],
+        })
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["assessment"]["disposition"], "deferred")
+        self.assertEqual(doc["review_state"], "deferred")
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "evidence-insufficient")
 
     def test_all_new_pattern_high_needs_no_agent_review(self):
         self.write_result(self.result())
@@ -347,10 +427,7 @@ class RecordTest(unittest.TestCase):
         self.write_result(self.result({target: {"classification": "covered", "confidence": "high",
                                                "evidence": {"root_cause": "same", "mechanism": "same", "fix": "same"}}}))
         self.assertEqual(self.run_record().returncode, 0)
-        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
-                   "--decision", "covered", "--candidate", target, "--by", "owner-a",
-                   "--note", "同一根因")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.legacy_decide("covered", target, note="同一根因")
         self.assertEqual(self.load_sidecar()["human_decision"]["decision"], "covered")
 
         # 重跑 agent（结论改成 new_pattern）不得覆盖人决定
@@ -359,22 +436,17 @@ class RecordTest(unittest.TestCase):
         doc = self.load_sidecar()
         self.assertEqual(doc["human_decision"]["decision"], "covered")
         self.assertEqual(doc["human_decision"]["by"], "owner-a")
-        self.assertEqual(doc["review_state"], "revalidation-needed")
-        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "approval-stale")
+        self.assertFalse(doc["human_decision_valid"])
+        self.assertEqual(doc["review_state"], "ready")
+        self.assertIsNone(doc["promotion_gate"]["blocked_reason"])
 
     def test_human_decision_history_survives_record_rerun(self):
         target = self.order["candidates"][0]["id"]
         self.write_result(self.result({target: {"classification": "covered", "confidence": "high",
                                                "evidence": {"root_cause": "same", "mechanism": "same", "fix": "same"}}}))
         self.assertEqual(self.run_record().returncode, 0)
-        for decision, candidate, by in (("covered", target, "owner-a"),
-                                        ("new_pattern", None, "owner-b")):
-            cmd = [sys.executable, "scripts/groom_decide.py", "--draft-key", self.key,
-                   "--decision", decision, "--by", by, "--note", "history test"]
-            if candidate:
-                cmd += ["--candidate", candidate]
-            p = run_py(self.repo, *cmd[1:])
-            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.legacy_decide("covered", target, by="owner-a", note="history test")
+        self.legacy_decide("new_pattern", by="owner-b", note="history test")
         before = self.load_sidecar().get("human_decision_history") or []
         self.assertEqual(len(before), 1)
         self.assertEqual(before[0]["decision"], "covered")
@@ -416,6 +488,111 @@ class RecordTest(unittest.TestCase):
         # 半份 tmp 不参与读取、也不影响正式状态；正式文件仍是完整 YAML
         self.assertEqual(tmp.read_text(encoding="utf-8"), "half written")
         self.assertIn("proposed_novelty", self.load_sidecar()["assessment"])
+
+    def test_submission_survives_same_assessment_rerun(self):
+        self.write_result(self.result())
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        doc["submission"] = {"submission_id": "s" * 64, "head_commit": "h" * 40,
+                             "submitted_content_sha256": doc["content_binding"]["sha256"]}
+        self.write_sidecar(doc)
+        before = self.sidecar().read_bytes()
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("未变 1", p.stdout)
+        self.assertEqual(self.sidecar().read_bytes(), before)
+
+    def test_submission_rotates_when_assessment_changes(self):
+        self.write_result(self.result())
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        doc["submission"] = {"submission_id": "s" * 64, "head_commit": "h" * 40}
+        doc["submission_history"] = [{"submission_id": "o" * 64}]
+        self.write_sidecar(doc)
+        self.write_result(self.result(all_high=False))
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        doc = self.load_sidecar()
+        self.assertNotIn("submission", doc)
+        self.assertEqual([x["submission_id"] for x in doc["submission_history"]],
+                         ["o" * 64, "s" * 64])
+
+    def test_concurrent_updates_do_not_lose_history(self):
+        self.write_result(self.result())
+        self.assertEqual(self.run_record().returncode, 0)
+        inbox = self.repo / "postmortems" / "inbox"
+
+        def append_probe(value):
+            def update(doc):
+                history = list(doc.get("history") or [])
+                history.append({"event": "concurrency-probe", "value": value})
+                time.sleep(0.02)
+                doc["history"] = history
+                return doc
+            return update_assessment(inbox, self.key, update)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(append_probe, (1, 2)))
+        values = [h.get("value") for h in self.load_sidecar()["history"]
+                  if h.get("event") == "concurrency-probe"]
+        self.assertEqual(sorted(values), [1, 2])
+
+    def test_answer_creates_new_assessment_and_rotates_submission(self):
+        ids = [c["id"] for c in self.order["candidates"]]
+        self.write_result(self.result({cid: {
+            "classification": "covered", "confidence": "high",
+            "evidence": {"root_cause": "same", "mechanism": "same", "fix": "same"},
+        } for cid in ids}))
+        self.assertEqual(self.run_record().returncode, 0)
+        before = self.load_sidecar()
+        self.assertEqual(before["assessment"]["proposed_novelty"], "ambiguous")
+        old_id = before["assessment_id"]
+        before["submission"] = {"submission_id": "s" * 64, "head_commit": "h" * 40}
+        self.write_sidecar(before)
+        cmd = ["scripts/groom_answer.py", "--draft-key", self.key,
+               "--action", "covered", "--candidate", ids[0],
+               "--by", "owner-a", "--note", "证据指向同一案例"]
+        first = run_py(self.repo, *cmd)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        after = self.load_sidecar()
+        self.assertIsInstance(after, dict)
+        self.assertNotEqual(after["assessment_id"], old_id)
+        self.assertEqual(after["assessment"]["proposed_novelty"], "covered")
+        self.assertEqual(after["assessment"]["confidence"], "high")
+        self.assertFalse(after["assessment"]["review_required"])
+        self.assertIsNone(after["promotion_gate"]["blocked_reason"])
+        self.assertEqual(after["assessment"]["answered_by"], "owner-a")
+        self.assertTrue(after["assessment"]["answer_id"])
+        self.assertNotIn("submission", after)
+        self.assertEqual(after["submission_history"][-1]["submission_id"], "s" * 64)
+        unchanged = self.sidecar().read_bytes()
+        second = run_py(self.repo, *cmd)
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn("未变", second.stdout)
+        self.assertEqual(self.sidecar().read_bytes(), unchanged)
+
+    def test_answer_requires_candidate(self):
+        self.write_result(self.result(all_high=False))
+        self.assertEqual(self.run_record().returncode, 0)
+        p = run_py(self.repo, "scripts/groom_answer.py", "--draft-key", self.key,
+                   "--action", "variant")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("--candidate", p.stderr)
+
+    def test_record_and_answer_reject_multi_case_draft(self):
+        import yaml
+        draft_doc = yaml.safe_load(self.draft.read_text(encoding="utf-8"))
+        draft_doc["cases"].append(dict(draft_doc["cases"][0], id="DRAFT-B"))
+        self.draft.write_text(yaml.safe_dump(draft_doc, allow_unicode=True, sort_keys=False),
+                              encoding="utf-8")
+        self.write_result(self.result())
+        p = self.run_record()
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("恰好 1 条", self.load_sidecar()["assessment"]["rationale"])
+        p = run_py(self.repo, "scripts/groom_answer.py", "--draft-key", self.key,
+                   "--action", "new_pattern")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("恰好 1 条", p.stderr)
 
     def test_pr_marker_has_provenance(self):
         target = self.order["candidates"][0]["id"]

@@ -1,6 +1,6 @@
 {
   "name": "dsh-sleuth-autoclose",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "ascend-sleuth 自动收尾：定时查 PR 合入并触发 groom_sweep",
   "type": "module",

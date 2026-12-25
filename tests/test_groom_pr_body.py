@@ -1,0 +1,87 @@
+"""Groom PR 分批、四节正文与平台字数口径测试。"""
+
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from groom_pr_body import (  # noqa: E402
+    fit_pr_batches, plan_pr_batches, render_pr_body, text_length,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def record(index, action="new_pattern", risks=None):
+    return {
+        "draft": f"draft-{index:02d}", "action": action,
+        "case_id": f"CASE-{index:03d}", "submission_id": f"{index:064x}",
+        "assessment_id": "a" * 64, "assessed_commit": "b" * 40,
+        "head_commit": "c" * 40, "submitted_content_sha256": "d" * 64,
+        "risk_flags": list(risks or []),
+        "validation": {"gate": "cosign" if risks else "pass",
+                       "checks": {"structure": "pass", "gate": "pass"}},
+    }
+
+
+class PrBodyTest(unittest.TestCase):
+    def test_sixteen_new_patterns_split_and_variant_stays_separate(self):
+        rows = [record(i) for i in range(16)] + [record(99, "variant")]
+        batches = plan_pr_batches(rows)
+        self.assertEqual([len(batch) for batch in batches], [15, 1, 1])
+        self.assertEqual([batch[0]["action"] for batch in batches],
+                         ["new_pattern", "new_pattern", "variant"])
+
+    def test_body_has_four_required_sections_and_no_machine_markers(self):
+        body = render_pr_body([record(1), record(2, "covered")], "origin/main",
+                              ambiguous=3, deferred=4, duplicate_note="无新增提示")
+        for heading in ("## 背景与动机", "## 初筛结论", "## 脱敏自查", "## 完整性"):
+            self.assertIn(heading, body)
+        self.assertNotIn("groom-assessment", body)
+        self.assertNotIn("human_decision", body)
+        self.assertNotIn("CASE-001", body)
+        proc = subprocess.run(
+            [sys.executable, "scripts/verify_pr_body.py"], cwd=str(ROOT), input=body,
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_cannot_override_platform_limit(self):
+        with self.assertRaisesRegex(ValueError, "2000"):
+            fit_pr_batches([record(1)], "origin/main", max_chars=2001)
+
+    def test_count_modes_cover_ascii_cjk_and_emoji_boundaries(self):
+        self.assertEqual(text_length("a" * 2000, "codepoints"), 2000)
+        self.assertEqual(text_length("汉" * 2000, "utf8"), 6000)
+        self.assertEqual(text_length("😀" * 1000, "utf16"), 2000)
+        self.assertEqual(text_length("😀" * 1000, "codepoints"), 1000)
+        for note in ("ASCII", "中文", "😀"):
+            with self.subTest(note=note):
+                rows = [record(1, risks=("expected",))]
+                body = render_pr_body(rows, "origin/main", duplicate_note=note)
+                size = text_length(body, "utf16")
+                fitted = fit_pr_batches(rows, "origin/main", max_chars=size,
+                                        count_mode="utf16", duplicate_note=note)
+                self.assertEqual(fitted[0]["char_count"], size)
+                with self.assertRaisesRegex(ValueError, "不删风险与复核信息"):
+                    fit_pr_batches(rows, "origin/main", max_chars=size - 1,
+                                   count_mode="utf16", duplicate_note=note)
+
+    def test_oversize_single_batch_fails_instead_of_dropping_risk(self):
+        rows = [record(1, risks=("expected", "compat"))]
+        body = render_pr_body(rows, "origin/main")
+        self.assertIn("expected 变更", body)
+        self.assertIn("compat 区间变更", body)
+        with self.assertRaisesRegex(ValueError, "不删风险与复核信息"):
+            fit_pr_batches(rows, "origin/main", max_chars=100)
+
+    def test_covered_and_variant_do_not_mix_with_new_pattern(self):
+        rows = [record(1), record(2, "variant"), record(3, "covered")]
+        batches = plan_pr_batches(rows)
+        self.assertEqual([[row["action"] for row in batch] for batch in batches],
+                         [["new_pattern"], ["variant"], ["covered"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

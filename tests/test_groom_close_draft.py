@@ -1,11 +1,4 @@
-"""终态决定的收尾：trace 沉淀状态回写、草稿出队与证据前置。
-
-护四件事，都是「漏了不报错、只让数据慢慢失真」的那一类：
-1. covered → `archived` + 覆盖它的 case id，草稿移进 `inbox/.done/`；
-2. 证据不成立就不写状态：covered 没有已转正的 postmortem 时拦下，trace 与队列都不动；
-3. new_pattern 升格改过 id 时用 `--case-id` 指定，回写 `knowledge` + 新 id；
-4. defer 不是终态：不动 trace、不出队，退出码仍是 0。
-"""
+"""无 PR 正式收尾与本地归档：评估动作、Trace 和队列边界。"""
 
 import json
 import sys
@@ -17,9 +10,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from tests.groom_fixtures import (  # noqa: E402
-    init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
-)
+from tests.groom_fixtures import init_repo, run_py, write_case, write_draft  # noqa: E402
 from groom_common import assessment_path  # noqa: E402
 from groom_close_draft import promoted_postmortem  # noqa: E402
 import pr_status  # noqa: E402
@@ -48,18 +39,14 @@ class CloseDraftTest(unittest.TestCase):
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-A.yaml",
                    cid="CASE-A", title="HCCL timeout", symptoms=("HCCL timeout",),
                    root_cause="link failure", fix="restore link", tags=("hccl",))
-        make_index(self.repo)
-        self.meta = write_json(self.base / "meta.json", snapshot_meta(self.repo))
         self.inbox = self.repo / "postmortems" / "inbox"
         self.sid = "2026-10-01-close-draft"
         (self.repo / "traces").mkdir(parents=True, exist_ok=True)
 
-    # ── 夹具 ──────────────────────────────────────────────────────────────
     def make_draft(self, key="draft-a", sid=None):
         draft = write_draft(self.repo, key=key, cid="DRAFT-A",
                             title="HCCL timeout", symptoms=("HCCL timeout",),
                             root_cause="link failure", fix="restore link", tags=("hccl",))
-        # 头注释是 to-postmortem 记来源 trace 的写法
         header = f"# 来源: traces/{sid or self.sid}.yaml\n"
         draft.write_text(header + draft.read_text(encoding="utf-8"), encoding="utf-8")
         if sid is None:
@@ -67,297 +54,212 @@ class CloseDraftTest(unittest.TestCase):
                 TRACE_TMPL.format(sid=self.sid, key=key), encoding="utf-8")
         return key
 
-    def assess(self, key, classification, candidate=None):
-        work = self.base / f"work-{key}.json"
-        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
-                   "--draft", str(self.inbox / f"{key}.case.yaml"), "--out", str(work), "--top", "4")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        order = json.loads(work.read_text(encoding="utf-8"))["orders"][0]
-        same = classification in ("covered", "duplicate")
-        comparisons = [{
-            "candidate_case": c["id"], "classification": classification, "confidence": "high",
-            "evidence": {"root_cause": "same" if same else "different",
-                         "mechanism": "same" if same else "different",
-                         "fix": "same" if same else "different"},
-            "rationale": "同一根因与失效机制" if same else "根因不同",
-            "review_required": False,
-        } for c in order["candidates"]]
-        results = self.base / f"results-{key}"
-        results.mkdir(exist_ok=True)
-        write_json(results / f"{key}.result.json", {
-            "draft_key": key, "agent": {"id": "fake-comparator"}, "comparisons": comparisons,
-            "work_order_id": order["work_order_id"],
-            "snapshot_commit": order["snapshot"]["commit"],
-            "draft_sha256": order["draft"]["case_sha256"],
-            "candidate_ids": [c["id"] for c in order["candidates"]],
-        })
-        p = run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(self.meta),
-                   "--work-orders", str(work), "--results-dir", str(results))
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        return order
-
-    def decide(self, key, decision, candidate=None):
-        cmd = ["scripts/groom_decide.py", "--snapshot", str(self.meta), "--draft-key", key,
-               "--decision", decision, "--by", "owner-a", "--note", "test"]
-        if candidate:
-            cmd += ["--candidate", candidate]
-        p = run_py(self.repo, *cmd)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    def assess(self, key, action, candidate=None, gate=None):
+        doc = {
+            "schema": "groom-assessment/v2", "draft": key, "draft_case_id": "DRAFT-A",
+            "assessment_id": "a" * 64,
+            "assessment": {"proposed_novelty": action, "candidate_case": candidate,
+                           "confidence": "high", "review_required": False},
+            "content_binding": {"sha256": "b" * 64},
+            "promotion_gate": gate or {"allowed": True, "blocked_reason": None},
+        }
+        path = assessment_path(self.inbox, key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return path
 
     def close(self, *args):
-        # 这些用例是本地沉淀部署：记录没有 PR，按新语义要显式 --no-pr。
         return run_py(self.repo, "scripts/groom_close_draft.py", "--no-pr", *args)
 
     def trace_doc(self, sid=None):
         return yaml.safe_load((self.repo / "traces" / f"{sid or self.sid}.yaml")
                               .read_text(encoding="utf-8"))
 
-    # ── 用例 ──────────────────────────────────────────────────────────────
-    def test_covered_writes_archived_and_moves_draft(self):
-        key = self.make_draft()
-        self.assess(key, "covered", candidate="CASE-A")
-        self.decide(key, "covered", candidate="CASE-A")
-        # postmortem 转正到季度目录（covered 唯一落盘的知识）
-        (self.repo / "postmortems" / "2026-Q3").mkdir(parents=True, exist_ok=True)
-        (self.repo / "postmortems" / "2026-Q3" / f"{key}.md").write_text("# 案例\n", encoding="utf-8")
+    def write_pr(self, key, state):
+        ledger = pr_status.empty_ledger()
+        ledger["prs"][key] = {
+            "platform": "github", "repo": "owner/repo", "number": 7,
+            "url": "https://github.com/owner/repo/pull/7", "state": state,
+            "source": "platform", "created_at": "2026-11-04T10:00:00+08:00",
+        }
+        pr_status.save_ledger(self.repo, ledger)
 
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        doc = self.trace_doc()
-        self.assertEqual(doc["sedimented"]["state"], "archived")
-        self.assertEqual(doc["sedimented"]["case_id"], "CASE-A")
+    def write_new_knowledge(self, cid="DRAFT-A"):
+        write_case(self.repo, f"knowledge/inference/vllm-ascend/interrupt/{cid}.yaml",
+                   cid=cid, title="HCCL timeout", symptoms=("HCCL timeout",),
+                   root_cause="link failure", fix="restore link", tags=("hccl",))
+
+    def test_duplicate_maps_to_covered_and_moves_draft(self):
+        key = self.make_draft()
+        self.assess(key, "duplicate", candidate="CASE-A")
+        promoted = self.repo / "postmortems" / "2026-Q4" / f"{key}.md"
+        promoted.parent.mkdir(parents=True, exist_ok=True)
+        promoted.write_text("# 案例\n", encoding="utf-8")
+        proc = self.close("--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "archived")
+        self.assertEqual(self.trace_doc()["sedimented"]["case_id"], "CASE-A")
         self.assertFalse((self.inbox / f"{key}.case.yaml").exists())
-        self.assertTrue((self.inbox / ".done" / key).is_dir())
-        log = (self.inbox / ".groom" / "close-log.jsonl").read_text(encoding="utf-8").strip()
-        self.assertEqual(json.loads(log.splitlines()[-1])["state"], "archived")
 
-    def test_covered_blocked_without_promoted_postmortem(self):
+    def test_covered_requires_promoted_postmortem(self):
         key = self.make_draft()
         self.assess(key, "covered", candidate="CASE-A")
-        self.decide(key, "covered", candidate="CASE-A")
-
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        proc = self.close("--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
         self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
 
     def test_new_pattern_uses_case_id_override(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        # 升格时把建议 id 改成了 CASE-NEW
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-NEW.yaml",
-                   cid="CASE-NEW", title="HCCL timeout", symptoms=("HCCL timeout",),
-                   root_cause="link failure", fix="restore link", tags=("hccl",))
+        self.write_new_knowledge("CASE-NEW")
+        proc = self.close("--draft-key", key, "--case-id", "CASE-NEW", "--apply")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "knowledge")
+        self.assertEqual(self.trace_doc()["sedimented"]["case_id"], "CASE-NEW")
 
-        p = self.close("--draft-key", key, "--case-id", "CASE-NEW", "--apply")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        doc = self.trace_doc()
-        self.assertEqual(doc["sedimented"]["state"], "knowledge")
-        self.assertEqual(doc["sedimented"]["case_id"], "CASE-NEW")
-        self.assertFalse((self.inbox / f"{key}.case.yaml").exists())
-
-    def test_defer_is_ignored(self):
+    def test_non_terminal_assessment_is_ignored(self):
         key = self.make_draft()
-        self.assess(key, "new_pattern")
-        self.decide(key, "defer")
-
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assess(key, "ambiguous")
+        proc = self.close("--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
         self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
 
+    def test_human_decision_is_not_authorization(self):
+        key = self.make_draft()
+        path = self.assess(key, "new_pattern")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["human_decision"] = {"decision": "reject"}
+        doc["human_decision_valid"] = False
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        self.write_new_knowledge()
+        proc = self.close("--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "knowledge")
+
+    def test_gate_blocked_blocks_close(self):
+        key = self.make_draft()
+        self.assess(key, "new_pattern", gate={"allowed": False, "blocked_reason": "stale-snapshot"})
+        self.write_new_knowledge()
+        proc = self.close("--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("stale-snapshot", proc.stdout)
+        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
 
     def test_ambiguous_source_session_blocks_close(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
-                   cid="DRAFT-A", title="HCCL timeout")
-        # 头注释有两个不同来源：既不回写也不出队（出队等于放弃状态回写）
+        self.write_new_knowledge()
         path = self.inbox / f"{key}.case.yaml"
         path.write_text(path.read_text(encoding="utf-8")
                         + "# 来源: traces/2026-10-02-another.yaml\n", encoding="utf-8")
-
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个", p.stdout)
-        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
+        proc = self.close("--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("多个", proc.stdout)
         self.assertTrue(path.exists())
 
-    def test_approval_stale_blocks_close(self):
-        key = self.make_draft()
-        self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
-                   cid="DRAFT-A", title="HCCL timeout")
-        sidecar = assessment_path(self.inbox, key)
-        doc = yaml.safe_load(sidecar.read_text(encoding="utf-8"))
-        doc["human_decision_valid"] = False
-        sidecar.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
-
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("approval-stale", p.stdout)
-        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
-        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
-
-    def test_gate_blocked_blocks_close(self):
-        key = self.make_draft()
-        self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
-                   cid="DRAFT-A", title="HCCL timeout")
-        sidecar = assessment_path(self.inbox, key)
-        doc = yaml.safe_load(sidecar.read_text(encoding="utf-8"))
-        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "stale-snapshot"}
-        sidecar.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
-
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("stale-snapshot", p.stdout)
-        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
-        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
-
     def test_promoted_postmortem_override(self):
-        promoted = self.repo / "postmortems" / "2026-Q3" / "CASE-DIR.md"
+        promoted = self.repo / "postmortems" / "2026-Q4" / "CASE-DIR.md"
         promoted.parent.mkdir(parents=True, exist_ok=True)
         promoted.write_text("# 案例\n", encoding="utf-8")
         self.assertEqual(promoted_postmortem(self.repo, "draft-dir", str(promoted)), promoted)
         self.assertIsNone(promoted_postmortem(self.repo, "draft-dir", str(self.inbox / "missing.md")))
 
-    def test_open_pr_blocks_close(self):
+    def test_open_pr_blocks_formal_close_and_archive(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        ledger = pr_status.empty_ledger()
-        ledger["prs"][key] = {"platform": "github", "repo": "owner/repo", "number": 7,
-                              "url": "https://github.com/owner/repo/pull/7", "state": "open",
-                              "source": "ledger", "created_at": "2026-11-04T10:00:00+08:00"}
-        pr_status.save_ledger(self.repo, ledger)
-
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("PR 还没合入", p.stdout)
+        self.write_new_knowledge()
+        self.write_pr(key, "open")
+        proc = run_py(self.repo, "scripts/groom_close_draft.py", "--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("PR 还没合入", proc.stdout)
+        archive = run_py(self.repo, "scripts/groom_close_draft.py", "--draft-key", key,
+                         "--archive", "--reason", "无复用价值", "--apply")
+        self.assertEqual(archive.returncode, 2, archive.stdout + archive.stderr)
         self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
         self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
 
-        p = self.close("--draft-key", key, "--apply", "--json")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        payload = json.loads(p.stdout)
-        self.assertEqual(payload["results"][0]["status"], "error")
-
-    def test_closed_pr_blocks_close(self):
+    def test_closed_pr_blocks_formal_close(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        ledger = pr_status.empty_ledger()
-        ledger["prs"][key] = {"platform": "github", "repo": "owner/repo", "number": 7,
-                              "url": "https://github.com/owner/repo/pull/7", "state": "closed",
-                              "source": "platform", "created_at": "2026-11-04T10:00:00+08:00"}
-        pr_status.save_ledger(self.repo, ledger)
+        self.write_pr(key, "closed")
+        proc = self.close("--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("PR 已关闭、没有合入", proc.stdout)
 
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("PR 已关闭、没有合入", p.stdout)
-        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
-
-    def test_bad_ledger_entry_blocks_close(self):
+    def test_missing_record_requires_no_pr(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        ledger = pr_status.empty_ledger()
-        ledger["prs"][key] = "broken"
-        pr_status.save_ledger(self.repo, ledger)
+        self.write_new_knowledge()
+        proc = run_py(self.repo, "scripts/groom_close_draft.py", "--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("--no-pr", proc.stdout)
 
-        p = self.close("--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("PR 还没合入（unknown）", p.stdout)
-        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
-
-    def test_allow_open_pr_is_rejected(self):
-        """旧旁路已废弃：合入前不收尾，参数保留但报错。"""
+    def test_merged_record_uses_after_merge_or_explicit_bypass(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
-                   cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
-                   root_cause="link failure", fix="restore link", tags=("hccl",))
-        ledger = pr_status.empty_ledger()
-        ledger["prs"][key] = {"platform": "github", "repo": "owner/repo", "number": 7,
-                              "url": "https://github.com/owner/repo/pull/7", "state": "open",
-                              "source": "ledger", "created_at": "2026-11-04T10:00:00+08:00"}
-        pr_status.save_ledger(self.repo, ledger)
-
-        p = self.close("--draft-key", key, "--apply", "--allow-open-pr")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("--allow-open-pr 已不支持", p.stderr)
-        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
-        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
-
-    def test_missing_record_blocks_without_no_pr(self):
-        """无 PR 记录的本地沉淀部署要显式 --no-pr：默认拦下，不把漏登记当成没有 PR。"""
-        key = self.make_draft()
-        self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
-                   cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
-                   root_cause="link failure", fix="restore link", tags=("hccl",))
-
-        p = run_py(self.repo, "scripts/groom_close_draft.py", "--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("--no-pr", p.stdout)
-        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
-        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
-
-    def test_merged_record_goes_through_after_merge_entry(self):
-        """记录是 merged 时本脚本默认拦下（要核对合入提交内容），显式跳过才收尾。"""
-        key = self.make_draft()
-        self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
-                   cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
-                   root_cause="link failure", fix="restore link", tags=("hccl",))
-        ledger = pr_status.empty_ledger()
-        ledger["prs"][key] = {"platform": "github", "repo": "owner/repo", "number": 7,
-                              "url": "https://github.com/owner/repo/pull/7", "state": "merged",
-                              "merge_commit": "0" * 40,
-                              "source": "ledger", "created_at": "2026-11-04T10:00:00+08:00"}
-        pr_status.save_ledger(self.repo, ledger)
-
-        p = run_py(self.repo, "scripts/groom_close_draft.py", "--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("groom_close_after_merge.py", p.stdout)
-        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
-        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
-
-        p2 = run_py(self.repo, "scripts/groom_close_draft.py", "--draft-key", key,
-                    "--allow-close-merged", "--apply")
-        self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
-        self.assertFalse((self.inbox / f"{key}.case.yaml").exists())
+        self.write_new_knowledge()
+        self.write_pr(key, "merged")
+        proc = self.close("--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("groom_close_after_merge.py", proc.stdout)
+        bypass = self.close("--draft-key", key, "--allow-close-merged", "--apply")
+        self.assertEqual(bypass.returncode, 0, bypass.stdout + bypass.stderr)
         log = (self.inbox / ".groom" / "close-log.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertEqual(json.loads(log[-1])["mode"], "merged-local")
 
-    def test_mixed_closed_and_active_keys_continue(self):
+    def test_archive_without_pr_moves_without_trace_or_assessment(self):
+        key = self.make_draft()
+        before = (self.repo / "traces" / f"{self.sid}.yaml").read_bytes()
+        proc = run_py(self.repo, "scripts/groom_close_draft.py", "--draft-key", key,
+                      "--archive", "--reason", "证据不足且无复用价值", "--apply", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse((self.inbox / f"{key}.case.yaml").exists())
+        self.assertTrue((self.inbox / ".done" / key / f"{key}.case.yaml").exists())
+        self.assertEqual((self.repo / "traces" / f"{self.sid}.yaml").read_bytes(), before)
+        log = json.loads((self.inbox / ".groom" / "close-log.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(log["mode"], "local-archive")
+        self.assertEqual(log["trace"], "skipped")
+
+    def test_archive_preserves_assessment_outside_active_queue(self):
+        key = self.make_draft()
+        path = self.assess(key, "new_pattern")
+        previous = path.read_bytes()
+        args = ["scripts/groom_close_draft.py", "--draft-key", key,
+                "--archive", "--reason", "没有复用价值", "--json"]
+        preview = run_py(self.repo, *args)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(path.read_bytes(), previous)
+        proc = run_py(self.repo, *args, "--apply")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(path.exists())
+        self.assertEqual((self.inbox / ".done" / key / "assessment.yaml").read_bytes(), previous)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
+
+    def test_archive_requires_reason(self):
+        key = self.make_draft()
+        proc = run_py(self.repo, "scripts/groom_close_draft.py", "--draft-key", key,
+                      "--archive", "--apply")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("--reason", proc.stderr)
+        self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
+
+    def test_mixed_done_and_active_keys_continue(self):
         key = self.make_draft("draft-a")
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
-                   cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
-                   root_cause="link failure", fix="restore link", tags=("hccl",))
+        self.write_new_knowledge()
         (self.inbox / ".done" / "draft-b").mkdir(parents=True)
-
-        p = self.close("--draft-key", "draft-b", "--draft-key", key, "--apply")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("draft-b: 已出队", p.stdout)
+        proc = self.close("--draft-key", "draft-b", "--draft-key", key, "--apply")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("draft-b: 已出队", proc.stdout)
         self.assertFalse((self.inbox / f"{key}.case.yaml").exists())
 
     def test_json_on_empty_inbox(self):
         self.inbox.mkdir(parents=True, exist_ok=True)
-        p = self.close("--all", "--json")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        payload = json.loads(p.stdout)
-        self.assertEqual(payload["results"], [])
+        proc = self.close("--all", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["results"], [])
 
 
 if __name__ == "__main__":

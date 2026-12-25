@@ -15,7 +15,6 @@ from tests import test_groom_recheck as fixtures  # noqa: E402
 from tests.groom_fixtures import commit_all, git  # noqa: E402
 import groom_recheck as recheck  # noqa: E402
 from groom_common import canonical_content_sha  # noqa: E402
-from groom_decide import apply_decision  # noqa: E402
 from groom_record import pr_marker  # noqa: E402
 
 
@@ -143,8 +142,12 @@ class ReviewRegressionTest(unittest.TestCase):
             'assessment': {'proposed_novelty': 'variant',
                            'candidate_case': 'CASE-A', 'review_required': True},
         }
-        doc, _ = apply_decision(doc, 'new_pattern', None, 'reviewer',
-                                'different root cause')
+        doc['human_decision_valid'] = True
+        doc['human_decision'] = {
+            'decision': 'new_pattern', 'candidate_case': None,
+            'assessment_id': doc['assessment_id'], 'content_sha256': x.b_sha,
+            'by': 'reviewer', 'note': 'different root cause',
+        }
         body = pr_marker(doc, submitted_case_id='CASE-B')
         findings, _ = recheck.check(body, x.repo, x.m0, x.head_b, True)
         self.assertEqual(findings, [])

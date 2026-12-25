@@ -244,6 +244,7 @@ def build_plan(root: Path, inbox: Path, traces: Path, key: str,
         raise Refused("E_NO_DRAFT",
                       f"inbox 里没有这份草稿（{key}）。已出队的草稿用「恢复草稿」流程，不再撤销。")
     ledger = _load_ledger(root)
+    ledger_sha = pr_status.ledger_sha256(root)
     prs = ledger.get("prs") if isinstance(ledger.get("prs"), dict) else {}
     pr = None
     if key in prs:
@@ -260,13 +261,8 @@ def build_plan(root: Path, inbox: Path, traces: Path, key: str,
                           f"这份草稿在 PR 记录里的条目还没关闭（{detail}）。"
                           "PR 是外部事实，先在平台上处理它；状态没确认时先跑 "
                           "pr_status.py --check 确认。只有已关闭（closed）的 PR 记录允许撤销。")
-        pr = {"platform": str(entry.get("platform") or ""),
-              "repo": str(entry.get("repo") or ""),
-              "number": entry.get("number"),
-              "url": str(entry.get("url") or ""),
-              "state": state,
-              "source": str(entry.get("source") or ""),
-              "checked_at": str(entry.get("checked_at") or "")}
+        # 保留完整 PR + submission 身份供 .undo.json 与 undo-log 对账。
+        pr = dict(entry, state=state)
     sidecar = assessment_path(inbox, key)
     sidecar_sha = ""
     try:
@@ -321,6 +317,7 @@ def build_plan(root: Path, inbox: Path, traces: Path, key: str,
         "root": root, "inbox": inbox, "traces": traces, "key": key,
         "draft": draft, "sidecar": sidecar, "side_doc": side_doc, "human": human,
         "sidecarSha256": sidecar_sha, "trace": trace, "pr": pr,
+        "ledgerSha256": ledger_sha if pr else "",
     }
 
 
@@ -427,7 +424,24 @@ def _apply_plan(root: Path, inbox: Path, traces: Path, plan: dict,
             if current_sha != plan["sidecarSha256"]:
                 raise Refused("E_ASSESSMENT_CHANGED",
                               "评估状态文件在计划之后出现或被改过（可能有另一个 groom 在写），"
-                              "先重新跑一次计划")
+                               "先重新跑一次计划")
+
+            if pr:
+                current_ledger_sha = pr_status.ledger_sha256(root)
+                current_entry = (pr_status.load_ledger(root).get("prs") or {}).get(plan["key"])
+                identity_fields = ("url", "repo", "number", "state", "head", "submission_id")
+                changed = current_ledger_sha != plan.get("ledgerSha256")
+                if not isinstance(current_entry, dict):
+                    changed = True
+                else:
+                    changed = changed or any(
+                        str(current_entry.get(name) or "") != str(pr.get(name) or "")
+                        for name in identity_fields)
+                if changed:
+                    raise Refused(
+                        "E_PR_CHANGED",
+                        "PR 记录或 submission 在计划后发生变化；不写 Trace、不移动草稿，"
+                        "重新预览后再撤销")
 
             if trace["action"] == "write":
                 _run_transition(
@@ -462,7 +476,7 @@ def _apply_plan(root: Path, inbox: Path, traces: Path, plan: dict,
 
             if pr:
                 try:
-                    pr_status.forget_pr(root, plan["key"])
+                    pr_status.forget_pr(root, plan["key"], expect_sha=plan.get("ledgerSha256"))
                     pr_cleared = True
                     done.append("PR 记录已清除")
                 except pr_status.PrRecordError as exc:

@@ -1,5 +1,6 @@
 """Groom 合入前复核：stale assessment、并发 PR、marker 校验、post-merge。"""
 
+import hashlib
 import json
 import shutil
 import sys
@@ -14,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tests.groom_fixtures import (  # noqa: E402
     commit_all, git, init_repo, make_index, run_py, write_case, write_draft,
 )
-from groom_recheck import check  # noqa: E402
-from groom_common import canonical_content_sha  # noqa: E402
+from groom_recheck import check, check_local  # noqa: E402
+from groom_common import assessment_path, canonical_content_sha, case_fingerprint  # noqa: E402
 
 
 def case_sha(repo, commit, path):
@@ -232,6 +233,196 @@ class RecheckTest(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertEqual(len(out["markers"]), 1)
         self.assertEqual(out["marker"]["schema"], "groom-pr/v2")
+
+
+class LocalSubmissionTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="groom-local-recheck-")
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = init_repo(Path(self.tmp.name) / "repo")
+        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-A.yaml",
+                   cid="CASE-A", title="已有案例")
+        make_index(self.repo)
+        self.base = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        kwargs = dict(cid="CASE-B", title="本地提交绑定", symptoms=("本地症状",),
+                      root_cause="本地根因", fix="本地修复", tags=("test",), sig="CASE-B")
+        write_draft(self.repo, "draft-b", **kwargs)
+        draft = yaml.safe_load((self.repo / "postmortems/inbox/draft-b.case.yaml").read_text(
+            encoding="utf-8"))["cases"][0]
+        self.content_sha = canonical_content_sha(draft)
+        doc = {
+            "schema": "groom-assessment/v1", "draft": "draft-b",
+            "draft_case_id": "CASE-B", "draft_category": "interrupt",
+            "draft_sha256": case_fingerprint(draft),
+            "assessment_id": "b" * 64,
+            "content_binding": {"sha256": self.content_sha},
+            "assessment": {"proposed_novelty": "new_pattern", "confidence": "high",
+                           "review_required": False, "candidate_case": None},
+            "promotion_gate": {"allowed": True, "blocked_reason": None},
+            "provenance": {"compared_against_commit": self.base,
+                           "snapshot_authoritative": True, "binding_ok": True},
+        }
+        path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        git(self.repo, "checkout", "-q", "-b", "pr-local")
+        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-B.yaml", **kwargs)
+        self.head = commit_all(self.repo, "local submission")
+
+    def test_local_recheck_does_not_need_pr_body(self):
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, self.head)
+        self.assertEqual([f for f in findings if f["severity"] == "error"], [])
+        self.assertEqual(len(ctx["submissions"]), 1)
+        submission = ctx["submissions"][0]
+        self.assertEqual(submission["head_commit"], self.head)
+        self.assertEqual(submission["submitted_content_sha256"], self.content_sha)
+        self.assertEqual(len(submission["submission_id"]), 64)
+
+    def test_record_write_failure_is_reported(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        import groom_recheck
+
+        argv = ["groom_recheck.py", "--repo", str(self.repo), "--draft-key", "draft-b",
+                "--base", self.base, "--head", self.head, "--record-submission", "--json"]
+        output = io.StringIO()
+        with patch.object(sys, "argv", argv), redirect_stdout(output), patch.object(
+                groom_recheck, "update_assessment", side_effect=OSError("write failed")):
+            self.assertEqual(groom_recheck.main(), 2)
+        result = json.loads(output.getvalue())
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["recorded"], [])
+        self.assertIn("submission-write-failed", [f["code"] for f in result["findings"]])
+
+    def test_record_submission_is_versioned_and_idempotent(self):
+        cmd = ["scripts/groom_recheck.py", "--draft-key", "draft-b", "--base", self.base,
+               "--head", self.head, "--record-submission", "--json"]
+        first = run_py(self.repo, *cmd)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        second = run_py(self.repo, *cmd)
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["submission"]["head_commit"], self.head)
+        self.assertEqual(doc["submission"]["submitted_content_sha256"], self.content_sha)
+        self.assertEqual(doc.get("submission_history") or [], [])
+        self.assertEqual(json.loads(second.stdout)["recorded"], ["draft-b"])
+
+    def test_mixed_batch_keeps_valid_item_result_and_failure_reason(self):
+        findings, ctx = check_local(["draft-b", "draft-missing"], self.repo, self.base, self.head)
+        self.assertIn("missing-assessment", [f["code"] for f in findings])
+        states = {row["draft"]: row["status"] for row in ctx["draft_results"]}
+        self.assertEqual(states["draft-b"], "ready")
+        self.assertEqual(states["draft-missing"], "needs-rework")
+        self.assertEqual(len(ctx["submissions"]), 1)
+        proc = run_py(self.repo, "scripts/groom_recheck.py", "--draft-key", "draft-b",
+                      "--draft-key", "draft-missing", "--base", self.base, "--head", self.head,
+                      "--record-submission", "--json")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["recorded"], ["draft-b"])
+        path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
+        self.assertIn("submission", yaml.safe_load(path.read_text(encoding="utf-8")))
+
+    def test_changed_content_is_not_recorded(self):
+        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-B.yaml",
+                   cid="CASE-B", title="本地提交绑定", symptoms=("本地症状",),
+                   root_cause="本地根因", fix="评审改过的修复", tags=("test",), sig="CASE-B")
+        self.head = commit_all(self.repo, "review edit")
+        proc = run_py(self.repo, "scripts/groom_recheck.py", "--draft-key", "draft-b",
+                      "--base", self.base, "--head", self.head,
+                      "--record-submission", "--json")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("content-mismatch", proc.stdout)
+        path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
+        self.assertNotIn("submission", yaml.safe_load(path.read_text(encoding="utf-8")))
+
+    def test_covered_binds_the_actual_postmortem_text(self):
+        git(self.repo, "reset", "--hard", "-q", self.base)
+        path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"].update(proposed_novelty="covered", candidate_case="CASE-A")
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        postmortem = self.repo / "postmortems/2026-Q4/draft-b.md"
+        postmortem.parent.mkdir(parents=True, exist_ok=True)
+        postmortem.write_text("# 覆盖复盘\n\n保留现场证据。\n", encoding="utf-8")
+        self.head = commit_all(self.repo, "covered postmortem")
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, self.head)
+        self.assertEqual([f for f in findings if f["severity"] == "error"], [])
+        submission = ctx["submissions"][0]
+        self.assertEqual(submission["action"], "covered")
+        self.assertEqual(submission["case_id"], "CASE-A")
+        self.assertEqual(submission["target_path"], "postmortems/2026-Q4/draft-b.md")
+        expected = hashlib.sha256("# 覆盖复盘\n\n保留现场证据。\n".encode("utf-8")).hexdigest()
+        self.assertEqual(submission["submitted_content_sha256"], expected)
+
+    def test_variant_must_modify_the_selected_existing_case(self):
+        git(self.repo, "reset", "--hard", "-q", self.base)
+        kwargs = dict(cid="CASE-A", title="已有案例变体", symptoms=("变体症状",),
+                      root_cause="同一根因", fix="补充修复", tags=("test",), sig="CASE-A")
+        write_draft(self.repo, "draft-b", **kwargs)
+        draft = yaml.safe_load((self.repo / "postmortems/inbox/draft-b.case.yaml").read_text(
+            encoding="utf-8"))["cases"][0]
+        path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc.update(draft_sha256=case_fingerprint(draft))
+        doc["content_binding"]["sha256"] = canonical_content_sha(draft)
+        doc["assessment"].update(proposed_novelty="variant", candidate_case="CASE-A")
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-A.yaml", **kwargs)
+        self.head = commit_all(self.repo, "variant case")
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, self.head)
+        self.assertEqual([f for f in findings if f["severity"] == "error"], [])
+        self.assertEqual(ctx["submissions"][0]["action"], "variant")
+        self.assertEqual(ctx["submissions"][0]["case_id"], "CASE-A")
+
+    def test_draft_edit_after_assessment_requires_single_item_reevaluation(self):
+        write_draft(self.repo, "draft-b", cid="CASE-B", title="草稿已变",
+                    symptoms=("新症状",), root_cause="新根因", fix="新修复")
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, self.head)
+        self.assertIn("draft-changed", [f["code"] for f in findings])
+        self.assertEqual(ctx["submissions"], [])
+
+    def test_multi_case_target_is_rejected_instead_of_using_first_case(self):
+        path = self.repo / "knowledge/inference/vllm-ascend/interrupt/CASE-B.yaml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data["cases"].append(dict(data["cases"][0], id="CASE-C"))
+        path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        self.head = commit_all(self.repo, "ambiguous multi-case target")
+        proc = run_py(self.repo, "scripts/groom_recheck.py", "--draft-key", "draft-b",
+                      "--base", self.base, "--head", self.head, "--json")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("必须恰好包含一条 Case", proc.stdout)
+
+    def test_common_case_is_marked_for_high_risk_review(self):
+        git(self.repo, "reset", "--hard", "-q", self.base)
+        kwargs = dict(cid="CASE-B", title="本地提交绑定", symptoms=("本地症状",),
+                      root_cause="本地根因", fix="本地修复", tags=("test",), sig="CASE-B")
+        write_draft(self.repo, "draft-b", **kwargs)
+        write_case(self.repo, "knowledge/common/interrupt/CASE-B.yaml", **kwargs)
+        self.head = commit_all(self.repo, "common case")
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, self.head)
+        self.assertEqual([f for f in findings if f["severity"] == "error"], [])
+        self.assertIn("common-authority", ctx["submissions"][0]["risk_flags"])
+
+    def test_variant_expected_change_is_marked_for_double_sign(self):
+        git(self.repo, "reset", "--hard", "-q", self.base)
+        kwargs = dict(cid="CASE-A", title="已有案例变体", symptoms=("变体症状",),
+                      root_cause="同一根因", fix="补充修复", tags=("test",), sig="NEW-SIG")
+        write_draft(self.repo, "draft-b", **kwargs)
+        draft = yaml.safe_load((self.repo / "postmortems/inbox/draft-b.case.yaml").read_text(
+            encoding="utf-8"))["cases"][0]
+        path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc.update(draft_sha256=case_fingerprint(draft))
+        doc["content_binding"]["sha256"] = canonical_content_sha(draft)
+        doc["assessment"].update(proposed_novelty="variant", candidate_case="CASE-A")
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-A.yaml", **kwargs)
+        self.head = commit_all(self.repo, "variant expected change")
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, self.head)
+        self.assertEqual([f for f in findings if f["severity"] == "error"], [])
+        self.assertIn("expected", ctx["submissions"][0]["risk_flags"])
 
 
 class TwoInboxTest(unittest.TestCase):

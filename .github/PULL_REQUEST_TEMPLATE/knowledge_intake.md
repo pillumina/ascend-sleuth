@@ -3,8 +3,8 @@
   about: 新知识经 to-postmortem 整理、groom 预分诊后的升格 PR
   labels: []（按需 gh pr create --label）
 PR body 正文从首个 "## " 区块开始。
-  首屏一个视图的写法见 methodology.md 的「变更内容」一节；本模板的证据与合入风险由
-  「完整性」与「高风险检查」两节承担。
+  Groom 变更用 `python3 scripts/groom_pr_body.py` 按提交绑定生成四节正文；脚本按平台计数口径
+  控制 2000 字上限并分批，正文与 commit message 都不写逐条机器标记。
 -->
 
 ## 背景与动机
@@ -19,20 +19,11 @@ PR body 正文从首个 "## " 区块开始。
 
 ## 初筛结论
 
-<!-- 由 groom 周批审核产出，可机填。三分类之一，并附证据；证据指与现有 case 的比对结果（namespace、root_cause 重叠度）。 -->
+<!-- 由本地评估与差异复核产出。写动作计数、评估快照、目标分支、风险与双签、潜在重复、歧义和留队数量；避免全量列 Case ID。 -->
 
 - 分类：new_pattern / variant_of:\<case-id\> / covered_by:\<case-id\>
 - 证据：
 - 建议处置：升格 Tier 2 / 并入已有 case（扩 compat）/ 仅 postmortem 转正
-
-## Groom 评估
-
-<!-- 供机器读取的来源记录。由 groom 产出：把 `python3 scripts/groom_record.py --pr-marker --draft-key <key>` 的输出原样贴在下面。
-     不要手改 assessed_commit / candidate_case / human_decision；合入前核对与 CI 读这段注释。 -->
-
-```text
-（粘贴 groom-assessment 注释）
-```
 
 ## Agent 预核意见
 

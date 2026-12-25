@@ -107,6 +107,70 @@ def _cleaned_heads(inbox: Path) -> set:
     return done
 
 
+def _cleaned_items(inbox: Path) -> set:
+    """已完成清理的 (draft, submission_id)；旧 merge 级日志不跳过新提交。"""
+    path = inbox / ".groom" / "cleanup-log.jsonl"
+    done = set()
+    if not path.is_file():
+        return done
+    try:
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return done
+    for line in lines:
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or obj.get("complete") is not True:
+            continue
+        for record in obj.get("decisions") or []:
+            if isinstance(record, dict) and record.get("draft") and record.get("submission_id"):
+                done.add((str(record["draft"]), str(record["submission_id"])))
+    return done
+
+
+def _evidence_base_ref(root: Path, entry: dict, evidence: dict) -> str:
+    base = str(evidence.get("base") or entry.get("base") or "").strip()
+    if not base:
+        return ""
+    if base.startswith("refs/remotes/"):
+        return base
+    remote = _match_remote(root, entry) or "origin"
+    prefix = base.split("/", 1)[0] if "/" in base else ""
+    branch = base.split("/", 1)[1] if prefix in ("origin", "upstream", "fork") else base
+    remote_ref = f"refs/remotes/{remote}/{branch}"
+    proc = _run(["git", "rev-parse", "--verify", f"{remote_ref}^{{commit}}"], root)
+    if proc.returncode == 0:
+        return remote_ref
+    # 台账中的 merge_commit 已经过平台确认；旧本地测试/离线部署可退到同名本地分支。
+    # 平台实时取证则必须解析到匹配 remote，不能用本地分支冒充目标。
+    if evidence.get("source") == "ledger":
+        proc = _run(["git", "rev-parse", "--verify", f"{base}^{{commit}}"], root)
+        if proc.returncode == 0:
+            return base
+    return remote_ref
+
+
+def _base_branch(value: str) -> str:
+    text = str(value or "").strip()
+    if text.startswith("refs/remotes/"):
+        parts = text.split("/", 3)
+        return parts[3] if len(parts) == 4 else text
+    prefix = text.split("/", 1)[0] if "/" in text else ""
+    return text.split("/", 1)[1] if prefix in ("origin", "upstream", "fork") else text
+
+
+def _summary(results: list) -> dict:
+    failed_states = {"failed", "error", "cleanup-failed", "identity-mismatch",
+                     "head-mismatch", "submission-mismatch", "ambiguous-target"}
+    completed = sum(item.get("status") in ("closed", "already-done") for item in results)
+    ready = sum(item.get("status") == "ready" for item in results)
+    failed = sum(item.get("status") in failed_states for item in results)
+    return {"completed": completed, "ready": ready,
+            "pending": len(results) - completed - ready - failed, "failed": failed}
+
+
 def _pr_ident(entry: dict) -> tuple:
     """PR 身份优先从登记链接取：主机、完整仓库路径、链接编号。
 
@@ -179,14 +243,15 @@ def _adapter_fetch(entry: dict) -> tuple:
             if not isinstance(fetched, dict) or not fetched.get("ok"):
                 return fetched, None
             got_url = str(fetched.get("url") or "")
-            if got_url:
-                got = pr_status.parse_remote_url(got_url)
-                got_number = _pr_number_from_url(got_url)
-                if (str(got.get("host") or "").lower() != host
-                        or _normalize_repo(got.get("repo"))
-                        != _normalize_repo(parsed.get("repo"))
-                        or (want_number and got_number and got_number != want_number)):
-                    return None, "平台返回的证据不属于同一 PR"
+            if not got_url:
+                return None, "平台返回的合入证据缺 PR URL"
+            got = pr_status.parse_remote_url(got_url)
+            got_number = _pr_number_from_url(got_url)
+            if (str(got.get("host") or "").lower() != host
+                    or _normalize_repo(got.get("repo"))
+                    != _normalize_repo(parsed.get("repo"))
+                    or not want_number or not got_number or got_number != want_number):
+                return None, "平台返回的证据不属于同一 PR"
             return fetched, None
         return None, f"适配器 {adapter.get('id')} 不支持取证"
     return None, "没有匹配的取证适配器"
@@ -289,12 +354,8 @@ def _git_merge(root: Path, entry: dict) -> tuple:
     return "", "git 里找不到合入提交（可能还没 fetch，或 PR 号匹配不到）"
 
 
-def _evidence(root: Path, entry: dict) -> tuple:
-    """返回 (body, merge_commit, 原因, 来源)。body 可空（本地评估就是标记），merge 必须有。
-
-    来源决定能否自动写：ledger（记录已有 SHA）与 platform（适配器确认 merged 并返回
-    SHA）可信；git 只能推断，默认停在疑似状态。
-    """
+def _evidence_detail(root: Path, entry: dict) -> dict:
+    """返回一次 PR 的合入、目标与提交头证据；正文只供旧调用兼容。"""
     body = str(entry.get("body") or "")
     body_path = entry.get("body_path")
     if body_path:
@@ -303,27 +364,44 @@ def _evidence(root: Path, entry: dict) -> tuple:
             body = path.read_text(encoding="utf-8-sig", errors="replace")
     identity = _identity_error(entry)
     if identity:
-        # 身份不一致在记录 SHA、平台、git 三个分支之前拦下。
-        return "", "", identity, ""
+        return {"body": "", "merge": "", "reason": identity, "source": ""}
     merge = ""
     if str(entry.get("state") or "").lower() == "merged":
         merge = str(entry.get("merge_commit") or "")
     if merge:
-        return body, merge, None, "ledger"
+        return {"body": body, "merge": merge, "reason": None, "source": "ledger",
+                "head": str(entry.get("head") or ""), "base": str(entry.get("base") or ""),
+                "url": str(entry.get("url") or "")}
     fetched, why = _adapter_fetch(entry)
     if fetched and fetched.get("ok"):
         state = str(fetched.get("state") or "").lower()
         if state in ("open", "closed"):
-            # 平台明确说没合入：即使 --allow-git-only，也不能拿同号 Git 提交覆盖。
-            return "", "", f"平台状态 {state}，本轮不按合入处理", ""
+            return {"body": "", "merge": "", "reason": f"平台状态 {state}，本轮不按合入处理",
+                    "source": ""}
         fetched_merge = str(fetched.get("merge_commit") or "")
         if fetched_merge and state in ("", "merged"):
-            return body or str(fetched.get("body") or ""), fetched_merge, None, "platform"
+            if not str(fetched.get("head") or "") or not str(fetched.get("base") or ""):
+                return {"body": "", "merge": "", "reason": "平台合入证据缺 base 或 head",
+                        "source": ""}
+            return {"body": body or str(fetched.get("body") or ""),
+                    "merge": fetched_merge, "reason": None, "source": "platform",
+                    "head": str(fetched.get("head") or ""),
+                    "base": str(fetched.get("base") or ""),
+                    "url": str(fetched.get("url") or "")}
         why = why or f"平台状态不是 merged（{state or 'unknown'}）"
     merge, git_why = _git_merge(root, entry)
     if merge:
-        return body, merge, None, "git"
-    return "", "", git_why or why or "缺合入提交", ""
+        return {"body": body, "merge": merge, "reason": None, "source": "git",
+                "head": str(entry.get("head") or ""), "base": str(entry.get("base") or ""),
+                "url": str(entry.get("url") or "")}
+    return {"body": "", "merge": "", "reason": git_why or why or "缺合入提交", "source": ""}
+
+
+def _evidence(root: Path, entry: dict) -> tuple:
+    """兼容旧调用：返回 (body, merge_commit, 原因, 来源)。"""
+    evidence = _evidence_detail(root, entry)
+    return (evidence.get("body") or "", evidence.get("merge") or "",
+            evidence.get("reason"), evidence.get("source") or "")
 
 
 def _append_log(inbox: Path, payload: dict, source: str) -> None:
@@ -349,6 +427,8 @@ def run(args) -> dict:
         if not check.get("ok") and check.get("code") in _FATAL_CHECK_CODES:
             payload = {"ok": False, "applied": bool(args.apply), "checked": check,
                        "merged": 0, "results": [],
+                       "draft_results": [],
+                       "summary": {"completed": 0, "ready": 0, "pending": 0, "failed": 1},
                        "error": {"code": check.get("code"), "message": check.get("message")},
                        "note": "记录写入失败或冲突，本轮停止自动收尾"}
             _append_log(inbox, payload, args.source)
@@ -403,8 +483,18 @@ def run(args) -> dict:
                 merged[key] = dict(entry, state="merged", merge_commit="")
                 git_suspected.add(key)
     groups = _groups(merged)
-    cleaned = _cleaned_heads(inbox)
+    cleaned = _cleaned_items(inbox)
     results = []
+
+    def emit(keys, status, reason=None, merge=""):
+        for key in keys:
+            entry = prs.get(key) if isinstance(prs.get(key), dict) else {}
+            results.append({
+                "draft": key, "status": status, "reason": reason,
+                "merge": merge[:12] if merge else None,
+                "submission_id": str(entry.get("submission_id") or "") or None,
+            })
+
     for ident, keys in groups.items():
         # 同一个 PR 的所有记录（含已 closed 的保护记录）都要参与身份校验；
         # 只看 merged 的 keys 会漏掉被拆出去的那条。
@@ -416,79 +506,88 @@ def run(args) -> dict:
             if error and error not in identity_errors:
                 identity_errors.append(error)
         if identity_errors:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "identity-mismatch",
-                            "reason": "；".join(identity_errors)})
+            emit(keys, "identity-mismatch", "；".join(identity_errors))
             continue
         if ident in blocked_idents:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "skipped-not-merged",
-                            "reason": "同一 PR 有未合入的草稿结论（open/closed），整组不写"})
+            emit(keys, "skipped-not-merged", "同一 PR 有未合入的草稿结论（open/closed），整组不写")
             continue
         entry = merged[keys[0]]
-        body, merge, why, source = _evidence(root, entry)
+        evidence = _evidence_detail(root, entry)
+        merge = str(evidence.get("merge") or "")
+        why = evidence.get("reason")
+        source = evidence.get("source")
         if not merge:
-            status = "identity-mismatch" if "不一致" in why else "missing-evidence"
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": status, "reason": why})
+            status = "identity-mismatch" if "不一致" in (why or "") else "missing-evidence"
+            emit(keys, status, why)
             continue
         if source == "git" and not getattr(args, "allow_git_only", False):
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "git-suspected",
-                            "reason": "git 推断的合入提交没有平台确认；"
-                                      "加 --allow-git-only 才自动写"})
+            emit(keys, "git-suspected",
+                 "git 推断的合入提交没有平台确认；加 --allow-git-only 才自动写", merge)
             continue
-        if merge in cleaned:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "already-done", "merge": merge[:12]})
+        if (source == "platform" and entry.get("base") and evidence.get("base")
+                and _base_branch(entry.get("base")) != _base_branch(evidence.get("base"))):
+            emit(keys, "identity-mismatch", "平台 PR 目标分支与台账 base 不一致", merge)
+            continue
+        remaining = [key for key in keys
+                     if (key, str((prs.get(key) or {}).get("submission_id") or "")) not in cleaned]
+        done_keys = [key for key in keys if key not in remaining]
+        if done_keys:
+            emit(done_keys, "already-done", "该 submission 已完成清理", merge)
+        if not remaining:
             continue
         if not args.apply:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "ready", "merge": merge[:12]})
+            emit(remaining, "ready", None, merge)
             continue
-        tmp_dir = inbox / ".groom" / "tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
         cmd = [sys.executable, str(root / "scripts" / "groom_close_after_merge.py"),
                "--repo", str(root), "--merge", merge, "--apply", "--json"]
-        if body:
-            body_file = tmp_dir / f"sweep-{keys[0]}.md"
-            body_file.write_text(body, encoding="utf-8")
-            cmd += ["--pr-body-file", str(body_file)]
-        else:
-            # A 方案：没有 PR body 时用本地评估记录收尾。
-            for key in keys:
-                cmd += ["--draft-key", key]
+        if source == "git" and getattr(args, "allow_git_only", False):
+            cmd.append("--allow-git-only")
+        for key in remaining:
+            cmd += ["--draft-key", key]
+        if entry.get("url"):
+            cmd += ["--pr-url", str(entry["url"])]
+        if evidence.get("head"):
+            cmd += ["--pr-head", str(evidence["head"])]
+        base_ref = _evidence_base_ref(root, entry, evidence)
+        if base_ref:
+            cmd += ["--base-ref", base_ref]
         if args.no_cleanup:
             cmd.append("--no-cleanup")
         try:
             proc = _run(cmd, root)
         except subprocess.TimeoutExpired:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "failed", "reason": "收尾超时"})
+            emit(remaining, "failed", "收尾超时", merge)
             continue
         payload = {}
         try:
             payload = json.loads(proc.stdout or "{}")
         except ValueError:
             payload = {}
-        cleanup = payload.get("cleanup")
-        status = "closed" if proc.returncode == 0 else "failed"
-        if payload.get("results"):
-            first = str(payload["results"][0].get("status") or status)
-            if first in ("failed", "error"):
-                status = "failed"
-        if isinstance(cleanup, dict) and cleanup.get("ok") is False:
-            status = "cleanup-failed"
-        reason = None
-        if status not in ("closed", "already-done"):
-            reason = (proc.stderr or proc.stdout or "").strip()[:300] or None
-            if not reason and isinstance(cleanup, dict):
-                reason = cleanup.get("error")
-        results.append({"draft": keys[0], "drafts": keys, "status": status,
-                        "merge": merge[:12], "reason": reason})
-    failed = [r for r in results if r["status"] in ("failed", "cleanup-failed")]
-    payload = {"ok": not failed, "applied": bool(args.apply), "checked": check,
-               "merged": len(groups), "results": results,
+        items = payload.get("draft_results") or payload.get("results") or []
+        seen = set()
+        for item in items:
+            if not isinstance(item, dict) or not item.get("draft"):
+                continue
+            key = str(item["draft"])
+            if key not in remaining:
+                continue
+            seen.add(key)
+            results.append({
+                "draft": key,
+                "status": str(item.get("status") or ("closed" if proc.returncode == 0 else "failed")),
+                "reason": item.get("reason") or ((proc.stderr or "").strip()[:300] or None),
+                "merge": str(item.get("merge") or merge)[:12],
+                "submission_id": str(item.get("submission_id")
+                                     or (prs.get(key) or {}).get("submission_id") or "") or None,
+            })
+        for key in remaining:
+            if key not in seen:
+                emit([key], "failed",
+                     (proc.stderr or proc.stdout or "收尾没有返回该草稿结果").strip()[:300], merge)
+    summary = _summary(results)
+    payload = {"ok": summary["failed"] == 0, "applied": bool(args.apply), "checked": check,
+               "merged": len(groups), "results": results, "draft_results": results,
+               "summary": summary,
                "note": "无事可做：记录里没有已合入待收尾的 PR" if not merged else None}
     _append_log(inbox, payload, args.source)
     return payload

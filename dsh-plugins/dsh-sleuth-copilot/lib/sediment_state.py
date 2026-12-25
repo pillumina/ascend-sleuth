@@ -376,15 +376,14 @@ def _title_of(gm, draft, key: str) -> str:
 
 # ---------------------------------------------------------------- 状态合并
 
-def _promotion(root: Path, gm, key: str, trace, human: dict, cases: list, kb_ids: set) -> dict:
-    """升格落点：case id 依次取 trace 的 case_id、人决定（variant/covered 的候选、
-    new_pattern 的既有 id）；路径扫 knowledge/ 与 postmortems/，不猜。"""
+def _promotion(root: Path, gm, key: str, trace, action: str, candidate: str,
+               cases: list, kb_ids: set) -> dict:
+    """升格位置按当前评估动作确定；路径扫 knowledge/ 与 postmortems/，不猜。"""
     case_id = str(trace["case_id"]) if trace else ""
     if not case_id:
-        decision = str(human.get("decision") or "")
-        if decision in ("variant", "covered"):
-            case_id = str(human.get("candidate_case") or "")
-        elif decision == "new_pattern" and cases:
+        if action in ("variant", "covered"):
+            case_id = str(candidate or "")
+        elif action == "new_pattern" and cases:
             suggested = str(cases[0].get("id") or "")
             if suggested and suggested in kb_ids:
                 case_id = suggested
@@ -406,34 +405,50 @@ def _pr_state(entry: dict) -> str:
     return state if state in PR_STATES else "unknown"
 
 
+def _assessment_action(row: dict) -> str:
+    """当前评估要执行的动作；duplicate 与 covered 都只转正复盘。"""
+    action = str(row.get("proposed_novelty") or "")
+    if action == "duplicate":
+        action = "covered"
+    return action if action in TERMINAL_DECISIONS else ""
+
+
 def _classify(row: dict, pr_entry, done: bool) -> str:
-    """状态优先级（契约 §2）：orphan → 评估/决定分支 → PR 覆盖 → done。
+    """状态优先级：orphan → 评估分组 → PR 覆盖 → done。
 
     PR 是外部事项，有记录就按它定阶段：merged → pr_merged、closed → pr_closed、
     其余（open / unknown）→ pr_open。评估过期（stale）不改 PR 阶段，只留在行的
     stale / staleReasons 里做行内提示——PR 已经开着时重跑 groom 改不了那个 PR，
-    队列先把事项跟到合入或关闭，合入前复核（`groom_recheck.py`）自己会判过期。
+    队列先把事项跟到合入或关闭，修改后重新提交时再复核。
 
-    批准失效（批准没绑定当前评估/内容）是例外：仍判 need_rerun。那是授权不成立，
-    要人重新确认批准（groom 指令带 --decision-prompt），与 PR 在不在无关；与知识过期
-    同时发生时也一样——两条都得重跑 groom，PR 记录照旧留在详情里。
+    group 是 groom_status 的分组来源；旧行缺少 group 时只按 proposed_novelty 与检查状态
+    回退，不再把 human_decision 当作提交授权。
     """
     if row.get("orphan"):
         return "orphan"
+    group = str(row.get("group") or "")
     if not row.get("assessed"):
         state = "unassessed"
     elif row.get("stale") or row.get("needs_reapproval"):
         state = "need_rerun"
+    elif group == "ready":
+        state = "decided"
+    elif group == "question":
+        state = "need_decision"
+    elif group == "deferred":
+        state = "deferred"
+    elif group == "stale":
+        state = "need_rerun"
+    elif group == "in_flight":
+        state = "pr_open"
+    elif group == "unassessed":
+        state = "unassessed"
+    elif group:
+        state = "need_decision"
     else:
-        decision = str(row.get("human_decision") or "")
-        valid = bool(row.get("human_decision_valid"))
-        if not valid or not decision:
-            state = "need_decision"
-        elif decision == "reject":
-            state = "rejected"
-        elif decision == "defer":
-            state = "deferred"
-        elif decision in TERMINAL_DECISIONS:
+        action = _assessment_action(row)
+        gate = row.get("gate") or {}
+        if action and not row.get("review_required") and gate.get("allowed") is not False:
             state = "decided"
         else:
             state = "need_decision"
@@ -443,9 +458,6 @@ def _classify(row: dict, pr_entry, done: bool) -> str:
             state = "pr_merged"
         elif pr_state == "closed":
             state = "pr_closed"
-        elif state == "need_rerun" and row.get("human_decision") and not row.get(
-                "human_decision_valid"):
-            state = "need_rerun"
         else:
             state = "pr_open"
     if done:
@@ -482,8 +494,8 @@ def _writeback(mismatch: str, session: str, case_id: str, draft_key: str = "") -
     if mismatch == "draft_left_behind":
         target = f"--draft-key {_q(draft_key)}" if draft_key else "--all"
         return ("草稿已升格但还在 inbox：按 /knowledge-groom 收尾。\n"
-                "python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> "
-                "--merge <合入提交> --apply\n"
+                "python3 scripts/groom_close_after_merge.py "
+                f"--draft-key {_q(draft_key)} --merge <合入提交> --apply\n"
                 f"没有 PR 记录时：python3 scripts/groom_close_draft.py {target} --no-pr --apply\n"
                 "（落点证据不在时停；不要手删草稿）")
     if mismatch != "stale_trace" or not session or not case_id:
@@ -566,12 +578,15 @@ def _label_text(target_info: dict) -> str:
 
 
 def _prompt_groom(inbox_rel: str, rows: list) -> str:
-    """批次 prompt：草稿总数、待决定数、过期数与共享 inbox 路径；决定权留给人。"""
+    """批次 prompt：常规项直接推进，只把歧义项集中交给操作者。"""
     need = len([r for r in rows if r["state"] == "need_decision"])
+    deferred = len([r for r in rows if r["state"] == "deferred"])
     overdue = len([r for r in rows if r["ageDays"] > OVERDUE_DAYS])
     return ("对 " + inbox_rel + " 里的 " + str(len(rows)) + " 份草稿做知识 groom。\n"
-            + "待决定 " + str(need) + " 份；超过 " + str(OVERDUE_DAYS) + " 天 " + str(overdue) + " 份。\n"
-            + "按 /knowledge-groom 执行，逐条问我，不替我决定。")
+            + "待回答 " + str(need) + " 份；押后 " + str(deferred) + " 份；超过 "
+            + str(OVERDUE_DAYS) + " 天 " + str(overdue) + " 份。\n"
+            + "按 /knowledge-groom 执行：常规项直接评估，只有歧义项集中问我；允许跳过，"
+            + "不提供 reject / defer 两个动作。")
 
 
 def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows: list) -> str:
@@ -580,14 +595,14 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
     target = _target_target(target_info)
     inbox_rel = _inbox_rel(root, inbox)
     if target.get("remote"):
-        head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿，"
+        head = (f"对 {inbox_rel} 里可提交的 {len(rows)} 份草稿，"
                 f"提到 {target['remote']}/{target.get('base') or 'main'}"
                 f"（{_platform_name(adapters, str(target.get('platform') or '')) or '无适配器'}），"
-                f"按 /knowledge-groom 的「PR provenance 与合入前复核」一节提一个 PR。")
+                f"按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节分批提 PR。")
     else:
-        head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿提一个 PR。"
+        head = (f"对 {inbox_rel} 里可提交的 {len(rows)} 份草稿分批提 PR。"
                 f"本机还没有 PR 目标：先问我远端、base、平台，别猜；确认后按 /knowledge-groom 的"
-                f"「PR provenance 与合入前复核」一节提一个 PR。")
+                f"「本地复核、提交绑定与 PR 正文」一节分批提 PR。")
     lines = [head, ""]
     for index, row in enumerate(rows, 1):
         decision = row["decision"]
@@ -640,13 +655,18 @@ def _prompt_close(rows: list) -> str:
         lines.append(f"- {row['key']}：{pr.get('url') or '（记录缺 URL）'}")
     lines += [
         "",
-        "先取合入提交（GitHub）：",
+        "对每份 PR 先取合入提交（GitHub）：",
         "  MERGE=$(gh pr view <n> --json mergeCommit --jq .mergeCommit.oid)",
-        "对每份 PR 的 body 跑一次（核对 marker、从合入提交读内容、写 trace、出队并清理）：",
-        "  python3 scripts/groom_close_after_merge.py --pr-body-file <该 PR 的 body 文件> "
-        '--merge "$MERGE" --apply',
-        "证据不足时保留待收尾并报告缺失项；不要手改 trace 或手删草稿。",
+        "再按草稿键核对本地评估与实际合入内容，写 trace、出队并清理：",
     ]
+    for row in rows:
+        pr = row["pr"] or {}
+        command = ("  python3 scripts/groom_close_after_merge.py --draft-key " + _q(row["key"])
+                   + ' --merge "$MERGE" --apply')
+        if pr.get("url"):
+            command += " --pr-url " + _q(str(pr["url"]))
+        lines.append(command)
+    lines.append("证据不足时保留待收尾并报告缺失项；不要手改 trace 或手删草稿。")
     return "\n".join(lines)
 
 
@@ -656,7 +676,7 @@ def _groom_detail() -> str:
         "python3 scripts/groom_snapshot.py --list-remotes",
         "python3 scripts/groom_snapshot.py [--remote <远端>] --require-fresh --json > <快照 meta.json>",
         "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --all",
-        "python3 scripts/groom_status.py --decision-prompt",
+        "python3 scripts/groom_status.py",
     ])
 
 
@@ -784,17 +804,23 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
     lines = []
     for row in rows:
         lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
-        final_id = row["promotion"]["caseId"] or "<final-id>"
-        lines.append("python3 scripts/groom_record.py --pr-marker --draft-key " + _q(row["key"])
-                     + " --submitted-case-id " + _q(final_id))
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
-    lines.append("python3 scripts/groom_recheck.py --pr-body-file <pr-body.md> --base "
-                 + _q(base_ref) + " --head <head>")
+    draft_args = " ".join("--draft-key " + _q(row["key"]) for row in rows)
+    lines.append("python3 scripts/groom_recheck.py " + draft_args + " --base "
+                 + _q(base_ref) + " --head <待提交提交>")
+    lines.append("成功推送后记录提交绑定并生成不超过平台上限的 PR 正文：")
+    lines.append("  python3 scripts/groom_recheck.py " + draft_args + " --base "
+                 + _q(base_ref) + " --head <成功推送的提交> --record-submission")
+    lines.append("  python3 scripts/groom_pr_body.py " + draft_args + " --target-ref "
+                 + _q(base_ref) + " --output-dir <正文目录> --json")
     lines.append("按目标平台创建 PR：")
     lines.append("  " + _create_hint(root, target_info, adapters))
-    lines.append("开完 PR 后写记录（每份一条，只给链接即可，平台/仓库/编号自动解析）：")
-    lines.append("  python3 scripts/pr_status.py --root . --set --draft <key> --url <url>")
+    lines.append("正文使用输出目录里的 batch-NN.md；创建后逐份登记 PR：")
+    for row in rows:
+        lines.append("  python3 scripts/pr_status.py --root . --set --draft " + _q(row["key"])
+                     + " --url <url> --head <成功推送的提交> --submission-id <提交绑定返回值> --base "
+                     + _q(base_ref))
     return "\n".join(lines)
 
 
@@ -830,9 +856,15 @@ def _close_detail(target_info: dict, rows: list) -> str:
         return ""
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
-    lines = [
-        "python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> "
-        "--merge <合入提交> --apply",
+    lines = []
+    for row in rows:
+        command = ("python3 scripts/groom_close_after_merge.py --draft-key " + _q(row["key"])
+                   + " --merge <合入提交> --apply")
+        pr = row["pr"] or {}
+        if pr.get("url"):
+            command += " --pr-url " + _q(str(pr["url"]))
+        lines.append(command)
+    lines += [
         "合入提交取法：GitHub 用 `gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`；"
         "其他平台按平台文档取。",
         f"合并前 base 的引用（没取到 merge 提交时用）：{base_ref}",
@@ -911,7 +943,8 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
             cases = gm.draft_cases(draft)
         except Exception:
             cases = []
-    # 人决定（by / decided_at）status_rows 不投影，这里按契约复用 load_assessment 取一次。
+    # 历史答疑的 by / decided_at 仅作展示元数据；status_rows 不投影，在这里补读。
+    # 状态与提交动作由 group / proposed_novelty 决定，不读 human_decision。
     if orphan:
         sidecar_path = inbox / ".groom" / "assessments" / f"{key}.yaml"
         try:
@@ -930,7 +963,9 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
     draft_rel = _relpath(root, draft.case_path) if draft is not None else ""
     case_id = str(cases[0].get("id") or "") if cases else ""
     trace = _match_trace(trace_rows, draft_rel, case_id, source_session)
-    promotion = _promotion(root, gm, key, trace, human, cases, kb_ids)
+    action = _assessment_action(row)
+    promotion = _promotion(root, gm, key, trace, action, str(row.get("candidate_case") or ""),
+                           cases, kb_ids)
     draft_in_inbox = draft is not None and draft.case_path.exists()
     trace_state = trace["state"] if trace else "none"
     done = bool(trace and trace_state in ("knowledge", "archived")
@@ -984,16 +1019,20 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
         "stageTone": tone,
         "ageDays": age_days,
         "ageSource": age_source,
+        "group": str(row.get("group") or ""),
         "novelty": row.get("proposed_novelty") or None,
         "confidence": row.get("confidence") or None,
         "candidate": str(row.get("candidate_case") or ""),
         "rationale": str(row.get("rationale") or ""),
         "reviewReasons": list(row.get("review_reasons") or []),
-        "stale": bool(row.get("stale")),
-        "staleReasons": list(row.get("stale_reasons") or []),
+        "stale": bool(row.get("stale") or row.get("progress_notes")),
+        "staleReasons": list(row.get("stale_reasons") or []) + list(row.get("progress_notes") or []),
         **_target_fields(row),
-        "decision": str(row.get("human_decision") or ""),
-        "decisionValid": bool(row.get("human_decision_valid")),
+        "decision": action or str(row.get("proposed_novelty") or ""),
+        "decisionValid": bool(action and (
+            row.get("group") in ("ready", "in_flight") or pr_entry is not None or done
+            or (not row.get("group") and not row.get("review_required")
+                and (row.get("gate") or {}).get("allowed") is not False))),
         "decisionBy": str(human.get("by") or ""),
         "decisionAt": str(human.get("decided_at") or ""),
         "assessed": bool(row.get("assessed")),
@@ -1037,14 +1076,16 @@ def _closed_record(root: Path, gm, key: str, close_entry: dict, draft, inbox: Pa
     decision = str(close_entry.get("decision") or "")
     assessed = str(close_entry.get("status") or "") == "closed"
     human = {"decision": decision, "by": "", "decided_at": str(close_entry.get("at") or "")}
-    promotion = _promotion(root, gm, key, trace, human, cases, kb_ids)
+    promotion = _promotion(root, gm, key, trace, decision,
+                           str(close_entry.get("candidate_case") or ""), cases, kb_ids)
     pr_entry = ledger["prs"].get(key) if isinstance(ledger.get("prs"), dict) else None
     if not isinstance(pr_entry, dict):
         pr_entry = None
     row = {
         "draft": key, "orphan": False, "assessed": assessed,
-        "stale": False, "stale_reasons": [], "proposed_novelty": None,
+        "stale": False, "stale_reasons": [], "proposed_novelty": decision,
         "candidate_case": None, "confidence": None, "rationale": "",
+        "gate": {"allowed": True, "blocked_reason": None},
         "review_reasons": [], "human_decision": decision,
         "human_decision_valid": assessed, "assessed_short": "", "assessed_commit": "",
     }

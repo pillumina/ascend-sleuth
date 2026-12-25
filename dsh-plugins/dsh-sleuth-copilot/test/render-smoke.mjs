@@ -834,11 +834,11 @@ const SEDIMENT = {
   },
   primary: { kind: 'groom', label: '继续 groom', prompt: '继续 groom 的批次指令' },
   prompts: {
-    groom: '对 postmortems/inbox/ 做本周 groom。\n按 /knowledge-groom 执行，逐条问我，不替我决定。',
-    pr: '对 postmortems/inbox/ 里已决定的 2 份草稿，提到 origin/main（GitCode），按 /knowledge-groom 第 5 步提一个 PR。\n\n边界：先落盘并跑升格检查；recheck 不通过就停。',
+    groom: '对 postmortems/inbox/ 做本周 groom。\n按 /knowledge-groom 执行：常规项直接评估，只有歧义项集中问我；允许跳过。',
+    pr: '对 postmortems/inbox/ 里可提交的 2 份草稿，提到 origin/main（GitCode），按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节分批提 PR。\n\n边界：先落盘并跑升格检查；recheck 不通过就停。',
     check: '查合入状态的指令',
     close: '合入后收尾的指令',
-    prDetail: 'python3 scripts/verify_case_draft.py --gate <草稿路径>\npython3 scripts/groom_record.py --pr-marker --draft-key <key>',
+    prDetail: 'python3 scripts/verify_case_draft.py --gate <草稿路径>\npython3 scripts/groom_recheck.py --draft-key <key> --base origin/main --head <head>\npython3 scripts/groom_pr_body.py --draft-key <key> --target-ref origin/main --output-dir <正文目录> --json',
     checkDetail: '查合入状态的命令细节',
     closeDetail: '收尾的命令细节',
     groomDetail: 'groom 的命令细节',
@@ -2799,7 +2799,7 @@ if (process.env.SCP_HTML_OUT) {
   expect('提 PR 指令：默认短指令带 skill', view.text.includes('按 /knowledge-groom'))
   expect('提 PR 指令：有展开细节', !!findButtonContains(view, '展开命令细节'))
   expect('提 PR 指令：有目标行', view.text.includes('origin · main · GitCode'))
-  expect('提 PR 指令：说明会做什么', view.text.includes('会做什么：在 origin · main · GitCode 提一个 PR')
+  expect('提 PR 指令：说明会做什么', view.text.includes('会做什么：在 origin · main · GitCode 按批次提交')
     && view.text.includes('不自行合入'), view.text.slice(0, 600))
   expect('提 PR 指令：目标显示平台名而非裸 id', view.text.includes('GitCode') && !view.text.includes('origin · main · gitcode'))
   click(findButton(view, '填入输入框'))
@@ -2983,8 +2983,8 @@ if (process.env.SCP_HTML_OUT) {
     staleLabel ? nodeText(staleLabel) : 'missing')
   expect('PR 详情过期：写出过期原因', !!staleCallout && nodeText(staleCallout).includes(staleReason),
     staleCallout ? nodeText(staleCallout) : 'missing')
-  expect('PR 详情过期：说明合入前复核先重跑 groom 再更新 PR',
-    !!staleCallout && nodeText(staleCallout).includes('合入前复核报评估过期时，先重跑 groom 再更新 PR'),
+  expect('PR 详情过期：等待时不重评，修改后复核',
+    !!staleCallout && nodeText(staleCallout).includes('等待审核时无需重评。修改后重新提交前，复核受影响的草稿'),
     staleCallout ? nodeText(staleCallout) : 'missing')
   expect('PR 详情过期：抬头阶段仍是已提 PR', byClass(view, 'scp-identity').length === 1
     && nodeText(byClass(view, 'scp-identity')[0]).includes('已提 PR · 合入未确认'),
@@ -4886,7 +4886,7 @@ function clickWith(node, extra) {
     && scoped.args.promptKeys.length === 2
     && scoped.args.promptKeys.includes('2026-11-01-eplb-103900')
     && scoped.args.promptKeys.includes('2026-10-26-glm53-moe-shuffle'), JSON.stringify(scoped && scoped.args))
-  expect('所选提 PR：弹层显示按所选生成的指令', byClass(view, 'scp-prompt').some((node) => nodeText(node).includes('按 /knowledge-groom 第 5 步提一个 PR')), view.text.slice(-300))
+  expect('所选提 PR：弹层显示按所选生成的指令', byClass(view, 'scp-prompt').some((node) => nodeText(node).includes('按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节分批提 PR')), view.text.slice(-300))
 }
 
 {

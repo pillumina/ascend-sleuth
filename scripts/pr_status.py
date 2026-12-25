@@ -124,6 +124,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--number", default=None)
     ap.add_argument("--url", default=None)
     ap.add_argument("--state", default=None)
+    ap.add_argument("--head", default=None,
+                    help="--set：本次成功推送的分支头；收尾用它区分同一草稿的不同提交")
+    ap.add_argument("--submission-id", default=None, dest="submission_id",
+                    help="--set：groom_recheck 写入评估的 submission_id")
+    ap.add_argument("--replace-open", action="store_true", dest="replace_open",
+                    help="--set：明确替换仍开放或状态未知的关联（默认拒绝）")
     return ap
 
 

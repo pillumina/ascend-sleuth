@@ -1,13 +1,13 @@
 """sediment_state 的口径回归测试。
 
-护的是「状态合并」这一层：草稿进队列之后，评估、人决定、PR 记录、trace 沉淀状态在四个
-地方各写各的，读侧必须按固定优先级合并成一份队列。错了不会报错，只会让面板停在错的阶段。
+护的是「状态合并」这一层：草稿进队列之后，评估分组、PR 记录、trace 沉淀状态各自写入，
+读侧必须按固定优先级合并成一份队列。错了不会报错，只会让面板停在错的阶段。
 
 做法：真实临时 git 仓库 + 真实共享 inbox（`groom_common.shared_inbox` 解析到该仓库），
-sidecar 按 `groom_record` / `groom_decide` 写下的字段构造；新鲜度、stale、人决定有效性
-一律让 `groom_status.status_rows` 现算，不 mock 判据。不联网。
+sidecar 按 `groom_record` 写下的字段构造；新鲜度与分组一律让 `groom_status.status_rows`
+现算，不 mock 判据。不联网。
 
-覆盖：空态、无 sidecar、stale、需重批、有效决定、defer/reject、PR open/merged/closed、
+覆盖：空态、无 sidecar、stale、评估分组、PR open/merged/closed、
 孤儿、done（trace 已升格但草稿还在队列）、trace 匹配三种键、四类批次 prompt 与明细字段、
 计数（含 oldestDays）、history、`--only`、目标 ref 解析（settings target / 评估记录的
 target_ref 压过 origin/main 兜底）、CLI 的 ok:false 协议。
@@ -120,6 +120,7 @@ def write_assessment(repo: Path, key: str, commit: str, decision: str = "new_pat
         "provenance": provenance,
         "assessment_id": assessment_id,
         "draft_sha256": gm.case_fingerprint(case),
+        "content_binding": {"sha256": gm.canonical_content_sha(case)},
         "human_decision": ({
             "decision": decision,
             "candidate_case": candidate,
@@ -239,8 +240,10 @@ class StateTest(SedimentCase):
         # 批次指令只在顶层 prompts 出一份，行内不再复制（payload 不随行数平方增长）。
         self.assertNotIn("prompt", row["next"])
         self.assertIn("knowledge-groom", payload["prompts"]["groom"])
-        self.assertIn("逐条问我，不替我决定", payload["prompts"]["groom"])
-        self.assertIn("groom_status.py --decision-prompt", payload["prompts"]["groomDetail"])
+        self.assertIn("只有歧义项集中问我", payload["prompts"]["groom"])
+        self.assertIn("不提供 reject / defer", payload["prompts"]["groom"])
+        self.assertIn("groom_status.py", payload["prompts"]["groomDetail"])
+        self.assertNotIn("--decision-prompt", payload["prompts"]["groomDetail"])
         self.assertIn("shared_dir.py inbox", payload["prompts"]["groomDetail"])
         self.assertEqual(payload["counts"]["unassessed"], 1)
         self.assertEqual(payload["counts"]["overdue"], 1)
@@ -295,13 +298,9 @@ class StateTest(SedimentCase):
         self.assertTrue(any("知识库" in reason for reason in row["staleReasons"]))
         self.assertEqual(row["next"]["kind"], "groom")
 
-    def test_human_approval_not_bound_needs_rerun(self):
-        write_draft(self.repo)
-        write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo),
-                         human_valid=False)
-        row = self.draft(self.collect())
-        self.assertEqual(row["state"], "need_rerun")
-        self.assertIn("人的批准", " ".join(row["staleReasons"]))
+    def test_question_group_needs_answer(self):
+        row = {"assessed": True, "group": "question", "stale": False}
+        self.assertEqual(ss._classify(row, None, False), "need_decision")
 
     def test_valid_decision_is_decided(self):
         write_draft(self.repo)
@@ -325,8 +324,12 @@ class StateTest(SedimentCase):
         self.assertIn("postmortems/inbox/.groom/pr-state.json", prompt)
         detail = payload["prompts"]["prDetail"]
         self.assertIn("verify_case_draft.py --gate", detail)
-        self.assertIn("groom_record.py --pr-marker", detail)
-        self.assertIn("groom_recheck.py", detail)
+        self.assertIn("groom_recheck.py --draft-key 2026-10-20-draft-a", detail)
+        self.assertIn("--record-submission", detail)
+        self.assertIn("groom_pr_body.py --draft-key 2026-10-20-draft-a", detail)
+        self.assertIn("--submission-id", detail)
+        self.assertNotIn("--pr-marker", detail)
+        self.assertNotIn("--pr-body-file", detail)
         self.assertIn("gh pr create", detail)
         self.assertEqual(payload["prompts"]["groomDetail"], "")
         self.assertEqual(payload["primary"]["kind"], "pr")
@@ -410,16 +413,20 @@ class StateTest(SedimentCase):
         self.assertFalse(row["undo"]["available"])
         self.assertEqual(row["undo"]["prompt"], "")
 
-    def test_deferred_and_rejected(self):
-        write_draft(self.repo, key="draft-defer", cid="DRAFT-D")
-        write_assessment(self.repo, "draft-defer", fresh_commit(self.repo), decision="defer")
-        write_draft(self.repo, key="draft-reject", cid="DRAFT-R")
-        write_assessment(self.repo, "draft-reject", fresh_commit(self.repo), decision="reject")
-        payload = self.collect()
-        self.assertEqual(self.draft(payload, "draft-defer")["state"], "deferred")
-        self.assertEqual(self.draft(payload, "draft-reject")["state"], "rejected")
-        self.assertEqual(self.draft(payload, "draft-defer")["next"]["kind"], "none")
-        self.assertEqual(payload["counts"]["decided"], 0)
+    def test_group_mapping_does_not_use_human_decision(self):
+        expected = {
+            "ready": "decided", "question": "need_decision", "deferred": "deferred",
+            "stale": "need_rerun", "in_flight": "pr_open", "unassessed": "unassessed",
+        }
+        for group, state in expected.items():
+            with self.subTest(group=group):
+                row = {"assessed": True, "group": group, "stale": False,
+                       "human_decision": "reject", "human_decision_valid": True}
+                self.assertEqual(ss._classify(row, None, False), state)
+        legacy = {"assessed": True, "stale": False, "proposed_novelty": "new_pattern",
+                  "review_required": False, "gate": {"allowed": True},
+                  "human_decision": "defer", "human_decision_valid": True}
+        self.assertEqual(ss._classify(legacy, None, False), "decided")
 
     def test_undo_hidden_when_trace_says_promoted(self):
         # trace 已升格、但知识库里找不到对应 case（missing_case）：撤销会抹掉升格指针，
@@ -560,7 +567,12 @@ class PrStateTest(SedimentCase):
         self.assertEqual(row["next"]["kind"], "close")
         self.assertIn("groom_close_after_merge.py", payload["prompts"]["close"])
         self.assertIn("--merge", payload["prompts"]["close"])
+        self.assertIn("--draft-key", payload["prompts"]["close"])
+        self.assertIn("--pr-url", payload["prompts"]["close"])
+        self.assertNotIn("--pr-body-file", payload["prompts"]["close"])
         self.assertIn("groom_close_after_merge.py", payload["prompts"]["closeDetail"])
+        self.assertIn("--draft-key", payload["prompts"]["closeDetail"])
+        self.assertNotIn("--pr-body-file", payload["prompts"]["closeDetail"])
         self.assertEqual(payload["primary"]["kind"], "close")
         self.assertEqual(payload["counts"]["prMerged"], 1)
 
@@ -585,6 +597,8 @@ class PrStateTest(SedimentCase):
         self.assertEqual(row["stage"], "已升格")
         self.assertEqual(row["source"]["mismatch"], "draft_left_behind")
         self.assertIn("groom_close_after_merge.py", row["writeback"])
+        self.assertIn("--draft-key", row["writeback"])
+        self.assertNotIn("--pr-body-file", row["writeback"])
         self.assertIn("groom_close_draft.py --draft-key 2026-10-20-draft-a --no-pr --apply",
                       row["writeback"])
         self.assertEqual(row["next"]["kind"], "none")
@@ -1007,27 +1021,13 @@ class ClosedDraftQueueTest(SedimentCase):
         self.assertIn("pr_status.py", payload["prompts"]["check"])
         self.assertEqual(payload["prompts"]["groom"], "")
 
-    def test_stale_approval_still_needs_reconfirmation(self):
-        # 只失批准、不涉知识变化：授权不成立，要人重新确认批准，PR 开着也先回 groom；
-        # PR 记录仍留在详情里。这与「知识过期」不是同一件事。
-        write_draft(self.repo)
-        write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo),
-                         human_valid=False)
-        write_ledger(self.repo, target=GITHUB_TARGET,
-                     prs={"2026-10-20-draft-a": pr_entry(state="open")})
-        payload = self.collect()
-        row = self.draft(payload)
-        self.assertEqual(row["state"], "need_rerun")
-        self.assertEqual(row["next"]["kind"], "groom")
-        self.assertEqual(payload["counts"]["needRerun"], 1)
-        self.assertEqual(payload["counts"]["prOpen"], 0)
-        self.assertIn("--decision-prompt", payload["prompts"]["groomDetail"])
-        self.assertTrue(row["stale"])
-        self.assertIn("人的批准", " ".join(row["staleReasons"]))
-        self.assertIsNotNone(row["pr"])
+    def test_in_flight_group_keeps_open_pr_stage(self):
+        row = {"assessed": True, "group": "in_flight", "stale": False,
+               "human_decision": "reject", "human_decision_valid": False}
+        self.assertEqual(ss._classify(row, {"state": "open"}, False), "pr_open")
 
-    def test_approval_plus_kb_advance_still_needs_reconfirmation(self):
-        # 知识过期与批准失效同时发生：两条都要重跑 groom（含重新确认批准），仍判 need_rerun。
+    def test_kb_advance_keeps_pr_open_with_stale_reasons(self):
+        # 在途 PR 的阶段仍由平台状态决定；知识前进留在 staleReasons 提示，不读旧人工决定。
         write_draft(self.repo)
         old_commit = fresh_commit(self.repo)
         write_assessment(self.repo, "2026-10-20-draft-a", old_commit, human_valid=False)
@@ -1039,10 +1039,9 @@ class ClosedDraftQueueTest(SedimentCase):
                      prs={"2026-10-20-draft-a": pr_entry(state="open")})
         payload = self.collect()
         row = self.draft(payload)
-        self.assertEqual(row["state"], "need_rerun")
-        reasons = " ".join(row["staleReasons"])
-        self.assertIn("知识库", reasons)
-        self.assertIn("人的批准", reasons)
+        self.assertEqual(row["state"], "pr_open")
+        self.assertIn("知识库", " ".join(row["staleReasons"]))
+        self.assertEqual(payload["counts"]["prOpen"], 1)
         self.assertIsNotNone(row["pr"])
 
     def test_pr_states_survive_stale(self):

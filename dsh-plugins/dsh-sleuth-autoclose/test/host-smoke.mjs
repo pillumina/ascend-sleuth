@@ -132,6 +132,47 @@ function cleanupTimers() {
   calls.length = 0
 }
 
+// 新逐稿契约：预览保留每项原因与提交绑定，部分失败同时保留四类计数。
+{
+  calls.length = 0
+  const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
+  const items = [
+    { draft: 'd-ready', status: 'ready', reason: '', merge: 'aaaaaaaaaaaa', submission_id: 'sub-ready' },
+    { draft: 'd-closed', status: 'closed', reason: '', merge: 'bbbbbbbbbbbb', submission_id: 'sub-closed' },
+    { draft: 'd-review', status: 'waiting-review', reason: '内容有变化', merge: 'cccccccccccc', submission_id: 'sub-review' },
+    { draft: 'd-error', status: 'error', reason: '证据不匹配', merge: 'dddddddddddd', submission_id: 'sub-error' },
+  ]
+  const plugin = apply(fakeCtx({
+    ok: false,
+    checked: { ok: true, checked: [{ draft: 'd-ready' }, { draft: 'd-review' }] },
+    summary: { completed: 1, ready: 1, pending: 1, failed: 1 },
+    results: items,
+    draft_results: items,
+  }), { enabled: true, repo: dir, checkOnStart: false })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  assert.equal(plugin.state.preview.total, 1)
+  assert.equal(plugin.state.preview.checked, 2)
+  assert.equal(plugin.state.preview.ready[0].submission_id, 'sub-ready')
+  assert.equal(plugin.state.preview.results.length, 4)
+  assert.equal(plugin.state.preview.summary.pending, 1)
+  assert.equal(plugin.state.lastResultSummary.completed, 1)
+  assert.equal(plugin.state.lastResultSummary.failed, 1)
+  assert.equal(plugin.state.lastFailure.draft, 'd-error')
+  assert.match(plugin.state.lastSummary, /已完成 1 · 待执行 1 · 待核对 1 · 失败 1/)
+  assert.match(plugin.state.lastSummary, /证据不匹配/)
+  const saved = JSON.parse(await readFile(
+    join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-state.json'), 'utf8'))
+  assert.equal(saved.lastResults.length, 4)
+  assert.equal(saved.lastResults[2].reason, '内容有变化')
+  assert.equal(saved.lastResults[2].submission_id, 'sub-review')
+  const restored = apply(fakeCtx(), { enabled: false, repo: dir, checkOnStart: false })
+  await restored.loadState()
+  assert.equal(restored.state.lastResults.length, 4)
+  assert.equal(restored.state.lastResultSummary.ready, 1)
+  cleanupTimers()
+  calls.length = 0
+}
+
 // 无 repo：不跑，返回原因。
 {
   const plugin = apply(fakeCtx(), { enabled: true, repo: '', discover: false,

@@ -29,8 +29,9 @@ from pathlib import Path
 from _lexical import tokens_of
 from groom_common import (
     SCHEMA_WORK_ORDER, Draft, canonical_content_sha, case_fingerprint, draft_cases,
-    draft_text_of, dump_json, find_drafts, load_assessment, load_json, load_yaml, now_iso,
-    sanitize_key, shared_inbox, short_sha, work_order_id,
+    draft_text_of, dump_json, find_drafts, is_ancestor, knowledge_changes, load_assessment,
+    load_json, load_yaml, normalize_commit, now_iso, sanitize_key, shared_inbox, short_sha,
+    work_order_id,
 )
 import pr_status
 from _cli import main_entry
@@ -293,6 +294,62 @@ def select_candidates(rows, payload, top, min_candidates):
 snapshot_path_root = Path(".")
 
 
+def _reuse_assessment(repo: Path, inbox: Path, meta: dict, draft: Draft, pr_entry):
+    """返回 (group, reason)；None 表示需要重新生成工作单。"""
+    state = str(pr_entry.get("state") or "unknown").lower() if pr_entry is not None else ""
+    if state == "merged":
+        return "in_flight", "PR 已合入，保留提交证据等待收尾，不重复评估"
+    try:
+        cases = draft_cases(draft)
+    except Exception:
+        return None
+    if len(cases) != 1:
+        return ("deferred", f"groom 草稿 cases 必须恰好 1 条（实际 {len(cases)} 条）；"
+                            "多条请拆分，空条请补齐")
+
+    try:
+        doc = load_assessment(inbox, draft.key)
+    except Exception as exc:
+        if state in ("open", "unknown"):
+            return "stale", f"PR {state}，评估读不出（{exc}）；保留在途项，不重复生成工作单"
+        return None
+    if not doc:
+        if state in ("open", "unknown"):
+            return "in_flight", f"PR {state}，尚无本地评估；先核对在途提交，不重复评估"
+        return None
+
+    binding = doc.get("content_binding") or {}
+    provenance = doc.get("provenance") or {}
+    current_draft = case_fingerprint(cases[0])
+    current_content = canonical_content_sha(cases[0])
+    valid = bool(
+        doc.get("assessment_id")
+        and binding.get("sha256")
+        and doc.get("draft_sha256") == current_draft
+        and binding.get("sha256") == current_content
+        and provenance.get("binding_ok") is not False
+        and provenance.get("snapshot_authoritative") is not False
+    )
+    # 在途 PR 只核对本地草稿，目标分支前进不触发重新评估。
+    if state in ("open", "unknown"):
+        if valid:
+            return "in_flight", f"PR {state}，等待审核或状态确认，不重复比较"
+        return "stale", f"PR {state}，本地草稿或评估已失效；保留在途关联"
+    assessed = str(provenance.get("compared_against_commit") or "")
+    target = normalize_commit(repo, str(meta.get("commit") or ""))
+    if valid and (not assessed or not target or not is_ancestor(repo, assessed, target)):
+        valid = False
+    if valid and assessed != target and knowledge_changes(repo, assessed, target):
+        valid = False
+
+    if valid:
+        reason = "评估与当前内容和知识版本仍绑定，复用评估"
+        if state == "closed":
+            return "deferred", reason + "。PR 已关闭，先核对关闭原因，再决定是否重新关联"
+        return "ready", reason
+    return None
+
+
 def main():
     global snapshot_path_root
     ap = argparse.ArgumentParser(description="生成 Groom 子 agent 工作单（候选有界）")
@@ -305,7 +362,7 @@ def main():
     ap.add_argument("--out", default=None, help="工作单输出路径（默认共享 inbox 的 .groom/runs/）")
     ap.add_argument("--run-id", default=None, help="本次运行 id（默认按 commit + 时间生成）")
     ap.add_argument("--skip-open-pr", action="store_true",
-                    help="跳过已登记 PR 且评估仍有效的草稿（避免重复比较；PR 关闭或评估失效时照常处理）")
+                    help="兼容参数：现在默认复用有效评估，并跳过 open/unknown PR 的在途草稿")
     args = ap.parse_args()
 
     meta = load_json(Path(args.snapshot))
@@ -344,46 +401,39 @@ def main():
     out_path = Path(args.out) if args.out else (inbox / ".groom" / "runs" / sanitize_key(run_id) / "work-orders.json")
 
     skipped = []
+    try:
+        ledger = pr_status.load_ledger(Path(meta["repo"]))
+        prs = ledger.get("prs") if isinstance(ledger.get("prs"), dict) else {}
+    except Exception as exc:
+        print(f"PR 记录读不出（{exc}）；为避免重复处理在途草稿，本轮不生成工作单", file=sys.stderr)
+        return 2
     skip_keys = {}
-    if args.skip_open_pr:
-        try:
-            ledger = pr_status.load_ledger(Path(meta["repo"]))
-            prs = ledger.get("prs") if isinstance(ledger.get("prs"), dict) else {}
-        except Exception:
-            prs = {}
-        for draft in drafts:
-            entry = prs.get(draft.key)
-            if not isinstance(entry, dict):
-                continue
-            state = str(entry.get("state") or "").lower()
-            if state not in ("open", "unknown"):
-                continue
-            try:
-                doc = load_assessment(inbox, draft.key)
-            except Exception:
-                continue
-            human = doc.get("human_decision") or {}
-            if not doc.get("human_decision_valid"):
-                continue
-            if str(human.get("decision") or "") not in ("new_pattern", "variant", "covered"):
-                continue
-            binding = doc.get("content_binding") or {}
-            try:
-                cases = draft_cases(draft)
-                sha = canonical_content_sha(cases[0]) if cases else ""
-            except Exception:
-                sha = ""
-            if sha and sha == binding.get("sha256"):
-                skip_keys[draft.key] = (f"PR {state}、评估有效（{human.get('decision')}），"
-                                        "跳过重复比较")
+    for draft in drafts:
+        entry = prs.get(draft.key)
+        if draft.key in prs and not isinstance(entry, dict):
+            skip_keys[draft.key] = ("stale", "PR 记录损坏，先核对关联")
+            continue
+        reused = _reuse_assessment(Path(meta["repo"]), inbox, meta, draft, entry)
+        if reused:
+            group, reason = reused
+            skip_keys[draft.key] = (group, reason)
 
     orders = []
     for draft in drafts:
         if draft.key in skip_keys:
-            skipped.append({"draft": draft.key, "reason": skip_keys[draft.key]})
+            group, reason = skip_keys[draft.key]
+            skipped.append({"draft": draft.key, "group": group, "reason": reason})
             continue
-        cases = draft_cases(draft)
-        if not cases:
+        try:
+            cases = draft_cases(draft)
+        except Exception as exc:
+            skipped.append({"draft": draft.key, "group": "deferred",
+                            "reason": f"草稿解析失败：{exc}"})
+            continue
+        if len(cases) != 1:
+            skipped.append({"draft": draft.key, "group": "deferred",
+                            "reason": f"groom 草稿 cases 必须恰好 1 条（实际 {len(cases)} 条）；"
+                                      "多条请拆分，空条请补齐"})
             continue
         payload = draft_payload(draft, cases[0])
         candidates, pool_size, omitted = select_candidates(rows, payload, top, min_candidates)

@@ -108,7 +108,7 @@
       'sediment.detail.stale': '需重跑：{reason}',
       'sediment.row.stale': '评估过期',
       'sediment.detail.staleLabel': '评估过期',
-      'sediment.detail.stalePrNote': '合入前复核报评估过期时，先重跑 groom 再更新 PR。',
+      'sediment.detail.stalePrNote': '等待审核时无需重评。修改后重新提交前，复核受影响的草稿。',
       'sediment.detail.target': '比较基准',
       'sediment.detail.targetWarnings': '目标提示',
       'sediment.targetState.ref_missing': '目标基准不可用',

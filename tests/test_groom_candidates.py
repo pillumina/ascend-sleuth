@@ -94,6 +94,25 @@ class CandidateTest(unittest.TestCase):
         p = run_py(bad, "scripts/groom_candidates.py", "--snapshot", str(meta), "--all")
         self.assertEqual(p.returncode, 2)
 
+    def test_multi_or_empty_case_draft_is_left_with_reason(self):
+        import yaml
+        original = self.draft.read_text(encoding="utf-8")
+        for count in (0, 2):
+            with self.subTest(count=count):
+                doc = yaml.safe_load(original)
+                if count == 0:
+                    doc["cases"] = []
+                else:
+                    doc["cases"] = [doc["cases"][0], dict(doc["cases"][0], id="DRAFT-B")]
+                self.draft.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+                                      encoding="utf-8")
+                p = self._run()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                result = json.loads(self.out.read_text(encoding="utf-8"))
+                self.assertEqual(result["orders"], [])
+                self.assertEqual(result["skipped"][0]["group"], "deferred")
+                self.assertIn("恰好 1 条", result["skipped"][0]["reason"])
+
     def test_draft_not_in_inbox_still_works(self):
         outside = write_draft(Path(self.tmp.name) / "outside", key="outside",
                               cid="OUT-1", title="HCCL timeout link")

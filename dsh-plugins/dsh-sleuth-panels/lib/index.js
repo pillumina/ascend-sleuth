@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:28a961a2cbd1)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:e1d19ddd531b)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:e332ffe412b8)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -134,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:28a961a2cbd1) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:e1d19ddd531b) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -158,7 +158,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.32'
+    const PANEL_VERSION = '0.11.33'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -1162,18 +1162,24 @@ return {
       } catch (e) { /* 日志不存在：按空处理 */ }
       const statusByDraft = {}
       const reasonByDraft = {}
-      for (const entry of out.log) {
-        for (const result of (entry && entry.results) || []) {
-          if (!result) continue
-          // 同一 PR 的多份草稿共享一条结果；旧日志没有 drafts 时回退到 draft。
-          const drafts = Array.isArray(result.drafts) && result.drafts.length
-            ? result.drafts : [result.draft]
-          for (const draft of drafts) {
-            if (!draft) continue
-            statusByDraft[draft] = String(result.status || '')
-            if (result.reason) reasonByDraft[draft] = String(result.reason)
-          }
+      const submissionByDraft = {}
+      const applyResult = (result, legacyGroup) => {
+        if (!result) return
+        // 新契约一项就是一份草稿；旧日志按 PR 分组，需要把组结果投影到组内各草稿。
+        const drafts = legacyGroup && Array.isArray(result.drafts) && result.drafts.length
+          ? result.drafts : [result.draft]
+        for (const draft of drafts) {
+          if (!draft) continue
+          statusByDraft[draft] = String(result.status || '')
+          // 新结果没有 reason 时也要清掉旧轮次的原因，不能保留成“已完成但仍报错”。
+          reasonByDraft[draft] = String(result.reason || '')
+          submissionByDraft[draft] = String(result.submission_id || '')
         }
+      }
+      for (const entry of out.log) {
+        const perDraft = Array.isArray(entry && entry.draft_results)
+        const results = perDraft ? entry.draft_results : ((entry && entry.results) || [])
+        for (const result of results) applyResult(result, !perDraft)
       }
       let pluginState = null
       try {
@@ -1187,6 +1193,9 @@ return {
           lastOk: st.lastOk === true ? true : (st.lastOk === false ? false : null),
           lastSummary: String(st.lastSummary || ''),
           lastFailure: st.lastFailure && typeof st.lastFailure === 'object' ? st.lastFailure : null,
+          lastResults: Array.isArray(st.lastResults) ? st.lastResults : [],
+          lastResultSummary: st.lastResultSummary && typeof st.lastResultSummary === 'object'
+            ? st.lastResultSummary : null,
           failures: Number(st.failures) || 0,
           nextRun: String(st.nextRun || ''),
           repo: String(st.repo || ''),
@@ -1206,11 +1215,20 @@ return {
       } catch (e) { /* 插件还没运行过：没有状态文件 */ }
       const failure = pluginState && pluginState.lastFailure
         && typeof pluginState.lastFailure === 'object' ? pluginState.lastFailure : null
+      const logAt = out.last ? Date.parse(out.last.at || '') : NaN
+      const pluginAt = pluginState ? Date.parse(pluginState.lastRun || '') : NaN
+      if (pluginState && Array.isArray(pluginState.lastResults)
+          && (!Number.isFinite(logAt) || (Number.isFinite(pluginAt) && pluginAt >= logAt))) {
+        for (const result of pluginState.lastResults) applyResult(result, false)
+      }
       for (const item of mergedItems) {
-        item.lastStatus = statusByDraft[item.draft]
-          || (failure && failure.draft === item.draft ? String(failure.status || '') : '')
-        item.lastReason = reasonByDraft[item.draft]
-          || (failure && failure.draft === item.draft ? String(failure.reason || '') : '')
+        const hasStatus = Object.prototype.hasOwnProperty.call(statusByDraft, item.draft)
+        item.lastStatus = hasStatus ? statusByDraft[item.draft]
+          : (failure && failure.draft === item.draft ? String(failure.status || '') : '')
+        item.lastReason = hasStatus ? reasonByDraft[item.draft]
+          : (failure && failure.draft === item.draft ? String(failure.reason || '') : '')
+        item.submissionId = submissionByDraft[item.draft]
+          || (failure && failure.draft === item.draft ? String(failure.submission_id || '') : '')
       }
       const cleanupByDraft = {}
       const cleanupEntries = []
@@ -1284,11 +1302,15 @@ return {
       // 最近运行以插件状态为准：lastRun 是最后一次尝试，失败发生在写 sweep-log 之前也会覆盖。
       // 没有插件状态时才退回 sweep-log 的最后一行。
       if (pluginState && pluginState.lastRun) {
+        const lastResults = Array.isArray(pluginState.lastResults) ? pluginState.lastResults : []
         out.last = {
           at: String(pluginState.lastRun),
           source: 'plugin',
           ok: pluginState.lastOk === true,
-          results: [],
+          results: lastResults,
+          draft_results: lastResults,
+          summary: pluginState.lastResultSummary && typeof pluginState.lastResultSummary === 'object'
+            ? pluginState.lastResultSummary : null,
           note: null,
         }
       }
