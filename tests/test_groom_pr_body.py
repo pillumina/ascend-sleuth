@@ -47,9 +47,14 @@ class PrBodyTest(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
-    def test_cannot_override_platform_limit(self):
-        with self.assertRaisesRegex(ValueError, "2000"):
-            fit_pr_batches([record(1)], "origin/main", max_chars=2001)
+    def test_long_body_does_not_split_or_reject_by_default(self):
+        target = "origin/" + "a" * 1100
+        rows = [record(i) for i in range(15)]
+        batches = fit_pr_batches(rows, target)
+        self.assertEqual(len(batches), 1)
+        self.assertGreater(batches[0]["char_count"], 2000)
+        self.assertEqual(batches[0]["body"], render_pr_body(rows, target))
+        self.assertEqual(len(fit_pr_batches(rows, target, max_chars=5000)), 1)
 
     def test_count_modes_cover_ascii_cjk_and_emoji_boundaries(self):
         self.assertEqual(text_length("a" * 2000, "codepoints"), 2000)

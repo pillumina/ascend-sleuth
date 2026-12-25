@@ -124,7 +124,7 @@
 | M1 | CODEOWNERS 转正 + 分支保护 | `CODEOWNERS.example` 复制为 `.github/CODEOWNERS` 填真实账号；main 开分支保护 + required review；验证一次强制检查生效（越权直推被拒） | owner 人名确定 | Phase 0 |
 | M2 | fixture replay 半自动化 | 脚本以 replay 模式喂 `eval/golden/*.yaml` 给 /diagnose，比对 expected（top-3 命中断言，容忍 LLM 非确定性），产出改前/改后报告；报告随变更摘要交 owner | 真实 golden fixture ≥5 条 | v1.5 |
 | M3 | fixture 自动生成 | `replay_trace.py --emit-fixtures` 从 resolved+feedback 确认的 trace 派生 fixture 候选（输入=user 原文，期望=实际命中）；groom 人确认入库；覆盖报告同步更新（见 O4）。断言分层：未确认 trace 只做弱断言回归，不作正确性基准 | 首个 resolved+feedback 确认的 trace | v1.5 |
-| M4 | Groom PR 摘要生成 | **已落地**：`groom_pr_body.py` 按提交绑定生成四节正文，包含动作计数、风险与双签、潜在重复和留队数量；纯新增每批最多 15 份，变体与 covered 分批；按平台计数口径控制 2000 字，超限先拆批，不在正文或 commit message 写机器标记，也不固定开周报 issue | 首轮真实 groom 完成后固化模板 | v1.5 |
+| M4 | Groom PR 摘要生成 | **已落地**：`groom_pr_body.py` 按提交绑定生成四节正文，包含动作计数、风险与双签、潜在重复和留队数量；纯新增每批最多 15 份，变体与 covered 分批。不在正文或 commit message 写机器标记，也不固定开周报 issue | 首轮真实 groom 完成后固化模板 | v1.5 |
 | M5 | groom token 预算（结构性减负） | 现状 groom 每次全量扫 knowledge（~47K）与 references（~82K），随库线性涨，职责重、token 大（实测核算）。修法：①确定性环节脚本化（引用校验/值重复/算分/容量统计由脚本算完，agent 只读 diff 摘要，不读全量）②按信号触发（R3/R8 可选建议不全量默认扫）③references 维护按触发而非每轮全跑。验收：groom 单次 token 降至可读摘要量级（目标 <30K），且功能不缺失。**落地：groom SKILL「成本预算与脚本先行」+ 信号触发（R3/references 维护按需）；算分本身已由 `scripts/score_entries.py` 一次算完全库，决议 EV-2026-028** | 实测单次 groom >150K token，或库规模到 60 case | v1.5 |
 
 ### 3.4 可观测性
@@ -165,7 +165,7 @@
 - **零执行评估**（前置记录已落地，评估本体未落地，见 [ADR-0009](../adr/0009-counterfactual-replay-exploration-policy.md)）：策略里可重算的部分（同时展开几个候选、命名空间顺序、并行分组和停止点）用历史树离线打分，不重跑执行，现任策略进候选集。**已落地**：trace 侧三项记录（顶层 `stop_reason`、事件的 `parallel_group` 与 `considered_candidates`）与它们的读数、字段违规报出（卡 EV-2026-168）。**未落地**：离线打分本体。本机 `traces/` 只有 3 条、反馈捕获为 0，历史树的规模还不足以支撑离线打分。闸门：任一部署机 `traces/` 达到 30 条且反馈捕获率大于 0（本机现状不满足，不立项；30 条是估计值，接受实测重校）
 - **评估池扩容**（分流与运行期重判已落地，扩容仍未落地）：`--build-pool` 已按 case 实名把答案已进知识库的样本拆进回归池（`role: regression`），`--gate` 按 `role` 字段直接拒绝（卡 EV-2026-167）；判定池文件另记逐行吸收状态指纹 `absorption_rev`，`--stats` 每次重算并把结论写进 stats、`--gate` 在判定时刻按记下的逐行样本 id 再算一遍，对不上就拒绝出结论、退出码 3、不写记录（卡 EV-2026-169）——池已变旧却照常出结论这条路径已经关闭（`--stats` 与 `--gate` 之间的窗口也关上了：判定时刻重算，不用那份可能过期的记录）。剩下的扩容是新增样本，但顺序要先摆正：判定线（配对检验 `P(Bin(b+c, 0.5) ≥ b) ≤ α_eff`，b = candidate 独家命中、c = baseline 独家命中；命中率或路由率点估计上升、且无回归才判 `accept`；反向翻转只把 `b+c` 顶大、不自动否决——k = 0 时 c = 0 只要 b = 4 达线）对 10 条池并没有原理上的不可达，当时真正卡住的是**基线重放一次都没跑过**——池里没有逐条向量，配对检验没有输入。这一半已落地（2026-10）：判定池 9 条里 8 条已重放，逐条向量齐了（读数见 `docs/mechanism/evaluation.md` §3.7）。扩容解决的是另外两件事：可翻转样本少、点估计靠单条样本；以及同一份池每判一次门槛更严（α_eff = α/(k+1)，且翻过的题不能翻第二次）。选样那一侧也已收紧成机械判据（卡 EV-2026-173：流程/文档类前缀硬拒、弱信号默认不收但可 `--include-weak` 取）。闸门：按「这套判定要支撑几次判定」换算新增样本条数（见 `docs/mechanism/evolution-mechanism.md` §8 已知缺口第 4 条）
 - **参数治理**：设计常数（串联保护 n=2、批审 30 秒上限、每 ns 30 条 cap）按理论 §7 的限定属参数估计，纳入 metrics 实测复核，数据足够时重校（n=2 可由误诊级联率复核，30 秒由批审实际耗时复核）
-- **PR 描述机器层生成**（**Groom 已落地**）：`groom_pr_body.py` 按本地提交绑定生成符合 knowledge_intake 模板的四节正文，动作计数、风险、快照、目标分支与留队数量由系统数据填充，reviewer 补脱敏与内容复核；脚本按平台计数口径控制 2000 字并分批，不写逐稿机器标记。其他 skill 的完整 body 自动填充仍按原闸门评估，不为统一格式重复生成另一种证据。
+- **PR 描述机器层生成**（**Groom 已落地**）：`groom_pr_body.py` 按本地提交绑定生成符合 knowledge_intake 模板的四节正文，动作计数、风险、快照、目标分支与留队数量由系统数据填充，reviewer 补脱敏与内容复核；脚本按动作和草稿数量分批，不写逐稿机器标记。其他 skill 的完整 body 自动填充仍按原闸门评估，不为统一格式重复生成另一种证据。
 
 ### 3.7 工程预备项
 

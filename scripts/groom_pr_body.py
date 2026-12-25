@@ -12,7 +12,6 @@ from _cli import main_entry
 from groom_common import dump_json, load_assessment, repo_root, shared_inbox, short_sha
 
 NEW_PATTERN_CAP = 15
-DEFAULT_BODY_LIMIT = 2000
 COUNT_MODES = ("codepoints", "utf16", "utf8")
 ACTION_LABELS = {
     "new_pattern": "新增 Case",
@@ -136,19 +135,19 @@ def render_pr_body(records: list[dict], target_ref: str, *, ambiguous: int = 0,
     return "\n".join(lines)
 
 
-def fit_pr_batches(records: list[dict], target_ref: str, *, max_chars=DEFAULT_BODY_LIMIT,
+def fit_pr_batches(records: list[dict], target_ref: str, *, max_chars=None,
                    count_mode="codepoints", new_cap=NEW_PATTERN_CAP, ambiguous=0,
                    deferred=0, duplicate_note="") -> list[dict]:
-    """超限先拆批；单批仍超限时报错，不删风险或复核信息。"""
-    if not 1 <= max_chars <= DEFAULT_BODY_LIMIT:
-        raise ValueError(f"正文上限必须在 1..{DEFAULT_BODY_LIMIT}")
+    """默认只按动作和条数分批。仅在调用方明确指定时按长度拆批。"""
+    if max_chars is not None and max_chars < 1:
+        raise ValueError("自定义正文上限必须为正数")
     fitted = []
 
     def _fit(rows):
         body = render_pr_body(rows, target_ref, ambiguous=ambiguous, deferred=deferred,
                               duplicate_note=duplicate_note)
         size = text_length(body, count_mode)
-        if size <= max_chars:
+        if max_chars is None or size <= max_chars:
             fitted.append({"action": rows[0].get("action") or rows[0].get("decision"),
                            "drafts": [row.get("draft") for row in rows],
                            "submission_ids": [row.get("submission_id") for row in rows],
@@ -172,7 +171,7 @@ def main(argv=None):
     ap.add_argument("--draft-key", action="append", required=True)
     ap.add_argument("--target-ref", required=True)
     ap.add_argument("--new-cap", type=int, default=NEW_PATTERN_CAP)
-    ap.add_argument("--max-chars", type=int, default=DEFAULT_BODY_LIMIT)
+    ap.add_argument("--max-chars", type=int, help="可选，默认不限制正文长度")
     ap.add_argument("--count-mode", choices=COUNT_MODES, default="codepoints",
                     help="按目标平台的实际口径选择；默认 Python Unicode 代码点")
     ap.add_argument("--ambiguous", type=int, default=0)

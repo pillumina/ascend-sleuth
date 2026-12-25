@@ -213,11 +213,11 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
 python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
   --base <目标远端>/<目标分支> --head <成功推送的提交> --record-submission
 python3 scripts/groom_pr_body.py --draft-key <key> [--draft-key <另一份>] \
-  --target-ref <目标远端>/<目标分支> --count-mode codepoints \
+  --target-ref <目标远端>/<目标分支> \
   --ambiguous <歧义数> --deferred <押后数> --output-dir <正文目录> --json
 ```
 
-纯新增 PR 每批最多 15 份；`variant`、`covered` 与新增分批。正文只有模板要求的四节，保留动作计数、风险与双签、潜在重复、歧义与留队数量、评估快照和目标分支，不列逐稿 Case ID，也不在正文或 commit message 写机器标记。`--count-mode` 按平台实际口径选 `codepoints`、`utf16` 或 `utf8`；默认上限 2000 字，超限先拆批，单条仍超限时压缩补充说明，不删风险与复核信息。输出目录里的 `batch-NN.md` 用于逐批创建 PR，`plan.json` 记录批次与提交绑定。
+纯新增 PR 每批最多 15 份；`variant`、`covered` 与新增分批。正文只有模板要求的四节，保留动作计数、风险与双签、潜在重复、歧义与留队数量、评估快照和目标分支，不列逐稿 Case ID，也不在正文或 commit message 写机器标记。正文不限字数，保留完整的风险与复核信息。输出目录里的 `batch-NN.md` 用于逐批创建 PR，`plan.json` 记录批次与提交绑定。
 
 每批创建 PR 后逐份登记同一个链接：
 

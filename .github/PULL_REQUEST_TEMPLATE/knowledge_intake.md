@@ -3,8 +3,8 @@
   about: 新知识经 to-postmortem 整理、groom 预分诊后的升格 PR
   labels: []（按需 gh pr create --label）
 PR body 正文从首个 "## " 区块开始。
-  Groom 变更用 `python3 scripts/groom_pr_body.py` 按提交绑定生成四节正文；脚本按平台计数口径
-  控制 2000 字上限并分批，正文与 commit message 都不写逐条机器标记。
+  Groom 变更用 `python3 scripts/groom_pr_body.py` 按提交绑定生成四节正文，按动作和草稿数量分批。
+  正文与 commit message 都不写逐条机器标记。
 -->
 
 ## 背景与动机

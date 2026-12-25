@@ -809,7 +809,7 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
     draft_args = " ".join("--draft-key " + _q(row["key"]) for row in rows)
     lines.append("python3 scripts/groom_recheck.py " + draft_args + " --base "
                  + _q(base_ref) + " --head <待提交提交>")
-    lines.append("成功推送后记录提交绑定并生成不超过平台上限的 PR 正文：")
+    lines.append("成功推送后记录提交绑定并按批次生成 PR 正文：")
     lines.append("  python3 scripts/groom_recheck.py " + draft_args + " --base "
                  + _q(base_ref) + " --head <成功推送的提交> --record-submission")
     lines.append("  python3 scripts/groom_pr_body.py " + draft_args + " --target-ref "

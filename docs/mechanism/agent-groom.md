@@ -161,7 +161,7 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] --b
 
 成功推送后用实际 head 加 `--record-submission`，把评估、目标、提交和内容绑定写入 sidecar。随后运行 `groom_pr_body.py`，它按提交绑定分批并生成 PR 正文：纯新增每批最多 15 份，`variant`、`covered` 与新增分开；正文保留模板四节、动作计数、风险与双签、潜在重复、歧义和留队数量、评估快照及目标分支，不列全量 Case ID，不在正文或 commit message 写机器标记。
 
-正文默认上限 2000 字，`--count-mode codepoints|utf16|utf8` 选择平台计数口径。超限先拆批，单条仍超限则报错，不删风险与复核信息。输出目录中的 `batch-NN.md` 用于创建 PR，`plan.json` 保存批次与提交绑定；创建成功后用 `pr_status.py --set --head <提交> --submission-id <绑定 id> --base <目标>` 登记草稿与 PR 的关系。旧在途 PR 的 `groom-assessment` 标记只保留兼容读取，不再作为新流程的传递格式。
+默认按动作和草稿数量分批，正文长度不影响批次。输出目录中的 `batch-NN.md` 用于创建 PR，`plan.json` 保存批次与提交绑定；创建成功后用 `pr_status.py --set --head <提交> --submission-id <绑定 id> --base <目标>` 登记草稿与 PR 的关系。旧在途 PR 的 `groom-assessment` 标记只保留兼容读取，不再作为新流程的传递格式。
 
 ### 3.7 收尾、撤销与合入后
 
