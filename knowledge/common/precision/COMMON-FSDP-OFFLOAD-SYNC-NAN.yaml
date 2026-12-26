@@ -47,7 +47,7 @@ cases:
       - step: 2
         check: "加同步（流同步 / .to() 前后同步）后问题是否消失？"
         expected: "消失 → 指向流同步/数据搬运时序，而非算子数值精度"
-        note: "「加同步即消失」是本 case 的核心判据；不消失则转算子数值路径"
+        note: "如果加同步后 NaN 消失，重点查数据搬运和流同步的先后顺序。如果仍有 NaN，继续查算子的数值精度。"
       - step: 3
         check: "是否处于 accelerate + FSDP + offload 组合场景？"
         expected: "是——重点检查该组合下的同步机制（post_backward / foreach_reduce 前后）"

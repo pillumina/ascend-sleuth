@@ -6,7 +6,7 @@
 
 - `status: resolved`（**含义是"已收尾"，不是"已修好"**：根因定位明确、fix 或明确的下一步已给出）`| escalated | unknown`；收尾方式缺省记 `root_cause`，只有规避已验证、根因未定位时用 `--kind workaround` 并写 `ending.note`（规避措施与仍缺的证据）；fix 是否在用户环境生效不写 status，写 `feedback.outcome`（词表见 `trace-status.yaml`；命中单由给 fix 时挂的 `pending` 起，有人回报后再追加 `feedback` 事件改值）
 - 写 `traces/<session_id>.yaml`（每并发诊断一文件，含完整 trace），status 到收尾态后留在 `traces/`（gitignored）；沉淀状态写 `sedimented`
-- **写人读定位报告 `traces/<session_id>.report.md`**（**全路**产出，**快路**不产；结构与行文见 `../report-template.md`）：trace 管过程可回放，对话输出管现场能行动，报告管"结论可复述 + 证据可核对 + 沉淀可执行"。**一律按深度排查规格写**——读者要据此自行判断对错并从中学机制，不因已知根因而缩水。写完过一遍 `python3 scripts/report_lint.py <报告>`（结构自检，非 CI 门禁）。
+- **写人读定位报告 `traces/<session_id>.report.md`**（**全路**产出，**快路**不产；结构与行文见 `../report-template.md`）：trace 保留原始记录。对话告诉现场人员接下来能做什么。报告让接手人能核对证据、复述判断、继续整理案例。对照实验直接写各轮怎么改、结果怎样，修订时也不沿用实验组号。**一律按深度排查规格写**——读者要据此自行判断对错并从中学机制，不因已知根因而缩水。写完过一遍 `python3 scripts/report_lint.py <报告>`（结构自检，非 CI 门禁）。
 - **出报告前先走完源码分析**：报错签名指向框架代码或算子名时，按部署版本取源码核对。完整判据见 `5-deep-dive.md` 的「源码分析」（含 Tier 3 未覆盖）。拿不到源码且未做源码分析时，在第 1 节写明限制，不留空的第 4 节。仍在排查的报告照全结构写。第 0 节状态标进行中，第 1 节写当前判断与下一步。不把未锁定的根因当结论交付。
 - **收尾检查不可跳过**：写入口进入终态时要求 trace 里已有带 `routed` 的 `triage` 事件、结论事件（`hit` / `miss` / `tier3`）、显式 `stop_reason`，命中单给了 fix 还要已挂 `feedback.outcome`（先 `pending` 或回报结果）；缺任一项会被拒绝并列出缺项（面板收尾默认传 `closed_by_user`，命令行请带 `--stop-reason`）。
 - **收尾自检要处理，不能只看一眼**：`trace_transition.py` 打出「收尾自检」警告时，补完再结束这一单。缺 `output` 的事件补一句「核验了谁 / 用什么判据 / 结果」。`external_lookup` 的 `hit` 补「用了哪条证据」，`miss` / `skipped` 补原因。当时确实没记录、事后补不了的，写「当时未记录、事后无法补」并说明来自哪一步，不编内容。trace 顶层未登记字段：把信息并进 `summary` 或相关事件的 `reason` 后删掉。确认长期要用就按诊断纪律记信号，不在这单里改字段清单。

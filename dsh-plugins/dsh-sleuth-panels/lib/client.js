@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:10143892c657)
-//   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:9c7f47c807fe)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:8f41df326bc0)
+//   dsh-plugins/ev-panel/panel-client.js  (sha256:e5adac1e7d22)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:c97c1635d31c)
 //   dsh-plugins/sleuth-console/settings-client.js  (sha256:cdcb5dd40750)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:10143892c657) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:8f41df326bc0) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -215,7 +215,7 @@ return {
               fn.call(host, target)
               return { ok: true }
             } catch (second) {
-              return { ok: false, reason: '拉过最新列表仍然没有这一条（外来单或已归档）：' + String((second && second.message) || second) }
+              return { ok: false, reason: '刷新后仍找不到这次会话，可能来自其他环境或已归档：' + String((second && second.message) || second) }
             }
           }
         }
@@ -476,7 +476,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.32'
+    const PANEL_VERSION = '0.11.33'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -1360,7 +1360,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           const tip = !hasStep
             ? STEP_SHORT[n] + '：轨迹里没有这一步的事件，本次没记'
             : cut
-              ? STEP_SHORT[n] + '：轨迹没写 ended_at，收尾段混进了诊断之外的活，这一段不计入合计'
+              ? STEP_SHORT[n] + '：缺少诊断结束时间 ended_at。最后一段可能包含其他操作，未计入总时长'
               : (ms === null
                 ? STEP_SHORT[n] + '：有这一步，但本机明细里没有它的耗时'
                 : STEP_SHORT[n] + '\n耗时 ' + msText(ms) + (ms === 0 ? '（窗口内没有工具调用）' : '')
@@ -1522,7 +1522,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       // 有结论步时不再提示：原先只看 status，结论步存在也照喊"还没有定位结论"。
       const noConclusionHint = (steps && steps.list && steps.list.length && shownIdx.at < 0 && s.status !== 'resolved')
         ? React.createElement('div', { style: { marginTop: 12, padding: 8, border: '1px solid ' + T.border, borderRadius: 'var(--r-md)', fontSize: 'var(--t-sm)', color: T.text2 } },
-            '本单还没有定位结论（轨迹末条是过程记录）。点「看完整轨迹」看全部事件，或等诊断收尾时补一条结论。')
+            '还没有定位结论。点「看完整轨迹」查看已经做过的检查，诊断结束时请补上结论。')
         : null
 
       // 取轨迹详情。quiet = true 时**不显示骨架**：收起再展开先用上次结果渲染，再后台刷新，
@@ -1875,7 +1875,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                 + '右边界' + (d5Win.truncated ? '取 updated_at（这单没写 ended_at），之后可能还有诊断之外的活' : '取 ended_at')
                 + '。所以这是下限，不是完整成本。')
             : (d5TokSession
-                ? '上面四个 token 数是本会话累计：本机明细是旧格式，没有按诊断窗口切，看不出这一单花了多少。'
+                ? '上面四项统计的是整个会话的 token 用量。旧版记录没有区分每次诊断，无法单独计算这次的用量。'
                   + '打开这一单会自动重建一次；仍失败时见下面「本机明细」一行给出的原因。'
                 : '')),
         React.createElement(LineRow, { label: '工具耗时' },
@@ -2554,7 +2554,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         }
         if (!canWrite) {
           if (caps && caps.reasonCode === 'E_NO_ROOT') {
-            setStEdit(v => ({ ...v, msg: '解析不到主检出：请在主检出的面板里打开这一单再写' }))
+            setStEdit(v => ({ ...v, msg: '找不到仓库的主工作目录。请在主工作目录打开面板，再修改这次诊断的状态' }))
             return
           }
           copyText(manualCmd()).then(ok => flashCopied('cmd', ok))
@@ -2688,7 +2688,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         'close-escalated': '本地不再跟进，交给厂商、技术支持或同事；要填「转交给」。',
         'close-archived': '没有人接手这单：问题消失、环境变了不复现、与已有单重复，或没走诊断就结束；要选收尾方式。',
         'correct-ending': '把收尾方式换成另一种（例如「根因明确」改成「问题未复现」），不重开。',
-        'backfill-ending': '这单当时没记收尾方式，补一条；状态不变。',
+        'backfill-ending': '补充这次诊断的结束方式，保留当前状态。',
         'reopen': '退回「进行中」继续查；原来的收尾记录保留，之后可以再收尾。',
       }[a.id] || ('写入后这一单变成「' + stStatusLabel((a.to && a.to[0]) || '') + '」。'))
       const stCurStatus = String((s && s.status) || 'unknown')
@@ -5785,7 +5785,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       id: 'ev-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ev-panel/panel-client.js (sha256:1605da12d89b) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-client.js (sha256:e5adac1e7d22) 原文开始 ----
 // ev-panel client —— 自演进看板（conversation.view 第三个 tab「自演进」）
 // 数据经 host.call('ev-board-load') 从 scripts/ev_board_data.py 汇总；
 // 单卡全文经 host.call('ev-idea-detail') 点开时才拉（列表页只带摘要）。
@@ -6421,7 +6421,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
           }, f.label, f.n ? React.createElement('span', { className: 'n' }, f.n) : null)),
         ),
         shown.length === 0
-          ? React.createElement(EmptyBox, { text: filter === 'focus' ? '无待办卡（没有实验中的卡，也没有审计缺口）' : '该筛选下没有卡片' })
+          ? React.createElement(EmptyBox, { text: filter === 'focus' ? '没有正在进行的实验，也没有待补的审核记录' : '没有符合筛选条件的卡片' })
           : React.createElement('div', null,
               primary.map(c => React.createElement(IdeaCard, { key: c.id, idea: c, sessionId: sessionId })),
               archived.length ? React.createElement('div', null,
@@ -6777,8 +6777,8 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
           React.createElement('span', { className: 'v' }, runs + ' 次' + (silent ? '（其中无信号 ' + silent + '）' : '')),
         ),
         runs ? null : React.createElement('div', { className: 'ev-note', style: { color: 'var(--c-amber)' } },
-          'exec-log 中没有 evolve-check 的收尾记录。缺少这条记录时，'
-          + '"运行但无演进信号"与"未运行"无法区分。内容流程收尾应写入一条（见 skills/evolve-check）。'),
+          '执行日志（exec-log）中没有 evolve-check 记录。'
+          + '无法判断是没有运行检查，还是检查后没有发现问题。请核对流程结束时是否写入记录（见 skills/evolve-check）。'),
         React.createElement('div', { style: { marginTop: 8 } },
           React.createElement(SectionLabel, { color: 'var(--br)' }, '最近执行（尾部 ' + rows.length + ' 条）'),
           rows.map(r => React.createElement('div', {
@@ -7102,7 +7102,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:9c7f47c807fe) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:c97c1635d31c) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7404,11 +7404,11 @@ return {
     // 失败按原因给一句中文（无远端 / 超时 / 非检出 / 工作区不干净……），内部错误码不上屏。
     const KB_SETTINGS_PATH = '.local/settings.json'
     const KB_REASON = {
-      E_NO_SCRIPT: '本机检出里没有同步脚本 scripts/kb_sync.py',
+      E_NO_SCRIPT: '当前工作目录中找不到同步脚本 scripts/kb_sync.py',
       E_NOT_GIT: '当前目录不是 git 检出',
       E_NO_REMOTE: '本机没有这个远端',
       E_NETWORK: '连不上远端',
-      E_CREDENTIAL: '拿不到 git 凭据（SSH 主机密钥校验失败或密钥不可用，或 https 认证失败）',
+      E_CREDENTIAL: 'Git 认证失败。请检查 SSH 主机密钥、登录密钥或 HTTPS 凭据',
       E_TIMEOUT: '请求超时',
       E_DIRTY: '工作区有未提交改动',
       E_UNTRACKED: '本地有未跟踪的同名文件或目录会挡住合并',
@@ -7417,7 +7417,7 @@ return {
       E_PERM: '当前会话不能写仓库',
       E_UNSUPPORTED: '本机脚本还不支持这个操作',
       E_BAD_OUTPUT: '脚本输出不是 JSON',
-      E_NO_CWD: '解析不到仓库目录',
+      E_NO_CWD: '找不到仓库目录',
       E_SHELL: 'shell 服务不可用',
       E_PYTHON: '找不到 Python 3 解释器',
       E_ARGS: '远端或分支名不完整',
@@ -7428,7 +7428,7 @@ return {
       E_MERGE_IN_PROGRESS: '上一次合并还没结束',
       E_AUTO_MERGE_OFF: '自动合并已关闭',
       E_SAME_REPO: '同步源与归属仓不同源',
-      E_IDENTITY: '归属仓解析不到，未自动合并',
+      E_IDENTITY: '无法确定归属仓，已跳过自动合并',
       E_FETCH: '拉取失败',
       E_CAS: '设置文件刚被改过，刷新后重试',
       E_SCRIPT: '本机脚本报错',
@@ -7970,7 +7970,7 @@ return {
         return {
           kind: 'warn',
           code: reset ? 'E_IDENTITY' : 'E_SAME_REPO',
-          text: reset ? '归属仓解析不到，未自动合并。' : '同步源与归属仓不同源，未自动合并。',
+          text: reset ? '无法确定归属仓，已跳过自动合并。' : '同步源与归属仓不同源，未自动合并。',
           hint: reset ? '改回 origin（默认），或把该远端补回来。'
             : '把同步源设为归属仓，或把同步源换到与归属仓同源的远端。',
           action: target ? React.createElement('button', {

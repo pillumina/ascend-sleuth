@@ -638,7 +638,7 @@ async function main() {
     // present 但一次 evolve-check 都没跑 → 琥珀色告警（这正是修前的真实状态）
     const syn2 = Object.assign({}, synthetic, { skill_exec: Object.assign({}, synthetic.skill_exec, { evolve_check_runs: 0, evolve_check_no_signal: 0 }) })
     const syn2r = await renderAsync(evSrc, { sessionId: 'sess-1' }, (m, a) => m === 'ev-board-load' ? { ok: true, data: syn2 } : (m === 'ev-health-load' ? { ok: true, data: health } : detailOf(a && a.ideaId)))
-    expect('执行现场：零运行时报「无法区分跑了无信号与没跑」', /无法区分/.test(syn2r.text))
+    expect('执行现场：零运行时报「无法区分跑了无信号与没跑」', /无法判断是没有运行检查，还是检查后没有发现问题/.test(syn2r.text))
   }
 
   // ---- 判决层失效时的诚实退化：health 拿不到 → 不拿卡数冒充判决 ----
@@ -3716,7 +3716,7 @@ _MS._run_no_pipe = no_fallback`)
       expect('结论按对象身份定位（不混用过滤前后下标）',
         /shown\.indexOf\(conclusionStep\)/.test(ascSrc) && /steps\.list\.indexOf\(conclusionStep\)/.test(ascSrc))
       expect('没有结论时给一行说明（读者能分辨"还没收尾"与"这单没有结论"）',
-        /本单还没有定位结论/.test(ascSrc))
+        /还没有定位结论。点「看完整轨迹」查看已经做过的检查/.test(ascSrc))
     }
   }
 

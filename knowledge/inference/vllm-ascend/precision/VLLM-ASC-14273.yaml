@@ -61,7 +61,7 @@ cases:
         command_template: grep -iE 'version' /usr/local/Ascend/ascend-toolkit/latest/version.cfg
         rank_selector: coordinator
         expected: "regex:9\\.1\\.0"
-        note: "版本面判据：CANN 9.1.0（且装了 cann_ops_transformer）才走这条；9.0.1 不触发"
+        note: "仅在 CANN 9.1.0 且已安装 cann_ops_transformer 时按此案例排查。9.0.1 不触发该问题。"
 
     diagnosis:
       - step: 1

@@ -299,11 +299,11 @@ return {
     // 失败按原因给一句中文（无远端 / 超时 / 非检出 / 工作区不干净……），内部错误码不上屏。
     const KB_SETTINGS_PATH = '.local/settings.json'
     const KB_REASON = {
-      E_NO_SCRIPT: '本机检出里没有同步脚本 scripts/kb_sync.py',
+      E_NO_SCRIPT: '当前工作目录中找不到同步脚本 scripts/kb_sync.py',
       E_NOT_GIT: '当前目录不是 git 检出',
       E_NO_REMOTE: '本机没有这个远端',
       E_NETWORK: '连不上远端',
-      E_CREDENTIAL: '拿不到 git 凭据（SSH 主机密钥校验失败或密钥不可用，或 https 认证失败）',
+      E_CREDENTIAL: 'Git 认证失败。请检查 SSH 主机密钥、登录密钥或 HTTPS 凭据',
       E_TIMEOUT: '请求超时',
       E_DIRTY: '工作区有未提交改动',
       E_UNTRACKED: '本地有未跟踪的同名文件或目录会挡住合并',
@@ -312,7 +312,7 @@ return {
       E_PERM: '当前会话不能写仓库',
       E_UNSUPPORTED: '本机脚本还不支持这个操作',
       E_BAD_OUTPUT: '脚本输出不是 JSON',
-      E_NO_CWD: '解析不到仓库目录',
+      E_NO_CWD: '找不到仓库目录',
       E_SHELL: 'shell 服务不可用',
       E_PYTHON: '找不到 Python 3 解释器',
       E_ARGS: '远端或分支名不完整',
@@ -323,7 +323,7 @@ return {
       E_MERGE_IN_PROGRESS: '上一次合并还没结束',
       E_AUTO_MERGE_OFF: '自动合并已关闭',
       E_SAME_REPO: '同步源与归属仓不同源',
-      E_IDENTITY: '归属仓解析不到，未自动合并',
+      E_IDENTITY: '无法确定归属仓，已跳过自动合并',
       E_FETCH: '拉取失败',
       E_CAS: '设置文件刚被改过，刷新后重试',
       E_SCRIPT: '本机脚本报错',
@@ -865,7 +865,7 @@ return {
         return {
           kind: 'warn',
           code: reset ? 'E_IDENTITY' : 'E_SAME_REPO',
-          text: reset ? '归属仓解析不到，未自动合并。' : '同步源与归属仓不同源，未自动合并。',
+          text: reset ? '无法确定归属仓，已跳过自动合并。' : '同步源与归属仓不同源，未自动合并。',
           hint: reset ? '改回 origin（默认），或把该远端补回来。'
             : '把同步源设为归属仓，或把同步源换到与归属仓同源的远端。',
           action: target ? React.createElement('button', {

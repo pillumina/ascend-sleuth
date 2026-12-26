@@ -1,16 +1,16 @@
 # 搜索算法 recipe
 
-本文写给要换演进算法或调算法参数的工程师。recipe 是一个命名的完整包：搜索循环、参数、预算和样本角色都写在一个文件里。用户只在 `sleuth.config.yaml` 选名字；要调参数或派生新算法，改 recipe 文件。
+换用已有算法时，在 `sleuth.config.yaml` 选定配置名即可。每份配置（recipe）把搜索循环、参数、预算和样本分工放在一个文件里。要改参数就编辑这份文件，要保留原设置就复制一份再改名。
 
 ## 1 选哪一个
 
 | recipe | 搜索循环 | 什么时候用 | 需要的样本角色 | 默认预算 |
 |---|---|---|---|---|
-| `control` | baseline | 先拿基线读数，或核对样本与 judge 能否跑通 | `eval` | 4 次目标执行 |
+| `control` | baseline | 先测原流程的表现，或检查样本能否执行、结果能否评分 | `eval` | 4 次目标执行 |
 | `gepa-default` | GEPA | 只有一组评估样本，先跑候选池搜索 | `eval` | 12 次目标执行 |
 | `skillopt-fast` | SkillOpt 快更新 | 有 train/dev 划分，目标是稳定小步提升 | `train` 与 `dev` | 30 次目标执行、12 次 worker 调用 |
 
-recipe 只管搜索循环与参数。六点节点组合仍由 `config/rsi/pipelines.yaml` 的预设决定，两者不互相替代。
+recipe 决定使用哪种搜索循环和参数。运行哪几个节点、如何组合，仍由 `config/rsi/pipelines.yaml` 中的预设决定。
 
 ## 2 怎么选
 

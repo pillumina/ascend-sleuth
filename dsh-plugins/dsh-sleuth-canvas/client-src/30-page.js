@@ -277,7 +277,7 @@ SC.CanvasPage = (function () {
         {
           icon: SC.h(Mark, { size: 42 }),
           title: '还没有诊断记录',
-          text: warnings.length ? warnings[0] : 'traces/ 目录里没有 YAML。先跑一次诊断，再回来看这张画布。',
+          text: warnings.length ? warnings[0] : 'traces/ 目录里还没有诊断记录。运行 /diagnose 后，回到这里查看排查过程。',
         },
         repo && repo.detected
           ? SC.h('div', { className: 'sc-state-path' }, SC.h('code', null, repo.path))
@@ -455,7 +455,7 @@ SC.CanvasPage = (function () {
       const host = SC.host
       if (!host || typeof host.call !== 'function') {
         setPhase('error')
-        setListError(new Error('host RPC 未装配：拿不到 list / detail 数据'))
+        setListError(new Error('未连接到宿主服务，无法读取诊断列表和详情'))
         setRefreshing(false)
         return
       }
@@ -500,7 +500,7 @@ SC.CanvasPage = (function () {
       const host = SC.host
       if (!host || typeof host.call !== 'function') {
         setDetailPhase('error')
-        setDetailError(new Error('host RPC 未装配：拿不到 detail 数据'))
+        setDetailError(new Error('未连接到宿主服务，无法读取诊断详情'))
         return undefined
       }
       host.call('detail', { sessionId: sessionIdRef.current, file: activeFile }).then(function (data) {
@@ -825,7 +825,7 @@ SC.CanvasPage = (function () {
     function openConversation() {
       const target = stats && stats.harnessSession ? String(stats.harnessSession) : ''
       if (!target) {
-        showNotice('这条 trace 没有 harness_session，挂不到 DSH 会话上')
+        showNotice('诊断记录缺少 harness_session，无法打开对应的 DSH 会话')
         return
       }
       const opener = SC.openSession
@@ -1483,7 +1483,7 @@ SC.CanvasPage = (function () {
             icon: SC.h(Mark, { size: 36 }),
             title: noSessions ? '还没有诊断记录' : noEvents ? '这次诊断没有事件记录' : '正在读取 trace…',
             text: noSessions
-              ? (warnings.length ? warnings[0] : 'traces/ 目录里没有 YAML。先跑一次诊断，再回来看这张画布。')
+              ? (warnings.length ? warnings[0] : 'traces/ 目录里还没有诊断记录。运行 /diagnose 后，回到这里查看排查过程。')
               : noEvents
                 ? 'trace 文件里没有可渲染的事件。刷新一下，或换一单诊断。'
                 : '稍等，正在解析 trace。',

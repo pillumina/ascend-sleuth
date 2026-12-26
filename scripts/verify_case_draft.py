@@ -351,10 +351,10 @@ def gate_case(case, path: Path, root: Path, fail, warn):
              f"但 verification={ver} 属强外部证据档 → **需 owner 双签**方可升格（C 方案例外）")
         return "cosign"
     fail(f"{where}: 自诊断且未闭环（来源 trace feedback.outcome={outcome}, status={status}）、"
-         f"verification={ver} 为纯推断档 —— 升格被拦。三选一：① 等 fix 应用且问题消失后闭环来源 trace"
-         f"（有命中 case 把 feedback.outcome 置 resolved；无命中 case 把 status 置 resolved）；"
-         f"② 补强外部证据（上游 fix PR / 维护者确认 / 官方文档 / 工程师实测回报）；"
-         f"③ 走 owner 双签例外。**别把未验证的推断当已验证知识入库。**")
+         f"verification={ver}。目前只有推断，暂不能入库。请等现场确认修复生效后更新来源记录"
+         f"（命中案例时将 feedback.outcome 设为 resolved，未命中时将 status 设为 resolved）。"
+         f"如需在结单前入库，须先补充强外部证据（上游修复 PR、维护者确认、官方文档或工程师实测反馈），"
+         f"再由两位负责人共同批准。")
     return "block"
 
 

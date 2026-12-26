@@ -136,6 +136,9 @@ class RsiObservatoryBridgeTest(unittest.TestCase):
             self.assertEqual(stages["propose"]["state"], "evidence")
             self.assertEqual(stages["gate"]["state"], "evidence")
             self.assertEqual(stages["attribute"]["state"], "evidence")
+            samples = stages["attribute"]["fields"]
+            self.assertTrue(samples)
+            self.assertEqual(stages["attribute"]["summary"], f"使用了 {len(samples)} 个真实样本")
             self.assertIn("rolled_back", detail["gaps"])
 
     def test_unknown_experiment_exits_4(self):

@@ -633,7 +633,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
           }, f.label, f.n ? React.createElement('span', { className: 'n' }, f.n) : null)),
         ),
         shown.length === 0
-          ? React.createElement(EmptyBox, { text: filter === 'focus' ? '无待办卡（没有实验中的卡，也没有审计缺口）' : '该筛选下没有卡片' })
+          ? React.createElement(EmptyBox, { text: filter === 'focus' ? '没有正在进行的实验，也没有待补的审核记录' : '没有符合筛选条件的卡片' })
           : React.createElement('div', null,
               primary.map(c => React.createElement(IdeaCard, { key: c.id, idea: c, sessionId: sessionId })),
               archived.length ? React.createElement('div', null,
@@ -989,8 +989,8 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
           React.createElement('span', { className: 'v' }, runs + ' 次' + (silent ? '（其中无信号 ' + silent + '）' : '')),
         ),
         runs ? null : React.createElement('div', { className: 'ev-note', style: { color: 'var(--c-amber)' } },
-          'exec-log 中没有 evolve-check 的收尾记录。缺少这条记录时，'
-          + '"运行但无演进信号"与"未运行"无法区分。内容流程收尾应写入一条（见 skills/evolve-check）。'),
+          '执行日志（exec-log）中没有 evolve-check 记录。'
+          + '无法判断是没有运行检查，还是检查后没有发现问题。请核对流程结束时是否写入记录（见 skills/evolve-check）。'),
         React.createElement('div', { style: { marginTop: 8 } },
           React.createElement(SectionLabel, { color: 'var(--br)' }, '最近执行（尾部 ' + rows.length + ' 条）'),
           rows.map(r => React.createElement('div', {

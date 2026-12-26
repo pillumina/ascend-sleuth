@@ -86,7 +86,7 @@ cases:
       - step: 3
         check: "与 VLLM-ASC-10122 判别（同签名面 310P+QuantBatchmatmulV3+507015，根因异）：是否确认报错面为 QuantBatchmatmulV3 格式期望不匹配（收 FRACTAL_NZ 期望 ND），且 CANN 版本非根因？"
         expected: "是——本 issue = 310P 图模式 fused-ops 覆盖缺口（框架侧，eager 正常仅图模式崩），勿按 10122 升级 CANN（10122 为 CANN 量化算子本体 bug、两模式均崩、升 CANN ≥9.1.0.beta2 才修）"
-        note: "fixture 环境 CANN 9.0.0——升 CANN 对本 issue 无效，判别证据是 eager 对照实验而非 CANN 版本"
+        note: "回归样例使用 CANN 9.0.0。升级 CANN 无法解决本例的问题。区分原因要看同一输入在 eager 和图模式下是否都会失败。"
       - step: 4
         check: "修复：升级/换镜像到含 PR #9104（310P 图模式 fused-ops 覆盖）的版本；临时规避 --enforce-eager"
         expected: "图模式恢复、服务出文正常（规避以放弃图模式为性能代价）"

@@ -8,11 +8,11 @@ description: >
 
 # To Postmortem
 
-知识注入入口与诊断工具**解耦**——无论问题在哪儿定位的，都能在这里沉淀。这是 ascend-sleuth 体系里最重要的动作：不沉淀，团队下次还得重新踩坑。
+把排查记录整理成下一位工程师能用的案例。交代最初看到什么、哪些证据改变了判断、采取什么措施、结果有没有得到验证。可以直接用其他工具的对话或手写记录，不要求工程师另写复盘。
 
 ## 输入方式
 
-接受四种输入：
+支持以下五种输入。
 
 **1. 内联粘贴**（单条，最常用）：
 
@@ -59,7 +59,7 @@ session id 解析到 `traces/<id>.yaml`（`traces/` 锚主检出，用 `python3 
 
 两种走法都只动 `sedimented`、`sediment_history`（审计）与 `updated_at`，不追加收尾记录，也不重排其余字段；写不进去时会返回明确错误码。外置模式下如果工具不可用，提示用户更新或重启 DSH 插件，或到 Ascend Sleuth 面板标为已提交沉淀，不要改用 shell 绕过写保护。
 
-**二进制文档（`.docx`/`.doc`/`.pptx`/`.xlsx`/`.rtf`/`.epub`）预处理**：客户报告、排查记录、汇报材料常是这些格式，先取到文本再走上面四种输入。**约束是不变量，不是工具**——只要满足三条：①文本取自原文件（不凭标题或上下文编造）②出处可核验 ③材料不外传（客户/内部文档不上传第三方服务）。工具怎么选、能不能装，都是这三条之下的实现细节。
+**二进制文档（`.docx`/`.doc`/`.pptx`/`.xlsx`/`.rtf`/`.epub`）预处理**：客户报告、排查记录、汇报材料常是这些格式，先提取文本，再按相应的输入方式处理。**约束是不变量，不是工具**——只要满足三条：①文本取自原文件（不凭标题或上下文编造）②出处可核验 ③材料不外传（客户/内部文档不上传第三方服务）。工具怎么选、能不能装，都是这三条之下的实现细节。
 
 省事的首选（装得上就用，装不上别卡死）：
 
@@ -121,7 +121,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
      - `investigation`：本地深度排查/源码分析定位（`source_ref` 佐证），无上游确认；
      - `engineer-report`：工程师现场回报验证过（最强现场证据，rare）。
      `detail` 记 issue/PR 号、文档路径或来源路径。无明确外部验证 → 不填 verification（如实：仅调查级）
-   - **产出报告里写一行升格条件预判**（别让草稿静默积压）：来源 session 未结单且 `verification: investigation` → 明说「本单过不了 groom 的升格条件；出路三条：等结单 / 补强外部证据 / owner 双签」；已结单 → 写「可过」；强证据档但未结单 → 写「可过，但需 owner 双签」。groom 的升格条件见 `/knowledge-groom`（自诊断来源默认须结单）。
+   - 告诉用户草稿能否提交审核。来源会话尚未结单且 `verification: investigation` 时，说明「目前只有排查记录，还没确认修复效果。可以等现场验证后再入库。要在结单前入库，先补充可靠的外部验证，再请两位负责人共同批准」。已结单就说明满足结单条件，证据充分但未结单时说明仍需两位负责人批准。具体条件见 `/knowledge-groom`。
    - **来源是上游 issue / PR 时，标 `upstream: [{repo, issue|pr, url}]`**（case 内字段，非注释）——它是外部对照自动查证（`python3 scripts/verify_upstream_outcomes.py`）的唯一分母：有锚点的 case 才靠上游状态自动确认「内容对不对」，没有锚点的客户侧现网问题只能等现场回报。`issue` 与 `pr` 二选一，`url` 写原址让人点开；**只写这条 case 的来源那个**，正文里顺带提到的同族 issue 不算锚点（写多个会让查证对上错的那一个）。它判断不了「现场是否解决」，那只有现场能给。
    - 标 `novelty: new_pattern | variant | covered`（**pre-triage，对比现有 case 判定**）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定或该视图不存在，回退 `<ns>.list`；已知 namespace 时不读全库总表）按 symptoms/tags 定位候选，再全量读候选 case 本体比对 root_cause/fix——无重叠 → `new_pattern`；同主题不同形态 → `variant`（注明 `variant_of:<case-id>`）；已有 case 覆盖 → `covered`（注明 `covered_by:<case-id>`）。**给出证据**（如"同算子×同网络，增量=升级修复"），groom 复核该标签而非重判
    - 标 `category: interrupt | precision | performance` **三选一，无 other**（按症状判断——interrupt 是 hang/crash/OOM/启动失败、precision 是 NaN/数值发散/输出错误/乱码、performance 是吞吐/延迟）。分不进去 → 由人确认归入最接近的分类，不设 other
@@ -160,7 +160,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 - 若后来拿到更强的证据（实测对照、上游 fix PR 等），要改的是**已升格 case 的 `verification` 档位**，直接编辑该文件走知识修改流程——不经过本 skill。
 - 已经重复沉淀了：删掉 inbox 里那份重复草稿即可，别让它进 groom。
 
-**生成后明确告诉用户存哪了**——报出具体路径（如 `postmortems/inbox/custA-ep-hang.md`）和 YAML 草稿位置，说明"周审后转正"，别让工程师去找自己的产出。
+生成后给出复盘和 YAML 草稿的具体路径，用一句话说清还需要谁确认什么，审核通过后才会进入知识库。多轮对照按实际配置写清改动和结果，省去临时实验编号。只验证了绕开故障的办法时，根因仍写「未确定」。
 
 **写草稿时的行文**：postmortem 与 case 词条都是给人读、给人审的文本，按 `docs/spec/writing-norms.md` 写（可选论证层，不影响本 skill 执行）；本面的定制条款见该文件 §3 的「case / reference 词条」与「postmortem」两行——症状句要能直接当 grep 判据，`root_cause` / `fix` 只写结论与依据，时间线只放可观察事实。
 
@@ -179,12 +179,12 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 **归纳 reference 不在这一步做**：草稿还在 inbox、没升格，
 `to-reference` 的 `sources[].cases` 会引用一个不存在的 case id（groom 拒掉那条草稿后更糟）；
 同族信号只写进报告，等升格后由 `knowledge-groom` 的 R8 提炼（那时 case id 已在 `knowledge/`）。
-无信号则报告加一行"evolve-check：无演进信号"。演进评估与流程报告一并给出。
+按 `evolve-check` 的收尾说明把检查结果并入答复。
 
 ## 评测集回流（可选）
 
 这条 case 若要进入评测集，本 skill 不建 sample；转 `/eval-ingest`，用 `sample new --from postmortem --case <path>` 先 dry-run。它只产 candidate，补答案并复核后才 active；任何 harness 都能调用，不依赖 DSH。
 
-## 为什么是这个体系的核心
+## 为什么保留原始材料
 
-团队不能统一 agent 时，知识注入入口必须与诊断工具解耦。`/to-postmortem` 是这个解耦的实现——任何工具的对话都能沉淀。别期望团队成员额外写文档，agent 提取、人审批，成本从 20 分钟降到 30 秒。
+接手人需要能查到原始报错、实际执行的命令和当时的版本。草稿说明哪些判断来自现场验证，哪些仍在等确认。保留来源后，审核人就能核对这些差别。

@@ -208,6 +208,7 @@ async function main() {
       const prompt = buildReportPrompt({ ...input, previousReportText })
       const instructions = prompt.split(input.recordText)[0]
       assert.ok(prompt.includes(input.recordText) && prompt.includes(input.snapshotText))
+      assert.match(instructions, /直接写实验条件.*不要沿用.*实验组号.*不能按编号猜/)
       assert.equal(prompt.includes('上轮报告示例'), Boolean(previousReportText))
       for (const marker of [
         '## 1 TL;DR', 'compat_state', 'mismatch', 'unknown', 'case_fix_suppressed:',

@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.31.0'
+    const PLUGIN_VERSION = '0.31.1'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -208,15 +208,15 @@ window.__ModuleLoader__.load({
       'queue.open': '{n} 单进行中',
       'queue.pending': '{n} 单待回报',
       'queue.sediment': '{n} 单可沉淀',
-      'empty.body': '本会话还没有诊断轨迹。贴日志或点「开始诊断」后，这里显示第几步、在等什么与下一步。',
+      'empty.body': '贴出日志或点「开始诊断」。这里会显示排查进度、还缺的材料和下一步建议。',
       'empty.collapsed': '本会话还没有诊断轨迹',
-      'empty.meaning': '数据来自检出里的 traces/；状态判据在 scripts/_trace_state.py。',
-      'error.reopen': '数据来自 traces/；判据在 scripts/_trace_state.py。',
+      'empty.meaning': '诊断记录保存在项目的 traces/ 目录。状态由 scripts/_trace_state.py 根据记录计算。',
+      'error.reopen': '请先确认 traces/ 中有对应记录。状态判断规则见 scripts/_trace_state.py。',
       'hint.draft': '已填入输入框，按 Enter 发送。',
       'hint.copied': '已复制。',
       'hint.copiedIssue': 'issue 文本已复制。',
       'hint.copyFailed': '这个界面不允许写剪贴板，请手动选择文本。',
-      'hint.stale': '状态取不到最新数据，显示的是上次成功读取的内容（{time}）；点「刷新」重试。',
+      'hint.stale': '更新失败。当前显示的是 {time} 读取的记录，点「刷新」重试。',
       'hint.noInput': '这个界面没有提供写入输入框的接口，指令已复制到剪贴板。',
       'hint.failed': '填入输入框失败：{message}',
       'hint.copiedFallback': '这个界面没有提供写入输入框的接口，指令已复制。',
@@ -367,10 +367,10 @@ window.__ModuleLoader__.load({
       'history.report': '回报',
       'history.review': '复核',
       'report.loading': '正在读报告…',
-      'report.none': '这单还没有人读报告。',
+      'report.none': '这次诊断还没有定位报告。',
       'report.off': '轻量档未生成报告。',
       'report.basis': '报告依据：{basis}',
-      'report.stale': '报告已过期：依据 {basis}，之后新增 {n} 条记录。',
+      'report.stale': '报告依据 {basis} 生成，尚未包含之后新增的 {n} 条记录。',
       'report.failed': '报告生成失败：{error}',
       'report.running': '报告生成中',
       'report.chip.ok': '报告依据 {basis}',
@@ -506,7 +506,7 @@ window.__ModuleLoader__.load({
       'sediment.refreshing': '刷新中…',
       'sediment.error': '读不到沉淀队列：{message}',
       'sediment.empty': '队列已清空',
-      'sediment.emptyHint': '诊断收尾时点「沉淀为 case」，草稿会进入这里等周批。',
+      'sediment.emptyHint': '诊断结束时点「沉淀为 case」，就能在这里查看待审核的草稿。',
       'sediment.emptyFiltered': '当前筛选没有匹配的草稿。',
       'sediment.goDiagnosis': '去诊断',
       'sediment.history': '最近完成',
@@ -522,8 +522,8 @@ window.__ModuleLoader__.load({
       'sediment.detail.lastChecked': '上次查证',
       'sediment.detail.closedDraft': '草稿不在 inbox；这条记录来自收尾日志（close-log）或 PR 记录。',
       'sediment.detail.prBroken': 'PR 记录里这份草稿的条目不是对象，先修记录再撤销。',
-      'sediment.checkFailed': '查合入没有全部成功；查不到的行记为「未确认」，也可以手动改状态。',
-      'sediment.checkFailedWith': '查合入没有全部成功；查不到的行记为「未确认」，也可以手动改状态（原因：{reason}）。',
+      'sediment.checkFailed': '部分 PR 的合入状态查不到，已标为「未确认」。核实后可以手动更新。',
+      'sediment.checkFailedWith': '部分 PR 已标为「未确认」。查询失败的原因是 {reason}。核实后可以手动更新。',
       'sediment.checkDoneOne': '查合入完成：{pr} · {state}',
       'sediment.checkFailedOne': '查合入没成功；也可以手动改状态（原因：{reason}）。',
       'sediment.checkDone': '查合入完成：{n} 条已更新',
@@ -534,8 +534,8 @@ window.__ModuleLoader__.load({
       'sediment.undo.hint': '草稿还在 inbox、PR 没提过或已关闭、来源 trace 没升格时才能撤销',
       'sediment.undo.batchAction': '撤销可撤销的 {n} 份',
       'sediment.undo.batchTitle': '批量撤销沉淀',
-      'sediment.undo.batchSub': '名单在打开时冻结；想少撤哪几份，先在列表里取消勾选。填入后由 agent 逐份执行。',
-      'sediment.undo.batchHint': '只含可撤销的行；执行前把每份的计划给读者确认',
+      'sediment.undo.batchSub': '这里只列出打开窗口时选中的草稿。要调整范围，请返回列表重新勾选。发送指令后，agent 会逐份处理。',
+      'sediment.undo.batchHint': '这里只列出可撤销的草稿。执行前会请你逐份确认。',
       'sediment.manualState': '手动改状态',
       'sediment.manualTitle': '手动改 PR 状态',
       'sediment.prompt.sub': '预览将填入输入框的指令',
@@ -620,7 +620,7 @@ window.__ModuleLoader__.load({
       'sel.more': '更多',
       'sel.scopeAll': '整批',
       'sel.scopeSelected': '所选 {n} 项',
-      'sel.menuEmpty': '所选没有可执行的批次动作。',
+      'sel.menuEmpty': '选中的记录没有可以批量执行的操作。',
       'sel.sedimentSelected': '沉淀所选 {n} 单',
       'sel.sampleSelected': '加入评测集 {n} 单',
       'sel.sedimentAll': '沉淀当前筛选 {n} 单',
@@ -634,12 +634,12 @@ window.__ModuleLoader__.load({
       'sel.restoreSelected': '恢复草稿 {n} 份',
       'sel.checkSelected': '查合入 {n} 份',
       'sel.checkingSelected': '查合入中 {n}/{m}',
-      'sel.checkNone': '所选没有待合入的行。',
+      'sel.checkNone': '选中的记录里没有等待合入的 PR。',
       'sel.writeReadonly': '当前会话只读，不写 PR 记录。',
       'sel.stale': '数据可能过期，先刷新再执行。',
       'sel.scopedLoading': '正在按所选生成指令…',
       'sel.scopedFailed': '按所选生成指令失败：{reason}',
-      'sel.scopedEmpty': '所选没有这类动作可生成。',
+      'sel.scopedEmpty': '选中的记录都不适用这条指令。',
       'sel.receiptPrompt': '{action} · 已填入输入框',
       'sel.receiptUnsent': '尚未发送',
       'sel.receiptClear': '清空输入框',
@@ -2958,9 +2958,9 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
 
     function reportDraft(row) {
       const reportFile = row.reportFile || (row.extra && row.extra.reportFile) || ('traces/' + row.sessionId + '.report.md')
-      return '为 ' + row.sessionId + ' 产出（或修订）人读定位报告 ' + reportFile
+      return '为 ' + row.sessionId + ' 撰写或修订定位报告 ' + reportFile
         + '：结构按 skills/diagnose/references/report-template.md，读者不重读 trace 也能复述结论与依据；结论逐条指回 trace 事件或证据文件，没证据的标「推测」；'
-        + '修订写在同一份文件的「修订记录」里。'
+        + '实验对比直接写各轮的配置和结果。正文和图表不用实验组号，未记录的条件不要猜。修订写在同一份文件的「修订记录」里。'
         + '写完跑 python3 scripts/report_lint.py ' + reportFile
         + '（来源 ' + traceSource(row) + '）'
     }

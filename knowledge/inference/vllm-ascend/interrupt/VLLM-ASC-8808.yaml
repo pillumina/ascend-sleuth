@@ -82,7 +82,7 @@ cases:
         expected: "Put 正常发生 → waiting 消失（报者实测）"
       - step: 5
         check: "附带观察（非本 case）：修复后 0.18.0 池化 TTFT 比 0.17.0rc1 差（127k+1k、4 并发 40s→150s），属性能问题另行排查"
-        note: "报者报告开启 FlashComm1 后 P 节点性能恢复，未在本 issue 闭环，勿与 Put bug 混淆"
+        note: "报告人反馈开启 FlashComm1 后 P 节点性能恢复。这个 issue 没有进一步确认性能问题的原因，应与 Put 缺陷分开排查。"
 
     severity: service-affecting
     fix_side_effects: [requires-restart]     # 需要换镜像/升级版本并重启服务
