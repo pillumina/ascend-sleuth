@@ -156,7 +156,7 @@ skills:
     note: 查错误码、环境变量、术语或排查方法。遇到具体故障时转到 diagnose
   - name: learn
     scope: 知识学习
-    note: 先了解你会什么，再用例子讲解、出题练习。0–5 级进度保存在本地 learn-progress/，下次可以接着学
+    note: 先用 3–5 道题摸底，一次一道，再按 0–5 级技能地图讲解和练习。进度保存在本地 learn-progress/，下次可以接着学
   - name: diagnose
     scope: 日常诊断
     note: 根据版本、日志和现场现象排查中断、精度或性能问题
