@@ -46,7 +46,7 @@ import re
 import sys
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -58,7 +58,10 @@ from _cli import main_entry
 from _trace_state import (  # noqa: E402
     SCHEME, actions_for, case_kind, derive, is_terminal, load_vocab,
 )
-from metrics.schema import MAX_DIAGNOSIS_STEP, SOURCE_PANEL, SOURCE_PANEL_RETRACT  # noqa: E402
+from metrics.schema import (  # noqa: E402
+    MAX_DIAGNOSIS_STEP, ORIGIN_RETROSPECTIVE, SOURCE_PANEL, SOURCE_PANEL_RETRACT,
+    normalize_origin, parse_iso_date,
+)
 from verify_references import is_entry_file  # noqa: E402
 from _yaml import load_text  # noqa: E402
 from exec_log_path import log_lock, resolve_traces  # noqa: E402
@@ -346,13 +349,53 @@ _GATE_HINTS = {
     "feedback.outcome": "命中单已给 fix 但未挂 feedback.outcome",
 }
 
+# 收尾门禁对实时诊断单生效的起点：门禁由 f252dd0c（2026-12-19，PR #846）引入。
+# created_at 缺失、解析不出或早于这一天的存量单沿用旧行为放行，不追溯阻断。
+GATE_EFFECTIVE_SINCE = date(2026, 12, 19)
 
-def _closing_gate_missing(doc: dict, updates: dict, args) -> list:
-    events = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
-    # 旧单可能只有 user 事件、没有诊断动作记录：不追溯阻断；有动作记录的单必须过闸。
-    if not any(e.get("action") for e in events):
-        return []
+# 声称已定位根因的收尾方式：只有这两种要完整结论证据链（见 _closing_gate_missing）。
+CONCLUSION_ENDING_KINDS = ("root_cause", "workaround")
+
+
+def _effective_ending_kind(doc: dict, args, ending: dict | None = None) -> str:
+    """本次收尾实际会写的 ending.kind：显式传入的 ending 优先，其次 --kind，再按目标/现有记录兜底。"""
+    if isinstance(ending, dict) and str(ending.get("kind") or "").strip():
+        return str(ending["kind"]).strip()
+    kind = str(getattr(args, "kind", None) or "").strip()
+    if kind:
+        return kind
+    if str(getattr(args, "to", "") or "").strip() == "resolved":
+        return "root_cause"  # 与 build_ending 的缺省一致
+    current = doc.get("ending")
+    if isinstance(current, dict):
+        return str(current.get("kind") or "").strip()
+    return ""
+
+
+def _closing_gate_missing(doc: dict, updates: dict, args, ending: dict | None = None) -> list:
+    """收尾门禁：返回缺项键列表（空 = 放行）。
+
+    三档（issue #874）：
+    - 存量老单（origin 非 retrospective，且 created_at 缺失 / 解析不出 / 早于门禁生效日）直接放行；
+    - 事后整理单（origin: retrospective）：只查 stop_reason，不要求实时诊断的过程事件；
+    - 实时诊断新单：只查 stop_reason；只有声称已定位（resolved → root_cause / workaround）的收尾
+      才要求 triage.routed + 结论事件（命中单带 fix 再要 feedback.outcome）。
+    """
+    origin = normalize_origin(doc.get("origin"))
+    if origin != ORIGIN_RETROSPECTIVE:
+        created = parse_iso_date(doc.get("created_at"))
+        if created is None or created < GATE_EFFECTIVE_SINCE:
+            return []
     missing = []
+    if not (str(doc.get("stop_reason") or "").strip()
+            or str(getattr(args, "stop_reason", None) or "").strip()):
+        missing.append("stop_reason")
+    if origin == ORIGIN_RETROSPECTIVE:
+        return missing
+    kind = _effective_ending_kind(doc, args, ending)
+    if kind not in CONCLUSION_ENDING_KINDS:
+        return missing
+    events = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
     routed = any(
         (e.get("action") == "triage" and isinstance(e.get("routed"), list) and e.get("routed"))
         or (e.get("action") == "triage_semantic" and str(e.get("namespace") or "").strip())
@@ -362,9 +405,6 @@ def _closing_gate_missing(doc: dict, updates: dict, args) -> list:
         missing.append("triage.routed")
     if not any(e.get("action") in ("hit", "miss", "tier3") for e in events):
         missing.append("conclusion_event")
-    if not (str(doc.get("stop_reason") or "").strip()
-            or str(getattr(args, "stop_reason", None) or "").strip()):
-        missing.append("stop_reason")
     hit_case = _hit_case_of(events)
     fix_emitted = updates.get("fix_emitted", doc.get("fix_emitted"))
     fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
@@ -1020,10 +1060,10 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
             if target_status == cur_status and action["id"] != "correct-ending":
                 raise Fail("E_SCHEMA", "目标状态与当前状态相同")
             if action["id"].startswith("close-") or action["id"] == "correct-ending":
-                missing = _closing_gate_missing(doc, updates, args)
+                missing = _closing_gate_missing(doc, updates, args, ending)
                 if missing:
                     raise Fail("E_GATE",
-                               "收尾检查未通过：" + "；".join(_GATE_HINTS.get(m, m) for m in missing),
+                               "收尾校验未通过：" + "；".join(_GATE_HINTS.get(m, m) for m in missing),
                                requirements=missing)
             if action["id"] == "correct-ending" and target_status != cur_status:
                 # 跨状态：重开 + 收尾两条事件（历史可回放，不是原地改一个字）

@@ -41,6 +41,18 @@ TERMINAL_STATUSES = frozenset({"resolved", "escalated", "archived"})
 SOURCE_PANEL = "panel"
 SOURCE_PANEL_RETRACT = "panel-retract"
 
+#: trace 来源（顶层 origin）：实时 /diagnose 的过程记录，或事后从多轮对话整理的记录。
+#: 缺省与词表外的值一律按 diagnose 处理（保守方向：不放宽实时诊断的收尾门禁）。
+KNOWN_ORIGINS = ("diagnose", "retrospective")
+ORIGIN_DIAGNOSE = "diagnose"
+ORIGIN_RETROSPECTIVE = "retrospective"
+
+
+def normalize_origin(value) -> str:
+    """origin 归一：只有明确写 retrospective 才认作事后整理，其余（含缺省、拼错、空串）按 diagnose。"""
+    text = str(value or "").strip()
+    return ORIGIN_RETROSPECTIVE if text == ORIGIN_RETROSPECTIVE else ORIGIN_DIAGNOSE
+
 
 def parse_iso_date(value):
     """ISO 日期时间前 10 位 → date；解析不出返回 None（不猜）。"""
