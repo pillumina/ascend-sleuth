@@ -1,0 +1,132 @@
+# VLLM-ASC-MM-LRU-ORPHAN —— vLLM 0.18.0 多模态处理器缓存 LRU 孤儿 key 致 EngineCore 输入线程持 GIL 自旋
+# 现象：Qwen3.6-27B-w8a8 多模态、DP1 TP2、单机 8×910B2，多模态处理器缓存（--mm-processor-cache-gb）
+#   为默认 4 GiB，缓存空间占满后
+#   /v1/chat/completions 永久无响应（纯文本 hi. 也超时）；/v1/models、/health 仍 200，AICore 0%。
+# 根因：vllm/utils/cache.py 的 LRUCache.touch() 把缺失 key 写入 order（order-only 孤儿 key），
+#   popitem() 选中它后 pop() 返回 default 且不删 order，cachetools 的 while 淘汰循环永不退出，
+#   EngineCore 唯一输入线程 process_input_sockets 持 GIL 自旋，所有 ADD 堆在 ZMQ socket。
+# 来源：内部调查报告《vLLM EngineCore 挂死-分析与验证报告》（2026-12-03）及其整理汇总（2026-12-25）。
+# 上游修复：vllm PR #43595（GitHub API 实测 merged 2026-06-09，merge 7c2aa310）最终 diff 只改
+#   vllm/utils/cache.py 的 touch()（1 file，+1/-3）：try/except → if key in self:。
+#   不含 popitem 孤儿清理（PR description 提到了，但最终 diff 没有），也不含 regression tests。
+# ⚠ 需要合入 PR #43595 的 vllm 版本范围：0.18.0–0.23.0（已查 KB 快照：0.18.0 / 0.19.1 / 0.20.2 / 0.22.1 / 0.23.0
+#   的 cache.py 与 0.18.0 一致、touch() 无守卫；v0.18.0 / v0.23.0 原始镜像也实测无守卫）。
+#   机器 83 原始镜像实测已含 PR：v0.26.0rc1 / v0.27.1rc1-openeuler / v0.30.0 / v0.30.0rc2-openeuler /
+#   v0.32.0rc1 / v0.34.0rc1（touch() 均为 if key in self:）。0.26.0rc1 起 popitem() 仍无孤儿清理（与 0.18.0 相同）。
+# ★ 最早含 PR #43595 的已测原始镜像：vllm-ascend v0.26.0rc1（镜像内 vllm 0.26.0+empty，
+#   vllm git head 568afb3a13806beb53bb2e6bd518269357b237c0）。
+# 旁证：PR #46451（来源侧）、issue #43941、issue #47958。
+# 建议命名空间：inference/vllm-ascend/interrupt/
+# pre-triage: new_pattern —— 全库（knowledge/ 与 _index）检索 LRUCache / popitem / 孤儿 / 多模态缓存均无同签名 case；
+#   相邻只见过其它 EngineCore 问题（fullgraph deadlock、启动期 OOM、量化精度等），根因机制与判别面均不重叠。
+# 脱敏：客户名、现场 IP 与主机路径不入库（客户记为“某运营商局点”）。
+# 产出：2026-12-25 /to-postmortem 草稿；2026-12-26 整理提交 PR（机器 83 原始镜像实测 + GitHub API 复核）。
+
+cases:
+  - id: VLLM-ASC-MM-LRU-ORPHAN
+    title: "vLLM 0.18.0 多模态处理器缓存 LRUCache 孤儿 key 致 EngineCore 输入线程持 Python 全局解释器锁自旋：Qwen3.6-27B-w8a8 DP1 TP2 默认 4 GiB 缓存空间占满后 /v1/chat/completions 永久无响应，/v1/models 与 /health 仍 200、AICore 0%"
+    category: interrupt
+    tags: [multimodal, mm-cache, lru-cache, orphan-key, gil, enginecore, input-thread, hang, silent-hang, qwen3.6]
+    platforms: ["A2-910B"]
+
+    compat:
+      # ⚠ 需要合入 PR #43595 的版本范围：vllm 0.18.0–0.23.0（v0.18.0 / v0.23.0 原始镜像实测 touch() 无守卫；
+      #   0.19.1 / 0.20.2 / 0.22.1 按 KB 快照同 0.18.0）。原始镜像 v0.26.0rc1 起 touch() 已有守卫；
+      #   v0.26.0rc1 起 popitem() 仍无孤儿清理（PR #43595 最终只合入 touch 守卫）。
+      - framework: vllm
+        ranges: [">=0.18.0,<0.26.0"]   # 现场 bcf2be96（0.18.0）；0.26.0 起 touch 守卫已存在
+      - framework: vllm-ascend
+        ranges: [">=0.18.0,<0.26.0"]
+
+    investigation_quality: high
+    verification:
+      source: investigation
+      detail: "内部调查报告（2026-12-03）：现场 EngineCore 输入线程 py-spy 8071/8071 采样同栈 + active+gil；同配置复现 6/6 采样同栈、同 HTTP 行为与 AICore 0%，无孤儿对照正常。GitHub API 复核：PR #43595 merged（2026-06-09，merge 7c2aa310）最终 diff 只改 touch() 守卫（1 file，+1/-3）；机器 83 原始镜像实测 v0.18.0/v0.23.0 无守卫、v0.26.0rc1 起有守卫；最早含 PR #43595 的已测原始镜像是 vllm-ascend v0.26.0rc1（vllm 0.26.0+empty，git head 568afb3a13）。现场缺原始服务日志，孤儿由哪次请求产生未回溯（强推断）。"
+
+    symptoms:
+      - "Qwen3.6-27B-w8a8（多模态）、vLLM 0.18.0 + vllm-ascend 0.18.0、DP1 TP2、单机 8×910B2（服务使用 NPU 0/1）；多模态处理器缓存 --mm-processor-cache-gb 为默认 4 GiB（未显式设置）；缓存空间占满后 /v1/chat/completions 正常请求永久不返回（即使纯文本 hi.、max_tokens=1 也超时；curl 000）"
+      - "同一时刻 /v1/models 200、/health 200、错误模型名 404 均毫秒级返回（<10 ms）；npu-smi 显示 AICore 0%，vLLM 日志无 'Avg prompt throughput' 吞吐行，无 plog 报错，进程不崩、端口仍在"
+      - "/metrics 的 num_requests_waiting=0、num_requests_running=0、kv_cache_usage_perc=0，但客户端全部超时——请求堆在 ZMQ socket，从未进入 input_queue 与调度器"
+      - "EngineCore 唯一输入线程 Thread-1（process_input_sockets）持续 100% CPU（R 态、持 Python 全局解释器锁），其余线程无 CPU 增量；py-spy 8071/8071 个采样同栈（均为 active 状态并持 Python 全局解释器锁），栈固定为 process_input_sockets → preprocess_add_request → get_and_update_features → get_and_update_item → LRUCache.__setitem__ → Cache.__setitem__ (cachetools:84/85) → LRUCache.popitem (vllm/utils/cache.py:195/196)"
+      - "EngineCore 日志可能出现 'AssertionError: Expected a cached item for mm_hash=…'（P0 命中 / P1 未命中失步；被 preprocess_add_request 的 except 吞掉后 continue，进程不自愈）"
+
+    references:
+      - "https://github.com/vllm-project/vllm/pull/43595"
+      - "https://github.com/vllm-project/vllm/issues/43941"
+      - "https://github.com/vllm-project/vllm/pull/46451"
+      - "https://github.com/vllm-project/vllm/issues/47958"
+
+    source_ref:
+      - repo: vllm-project/vllm
+        ref: bcf2be96
+        file: vllm/utils/cache.py
+        line: 120
+      - repo: vllm-project/vllm
+        ref: bcf2be96
+        file: vllm/multimodal/cache.py
+        line: 591
+      - repo: vllm-project/vllm
+        ref: bcf2be96
+        file: vllm/v1/engine/core.py
+        line: 1403
+
+    quickly_check:
+      primary:
+        command_template: "grep -aE 'process_input_sockets|LRUCache\\.popitem' {{pyspy_dump}}"
+        rank_selector: coordinator
+        expected: "regex:process_input_sockets|LRUCache\\.popitem"
+        note: "EngineCore 的 py-spy dump 或等价栈采样；需能看到 Thread-1 (process_input_sockets) 为 active+gil、最内层落在 LRUCache.popitem / cachetools 的 while 淘汰循环"
+      fallback:
+        command_template: "grep -aE 'Expected a cached item for mm_hash|process_input_sockets' {{log_path}}"
+        rank_selector: coordinator
+        expected: "regex:Expected a cached item for mm_hash|process_input_sockets"
+        note: "EngineCore 日志里的 P0/P1 失步 assert；没有该行也不能排除（可能未保留日志或被 except 吞掉），以栈/线程活性为准"
+
+    diagnosis:
+      - step: 1
+        check: "场景判别：是否 vLLM 多模态服务（Qwen3.6-27B-w8a8，DP1 TP2）在默认 4 GiB 多模态缓存空间占满后 /v1/chat/completions 永久不返回，即使纯文本 hi.、max_tokens=1 也超时；而 /v1/models、/health、错误模型名 404 仍毫秒级返回？"
+        expected: "是 → 进入步骤 2；不要按模型权重、NPU 硬件、HCCL 或前端 API 问题方向排查"
+      - step: 2
+        check: "现场行为判据（无需 py-spy）：EngineCore 进程 CPU 5 s 增量是否约 100%（/proc/<pid>/stat 14+15 字段约 +500 ticks）；/proc/<pid>/task/*/stat 是否恰好一条线程持续处于 R 态、其余线程 CPU 增量为 0；vllm:mm_cache_queries_total / request_success_total 是否冻结；num_requests_waiting 是否恒为 0？"
+        expected: "是 → EngineCore 输入线程自旋（请求未进调度器）。注意 num_requests_waiting=0 不能单独当作“无流量”判据"
+      - step: 3
+        check: "栈确认：对 EngineCore 进程做 py-spy dump（或读已有 dump），Thread-1 (process_input_sockets) 是否 active+gil，最内层是否落在 LRUCache.popitem ← Cache.__setitem__ (cachetools:84/85) ← LRUCache.__setitem__(cachetools:297) ← MultiModalReceiverCache.get_and_update_item ← get_and_update_features ← preprocess_add_request 这条淘汰链？"
+        expected: "是 → 多模态处理器缓存 LRU 淘汰循环死循环；栈不在此链则回其它 EngineCore 候选"
+        fix_on_mismatch: "若该线程 idle 或栈不在 cachetools 淘汰链：排除本 case，回 EngineCore 其它候选（例如 fullgraph deadlock、启动期 OOM / 量化异常）"
+      - step: 4
+        check: "日志对照：EngineCore 日志是否出现过 `AssertionError: Expected a cached item for mm_hash=…`（P0 命中 / P1 未命中失步）？"
+        expected: "出现过 → 失步会产生 order-only 孤儿 key 的入口；没有也不排除（可能被 except 吞掉或现场未保留日志）"
+      - step: 5
+        check: "源码核对：vLLM 0.18.0 的 vllm/utils/cache.py 中 touch() 是否在 key 缺失时仍写入 order（except KeyError: __order[key] = None），popitem() 是否在 pop() 得到 default 后不删除 order？"
+        expected: "是 → 符合本 case 的 LRU 孤儿 key 机制；实际可用的上游修复是 PR #43595 的 touch 守卫（if key in self:；只改这一处，不含 popitem 清理）"
+        fix_on_mismatch: "若目标版本的 touch() 已有 if key in self: 守卫（v0.26.0rc1 起已含 PR #43595）：该版本已含此修复，重启后清掉进程内历史 order 残留即可；若仍挂死，转查其它候选"
+      - step: 6
+        check: "修复后验证：应用上游 PR #43595（或含该修复的目标版本）并重启服务，在同配置下推满默认 4 GiB 多模态缓存后，200 张 1536×1536 图片请求是否全部成功、n_order 是否等于 n_data？"
+        expected: "200/200 全部成功；touch() 已是 if key in self:（PR #43595）"
+        fix_on_mismatch: "仍挂死：核对目标版本 touch() 是否已是 if key in self:（PR #43595 仅此一处）、服务是否已重启；并检查 cachetools 版本"
+        rollback: "git checkout -- vllm/utils/cache.py 并重启服务（故障可复现）"
+
+    severity: service-affecting
+    fix_side_effects: [requires-restart]
+    fix_type: code-patch
+
+    root_cause: >
+      vLLM 0.18.0 多模态处理器缓存（MultiModalReceiverCache）使用的 vllm.utils.cache.LRUCache 有健壮性缺陷：
+      touch() 对缓存中不存在的 key 也写入内部 LRU 顺序表（order-only 孤儿 key）；popitem() 选中它后，
+      pop() 直接返回 default，既不删除 order 也不让 currsize 下降，于是 cachetools 的
+      while currsize + size > maxsize: self.popitem() 永不退出。该循环跑在 EngineCore 唯一输入线程
+      process_input_sockets 的 preprocess_add_request 路径上并持续持有 GIL，所有请求的 ADD 堆在 ZMQ socket、
+      进不了 input_queue 与调度器 → /v1/chat/completions 永久无响应（纯文本同样被阻塞），
+      而只走前端 /v1/models、/health 仍 200，AICore 0%、无吞吐日志。
+      触发：默认 4 GiB 缓存空间占满、淘汰推进到 order 表头的孤儿 key 时。现场缺原始服务日志，
+      孤儿由哪次请求/哪一种来源产生未回溯（强推断）；
+      现场 8071/8071 个 py-spy 采样同栈 + 同配置复现 6/6 采样同栈 + 无孤儿对照正常，闭环机制。
+
+    fix: >
+      采用上游 PR #43595（vllm-project/vllm，GitHub API 复核 merged 2026-06-09，merge 7c2aa310）。
+      最终 diff 只改 vllm/utils/cache.py 的 touch()（1 file，+1/-3）：缺失 key 不再写入 order
+      （if key in self:）。该 PR 最终 diff 不含 popitem() 孤儿清理，也不含 PR description 提到的回归测试。
+      按机器 83 原始镜像实测，未含此修复的版本是 vllm-ascend v0.18.0 / v0.23.0；
+      最早含 PR #43595 的已测原始镜像：vllm-ascend v0.26.0rc1（镜像内 vllm 0.26.0+empty，git head 568afb3a13）；
+      已含：v0.26.0rc1 / v0.27.1rc1-openeuler / v0.30.0 / v0.30.0rc2-openeuler / v0.32.0rc1 / v0.34.0rc1；
+      这些镜像的 popitem() 仍无孤儿清理。升级或应用修复后必须重启服务（清掉进程内历史 order 残留）。
