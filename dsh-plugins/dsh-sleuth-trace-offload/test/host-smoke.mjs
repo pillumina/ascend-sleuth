@@ -9,7 +9,7 @@ import {
   buildPlan as rawBuildPlan, extractRawNotes, validateNote, buildReportSnapshotText, isValidReportFile,
 } from '../lib/collector.js'
 import { runStore, runTraceTransition, pythonEnv, runPython } from '../lib/store.js'
-import { extractJsonObject, validateReportPayload } from '../lib/report.js'
+import { buildReportPrompt, extractJsonObject, validateReportPayload } from '../lib/report.js'
 import { apply, TRACE_NOTE_TOOL } from '../lib/index.js'
 import { normalizeConfig } from '../lib/core.js'
 import { buildMainBypassContext, checkTraceWriteToolGuard, looksLikeDiagnoseEvent } from '../lib/sleuth-contract.js'
@@ -196,6 +196,26 @@ async function main() {
     assert.match(full, /transition\.summary 只是旧入口的兜底/)
     assert.match(full, /报告在后台生成，完成后在 Ascend Sleuth 面板查看/)
     assert.doesNotMatch(buildMainBypassContext('off'), /报告在后台生成/)
+  })
+
+  await test('new and revised report prompts carry evidence and the same risk and version constraints', async () => {
+    const input = {
+      sessionId: 'report-example', basisSeq: 8,
+      recordText: '{"trace":[{"step":4,"output":"测试记录"}]}',
+      snapshotText: '测试原文',
+    }
+    for (const previousReportText of ['', '上轮报告示例']) {
+      const prompt = buildReportPrompt({ ...input, previousReportText })
+      const instructions = prompt.split(input.recordText)[0]
+      assert.ok(prompt.includes(input.recordText) && prompt.includes(input.snapshotText))
+      assert.equal(prompt.includes('上轮报告示例'), Boolean(previousReportText))
+      for (const marker of [
+        '## 1 TL;DR', 'compat_state', 'mismatch', 'unknown', 'case_fix_suppressed:',
+        'data-loss-risk', '先停训练、保留现场、通知 owner',
+      ]) {
+        assert.ok(instructions.includes(marker), marker)
+      }
+    }
   })
 
   await test('malformed note calls are rejected and never enter trace', async () => {

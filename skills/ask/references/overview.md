@@ -6,7 +6,7 @@
 
 这类问题在问：任务为什么没有按预期跑完。
 
-- 进程还在、但一步也不往下走，日志不报错 → `asys collect -r=stacktrace --remote=<pid> --all --quiet` 取调用栈，看栈里没有 CANN 函数（任务没下发）/ 有 SendTask（卡在下发）/ 有 Synchronize（卡在执行）→ `ascend-process-hang-triage`
+- 进程还在但训练不再推进，终端也没报错，先读该进程的应用日志和已有调用栈。栈中没有 CANN 函数时查脚本是否提交了任务，停在 `SendTask` 时查任务提交，停在 `Synchronize` 时查等待中的任务。见 `ascend-process-hang-triage`。实时取栈另核对 `ascend-asys` 的限制，未核实进程能处理信号 35 时不给采集命令。
 - 跑着跑着打印一段报错就退出了 → 在 plog 里 `grep -rn ERROR` 取首报错，按首报错分层：错误码 / 接口调用 / 任务执行 / 心跳丢失 / 资源未释放 → `ascend-process-interrupt-triage`
 - 命令刚起来就挂：import 报错、模块找不到、算子重复注册 → 先分「版本与安装面」还是「代码漂移面」，别直接升级 → `msllm-startup-version-env-triage`（推理侧量化模型拉不起来另见 `glm-quantized-startup-triage`）
 - 被系统杀掉，或明确报内存不足（out of memory / 207001）→ 先看是谁申请的：C 标准接口、CANN Host 内存还是 Device 内存，再按 mem_stats 统计核对 → `ascend-oom-triage`
