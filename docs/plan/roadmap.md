@@ -82,7 +82,7 @@
 | | P2 双签核验自查单 | 等 | M1 完成后 |
 | **v2 池**（入口未达，不做） | E4 trusted auto-promotion / E5 trace 结构挖掘 / A3 第二拆分轴 | 不做（A3 例外：格子按批式增速可能提前破 100，按格子口径持续监控） | v2 入口：trace ≥100 + Phase 1 完成 ≥3（严格口径 2 项）+ 两季稳定 |
 | **推迟项**（设计锁定，暂不做） | E3 embedding 预分诊 | 不做 | 闸门：inbox 周均 ≥4 持续 4 周 或 covered/variant >50%——inbox 现 0 |
-| **待定**（理论预言，不做） | VPI 序提问 / 校准度量 / 先验超参显式化 / 多样性审计 / 参数治理 / PR 描述机器层生成（部分落地）/ 零执行评估 / 评估池扩容 | 不做 | 需先有使用检验（设计理论 §8 修订门槛） |
+| **待定**（理论预言，不做） | VPI 序提问 / 校准度量 / 先验超参显式化 / 多样性审计 / 参数治理 / PR 描述机器层生成（Groom 已落地，其余待定）/ 零执行评估 / 评估池扩容 | 不做 | 需先有使用检验（设计理论 §8 修订门槛） |
 | **明确不做**（永久） | 向量检索 / RAG / ANN / 联邦协议 | 不做 | ADR-0002 触发条件未达前不进任何池 |
 | | 使用 / 协作 / KPI 类观测指标 | 不设计不采集 | 触发条件（首个集中式多用户部署 / 首个真实双人协作 PR）未达 |
 
@@ -124,7 +124,7 @@
 | M1 | CODEOWNERS 转正 + 分支保护 | `CODEOWNERS.example` 复制为 `.github/CODEOWNERS` 填真实账号；main 开分支保护 + required review；验证一次强制检查生效（越权直推被拒） | owner 人名确定 | Phase 0 |
 | M2 | fixture replay 半自动化 | 脚本以 replay 模式喂 `eval/golden/*.yaml` 给 /diagnose，比对 expected（top-3 命中断言，容忍 LLM 非确定性），产出改前/改后报告；报告随变更摘要交 owner | 真实 golden fixture ≥5 条 | v1.5 |
 | M3 | fixture 自动生成 | `replay_trace.py --emit-fixtures` 从 resolved+feedback 确认的 trace 派生 fixture 候选（输入=user 原文，期望=实际命中）；groom 人确认入库；覆盖报告同步更新（见 O4）。断言分层：未确认 trace 只做弱断言回归，不作正确性基准 | 首个 resolved+feedback 确认的 trace | v1.5 |
-| M4 | groom 报告留档规范 | 每周 groom-report issue 固定模板：变更摘要 / 高风险项 / 容量表 / 标红项；季度回顾可直接回溯 | 首轮真实 groom 完成后固化模板 | v1.5 |
+| M4 | Groom PR 摘要生成 | **已落地**：`groom_pr_body.py` 按提交绑定生成四节正文，包含动作计数、风险与双签、潜在重复和留队数量；纯新增每批最多 15 份，变体与 covered 分批。不在正文或 commit message 写机器标记，也不固定开周报 issue | 首轮真实 groom 完成后固化模板 | v1.5 |
 | M5 | groom token 预算（结构性减负） | 现状 groom 每次全量扫 knowledge（~47K）与 references（~82K），随库线性涨，职责重、token 大（实测核算）。修法：①确定性环节脚本化（引用校验/值重复/算分/容量统计由脚本算完，agent 只读 diff 摘要，不读全量）②按信号触发（R3/R8 可选建议不全量默认扫）③references 维护按触发而非每轮全跑。验收：groom 单次 token 降至可读摘要量级（目标 <30K），且功能不缺失。**落地：groom SKILL「成本预算与脚本先行」+ 信号触发（R3/references 维护按需）；算分本身已由 `scripts/score_entries.py` 一次算完全库，决议 EV-2026-028** | 实测单次 groom >150K token，或库规模到 60 case | v1.5 |
 
 ### 3.4 可观测性
@@ -148,7 +148,7 @@
 
 | ID | 事项 | 需求 / 验收标准 | 入口闸门 | 阶段 |
 |---|---|---|---|---|
-| P2 | 双签核验自查单 | `kb/high-risk` PR 模板带核验清单（两组各至少一人批），merge 前勾选；groom-report 汇总本期高风险项及签署情况 | M1 完成后 | v1.5 |
+| P2 | 双签核验自查单 | `kb/high-risk` PR 模板带核验清单（两组各至少一人批），merge 前勾选；变更 PR 汇总本期高风险项及签署情况 | M1 完成后 | v1.5 |
 | P3 | fork 模式同步演练 | 首个团队 fork 时 dry-run 上游同步：方法论目录 merge 无冲突、知识目录零触碰，产出简短记录 | 首个 fork 发生 | 按事件 |
 | P4 | 紧急路径实测复盘 | 首个真实紧急 session 走完 stabilize 路径后，复盘 stabilize ↔ 深度排查的切换点是否清晰，必要时修订 SKILL.md 紧急节 | 首个真实紧急事件 | 按事件 |
 
@@ -165,7 +165,7 @@
 - **零执行评估**（前置记录已落地，评估本体未落地，见 [ADR-0009](../adr/0009-counterfactual-replay-exploration-policy.md)）：策略里可重算的部分（同时展开几个候选、命名空间顺序、并行分组和停止点）用历史树离线打分，不重跑执行，现任策略进候选集。**已落地**：trace 侧三项记录（顶层 `stop_reason`、事件的 `parallel_group` 与 `considered_candidates`）与它们的读数、字段违规报出（卡 EV-2026-168）。**未落地**：离线打分本体。本机 `traces/` 只有 3 条、反馈捕获为 0，历史树的规模还不足以支撑离线打分。闸门：任一部署机 `traces/` 达到 30 条且反馈捕获率大于 0（本机现状不满足，不立项；30 条是估计值，接受实测重校）
 - **评估池扩容**（分流与运行期重判已落地，扩容仍未落地）：`--build-pool` 已按 case 实名把答案已进知识库的样本拆进回归池（`role: regression`），`--gate` 按 `role` 字段直接拒绝（卡 EV-2026-167）；判定池文件另记逐行吸收状态指纹 `absorption_rev`，`--stats` 每次重算并把结论写进 stats、`--gate` 在判定时刻按记下的逐行样本 id 再算一遍，对不上就拒绝出结论、退出码 3、不写记录（卡 EV-2026-169）——池已变旧却照常出结论这条路径已经关闭（`--stats` 与 `--gate` 之间的窗口也关上了：判定时刻重算，不用那份可能过期的记录）。剩下的扩容是新增样本，但顺序要先摆正：判定线（配对检验 `P(Bin(b+c, 0.5) ≥ b) ≤ α_eff`，b = candidate 独家命中、c = baseline 独家命中；命中率或路由率点估计上升、且无回归才判 `accept`；反向翻转只把 `b+c` 顶大、不自动否决——k = 0 时 c = 0 只要 b = 4 达线）对 10 条池并没有原理上的不可达，当时真正卡住的是**基线重放一次都没跑过**——池里没有逐条向量，配对检验没有输入。这一半已落地（2026-10）：判定池 9 条里 8 条已重放，逐条向量齐了（读数见 `docs/mechanism/evaluation.md` §3.7）。扩容解决的是另外两件事：可翻转样本少、点估计靠单条样本；以及同一份池每判一次门槛更严（α_eff = α/(k+1)，且翻过的题不能翻第二次）。选样那一侧也已收紧成机械判据（卡 EV-2026-173：流程/文档类前缀硬拒、弱信号默认不收但可 `--include-weak` 取）。闸门：按「这套判定要支撑几次判定」换算新增样本条数（见 `docs/mechanism/evolution-mechanism.md` §8 已知缺口第 4 条）
 - **参数治理**：设计常数（串联保护 n=2、批审 30 秒上限、每 ns 30 条 cap）按理论 §7 的限定属参数估计，纳入 metrics 实测复核，数据足够时重校（n=2 可由误诊级联率复核，30 秒由批审实际耗时复核）
-- **PR 描述机器层生成**（**部分落地**）：to-postmortem / groom 直接产出符合 `.github/PULL_REQUEST_TEMPLATE/` 的 PR body 草稿（预分诊、证据、CI 链接、置信变化由系统数据自动填充，人只补脱敏自查与动机）。**已落地**：5 模板加"Agent 预核意见（可选）"区块、`pr-template` CI 校验模板结构与关键区块（不拦 agent 意见缺失，内网/手动链路体验约束）。**剩余**：各 skill 产出时自动填充预分诊/证据/条目使用计数的完整 body 草稿。闸门：E1 落地后或团队 PR 量周均 ≥3
+- **PR 描述机器层生成**（**Groom 已落地**）：`groom_pr_body.py` 按本地提交绑定生成符合 knowledge_intake 模板的四节正文，动作计数、风险、快照、目标分支与留队数量由系统数据填充，reviewer 补脱敏与内容复核；脚本按动作和草稿数量分批，不写逐稿机器标记。其他 skill 的完整 body 自动填充仍按原闸门评估，不为统一格式重复生成另一种证据。
 
 ### 3.7 工程预备项
 
@@ -214,9 +214,9 @@
 
 | 频率 | 动作 | 载体 |
 |---|---|---|
-| 每周 | 容量表 + inbox 标红 + groom-report | groom 变更摘要 / issue |
+| 每周 | 容量表 + inbox 标红 + groom 变更摘要 | 写入变更 PR 描述，不固定开 issue |
 | 每两周 | trace → 指标，人复核追加 | `trace_metrics.py` → `metrics/timeline.yaml` |
-| 每月 | `needs-structurer-review` 超 14 天提醒；inbox >2 周催办 | groom-report |
+| 每月 | `needs-structurer-review` 超 14 天提醒；inbox >2 周催办 | 变更 PR 或按需跟踪 issue |
 | 第 6 个月 | 容量推演重算（A5） | ADR-0002 修订或确认 |
 | 持续 | ADR-0002 三条重评触发条件监控（namespace >100 且路由劣化 / Tier 3 >5K 篇且挽救率不足 / 真联邦出现） | metrics + groom |
 | 季度 | 用 metrics 校准本 roadmap 的闸门数值；回顾"三层架构是否真的在变好用" | 本文件 + `metrics/timeline.yaml` |

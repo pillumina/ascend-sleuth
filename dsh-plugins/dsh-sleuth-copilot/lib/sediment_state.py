@@ -43,6 +43,8 @@ STATE_META = {
     "pr_merged": ("已合入 · 待收尾", "ok"),
     "pr_closed": ("PR 已关闭", "bad"),
     "deferred": ("已延后", "gray"),
+    "skipped": ("无增量 · 已跳过", "gray"),
+    "local_only": ("仅复盘 · 本地保留", "gray"),
     "rejected": ("已否决", "gray"),
     "orphan": ("孤儿状态", "bad"),
     "done": ("已升格", "ok"),
@@ -67,7 +69,7 @@ NEXT_KIND = {
     "pr_closed": "groom",
 }
 
-TERMINAL_DECISIONS = ("new_pattern", "variant", "covered")
+TERMINAL_DECISIONS = ("new_pattern", "variant", "postmortem_only", "covered")
 OVERDUE_DAYS = 14
 PR_STATES = ("open", "merged", "closed", "unknown")
 
@@ -278,6 +280,8 @@ def _done_draft(inbox: Path, key: str, gm):
         if case_path.is_file():
             return gm.Draft(key=key, case_path=case_path, layout=layout,
                             postmortem_path=postmortem if postmortem.is_file() else None)
+    if (base / f"{key}.md").is_file():
+        return gm.Draft(key=key, case_path=base / f"{key}.md", layout="markdown")
     return None
 
 
@@ -376,15 +380,14 @@ def _title_of(gm, draft, key: str) -> str:
 
 # ---------------------------------------------------------------- 状态合并
 
-def _promotion(root: Path, gm, key: str, trace, human: dict, cases: list, kb_ids: set) -> dict:
-    """升格落点：case id 依次取 trace 的 case_id、人决定（variant/covered 的候选、
-    new_pattern 的既有 id）；路径扫 knowledge/ 与 postmortems/，不猜。"""
-    case_id = str(trace["case_id"]) if trace else ""
+def _promotion(root: Path, gm, key: str, trace, action: str, candidate: str,
+               cases: list, kb_ids: set) -> dict:
+    """升格位置按当前评估动作确定；路径扫 knowledge/ 与 postmortems/，不猜。"""
+    case_id = str(trace["case_id"]) if trace and action != "postmortem_only" else ""
     if not case_id:
-        decision = str(human.get("decision") or "")
-        if decision in ("variant", "covered"):
-            case_id = str(human.get("candidate_case") or "")
-        elif decision == "new_pattern" and cases:
+        if action in ("variant", "covered"):
+            case_id = str(candidate or "")
+        elif action == "new_pattern" and cases:
             suggested = str(cases[0].get("id") or "")
             if suggested and suggested in kb_ids:
                 case_id = suggested
@@ -406,46 +409,63 @@ def _pr_state(entry: dict) -> str:
     return state if state in PR_STATES else "unknown"
 
 
+def _assessment_action(row: dict) -> str:
+    """读取评估动作。旧 duplicate 与 covered 均按仅本地复盘处理，已开 PR 另行跟进。"""
+    action = str(row.get("proposed_novelty") or "")
+    if action == "duplicate":
+        action = "covered"
+    return action if action in TERMINAL_DECISIONS else ""
+
+
 def _classify(row: dict, pr_entry, done: bool) -> str:
-    """状态优先级（契约 §2）：orphan → 评估/决定分支 → PR 覆盖 → done。
+    """状态优先级：orphan → 评估分组 → PR 覆盖 → done。
 
     PR 是外部事项，有记录就按它定阶段：merged → pr_merged、closed → pr_closed、
     其余（open / unknown）→ pr_open。评估过期（stale）不改 PR 阶段，只留在行的
     stale / staleReasons 里做行内提示——PR 已经开着时重跑 groom 改不了那个 PR，
-    队列先把事项跟到合入或关闭，合入前复核（`groom_recheck.py`）自己会判过期。
+    队列先把事项跟到合入或关闭，修改后重新提交时再复核。
 
-    批准失效（批准没绑定当前评估/内容）是例外：仍判 need_rerun。那是授权不成立，
-    要人重新确认批准（groom 指令带 --decision-prompt），与 PR 在不在无关；与知识过期
-    同时发生时也一样——两条都得重跑 groom，PR 记录照旧留在详情里。
+    group 是 groom_status 的分组来源；旧行缺少 group 时只按 proposed_novelty 与检查状态
+    回退，不再把 human_decision 当作提交授权。
     """
     if row.get("orphan"):
         return "orphan"
+    group = str(row.get("group") or "")
     if not row.get("assessed"):
         state = "unassessed"
     elif row.get("stale") or row.get("needs_reapproval"):
         state = "need_rerun"
+    elif group == "local_only":
+        state = "local_only"
+    elif group == "ready":
+        state = "decided"
+    elif group == "question":
+        state = "need_decision"
+    elif group in ("deferred", "skipped"):
+        state = group
+    elif group == "stale":
+        state = "need_rerun"
+    elif group == "in_flight":
+        state = "pr_open"
+    elif group == "unassessed":
+        state = "unassessed"
+    elif group:
+        state = "need_decision"
     else:
-        decision = str(row.get("human_decision") or "")
-        valid = bool(row.get("human_decision_valid"))
-        if not valid or not decision:
-            state = "need_decision"
-        elif decision == "reject":
-            state = "rejected"
-        elif decision == "defer":
-            state = "deferred"
-        elif decision in TERMINAL_DECISIONS:
+        action = _assessment_action(row)
+        gate = row.get("gate") or {}
+        if action and not row.get("review_required") and gate.get("allowed") is not False:
             state = "decided"
         else:
             state = "need_decision"
+    if state == "decided" and _assessment_action(row) in ("postmortem_only", "covered"):
+        state = "local_only"
     if pr_entry is not None:
         pr_state = _pr_state(pr_entry)
         if pr_state == "merged":
             state = "pr_merged"
         elif pr_state == "closed":
             state = "pr_closed"
-        elif state == "need_rerun" and row.get("human_decision") and not row.get(
-                "human_decision_valid"):
-            state = "need_rerun"
         else:
             state = "pr_open"
     if done:
@@ -482,8 +502,8 @@ def _writeback(mismatch: str, session: str, case_id: str, draft_key: str = "") -
     if mismatch == "draft_left_behind":
         target = f"--draft-key {_q(draft_key)}" if draft_key else "--all"
         return ("草稿已升格但还在 inbox：按 /knowledge-groom 收尾。\n"
-                "python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> "
-                "--merge <合入提交> --apply\n"
+                "python3 scripts/groom_close_after_merge.py "
+                f"--draft-key {_q(draft_key)} --merge <合入提交> --apply\n"
                 f"没有 PR 记录时：python3 scripts/groom_close_draft.py {target} --no-pr --apply\n"
                 "（落点证据不在时停；不要手删草稿）")
     if mismatch != "stale_trace" or not session or not case_id:
@@ -565,13 +585,29 @@ def _label_text(target_info: dict) -> str:
     return f"标签按目标配置加（{pairs}）"
 
 
+_PR_CONFIRM = (
+    "仅复盘的草稿留在本地 inbox，不加入提交清单。没有新增或更新案例就不询问提 PR。"
+    "案例复核通过且有改动时，先在聊天回复里列出本次提交清单，写明目标分支，逐条列出新增和更新的案例编号、标题及改动，"
+    "每条用一句话说明判定依据。再单独用 ask_user_question 问我是否按清单提 PR。"
+    "工具不可用时在清单后明确提问并等我回复。只有我明确同意这份清单后才能推送和提 PR，"
+    "回答现场问题不算同意。清单或目标有变化时重新确认。"
+)
+
+
 def _prompt_groom(inbox_rel: str, rows: list) -> str:
-    """批次 prompt：草稿总数、待决定数、过期数与共享 inbox 路径；决定权留给人。"""
+    """先收集现场事实，提交前另行确认清单。"""
     need = len([r for r in rows if r["state"] == "need_decision"])
-    overdue = len([r for r in rows if r["ageDays"] > OVERDUE_DAYS])
-    return ("对 " + inbox_rel + " 里的 " + str(len(rows)) + " 份草稿做知识 groom。\n"
-            + "待决定 " + str(need) + " 份；超过 " + str(OVERDUE_DAYS) + " 天 " + str(overdue) + " 份。\n"
-            + "按 /knowledge-groom 执行，逐条问我，不替我决定。")
+    deferred = len([r for r in rows if r["state"] == "deferred"])
+    overdue = sum(r["state"] not in ("skipped", "local_only") and r["ageDays"] > OVERDUE_DAYS for r in rows)
+    keys = [r["key"] for r in rows if r["state"] in ("unassessed", "need_decision", "need_rerun", "pr_closed")]
+    return ("只整理 " + inbox_rel + " 里的以下草稿，其他草稿不动。\n"
+            + json.dumps(keys, ensure_ascii=False) + "\n"
+            + "待回答 " + str(need) + " 份；押后 " + str(deferred) + " 份；超过 "
+            + str(OVERDUE_DAYS) + " 天 " + str(overdue) + " 份。\n"
+            + "按 /knowledge-groom 执行。只问我能补充、会改变处理的现场事实。"
+            + "先简述现场和建议，用 ask_user_question 一次问完全部现场问题。"
+            + "工具不可用或容纳不下时，在回复首行标明【需要你回答】，一次列出全部问题。"
+            + "可以只答部分，未答的保留，其他项继续。\n" + _PR_CONFIRM)
 
 
 def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows: list) -> str:
@@ -580,28 +616,29 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
     target = _target_target(target_info)
     inbox_rel = _inbox_rel(root, inbox)
     if target.get("remote"):
-        head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿，"
-                f"提到 {target['remote']}/{target.get('base') or 'main'}"
+        head = (f"对 {inbox_rel} 里可提交的 {len(rows)} 份草稿，"
+                f"目标为 {target['remote']}/{target.get('base') or 'main'}"
                 f"（{_platform_name(adapters, str(target.get('platform') or '')) or '无适配器'}），"
-                f"按 /knowledge-groom 的「PR provenance 与合入前复核」一节提一个 PR。")
+                f"按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节准备 PR。")
     else:
-        head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿提一个 PR。"
-                f"本机还没有 PR 目标：先问我远端、base、平台，别猜；确认后按 /knowledge-groom 的"
-                f"「PR provenance 与合入前复核」一节提一个 PR。")
+        head = (f"为 {inbox_rel} 里可提交的 {len(rows)} 份草稿准备 PR。"
+                "本机还没有 PR 目标，先问我远端、base、平台，再按 /knowledge-groom 复核。")
     lines = [head, ""]
     for index, row in enumerate(rows, 1):
         decision = row["decision"]
         if decision == "variant" and row["candidate"]:
             decision_text = f"variant_of {row['candidate']}；整篇替换已有 case"
-        elif decision == "covered" and row["candidate"]:
-            decision_text = f"covered_by {row['candidate']}"
         else:
             decision_text = decision
         landing = row["promotion"]["casePath"] or row["promotion"]["postmortemPath"] or "未落盘"
         lines.append(f"{index}. {row['key']} — {decision_text}；落点 {landing}")
     lines += [
         "",
-        "边界：先落盘并过升格检查；groom_recheck.py 不通过就停；PR 开完就停，不自行合入，也不要跑 close / cleanup；"
+        "案例先落盘并过升格检查。"
+        "剔除本轮空改动后再复核，整批无增量就不开 PR。"
+        "groom_recheck.py 不通过就停。",
+        _PR_CONFIRM,
+        "PR 开完就停，不自行合入，也不要跑 close / cleanup。"
         + _label_text(target_info) + "。",
         "开完 PR 后用 `python3 scripts/pr_status.py --set` 写记录，不要手编 JSON；",
         f"记录文件：{_ledger_rel(root, inbox)}。",
@@ -640,23 +677,29 @@ def _prompt_close(rows: list) -> str:
         lines.append(f"- {row['key']}：{pr.get('url') or '（记录缺 URL）'}")
     lines += [
         "",
-        "先取合入提交（GitHub）：",
+        "对每份 PR 先取合入提交（GitHub）：",
         "  MERGE=$(gh pr view <n> --json mergeCommit --jq .mergeCommit.oid)",
-        "对每份 PR 的 body 跑一次（核对 marker、从合入提交读内容、写 trace、出队并清理）：",
-        "  python3 scripts/groom_close_after_merge.py --pr-body-file <该 PR 的 body 文件> "
-        '--merge "$MERGE" --apply',
-        "证据不足时保留待收尾并报告缺失项；不要手改 trace 或手删草稿。",
+        "再按草稿键核对本地评估与实际合入内容，写 trace、出队并清理：",
     ]
+    for row in rows:
+        pr = row["pr"] or {}
+        command = ("  python3 scripts/groom_close_after_merge.py --draft-key " + _q(row["key"])
+                   + ' --merge "$MERGE" --apply')
+        if pr.get("url"):
+            command += " --pr-url " + _q(str(pr["url"]))
+        lines.append(command)
+    lines.append("证据不足时保留待收尾并报告缺失项；不要手改 trace 或手删草稿。")
     return "\n".join(lines)
 
 
-def _groom_detail() -> str:
+def _groom_detail(rows) -> str:
+    drafts = " ".join("--draft " + _q(r["path"]) for r in rows if r.get("path"))
     return "\n".join([
         "python3 scripts/shared_dir.py inbox",
         "python3 scripts/groom_snapshot.py --list-remotes",
         "python3 scripts/groom_snapshot.py [--remote <远端>] --require-fresh --json > <快照 meta.json>",
-        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --all",
-        "python3 scripts/groom_status.py --decision-prompt",
+        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> " + drafts,
+        "python3 scripts/groom_status.py",
     ])
 
 
@@ -784,17 +827,24 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
     lines = []
     for row in rows:
         lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
-        final_id = row["promotion"]["caseId"] or "<final-id>"
-        lines.append("python3 scripts/groom_record.py --pr-marker --draft-key " + _q(row["key"])
-                     + " --submitted-case-id " + _q(final_id))
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
-    lines.append("python3 scripts/groom_recheck.py --pr-body-file <pr-body.md> --base "
-                 + _q(base_ref) + " --head <head>")
+    draft_args = " ".join("--draft-key " + _q(row["key"]) for row in rows)
+    lines.append("python3 scripts/groom_recheck.py " + draft_args + " --base "
+                 + _q(base_ref) + " --head <待提交提交> --json")
+    lines.append(_PR_CONFIRM)
+    lines.append("成功推送后记录提交绑定并按批次生成 PR 正文：")
+    lines.append("  python3 scripts/groom_recheck.py " + draft_args + " --base "
+                 + _q(base_ref) + " --head <成功推送的提交> --record-submission")
+    lines.append("  python3 scripts/groom_pr_body.py " + draft_args + " --target-ref "
+                 + _q(base_ref) + " --output-dir <正文目录> --json")
     lines.append("按目标平台创建 PR：")
     lines.append("  " + _create_hint(root, target_info, adapters))
-    lines.append("开完 PR 后写记录（每份一条，只给链接即可，平台/仓库/编号自动解析）：")
-    lines.append("  python3 scripts/pr_status.py --root . --set --draft <key> --url <url>")
+    lines.append("正文使用输出目录里的 batch-NN.md；创建后逐份登记 PR：")
+    for row in rows:
+        lines.append("  python3 scripts/pr_status.py --root . --set --draft " + _q(row["key"])
+                     + " --url <url> --head <成功推送的提交> --submission-id <提交绑定返回值> --base "
+                     + _q(base_ref))
     return "\n".join(lines)
 
 
@@ -830,9 +880,15 @@ def _close_detail(target_info: dict, rows: list) -> str:
         return ""
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
-    lines = [
-        "python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> "
-        "--merge <合入提交> --apply",
+    lines = []
+    for row in rows:
+        command = ("python3 scripts/groom_close_after_merge.py --draft-key " + _q(row["key"])
+                   + " --merge <合入提交> --apply")
+        pr = row["pr"] or {}
+        if pr.get("url"):
+            command += " --pr-url " + _q(str(pr["url"]))
+        lines.append(command)
+    lines += [
         "合入提交取法：GitHub 用 `gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`；"
         "其他平台按平台文档取。",
         f"合并前 base 的引用（没取到 merge 提交时用）：{base_ref}",
@@ -911,7 +967,8 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
             cases = gm.draft_cases(draft)
         except Exception:
             cases = []
-    # 人决定（by / decided_at）status_rows 不投影，这里按契约复用 load_assessment 取一次。
+    # 历史答疑的 by / decided_at 仅作展示元数据；status_rows 不投影，在这里补读。
+    # 状态与提交动作由 group / proposed_novelty 决定，不读 human_decision。
     if orphan:
         sidecar_path = inbox / ".groom" / "assessments" / f"{key}.yaml"
         try:
@@ -930,7 +987,9 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
     draft_rel = _relpath(root, draft.case_path) if draft is not None else ""
     case_id = str(cases[0].get("id") or "") if cases else ""
     trace = _match_trace(trace_rows, draft_rel, case_id, source_session)
-    promotion = _promotion(root, gm, key, trace, human, cases, kb_ids)
+    action = _assessment_action(row)
+    promotion = _promotion(root, gm, key, trace, action, str(row.get("candidate_case") or ""),
+                           cases, kb_ids)
     draft_in_inbox = draft is not None and draft.case_path.exists()
     trace_state = trace["state"] if trace else "none"
     done = bool(trace and trace_state in ("knowledge", "archived")
@@ -944,7 +1003,7 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
     stage, tone = STATE_META.get(state, (state, "gray"))
 
     created_at = ""
-    if draft is not None:
+    if draft is not None and draft.layout != "markdown":
         try:
             draft_doc = gm.load_yaml(draft.case_path) or {}
             if isinstance(draft_doc, dict):
@@ -984,16 +1043,22 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
         "stageTone": tone,
         "ageDays": age_days,
         "ageSource": age_source,
+        "group": str(row.get("group") or ""),
         "novelty": row.get("proposed_novelty") or None,
         "confidence": row.get("confidence") or None,
         "candidate": str(row.get("candidate_case") or ""),
         "rationale": str(row.get("rationale") or ""),
+        "question": str(row.get("question") or "") if state == "need_decision" else "",
+        "impact": str(row.get("impact") or ""),
         "reviewReasons": list(row.get("review_reasons") or []),
-        "stale": bool(row.get("stale")),
-        "staleReasons": list(row.get("stale_reasons") or []),
+        "stale": bool(row.get("stale") or row.get("progress_notes")),
+        "staleReasons": list(row.get("stale_reasons") or []) + list(row.get("progress_notes") or []),
         **_target_fields(row),
-        "decision": str(row.get("human_decision") or ""),
-        "decisionValid": bool(row.get("human_decision_valid")),
+        "decision": action or str(row.get("proposed_novelty") or ""),
+        "decisionValid": bool(action and (
+            row.get("group") in ("ready", "in_flight") or pr_entry is not None or done
+            or (not row.get("group") and not row.get("review_required")
+                and (row.get("gate") or {}).get("allowed") is not False))),
         "decisionBy": str(human.get("by") or ""),
         "decisionAt": str(human.get("decided_at") or ""),
         "assessed": bool(row.get("assessed")),
@@ -1037,14 +1102,16 @@ def _closed_record(root: Path, gm, key: str, close_entry: dict, draft, inbox: Pa
     decision = str(close_entry.get("decision") or "")
     assessed = str(close_entry.get("status") or "") == "closed"
     human = {"decision": decision, "by": "", "decided_at": str(close_entry.get("at") or "")}
-    promotion = _promotion(root, gm, key, trace, human, cases, kb_ids)
+    promotion = _promotion(root, gm, key, trace, decision,
+                           str(close_entry.get("candidate_case") or ""), cases, kb_ids)
     pr_entry = ledger["prs"].get(key) if isinstance(ledger.get("prs"), dict) else None
     if not isinstance(pr_entry, dict):
         pr_entry = None
     row = {
         "draft": key, "orphan": False, "assessed": assessed,
-        "stale": False, "stale_reasons": [], "proposed_novelty": None,
+        "stale": False, "stale_reasons": [], "proposed_novelty": decision,
         "candidate_case": None, "confidence": None, "rationale": "",
+        "gate": {"allowed": True, "blocked_reason": None},
         "review_reasons": [], "human_decision": decision,
         "human_decision_valid": assessed, "assessed_short": "", "assessed_commit": "",
     }
@@ -1109,6 +1176,8 @@ def _counts(rows: list) -> dict:
                "need_rerun": "needRerun", "decided": "decided",
                "pr_open": "prOpen", "pr_merged": "prMerged"}
     for row in rows:
+        if row["state"] in ("skipped", "local_only"):
+            continue
         name = key_map.get(row["state"])
         if name:
             counts[name] += 1
@@ -1134,7 +1203,7 @@ def _attach_prompts(root: Path, rows: list, target_info: dict, adapters: list,
     单行的动作指令只有 `restore`（恢复草稿命令）逐行不同，它在行的 `restore` 字段里。
     """
     groom_rows = [r for r in rows if r["state"] in ("unassessed", "need_decision", "need_rerun", "pr_closed")]
-    decided = [r for r in rows if r["state"] == "decided"]
+    decided = [r for r in rows if r["state"] == "decided" and r["decision"] in ("new_pattern", "variant")]
     checking = [r for r in rows if r["state"] == "pr_open"]
     closing = [r for r in rows if r["state"] == "pr_merged"]
     restoring = [r for r in rows if r["next"]["kind"] == "restore"]
@@ -1144,7 +1213,7 @@ def _attach_prompts(root: Path, rows: list, target_info: dict, adapters: list,
         "check": _prompt_check(root, inbox, adapters, checking),
         "close": _prompt_close(closing),
         "restore": "\n\n".join(r.get("restore") or "" for r in restoring).strip(),
-        "groomDetail": _groom_detail() if groom_rows else "",
+        "groomDetail": _groom_detail(groom_rows) if groom_rows else "",
         "prDetail": _pr_detail(root, target_info, adapters, decided),
         "checkDetail": _check_detail(adapters, checking),
         "closeDetail": _close_detail(target_info, closing),

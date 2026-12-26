@@ -92,12 +92,17 @@ trace 记 `{action: run_check, check: cross_host_clock, verdict: aligned|drifted
 
 这里不读硬件表：设备面证据拿回来命中条目签名，才按 `2-route.md` 的改判规则转硬件域。
 
-Tier 3 关键词检索（骨架阶段真正能用的兜底）：
+**Tier 3 检索历史复盘。** 从报错里选有区分度的原文，在仓库根目录运行。脚本按字面检索当前工作树的季度复盘和同一克隆共享的本地草稿，包括硬件复盘和 Groom 留在本地的排查经验。直接对 `postmortems/` 运行 `rg` 会漏掉被 Git 忽略的草稿。
+
 ```bash
-rg -l '<症状关键词>' postmortems/    # top-3，读片段；含 inbox/ 未审草稿（标注未经人审）
+python3 scripts/search_postmortems.py -- '<症状关键词或报错原文>'
 ```
 
-trace 记 `{action: tier3, keyword: <kw>, files_read: [...]}`——Tier 3 挽救率（docs/guide/metrics.md）靠这条统计。
+从 `quarterly`（季度复盘）和 `local_unreviewed`（本地草稿）中按相关性合计最多选 3 份，按路径和行号读命中片段。结果带 `assessment` 时，按 `assessment.path` 和 `assessment.lines` 核对这版草稿的现场答复、排查依据和适用限制。用户已纠正的说法不要再引用。
+
+引用本地草稿或评估时标明「本地复盘，未经人审」，说明上次观察到什么、本次还要验证什么。不能仅凭这些线索确诊、给出修复建议或记作正式案例命中。线索不足时继续排查。
+
+trace 记 `{action: tier3, keyword: <kw>, files_read: [...]}`，只列实际读过片段的文件。未命中时写空列表和原因。若 `unreadable` 非空，注明哪些文件未能读取，保留其他命中。
 
 都没有 → 诚实说「知识库没覆盖，需手动排查；定位完用 `/to-postmortem` 沉淀」。人 + agent 联合分析。
 

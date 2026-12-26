@@ -1,28 +1,27 @@
-"""合入后收尾：按 PR body 的 marker 与合入提交核对，再写 trace 与出队。
+"""submission 驱动的合入后收尾：证据核对、逐稿执行与故障恢复。"""
 
-护五件事：
-1. 证据齐全时收尾成功（trace 写 knowledge、草稿进 `.done/`、close-log 记 mode）；
-2. marker 与本地评估不一致时不写；
-3. 合入提交里的内容与 marker 指纹不一致时不写；
-4. 草稿不在 inbox（已收尾或已撤销）时跳过；
-5. 提交没合入到基准分支时不写（`--allow-unmerged` 是唯一的显式逃生口）。
-"""
-
+import argparse
+import contextlib
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    commit_all, git, init_repo, run_py, write_case, write_draft,
+    commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
-from groom_common import assessment_path, canonical_content_sha, sha256_full  # noqa: E402
-import groom_close_after_merge  # noqa: E402
+from groom_common import (  # noqa: E402
+    assessment_path, canonical_content_sha, compute_submission_id, sha256_full,
+)
+import groom_close_after_merge as gam  # noqa: E402
+import pr_status  # noqa: E402
 
 TRACE_TMPL = """session_id: "{sid}"
 status: resolved
@@ -33,12 +32,13 @@ updated_at: "2026-11-01T09:00:00+08:00"
 sedimented:
   state: submitted
   case_id: ""
-  inbox_path: "postmortems/inbox/draft-a.case.yaml"
+  inbox_path: "postmortems/inbox/{key}.case.yaml"
 trace:
   - {{step: 1, role: user, content: "贴了栈"}}
 """
-
 CASE_REL = "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml"
+OTHER_CASE_REL = "knowledge/inference/vllm-ascend/interrupt/DRAFT-B.yaml"
+PM_REL = "postmortems/2026-Q4/draft-a.md"
 KEY = "draft-a"
 AID = "a" * 64
 
@@ -49,288 +49,395 @@ class AfterMergeTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
         self.repo = init_repo(self.base / "repo")
+        git(self.repo, "remote", "add", "origin", "https://github.com/owner/repo.git")
         self.inbox = self.repo / "postmortems" / "inbox"
-        self.sid = "2026-11-01-after-merge"
         (self.repo / "traces").mkdir(parents=True, exist_ok=True)
-        (self.repo / "traces" / f"{self.sid}.yaml").write_text(
-            TRACE_TMPL.format(sid=self.sid), encoding="utf-8")
-
-        case_path = write_case(self.repo, CASE_REL, cid="DRAFT-A", title="HCCL timeout",
-                               symptoms=("HCCL timeout",), root_cause="link failure",
-                               fix="restore link", tags=("hccl",))
+        self.make_draft(KEY, "DRAFT-A", self.case_kwargs("DRAFT-A"))
+        case_path = write_case(self.repo, CASE_REL, **self.case_kwargs("DRAFT-A"))
         self.case_sha = canonical_content_sha(
             yaml.safe_load(case_path.read_text(encoding="utf-8"))["cases"][0])
-        self.merge = commit_all(self.repo, "case")
+        self.head = commit_all(self.repo, "case")
+        self.base_commit = git(self.repo, "rev-parse", f"{self.head}^").stdout.strip()
+        self.merge = self.head
+        self.write_sidecar(KEY)
+        self.write_pr(KEY)
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
 
-        draft = write_draft(self.repo, key=KEY, cid="DRAFT-A", title="HCCL timeout",
-                            symptoms=("HCCL timeout",), root_cause="link failure",
-                            fix="restore link", tags=("hccl",))
-        draft.write_text(f"# 来源: traces/{self.sid}.yaml\n" + draft.read_text(encoding="utf-8"),
+    @staticmethod
+    def case_kwargs(cid):
+        return dict(cid=cid, title="HCCL timeout", symptoms=("HCCL timeout",),
+                    root_cause="link failure", fix="restore link", tags=("hccl",))
+
+    def make_draft(self, key, cid, kwargs):
+        sid = f"2026-11-01-{key}"
+        draft = write_draft(self.repo, key=key, **kwargs)
+        draft.write_text(f"# 来源: traces/{sid}.yaml\n" + draft.read_text(encoding="utf-8"),
                          encoding="utf-8")
-        self.write_sidecar()
+        trace = self.repo / "traces" / f"{sid}.yaml"
+        trace.write_text(TRACE_TMPL.format(sid=sid, key=key), encoding="utf-8")
+        return sid
 
-    def write_sidecar(self, sha=None):
-        doc = {
-            "assessment_id": AID,
-            "content_binding": {"sha256": sha or self.case_sha},
+    def submission(self, key=KEY, action="new_pattern", case_id="DRAFT-A",
+                   target_path=CASE_REL, assessed_sha=None, submitted_sha=None,
+                   head=None, base_commit=None, assessment_id=AID):
+        record = {
+            "schema": "groom-submission/v1", "draft": key,
+            "action": action, "decision": action,
+            "case_id": case_id, "submitted_case_id": case_id,
             "category": "interrupt",
-            "human_decision": {
-                "decision": "new_pattern", "assessment_id": AID,
-                "content_sha256": sha or self.case_sha,
-                "by": "owner", "decided_at": "2026-11-01T10:00:00+08:00",
-                "candidate_case": "",
-            },
-            "human_decision_valid": True,
-            "draft_case_id": "DRAFT-A",
-            "provenance": {"compared_against_commit": self.merge},
+            "candidate_case": case_id if action in ("covered", "variant") else "",
+            "assessment_id": assessment_id,
+            "assessed_commit": self.base_commit,
+            "assessed_content_sha256": assessed_sha or self.case_sha,
+            "submitted_content_sha256": submitted_sha or self.case_sha,
+            "target_path": target_path,
+            "base_commit": base_commit or self.base_commit,
+            "head_commit": head or self.head, "head": head or self.head,
+            "validation": {"content_sha256": assessed_sha or self.case_sha,
+                           "checks": {"structure": True, "gate": True},
+                           "cosign": True},
         }
-        path = assessment_path(self.inbox, KEY)
+        record["submission_id"] = compute_submission_id(record)
+        return record
+
+    def write_sidecar(self, key=KEY, **submission_kwargs):
+        submission = self.submission(key=key, **submission_kwargs)
+        doc = {
+            "assessment_id": submission["assessment_id"],
+            "content_binding": {"sha256": submission["assessed_content_sha256"]},
+            "draft_case_id": submission["case_id"], "draft_category": "interrupt",
+            "assessment": {"proposed_novelty": submission["action"],
+                           "candidate_case": submission["candidate_case"]},
+            "submission": submission,
+            "provenance": {"compared_against_commit": submission["assessed_commit"]},
+        }
+        path = assessment_path(self.inbox, key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return submission
 
-    def body(self, sha=None, assessed=None):
-        return (
-            "<!-- groom-assessment\n"
-            "schema: groom-pr/v2\n"
-            f"draft: {KEY}\n"
-            "case_id: DRAFT-A\n"
-            "submitted_case_id: DRAFT-A\n"
-            "category: interrupt\n"
-            f"assessed_commit: {assessed or self.merge}\n"
-            f"assessment_id: {AID}\n"
-            f"assessed_content_sha256: {sha or self.case_sha}\n"
-            "proposed_novelty: new_pattern\n"
-            "candidate_case: \n"
-            "human_decision: new_pattern\n"
-            f"human_decision_assessment_id: {AID}\n"
-            f"human_decision_content_sha256: {sha or self.case_sha}\n"
-            "review_required: false\n"
-            "-->\n"
+    def write_pr(self, key=KEY, merge=None, head=None, state="merged", url=None,
+                 submission_id=None, base="main"):
+        ledger = pr_status.load_ledger(self.repo)
+        if submission_id is None:
+            doc = yaml.safe_load(assessment_path(self.inbox, key).read_text(encoding="utf-8"))
+            submission_id = doc["submission"]["submission_id"]
+        ledger["prs"][key] = {
+            "platform": "github", "repo": "owner/repo", "number": 7,
+            "url": url or "https://github.com/owner/repo/pull/7",
+            "state": state, "source": "platform", "merge_commit": merge or self.merge,
+            "head": head or self.head, "submission_id": submission_id, "base": base,
+        }
+        pr_status.save_ledger(self.repo, ledger)
+
+    def run_local(self, *keys, merge=None, apply=True, cleanup=False, extra=()):
+        merge = merge or self.merge
+        args = ["scripts/groom_close_after_merge.py", "--repo", str(self.repo),
+                "--merge", merge, "--base-ref", "origin/main", "--pr-head", self.head,
+                "--pr-url", "https://github.com/owner/repo/pull/7", "--json"]
+        for key in keys or (KEY,):
+            args += ["--draft-key", key]
+        if apply:
+            args.append("--apply")
+        if not cleanup:
+            args.append("--no-cleanup")
+        args += list(extra)
+        return run_py(self.repo, *args)
+
+    def direct_args(self, *keys, cleanup=False):
+        return argparse.Namespace(
+            pr_body_file=None, draft_key=list(keys or (KEY,)), merge=self.merge,
+            base=None, base_ref="origin/main", allow_unmerged=False,
+            repo=str(self.repo), traces=None, apply=True, no_cleanup=not cleanup,
+            json=True, pr_url="https://github.com/owner/repo/pull/7", pr_head=self.head,
         )
 
-    def run_after_merge(self, body, *args):
-        path = self.base / "pr-body.md"
-        path.write_text(body, encoding="utf-8")
-        return run_py(self.repo, "scripts/groom_close_after_merge.py",
-                      "--pr-body-file", str(path), "--merge", self.merge,
-                      "--no-cleanup", *args)
+    def trace_doc(self, key=KEY):
+        path = self.repo / "traces" / f"2026-11-01-{key}.yaml"
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
 
-    def trace_state(self):
-        doc = yaml.safe_load((self.repo / "traces" / f"{self.sid}.yaml").read_text(encoding="utf-8"))
-        return doc["sedimented"]["state"]
+    def close_logs(self):
+        path = self.inbox / ".groom" / "close-log.jsonl"
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
-    # ── 用例 ──────────────────────────────────────────────────────────────
-    def test_closes_after_merge(self):
-        p = self.run_after_merge(self.body(), "--apply")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.trace_state(), "knowledge")
+    def ordinary_merge(self):
+        git(self.repo, "checkout", "-q", "-b", "ordinary-merge", self.base_commit)
+        git(self.repo, "merge", "--no-ff", self.head, "-m", "merge PR #7")
+        self.merge = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        git(self.repo, "checkout", "-q", "main")
+        self.write_pr(KEY, merge=self.merge)
+
+    def squash_merge(self):
+        git(self.repo, "checkout", "-q", "-b", "squash-merge", self.base_commit)
+        git(self.repo, "merge", "--squash", self.head)
+        git(self.repo, "commit", "-qm", "squash PR #7")
+        self.merge = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        git(self.repo, "checkout", "-q", "main")
+        self.write_pr(KEY, merge=self.merge)
+
+    def make_covered(self):
+        text = "# 复盘正文\n\n根因与修复证据。\n"
+        path = self.repo / PM_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        previous_head = self.head
+        self.head = commit_all(self.repo, "covered postmortem")
+        self.merge = self.head
+        submitted_sha = sha256_full(text)
+        submission = self.write_sidecar(
+            KEY, action="covered", target_path=PM_REL, submitted_sha=submitted_sha,
+            head=self.head, base_commit=previous_head)
+        self.write_pr(KEY)
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        return submission
+
+    def test_fast_forward_close_preserves_validation(self):
+        proc = self.run_local(KEY)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "knowledge")
         self.assertFalse((self.inbox / f"{KEY}.case.yaml").exists())
-        self.assertTrue((self.inbox / ".done" / KEY).is_dir())
-        log = (self.inbox / ".groom" / "close-log.jsonl").read_text(encoding="utf-8").strip()
-        last = json.loads(log.splitlines()[-1])
-        self.assertEqual(last["mode"], "after-merge")
-        self.assertEqual(last["status"], "closed")
-        # 合入提交里这份产物的全文哈希要落盘：new_pattern/variant 与评估指纹相同，
-        # covered 没有可比的评估指纹，这一列是事后对账的唯一依据。
-        self.assertEqual(last["content_sha256"], self.case_sha)
-        self.assertEqual(last["target_path"], CASE_REL)
+        log = self.close_logs()[-1]
+        self.assertEqual(log["submission_id"], self.submission()["submission_id"])
+        self.assertTrue(log["validation"]["cosign"])
 
-    def test_marker_mismatch_blocks(self):
-        # marker 与 sidecar 都换一份错的指纹：绑定通过，内容核对失败
-        self.write_sidecar(sha="0" * 64)
-        p = self.run_after_merge(self.body(sha="0" * 64), "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertEqual(self.trace_state(), "submitted")
+    def test_ordinary_merge_uses_first_parent_diff(self):
+        self.ordinary_merge()
+        proc = self.run_local(KEY, merge=self.merge)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "knowledge")
+
+    def test_squash_merge_uses_submission_head_and_merged_content(self):
+        self.squash_merge()
+        proc = self.run_local(KEY, merge=self.merge)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "knowledge")
+
+    def test_markdown_only_stays_local_and_previously_open_pr_can_still_close(self):
+        key = "timeout"
+        body = "# 连接超时\n\nsource_session: example-timeout\n\n切换网卡复测仍超时，未确认根因。\n"
+        trace = self.repo / "traces" / "example-timeout.yaml"
+        trace.write_text(TRACE_TMPL.format(sid="example-timeout", key=key).replace(
+            'case_id: ""', 'case_id: "OLD-ID"'), encoding="utf-8")
+        (self.inbox / f"{key}.md").write_text(body, encoding="utf-8")
+        (self.inbox / "README.md").write_text("# 说明", encoding="utf-8")
+        make_index(self.repo)
+        base = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        git(self.repo, "update-ref", "refs/remotes/origin/main", base)
+        meta = write_json(self.base / "meta.json", snapshot_meta(self.repo))
+        work = self.base / "orders.json"
+
+        def ok(*args):
+            p = run_py(self.repo, *args)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            return p.stdout
+
+        ok("scripts/groom_candidates.py", "--snapshot", str(meta), "--all", "--out", str(work))
+        orders = json.loads(work.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual([o["draft"]["draft_key"] for o in orders], [key])
+        order = orders[0]
+        self.assertIn("切换网卡", order["draft"]["postmortem_text"])
+        result = {"draft_key": key, "work_order_id": order["work_order_id"],
+                  "draft_sha256": order["draft"]["case_sha256"], "snapshot_commit": base,
+                  "candidate_ids": [c["id"] for c in order["candidates"]],
+                  "final_decision": {"action": "postmortem_only", "needs_human": False,
+                                     "increment": "换网卡的排除实验", "reason": "只有排除实验可验证"}}
+        results = self.base / "results"
+        write_json(results / f"{key}.result.json", result)
+        ok("scripts/groom_record.py", "--snapshot", str(meta), "--work-orders", str(work),
+           "--results-dir", str(results))
+        sidecar = assessment_path(self.inbox, key)
+        doc = yaml.safe_load(sidecar.read_text(encoding="utf-8"))
+        self.assertEqual(doc["assessment"]["disposition"], "local_only")
+        self.assertFalse(doc["promotion_gate"]["allowed"])
+        self.assertNotIn("submission", doc)
+        self.assertEqual(git(self.repo, "status", "--porcelain").stdout.strip(), "")
+        snapshot = json.loads(ok("scripts/groom_status.py", "--snapshot", str(meta), "--json"))
+        row = next(d for d in snapshot["drafts"] if d["draft"] == key)
+        self.assertEqual(row["group"], "local_only", row.get("stale_reasons"))
+        result = json.loads(ok("scripts/groom_recheck.py", "--draft-key", key, "--base", base,
+                               "--head", base, "--json"))
+        self.assertEqual(result["pr_preview"], [])
+        self.assertEqual(result["submissions"], [])
+        self.assertEqual(result["draft_results"][0]["status"], "local_only")
+        pm = self.repo / "postmortems" / "2026-Q4" / f"{key}.md"
+        self.assertFalse(pm.exists())
+
+        # 模拟策略切换前已经提过 PR 的绑定，仍可按原文和提交核对收尾。
+        pm.parent.mkdir(exist_ok=True)
+        pm.write_text(body, encoding="utf-8")
+        self.head = self.merge = commit_all(self.repo, "historical postmortem")
+        doc["assessment"]["disposition"] = doc["review_state"] = "ready"
+        doc["promotion_gate"] = {"allowed": True, "blocked_reason": None}
+        doc["submission"] = self.submission(
+            key=key, action="postmortem_only", case_id="", base_commit=base,
+            target_path=pm.relative_to(self.repo).as_posix(),
+            assessed_sha=doc["content_binding"]["sha256"], submitted_sha=sha256_full(body),
+            assessment_id=doc["assessment_id"])
+        sidecar.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        self.write_pr(key)
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        draft = self.inbox / f"{key}.md"
+        draft.write_text(body.replace("example-timeout", "other"), encoding="utf-8")
+        self.assertEqual(self.run_local(key).returncode, 2)
+        self.assertTrue(draft.is_file())
+        draft.write_text(body, encoding="utf-8")
+        p = self.run_local(key, cleanup=True)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        state = yaml.safe_load(trace.read_text(encoding="utf-8"))["sedimented"]
+        self.assertEqual((state["state"], state["case_id"]), ("archived", ""))
+        self.assertTrue((self.inbox / ".done" / key / f"{key}.md").is_file())
+        self.assertFalse(assessment_path(self.inbox, key).exists())
+        self.assertEqual(self.close_logs()[-1]["decision"], "postmortem_only")
+
+    def test_covered_checks_full_text_hash(self):
+        self.make_covered()
+        proc = self.run_local(KEY)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "archived")
+        self.assertEqual(self.close_logs()[-1]["content_sha256"],
+                         self.close_logs()[-1]["submitted_content_sha256"])
+
+    def test_covered_text_change_is_not_closed(self):
+        submission = self.make_covered()
+        path = self.repo / PM_REL
+        path.write_text("# 评审改过的复盘\n", encoding="utf-8")
+        self.merge = commit_all(self.repo, "review edits postmortem")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        proc = self.run_local(KEY, merge=self.merge)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("content-mismatch", proc.stdout)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
+        self.assertTrue((self.inbox / f"{KEY}.case.yaml").exists())
+        self.assertEqual(submission["head_commit"], self.head)
+
+    def test_trace_error_blocks_move_and_log(self):
+        out = io.StringIO()
+        with mock.patch.object(gam, "writeback_trace", return_value="error:mock trace failure"), \
+                mock.patch.object(gam, "move_draft") as move, \
+                contextlib.redirect_stdout(out):
+            rc = gam.run(self.direct_args(KEY))
+        self.assertEqual(rc, 2, out.getvalue())
+        move.assert_not_called()
+        self.assertTrue((self.inbox / f"{KEY}.case.yaml").exists())
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
+        self.assertEqual(self.close_logs(), [])
+
+    def test_close_log_failure_recovers_without_duplicate_trace(self):
+        out = io.StringIO()
+        with mock.patch.object(gam, "append_log", side_effect=OSError("mock log full")), \
+                contextlib.redirect_stdout(out):
+            rc = gam.run(self.direct_args(KEY))
+        self.assertEqual(rc, 2, out.getvalue())
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "knowledge")
+        self.assertFalse((self.inbox / f"{KEY}.case.yaml").exists())
+        before = (self.repo / "traces" / f"2026-11-01-{KEY}.yaml").read_bytes()
+        proc = self.run_local(KEY)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual((self.repo / "traces" / f"2026-11-01-{KEY}.yaml").read_bytes(), before)
+        self.assertEqual(len(self.close_logs()), 1)
+
+    def add_second_valid_draft(self, bad_content=False):
+        second_head_base = self.head
+        self.make_draft("draft-b", "DRAFT-B", self.case_kwargs("DRAFT-B"))
+        write_case(self.repo, OTHER_CASE_REL, **self.case_kwargs("DRAFT-B"))
+        case_b = yaml.safe_load((self.repo / OTHER_CASE_REL).read_text(encoding="utf-8"))["cases"][0]
+        sha_b = canonical_content_sha(case_b)
+        self.head = commit_all(self.repo, "second case")
+        self.merge = self.head
+        first = self.write_sidecar(KEY, head=self.head)
+        second = self.write_sidecar(
+            "draft-b", action="new_pattern", case_id="DRAFT-B", target_path=OTHER_CASE_REL,
+            assessed_sha=sha_b, submitted_sha=("0" * 64 if bad_content else sha_b),
+            head=self.head, base_commit=second_head_base, assessment_id="b" * 64)
+        self.write_pr(KEY)
+        self.write_pr("draft-b")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        return first, second, sha_b
+
+    def test_partial_success_and_retry_only_remaining_item(self):
+        _first, _second, sha_b = self.add_second_valid_draft(bad_content=True)
+        proc = self.run_local(KEY, "draft-b")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["summary"]["completed"], 1)
+        self.assertEqual(payload["summary"]["failed"], 1)
+        self.assertEqual(self.trace_doc(KEY)["sedimented"]["state"], "knowledge")
+        self.assertEqual(self.trace_doc("draft-b")["sedimented"]["state"], "submitted")
+        self.assertFalse((self.inbox / f"{KEY}.case.yaml").exists())
+        self.assertTrue((self.inbox / "draft-b.case.yaml").exists())
+        trace_a = (self.repo / "traces" / f"2026-11-01-{KEY}.yaml").read_bytes()
+
+        second_base = yaml.safe_load(assessment_path(self.inbox, "draft-b").read_text(
+            encoding="utf-8"))["submission"]["base_commit"]
+        self.write_sidecar(
+            "draft-b", action="new_pattern", case_id="DRAFT-B", target_path=OTHER_CASE_REL,
+            assessed_sha=sha_b, submitted_sha=sha_b, head=self.head,
+            base_commit=second_base, assessment_id="b" * 64)
+        self.write_pr("draft-b")
+        retry = self.run_local(KEY, "draft-b")
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        statuses = {item["draft"]: item["status"] for item in json.loads(retry.stdout)["results"]}
+        self.assertEqual(statuses, {KEY: "already-done", "draft-b": "closed"})
+        self.assertEqual((self.repo / "traces" / f"2026-11-01-{KEY}.yaml").read_bytes(), trace_a)
+        self.assertEqual(len([row for row in self.close_logs() if row["draft"] == KEY]), 1)
+        self.assertEqual(self.trace_doc("draft-b")["sedimented"]["state"], "knowledge")
+
+    def test_old_pr_result_cannot_close_new_assessment(self):
+        path = assessment_path(self.inbox, KEY)
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment_id"] = "c" * 64
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        proc = self.run_local(KEY)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("submission-mismatch", proc.stdout)
         self.assertTrue((self.inbox / f"{KEY}.case.yaml").exists())
 
-    def test_missing_draft_is_skipped(self):
+    def test_head_mismatch_is_not_closed(self):
+        self.write_pr(KEY, head=self.base_commit)
+        proc = self.run_local(KEY)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("head-mismatch", proc.stdout)
+        self.assertTrue((self.inbox / f"{KEY}.case.yaml").exists())
+
+    def test_pr_identity_mismatch_is_not_closed(self):
+        proc = self.run_local(KEY, extra=("--pr-url", "https://github.com/other/repo/pull/7"))
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("identity-mismatch", proc.stdout)
+        self.assertTrue((self.inbox / f"{KEY}.case.yaml").exists())
+
+    def test_same_target_is_ambiguous_for_all_drafts(self):
+        self.make_draft("draft-b", "DRAFT-A", self.case_kwargs("DRAFT-A"))
+        self.write_sidecar("draft-b", assessment_id="b" * 64)
+        self.write_pr("draft-b")
+        proc = self.run_local(KEY, "draft-b")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        results = json.loads(proc.stdout)["results"]
+        self.assertCountEqual([(r["draft"], r["code"]) for r in results],
+                              [(KEY, "ambiguous-target"), ("draft-b", "ambiguous-target")])
+        self.assertTrue((self.inbox / f"{KEY}.case.yaml").exists())
+        self.assertTrue((self.inbox / "draft-b.case.yaml").exists())
+
+    def test_body_cannot_replace_missing_submission(self):
+        path = assessment_path(self.inbox, KEY)
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc.pop("submission")
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        body = self.base / "body.md"
+        body.write_text("人工摘要，没有机器 marker\n", encoding="utf-8")
+        proc = self.run_local(KEY, extra=("--pr-body-file", str(body)))
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("missing-submission-binding", proc.stdout)
+
+    def test_missing_draft_without_close_record_is_error(self):
         (self.inbox / f"{KEY}.case.yaml").unlink()
-        p = self.run_after_merge(self.body(), "--apply")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.trace_state(), "submitted")
-        self.assertIn("不在 inbox", p.stdout)
-
-    def test_draft_key_filters(self):
-        p = self.run_after_merge(self.body(), "--apply", "--draft-key", "other")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.trace_state(), "submitted")
-        self.assertIn("没有可处理", p.stdout)
-
-
-    def test_cleanup_failure_marks_run_failed(self):
-        import argparse
-        import contextlib
-        import io
-        from unittest import mock
-
-        path = self.base / "pr-body.md"
-        path.write_text(self.body(), encoding="utf-8")
-        args = argparse.Namespace(pr_body_file=str(path), merge=self.merge, base=None,
-                                  draft_key=None, repo=str(self.repo), traces=None,
-                                  apply=True, no_cleanup=False, json=True)
-        out = io.StringIO()
-        with mock.patch("groom_cleanup.cleanup",
-                        return_value={"ok": False, "error": "boom"}), \
-                contextlib.redirect_stdout(out):
-            rc = groom_close_after_merge.run(args)
-        self.assertEqual(rc, 2)
-        payload = json.loads(out.getvalue())
-        self.assertFalse(payload["ok"])
-        self.assertFalse(payload["cleanup"]["ok"])
-
-
-    def test_sidecar_only_close_without_body(self):
-        p = run_py(self.repo, "scripts/groom_close_after_merge.py",
-                   "--repo", str(self.repo), "--draft-key", KEY,
-                   "--merge", self.merge, "--apply", "--no-cleanup")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.trace_state(), "knowledge")
-        self.assertFalse((self.inbox / f"{KEY}.case.yaml").exists())
-
-    def test_sidecar_only_default_path_calls_cleanup(self):
-        import argparse
-        import contextlib
-        import io
-        from unittest import mock
-
-        from groom_recheck import parse_markers
-        import groom_close_after_merge as gam
-
-        args = argparse.Namespace(pr_body_file=None, draft_key=[KEY], merge=self.merge,
-                                  base=None, repo=str(self.repo), traces=None,
-                                  apply=True, no_cleanup=False, json=True)
-        seen = {}
-
-        def _fake(body, repo, base, head, **kw):
-            seen["markers"] = parse_markers(body)
-            return {"ok": True, "complete": True}
-
-        out = io.StringIO()
-        with mock.patch("groom_cleanup.cleanup", side_effect=_fake), \
-                contextlib.redirect_stdout(out):
-            rc = gam.run(args)
-        self.assertEqual(rc, 0, out.getvalue())
-        self.assertEqual(len(seen["markers"]), 1)
-        self.assertEqual(seen["markers"][0]["draft"], KEY)
-
-    def test_case_only_in_merge_commit(self):
-        # 工作树停在合入之后又删掉了 case：收尾仍应从合入提交读出内容。
-        (self.repo / CASE_REL).unlink()
-        commit_all(self.repo, "remove case from working tree")
-        p = self.run_after_merge(self.body(), "--apply")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.trace_state(), "knowledge")
-        self.assertTrue((self.inbox / ".done" / KEY).is_dir())
-
-    def test_cleanup_uses_merged_content_not_working_index(self):
-        # 工作树的生成索引过期；收尾在隔离合入提交上重建索引，cleanup 不应被拦住。
-        index = self.repo / "knowledge" / "_index.yaml"
-        index.write_text("stale\n", encoding="utf-8")
-        base = git(self.repo, "rev-parse", f"{self.merge}^").stdout.strip()
-        path = self.base / "pr-body.md"
-        path.write_text(self.body(assessed=base), encoding="utf-8")
-        p = run_py(self.repo, "scripts/groom_close_after_merge.py",
-                   "--pr-body-file", str(path), "--merge", self.merge,
-                   "--base", base, "--apply", "--json")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        payload = json.loads(p.stdout)
-        self.assertTrue(payload["cleanup"]["ok"], payload["cleanup"])
-        self.assertFalse(assessment_path(self.inbox, KEY).exists())
-
-    def test_synthetic_body_is_parseable(self):
-        from groom_close_after_merge import _render_marker_body
-        from groom_recheck import parse_markers
-        markers = [{
-            "schema": "groom-pr/v2", "draft": KEY, "case_id": "DRAFT-A",
-            "submitted_case_id": "DRAFT-A", "category": "interrupt",
-            "assessed_commit": self.merge, "assessment_id": AID,
-            "assessed_content_sha256": self.case_sha,
-            "proposed_novelty": "new_pattern", "candidate_case": "",
-            "human_decision": "new_pattern",
-            "human_decision_assessment_id": AID,
-            "human_decision_content_sha256": self.case_sha,
-            "review_required": "false",
-        }]
-        parsed = parse_markers(_render_marker_body(markers))
-        self.assertEqual(len(parsed), 1)
-        self.assertEqual(parsed[0]["draft"], KEY)
-
-    def test_markers_fall_back_to_close_log(self):
-        from groom_close_after_merge import _markers_from_sidecars, append_log
-        append_log(self.inbox, {
-            "draft": KEY, "decision": "new_pattern", "status": "closed",
-            "case_id": "DRAFT-A", "assessed_commit": self.merge,
-            "assessment_id": AID, "assessed_content_sha256": self.case_sha,
-            "category": "interrupt", "review_required": "false",
-            "candidate_case": "", "merge": self.merge,
-        })
-        assessment_path(self.inbox, KEY).unlink()
-        markers, why = _markers_from_sidecars(self.repo, self.inbox, [KEY], self.merge)
-        self.assertIsNone(why)
-        self.assertEqual(markers[0]["assessed_commit"], self.merge)
-        self.assertEqual(markers[0]["assessment_id"], AID)
-        _, why2 = _markers_from_sidecars(self.repo, self.inbox, [KEY], "b" * 40)
-        self.assertIsNotNone(why2)
-
-    def test_sidecar_only_variant_keeps_candidate(self):
-        doc_path = assessment_path(self.inbox, KEY)
-        doc = yaml.safe_load(doc_path.read_text(encoding="utf-8"))
-        doc["human_decision"]["decision"] = "variant"
-        doc["human_decision"]["candidate_case"] = "CASE-A"
-        doc_path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
-                            encoding="utf-8")
-        from groom_close_after_merge import _markers_from_sidecars
-        markers, why = _markers_from_sidecars(self.repo, self.inbox, [KEY], self.merge)
-        self.assertIsNone(why)
-        self.assertEqual(markers[0]["candidate_case"], "CASE-A")
-        self.assertEqual(markers[0]["case_id"], "CASE-A")
-
-    # ── 合入状态核对：提交必须在基准分支上 ────────────────────────────────
-    def make_unmerged_commit(self) -> str:
-        """在 main 之外的分支上放一份内容与 marker 一致的 case，返回该提交。"""
-        base = git(self.repo, "rev-parse", self.merge + "^").stdout.strip()
-        git(self.repo, "checkout", "-q", "-b", "unmerged", base)
-        target = self.repo / CASE_REL
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(git(self.repo, "show", f"{self.merge}:{CASE_REL}").stdout,
-                          encoding="utf-8")
-        sha = commit_all(self.repo, "same content, never merged")
-        git(self.repo, "checkout", "-q", "main")
-        return sha
-
-    def run_with_merge(self, merge: str, *args):
-        path = self.base / "pr-body.md"
-        path.write_text(self.body(), encoding="utf-8")
-        return run_py(self.repo, "scripts/groom_close_after_merge.py",
-                      "--pr-body-file", str(path), "--merge", merge, "--no-cleanup", *args)
-
-    def test_unmerged_commit_is_refused(self):
-        unmerged = self.make_unmerged_commit()
-        p = self.run_with_merge(unmerged, "--apply")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("不在", p.stderr)
-        self.assertEqual(self.trace_state(), "submitted")
-        self.assertTrue((self.inbox / "draft-a.case.yaml").exists())
-
-    def test_allow_unmerged_is_the_only_escape(self):
-        unmerged = self.make_unmerged_commit()
-        p = self.run_with_merge(unmerged, "--apply", "--allow-unmerged")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.trace_state(), "knowledge")
-
-    def test_missing_base_ref_is_refused(self):
-        p = self.run_with_merge(self.merge, "--apply", "--base-ref", "origin/does-not-exist")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("找不到基准 ref", p.stderr)
-        self.assertEqual(self.trace_state(), "submitted")
-
-    def test_same_commit_accepts_short_and_full_sha(self):
-        """close-log 里存短 SHA、本次给完整 SHA 时不能判成「不同合入提交」。"""
-        from groom_close_after_merge import _same_commit
-        short = self.merge[:10]
-        self.assertTrue(_same_commit(self.repo, short, self.merge))
-        self.assertTrue(_same_commit(self.repo, self.merge, short))
-        self.assertFalse(_same_commit(self.repo, "b" * 40, self.merge))
+        proc = self.run_local(KEY)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("missing-draft", proc.stdout)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
 
 
 if __name__ == "__main__":

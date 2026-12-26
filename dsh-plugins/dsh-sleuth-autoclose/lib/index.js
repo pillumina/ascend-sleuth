@@ -129,6 +129,8 @@ export function apply(ctx, config = {}) {
     lastOk: null,
     lastSummary: '',
     lastFailure: null,
+    lastResults: [],
+    lastResultSummary: { completed: 0, ready: 0, pending: 0, failed: 0 },
     failures: 0,
     paused: false,
     nextRun: '',
@@ -425,6 +427,9 @@ export function apply(ctx, config = {}) {
       state.lastSummary = String(doc.lastSummary || '')
       state.lastFailure = doc.lastFailure && typeof doc.lastFailure === 'object'
         ? doc.lastFailure : null
+      state.lastResults = Array.isArray(doc.lastResults)
+        ? doc.lastResults.map(resultView).filter(Boolean) : []
+      state.lastResultSummary = summaryOf({ summary: doc.lastResultSummary }, state.lastResults)
       state.failures = Number(doc.failures) || 0
       state.paused = doc.paused === true
       state.needsRun = doc.needsRun === true
@@ -494,20 +499,67 @@ export function apply(ctx, config = {}) {
     throw new Error('shell 服务既没有 run 也没有 execute')
   }
 
+  // 新契约的 results 与 draft_results 都是逐稿列表；旧契约按 PR 分组，drafts 里
+  // 可能有多份草稿。旧组保持为一项，不能把组里的每份草稿都猜成相同结果。
+  function resultItems(payload) {
+    if (Array.isArray(payload.draft_results)) return payload.draft_results.filter(Boolean)
+    const groups = Array.isArray(payload.results) ? payload.results.filter(Boolean) : []
+    const nested = []
+    let hasNested = false
+    for (const group of groups) {
+      if (!Array.isArray(group.draft_results)) continue
+      hasNested = true
+      nested.push(...group.draft_results.filter(Boolean))
+    }
+    return hasNested ? nested : groups
+  }
+
+  function resultView(item) {
+    if (!item || typeof item !== 'object') return null
+    const drafts = Array.isArray(item.drafts) && item.drafts.length
+      ? item.drafts.map(String).filter(Boolean) : [String(item.draft || '')].filter(Boolean)
+    return {
+      draft: String(item.draft || drafts[0] || ''),
+      drafts,
+      status: String(item.status || 'status-unknown'),
+      reason: String(item.reason || ''),
+      merge: String(item.merge || ''),
+      submission_id: String(item.submission_id || ''),
+    }
+  }
+
+  function summaryOf(payload, items) {
+    const computed = { completed: 0, ready: 0, pending: 0, failed: 0 }
+    for (const item of items) {
+      const status = String(item.status || '')
+      if (status === 'closed' || status === 'already-done') computed.completed += 1
+      else if (status === 'ready') computed.ready += 1
+      else if (status === 'failed' || status === 'error' || status === 'cleanup-failed') computed.failed += 1
+      else computed.pending += 1
+    }
+    const supplied = payload.summary && typeof payload.summary === 'object' ? payload.summary : {}
+    const out = {}
+    for (const key of Object.keys(computed)) {
+      const value = Number(supplied[key])
+      out[key] = Number.isFinite(value) && value >= 0 ? value : computed[key]
+    }
+    return out
+  }
+
+  function summaryText(summary) {
+    return `已完成 ${summary.completed} · 待执行 ${summary.ready} · 待核对 ${summary.pending} · 失败 ${summary.failed}`
+  }
+
   function summarize(payload) {
-    if (payload.note) return payload.note
-    const items = Array.isArray(payload.results) ? payload.results : []
-    const closed = items.filter((item) => item.status === 'closed').length
-    const missing = items.filter((item) => item.status === 'missing-evidence').length
-    const failed = items.filter((item) => item.status === 'failed'
-      || item.status === 'cleanup-failed').length
-    return `收尾 ${closed} · 缺合入信息 ${missing} · 失败 ${failed}`
+    const items = resultItems(payload).map(resultView).filter(Boolean)
+    if (payload.note && !items.length) return payload.note
+    return summaryText(summaryOf(payload, items))
   }
 
   // 失败不是只有一句 JSON 尾巴：优先取具体草稿的 status/reason，其次 cleanup，最后才是
   // shell stdout/stderr。状态里留 lastFailure，面板在 sweep-log 没写成功时也能显示原因。
   function failureOf(payload, result, text) {
-    const items = Array.isArray(payload.results) ? payload.results : []
+    const items = resultItems(payload)
     const failed = items.find((item) => item
       && ['failed', 'cleanup-failed', 'error'].includes(String(item.status || '')))
     if (failed) {
@@ -545,6 +597,12 @@ export function apply(ctx, config = {}) {
   function failureSummary(failure) {
     const prefix = failure.status === 'cleanup-failed' ? '清理未完成' : '收尾失败'
     return `${prefix}${failure.draft ? `：${failure.draft}` : ''}：${failure.reason}`.slice(0, 320)
+  }
+
+  function failureResultSummary(payload, failure) {
+    const base = payload.note && !resultItems(payload).length ? '' : summarize(payload)
+    const detail = failureSummary(failure)
+    return base ? `${base}；${detail}` : detail
   }
 
   let sweeping = false
@@ -600,21 +658,30 @@ export function apply(ctx, config = {}) {
         } catch {
           payload = {}
         }
+        const items = resultItems(payload).map(resultView).filter(Boolean)
+        const resultSummary = summaryOf(payload, items)
+        state.lastResults = items
+        state.lastResultSummary = resultSummary
         if (preview) {
-          const items = Array.isArray(payload.results) ? payload.results : []
           const readyItems = items.filter(item => item && item.status === 'ready')
           const ready = readyItems.map(item => {
-            const drafts = Array.isArray(item.drafts) && item.drafts.length
-              ? item.drafts : [item.draft]
-            return { draft: drafts.find(Boolean) || '', merge: String(item.merge || '') }
+            return {
+              draft: item.draft,
+              merge: item.merge,
+              submission_id: item.submission_id,
+            }
           }).filter(item => item.draft)
           state.firstRunPending = true
+          const checked = payload.checked && Array.isArray(payload.checked.checked)
+            ? payload.checked.checked.length : (Number(payload.checked) || 0)
           state.preview = {
             at: state.lastRun,
             apply: false,
-            checked: Number(payload.checked) || 0,
+            checked,
             total: ready.length,
             ready,
+            results: items,
+            summary: resultSummary,
             missing: items.filter(item => item && item.status === 'missing-evidence').length,
             already: items.filter(item => item && item.status === 'already-done').length,
           }
@@ -624,10 +691,13 @@ export function apply(ctx, config = {}) {
             state.lastSummary = ready.length
               ? `首次预览：将处理 ${ready.length} 项，等待确认`
               : '首次预览：没有待处理项，等待确认'
+            if (resultSummary.pending || resultSummary.failed) {
+              state.lastSummary += `；${summaryText(resultSummary)}`
+            }
           } else {
             const failure = failureOf(payload, result, text)
             state.lastFailure = failure
-            state.lastSummary = failureSummary(failure)
+            state.lastSummary = failureResultSummary(payload, failure)
           }
           state.failures = state.lastOk
             ? (keepPausedCount ? state.failures : 0)
@@ -644,7 +714,7 @@ export function apply(ctx, config = {}) {
           } else {
             const failure = failureOf(payload, result, text)
             state.lastFailure = failure
-            state.lastSummary = failureSummary(failure)
+            state.lastSummary = failureResultSummary(payload, failure)
           }
           state.failures = state.lastOk
             ? (keepPausedCount ? state.failures : 0)
@@ -665,7 +735,8 @@ export function apply(ctx, config = {}) {
       // 周期运行后 nextRun 跟着走，面板不会停在首次计划时间。
       state.nextRun = new Date(Date.now() + intervalMinutes * 60_000).toISOString()
       await saveState()
-      return { ok: state.lastOk === true, summary: state.lastSummary, failures: state.failures }
+      return { ok: state.lastOk === true, summary: state.lastSummary, failures: state.failures,
+               results: state.lastResults, resultSummary: state.lastResultSummary }
     } finally {
       sweeping = false
     }

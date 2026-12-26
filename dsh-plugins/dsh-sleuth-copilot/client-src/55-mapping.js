@@ -418,10 +418,13 @@
     }
 
     function promoteDraft(row) {
-      return '用 /knowledge-groom 处理 ' + row.sessionId + ' 的沉淀草稿'
-        + '（草稿在共享 inbox，用 python3 scripts/shared_dir.py inbox 定位；来源 ' + traceSource(row) + '）。'
-        + '先给我分诊复核结论与缺字段，等我决定后再升格；'
-        + '升格前过 python3 scripts/verify_case_draft.py --gate'
+      return '用 /knowledge-groom 只处理 ' + row.sessionId + ' 的沉淀草稿'
+        + '（来源 ' + traceSource(row) + '，用 python3 scripts/shared_dir.py inbox 定位共享草稿目录）。\n'
+        + '先核对现场证据和已有知识，自行判断该新增案例、更新案例、仅写复盘或跳过，直接完成本地整理并说明依据。'
+        + '需要我补充且会改变处理的现场事实，用 ask_user_question 一次问完。工具不可用或容量不足时，在回复首行标明【需要你回答】并列全问题。'
+        + '证据不足时保留缺口，无增量就跳过。仅复盘时留在本地 inbox，不推送、不提 PR。\n'
+        + '新增或更新案例前运行 python3 scripts/verify_case_draft.py --gate "<本条案例草稿路径>"，按校验结果处理。'
+        + '只有新增或更新案例才准备提交。推送或提 PR 前先在聊天回复里列出案例编号、标题、改动和判定依据，再单独用 ask_user_question 确认，等我明确同意。'
     }
 
     // 生成指令：只带界面知道的事实（单号、锚点、上次查证、环境缺口），流程指向 skill。

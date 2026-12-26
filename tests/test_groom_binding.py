@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tests.groom_fixtures import (  # noqa: E402
     commit_all, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
-from groom_recheck import check  # noqa: E402
+from groom_recheck import check, check_local  # noqa: E402
 from groom_common import assessment_path, canonical_content_sha, load_yaml, work_order_id  # noqa: E402
 
 
@@ -60,6 +60,9 @@ class BindingTest(unittest.TestCase):
             "draft_key": order["draft"]["draft_key"],
             "work_order_id": work_order_id(order),
             "snapshot_commit": order["snapshot"]["commit"],
+            "final_decision": {"action": "new_pattern", "needs_human": False,
+                               "reason": "已核实独立根因", "independent_cause": "恢复链路后复测通过",
+                               "distinguish": "先检查链路状态"},
             "draft_sha256": order["draft"]["case_sha256"],
             "candidate_ids": [c["id"] for c in order["candidates"]],
             "agent": {"id": "binding-test"},
@@ -77,6 +80,22 @@ class BindingTest(unittest.TestCase):
         doc.update(overrides)
         write_json(self.results / name, doc)
         return doc
+
+    def legacy_decide(self, decision, candidate=None):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = load_yaml(path)
+        previous = doc.get("human_decision")
+        history = list(doc.get("human_decision_history") or [])
+        if previous:
+            history.append(previous)
+        doc["human_decision_history"] = history
+        doc["human_decision"] = {
+            "decision": decision, "candidate_case": candidate, "by": "owner",
+            "assessment_id": doc["assessment_id"],
+            "content_sha256": doc["content_binding"]["sha256"],
+        }
+        doc["human_decision_valid"] = True
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
     def _head_content_sha(self, head, rel):
         data = yaml.safe_load(subprocess.run(
@@ -127,7 +146,9 @@ class BindingTest(unittest.TestCase):
         path = assessment_path(self.inbox, "draft-a")
         if path.exists():
             doc = load_yaml(path)
-            self.assertEqual(doc["assessment"]["proposed_novelty"], "ambiguous")
+            self.assertIsNone(doc["assessment"]["proposed_novelty"])
+            self.assertEqual(doc["assessment"]["disposition"], "deferred")
+            self.assertEqual(p.returncode, 2)
             self.assertEqual(doc["promotion_gate"]["blocked_reason"], "binding-mismatch")
         else:
             self.assertIn("binding", (p.stdout + p.stderr).lower())
@@ -239,7 +260,8 @@ class BindingTest(unittest.TestCase):
         p = run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(meta_a),
                    "--work-orders", str(work), "--results-dir", str(self.results))
         doc = load_yaml(assessment_path(self.inbox, "draft-a"))
-        self.assertEqual(doc["assessment"]["proposed_novelty"], "ambiguous")
+        self.assertIsNone(doc["assessment"]["proposed_novelty"])
+        self.assertEqual(doc["assessment"]["disposition"], "deferred")
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "binding-mismatch")
         self.assertEqual(p.returncode, 2)
 
@@ -264,9 +286,7 @@ class BindingTest(unittest.TestCase):
         p = run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(meta_a),
                    "--work-orders", str(work_a), "--results-dir", str(self.results))
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        p = run_py(self.repo, "scripts/groom_decide.py", "--snapshot", str(meta_a),
-                   "--draft-key", "draft-a", "--decision", "new_pattern", "--by", "owner")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.legacy_decide("new_pattern")
 
         # 草稿内容改变 → 新评估；旧批准不得自动用于新评估
         self.draft.write_text(
@@ -283,9 +303,7 @@ class BindingTest(unittest.TestCase):
         self.assertNotIn("human_decision: new_pattern", marker)
 
         # 重新批准后，旧批准进 history，不丢
-        p = run_py(self.repo, "scripts/groom_decide.py", "--snapshot", str(meta_a),
-                   "--draft-key", "draft-a", "--decision", "new_pattern", "--by", "owner")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.legacy_decide("new_pattern")
         doc = load_yaml(assessment_path(self.inbox, "draft-a"))
         self.assertGreaterEqual(len(doc.get("human_decision_history") or []), 1)
         self.assertNotEqual(doc["human_decision_history"][0].get("assessment_id"),
@@ -332,9 +350,7 @@ class BindingTest(unittest.TestCase):
         self.result(order_a)
         self.assertEqual(run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(meta_a),
                                 "--work-orders", str(work_a), "--results-dir", str(self.results)).returncode, 0)
-        self.assertEqual(run_py(self.repo, "scripts/groom_decide.py", "--snapshot", str(meta_a),
-                                "--draft-key", "draft-a", "--decision", "new_pattern",
-                                "--by", "owner").returncode, 0)
+        self.legacy_decide("new_pattern")
         subprocess.run(["git", "checkout", "-q", "-b", "pr-b", self.m0], cwd=self.repo)
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/PROMOTED-A.yaml",
                    cid="PROMOTED-A", title="HCCL timeout", symptoms=("HCCL timeout",),
@@ -356,20 +372,40 @@ class BindingTest(unittest.TestCase):
         findings2, _ = check(marker, self.repo, self.m0, head2, enforce_marker=True)
         self.assertIn("content-mismatch", [f["code"] for f in findings2])
 
+    def test_real_record_sidecar_is_consumed_by_local_recheck(self):
+        meta_a = self.meta(self.m0, "meta-a.json")
+        work_a, order_a = self.candidates(meta_a, "work-a.json")
+        self.result(order_a)
+        self.assertEqual(run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(meta_a),
+                                "--work-orders", str(work_a), "--results-dir", str(self.results)).returncode, 0)
+        sidecar = load_yaml(assessment_path(self.inbox, "draft-a"))
+        self.assertEqual(sidecar["draft_category"], "interrupt")
+        self.assertIn("review_required", sidecar["assessment"])
+        self.assertIsNone(sidecar["human_decision"])
+        subprocess.run(["git", "checkout", "-q", "-b", "pr-local", self.m0], cwd=self.repo)
+        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/PROMOTED-A.yaml",
+                   cid="PROMOTED-A", title="HCCL timeout", symptoms=("HCCL timeout",),
+                   root_cause="link failure", fix="restore link", tags=("hccl",),
+                   sig="HCCL timeout")
+        head = commit_all(self.repo, "local record submission")
+        findings, ctx = check_local(["draft-a"], self.repo, self.m0, head,
+                                    case_id_overrides={"draft-a": "PROMOTED-A"})
+        self.assertEqual([f for f in findings if f["severity"] == "error"], [], findings)
+        self.assertEqual(len(ctx["submissions"]), 1)
+        self.assertEqual(ctx["submissions"][0]["assessment_id"], sidecar["assessment_id"])
+
     def test_draft_edit_after_decision_cannot_reuse_approval(self):
         meta_a = self.meta(self.m0, "meta-a.json")
         work_a, order_a = self.candidates(meta_a, "work-a.json")
         self.result(order_a)
         self.assertEqual(run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(meta_a),
                                 "--work-orders", str(work_a), "--results-dir", str(self.results)).returncode, 0)
-        self.assertEqual(run_py(self.repo, "scripts/groom_decide.py", "--snapshot", str(meta_a),
-                                "--draft-key", "draft-a", "--decision", "new_pattern",
-                                "--by", "owner").returncode, 0)
+        self.legacy_decide("new_pattern")
         self.draft.write_text(self.draft.read_text(encoding="utf-8").replace(
             "restore link", "new fix"), encoding="utf-8")
-        p = run_py(self.repo, "scripts/groom_decide.py", "--snapshot", str(meta_a),
-                   "--draft-key", "draft-a", "--decision", "new_pattern", "--by", "owner")
-        self.assertEqual(p.returncode, 3, p.stdout + p.stderr)
+        p = run_py(self.repo, "scripts/groom_answer.py", "--snapshot", str(meta_a),
+                   "--draft-key", "draft-a", "--action", "new_pattern", "--by", "owner")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
 
 
 if __name__ == "__main__":

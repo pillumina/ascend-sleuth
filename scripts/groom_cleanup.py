@@ -37,7 +37,7 @@ from pathlib import Path
 from _yaml import load_file
 from exec_log_path import log_lock
 from groom_common import (
-    assessment_guard, assessment_path, dump_json, load_json, normalize_commit, now_iso,
+    TERMINAL_ACTIONS, assessment_guard, assessment_path, dump_json, load_json, normalize_commit, now_iso,
     repo_root, sanitize_key, shared_inbox, short_sha,
 )
 from groom_recheck import check as recheck_check
@@ -67,7 +67,28 @@ def _binding_mismatches(marker, doc):
     return [name for name, got, want in pairs if str(got or "") != str(want or "")]
 
 
+def _submission_mismatches(record, doc):
+    """已验证提交与当前 sidecar 是否仍是同一次评估、同一次推送。"""
+    from groom_common import assessment_action
+    binding = doc.get("content_binding") or {}
+    submission = doc.get("submission") or {}
+    pairs = (
+        ("assessment_id", doc.get("assessment_id"), record.get("assessment_id")),
+        ("content_sha256", binding.get("sha256"), record.get("assessed_content_sha256")),
+        ("action", assessment_action(doc), record.get("action") or record.get("decision")),
+        ("submission_id", submission.get("submission_id"), record.get("submission_id")),
+        ("head_commit", submission.get("head_commit") or submission.get("head"),
+         record.get("head_commit") or record.get("head")),
+        ("submitted_content_sha256", submission.get("submitted_content_sha256"),
+         record.get("submitted_content_sha256")),
+    )
+    return [name for name, got, want in pairs if str(got or "") != str(want or "")]
+
+
 def _eligible(marker):
+    if marker.get("schema") == "groom-submission/v1":
+        return bool(marker.get("submission_id")) and str(
+            marker.get("action") or marker.get("decision") or "") in TERMINAL_ACTIONS
     if str(marker.get("approval_stale")).lower() == "true":
         return False
     return str(marker.get("human_decision") or "") in TERMINAL_DECISIONS
@@ -173,7 +194,7 @@ def _previously_deleted(inbox: Path) -> dict:
 
 
 def _delete_sidecars(inbox: Path, eligible, report: dict, apply: bool,
-                     deleted_before: set = None):
+                     deleted_before: set = None, record_mode: bool = False):
     """返回 (removed_paths, decision_details)。删除失败/锁异常都只记录，不抛出。"""
     deleted_before = deleted_before or {}
     removed_paths, details = set(), []
@@ -183,6 +204,10 @@ def _delete_sidecars(inbox: Path, eligible, report: dict, apply: bool,
             continue
         sidecar = assessment_path(inbox, key)
         if not sidecar.exists():
+            if record_mode:
+                # 成功收尾的提交不依赖 cleanup-log 来判断 sidecar 的目标状态。
+                report["already_deleted"]["assessments"].append(key)
+                continue
             # 上一轮已经删过，且身份与内容指纹都对得上：评估文件本来就不该在，
             # 不能当成本轮失败一直重试。只按 key 匹配会误伤新评估，必须带身份。
             record = (str(marker.get("assessment_id") or ""),
@@ -197,6 +222,9 @@ def _delete_sidecars(inbox: Path, eligible, report: dict, apply: bool,
         def _decide(doc):
             if not isinstance(doc, dict):
                 return "读取失败"
+            if record_mode:
+                mismatch = _submission_mismatches(marker, doc)
+                return ("submission 与本地评估不一致（" + ", ".join(mismatch) + "）") if mismatch else None
             mismatch = _binding_mismatches(marker, doc)
             return ("marker 与本地评估不一致（" + ", ".join(mismatch) + "）") if mismatch else None
 
@@ -216,7 +244,9 @@ def _delete_sidecars(inbox: Path, eligible, report: dict, apply: bool,
                 report["deleted"]["assessment_records"].append({
                     "draft": key,
                     "assessment_id": str(marker.get("assessment_id") or ""),
-                    "content_sha256": str(marker.get("human_decision_content_sha256") or ""),
+                    "content_sha256": str(marker.get("human_decision_content_sha256")
+                                          or marker.get("assessed_content_sha256") or ""),
+                    "submission_id": str(marker.get("submission_id") or ""),
                 })
                 removed_paths.add(sidecar)
             continue
@@ -276,7 +306,9 @@ def _delete_sidecars(inbox: Path, eligible, report: dict, apply: bool,
             report["deleted"]["assessment_records"].append({
                 "draft": key,
                 "assessment_id": str(marker.get("assessment_id") or ""),
-                "content_sha256": str(marker.get("human_decision_content_sha256") or ""),
+                "content_sha256": str(marker.get("human_decision_content_sha256")
+                                      or marker.get("assessed_content_sha256") or ""),
+                "submission_id": str(marker.get("submission_id") or ""),
             })
         finally:
             lock_ctx.__exit__(None, None, None)
@@ -553,7 +585,8 @@ def cleanup(body: str, repo: Path, base: str, head: str, apply: bool = False,
             pr_label: str = None, runs_keep_days: float = RUNS_KEEP_DAYS,
             lock_keep_days: float = LOCK_KEEP_DAYS,
             snapshot_orphan_hours: float = SNAPSHOT_ORPHAN_HOURS,
-            temp_keep_hours: float = TEMP_KEEP_HOURS, post_merge: bool = False):
+            temp_keep_hours: float = TEMP_KEEP_HOURS, post_merge: bool = False,
+            _record_mode: bool = False):
     repo = Path(repo).resolve()
     inbox = shared_inbox(repo)
     findings, ctx = check_fn(body, repo, base, head, False, post_merge=post_merge)
@@ -595,7 +628,8 @@ def cleanup(body: str, repo: Path, base: str, head: str, apply: bool = False,
 
     def _phase():
         removed, details = _delete_sidecars(inbox, eligible, report, apply,
-                                            deleted_before=_previously_deleted(inbox))
+                                            deleted_before=_previously_deleted(inbox),
+                                            record_mode=_record_mode)
         if details:
             report.setdefault("decision_details", []).extend(details)
         _delete_snapshots(inbox, repo, eligible, report, apply, snapshot_dir, branch,
@@ -659,6 +693,13 @@ def cleanup(body: str, repo: Path, base: str, head: str, apply: bool = False,
             "complete": report["complete"],
             "decisions": [{
                 "draft": m.get("draft"),
+                "schema": m.get("schema"),
+                "action": m.get("action") or m.get("decision"),
+                "submission_id": m.get("submission_id"),
+                "head_commit": m.get("head_commit") or m.get("head"),
+                "submitted_content_sha256": m.get("submitted_content_sha256"),
+                "target_path": m.get("target_path"),
+                "validation": m.get("validation"),
                 "assessment_id": m.get("assessment_id"),
                 "assessed_content_sha256": m.get("assessed_content_sha256"),
                 "assessed_commit": m.get("assessed_commit"),
@@ -681,6 +722,44 @@ def cleanup(body: str, repo: Path, base: str, head: str, apply: bool = False,
             report["ok"] = False
             report["findings"].append({"severity": "error", "code": "log-write-failed",
                                        "message": f"{log_path}: {exc}"})
+    return report
+
+
+def cleanup_records(validated_records, repo: Path, base: str, head: str, **kwargs):
+    """按已验证且成功收尾的 submission 清理，不重新解析正文或整批复核。"""
+    records = [dict(record) for record in (validated_records or [])]
+
+    def _check_records(_body, _repo, base_ref, head_ref, _enforce, **_kw):
+        findings = []
+        for record in records:
+            key = str(record.get("draft") or "")
+            missing = []
+            for name in ("draft", "submission_id", "assessment_id",
+                         "assessed_content_sha256", "submitted_content_sha256",
+                         "target_path"):
+                if not str(record.get(name) or ""):
+                    missing.append(name)
+            if not str(record.get("head_commit") or record.get("head") or ""):
+                missing.append("head_commit")
+            status = str(record.get("status") or "closed")
+            if status not in ("ready", "closed", "already-done"):
+                missing.append("successful_status")
+            if missing:
+                findings.append({
+                    "severity": "error", "code": "invalid-cleanup-record",
+                    "message": f"{key or '未知草稿'} 的清理记录缺：{', '.join(missing)}",
+                })
+        return findings, {"base": base_ref, "head": head_ref, "markers": records}
+
+    report = cleanup("", repo, base, head, check_fn=_check_records,
+                     _record_mode=True, **kwargs)
+    report["schema"] = "groom-cleanup/v2"
+    report["draft_results"] = [{
+        "draft": record.get("draft"),
+        "submission_id": record.get("submission_id"),
+        "status": ("kept" if record.get("draft") in report["deleted"]["kept"]
+                   else "cleanup-done"),
+    } for record in records]
     return report
 
 

@@ -12,8 +12,7 @@
 #     与"读过它的哪一版知识"耦合，重跑 groom 就会改草稿字节（草稿一旦提交过 PR，
 #     字节变化意味着 PR diff 变化），而且人决定会与 agent 建议互相覆盖。
 #   - inbox 是 .gitignore 的本地队列（`postmortems/inbox/*`），sidecar 天然不进 git，
-#     符合"本地状态只在本机"的边界；要进 PR 的是**marker**（groom_record.py --pr-marker），
-#     不是整个状态文件。
+#     符合"本地状态只在本机"的边界；PR 只带审阅摘要，逐稿评估与提交绑定留在本地。
 
 import hashlib
 import json
@@ -36,7 +35,7 @@ import _yaml  # noqa: E402
 
 SCHEMA_ASSESSMENT = "groom-assessment/v1"
 SCHEMA_SNAPSHOT = "groom-snapshot/v1"
-SCHEMA_WORK_ORDER = "groom-work-order/v1"
+SCHEMA_WORK_ORDER = "groom-work-order/v2"
 SCHEMA_RESULT = "groom-result/v1"
 
 VALID_CLASSIFICATIONS = ("duplicate", "covered", "variant", "new_pattern", "ambiguous")
@@ -44,6 +43,7 @@ VALID_CONFIDENCE = ("high", "medium", "low")
 VALID_AXES = ("root_cause", "mechanism", "trigger", "symptoms", "fix", "environment", "verification")
 VALID_AXIS_VERDICTS = ("same", "different", "unknown")
 VALID_HUMAN_DECISIONS = ("new_pattern", "variant", "covered", "defer", "reject")
+TERMINAL_ACTIONS = ("new_pattern", "variant", "postmortem_only", "covered")
 
 
 def now_iso() -> str:
@@ -119,9 +119,20 @@ def shared_inbox(root: Path) -> Path:
 class Draft:
     key: str
     case_path: Path
-    layout: str                  # flat | directory
+    layout: str                  # flat | directory | markdown
     postmortem_path: Path = None
     sources_path: Path = None
+
+    @classmethod
+    def from_case_file(cls, path: Path):
+        """点选、批量读取和记录时使用同一个配套复盘路径。"""
+        if path.name == "case.yaml":
+            pm, src = path.with_name("postmortem.md"), path.with_name("sources.yaml")
+            return cls(path.parent.name, path, "directory", pm if pm.is_file() else None,
+                       src if src.is_file() else None)
+        key = path.name.removesuffix(".case.yaml")
+        pm = path.with_name(f"{key}.md")
+        return cls(key, path, "flat", pm if pm.is_file() else None)
 
     def relative_case(self, root: Path) -> str:
         try:
@@ -130,10 +141,11 @@ class Draft:
             return str(self.case_path)
 
 
-def find_drafts(inbox: Path) -> list:
+def find_drafts(inbox: Path, *, include_hardware_postmortems=False) -> list:
     """扫描 inbox，返回可消费草稿。
 
-    两种形态：
+    支持以下形态：
+      - markdown：只有复盘正文的 <key>.md，不分配案例编号。
       - flat：`<case-id>.case.yaml`（现有 to-postmortem 的落点）+ 可选同名 `.md`；
       - directory：`<uuid>/case.yaml`（V2 预留形态）+ 可选 `postmortem.md` / `sources.yaml`。
     刻意不读 `<uuid>/sources.yaml` 当作草稿：它是来源说明，不承载 case 内容。
@@ -144,29 +156,91 @@ def find_drafts(inbox: Path) -> list:
     for path in sorted(inbox.glob("*.case.yaml")):
         if path.name.startswith("_"):
             continue
-        stem = path.name[: -len(".case.yaml")]
-        md = inbox / f"{stem}.md"
-        drafts.append(Draft(key=stem, case_path=path, layout="flat",
-                            postmortem_path=md if md.exists() else None))
+        drafts.append(Draft.from_case_file(path))
     for child in sorted(inbox.iterdir()):
         if not child.is_dir() or child.name.startswith(".") or child.name.startswith("_"):
             continue
         case = child / "case.yaml"
         if not case.exists():
             continue
-        pm = child / "postmortem.md"
-        src = child / "sources.yaml"
-        drafts.append(Draft(key=child.name, case_path=case, layout="directory",
-                            postmortem_path=pm if pm.exists() else None,
-                            sources_path=src if src.exists() else None))
+        drafts.append(Draft.from_case_file(case))
+    # 用路径配对，Windows 上文件名大小写不同仍指向同一份复盘。
+    known = {inbox / f"{draft.key}.md" for draft in drafts}
+    # 诊断可以查硬件复盘。Groom 默认跳过它们，避免生成软件案例工作单。
+    if not include_hardware_postmortems:
+        for entry in inbox.glob("*.entry.yaml"):
+            key = entry.name[:-len(".entry.yaml")]
+            known.update((inbox / f"{key}.md", inbox / f"{key}-postmortem.md"))
+    for path in sorted(inbox.glob("*.md")):
+        if (not path.is_file() or path in known or path.name.startswith((".", "_"))
+                or path.stem.lower() == "readme"):
+            continue
+        drafts.append(Draft(key=path.stem, case_path=path, layout="markdown"))
     return drafts
 
 
+def read_postmortem(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8")
+    if not text.strip():
+        raise ValueError(f"{path} 复盘正文为空")
+    title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), path.stem)
+    return {"title": title, "postmortem_text": text}
+
+
+def source_fingerprint(draft: Draft) -> str:
+    """核对原始文件中的来源注释与配套复盘，换行符差异不影响结果。"""
+    return stable_sha([p.read_text(encoding="utf-8") if p else None
+                       for p in (draft.case_path, draft.postmortem_path)])
+
+
+def source_changed(draft: Draft, doc: dict) -> bool:
+    expected = doc.get("source_sha256")
+    if expected is None:
+        return False
+    try:
+        return source_fingerprint(draft) != expected
+    except (OSError, UnicodeError):
+        return True
+
+
+def postmortem_matches(draft: Draft, text: str) -> bool:
+    """有复盘原文时须全文一致。只有 YAML 的草稿允许整理出新复盘。"""
+    path = draft.case_path if draft.layout == "markdown" else draft.postmortem_path
+    if not text.strip() or not path:
+        return bool(text.strip())
+    try:
+        return path.read_text(encoding="utf-8") == text.replace("\r\n", "\n").replace("\r", "\n")
+    except (OSError, UnicodeError):
+        return False
+
+
+def quarterly_postmortem(path: str) -> bool:
+    return bool(re.fullmatch(r"postmortems/[0-9]{4}-Q[1-4]/[^/]+[.]md", path))
+
+
 def draft_cases(draft: Draft) -> list:
+    if draft.layout == "markdown":
+        return [read_postmortem(draft.case_path)]
     data = load_yaml(draft.case_path)
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list):
         raise ValueError(f"{draft.case_path}: 顶层缺 `cases` 列表")
     return [c for c in data["cases"] if isinstance(c, dict)]
+
+
+def assessment_matches_draft(draft: Draft, case: dict, doc: dict) -> bool:
+    """核对本地草稿和评估所用的内容。提交时另行核对目标分支的知识版本。"""
+    binding = doc.get("content_binding")
+    provenance = doc.get("provenance") or {}
+    return bool(
+        doc.get("assessment_id")
+        and isinstance(binding, dict) and isinstance(provenance, dict)
+        and binding.get("sha256")
+        and doc.get("draft_sha256") == case_fingerprint(case)
+        and not source_changed(draft, doc)
+        and binding.get("sha256") == canonical_content_sha(case)
+        and provenance.get("binding_ok") is not False
+        and provenance.get("snapshot_authoritative") is not False
+    )
 
 
 def assessment_path(inbox: Path, key: str) -> Path:
@@ -210,6 +284,27 @@ def write_assessment(inbox: Path, key: str, doc: dict) -> Path:
     return path
 
 
+def update_assessment(inbox: Path, key: str, update):
+    """在两把写锁内重读并替换评估，返回 (新文档, 是否写入)。
+
+    重评、操作者答疑和提交绑定可能并发发生。调用方传入的 update 在锁内拿到最新
+    文档并返回替换文档；返回 None 表示无需写入。这样版本判断与写入之间没有锁外窗口。
+    """
+    path = assessment_path(inbox, key)
+    with log_lock(assessment_guard(inbox)) as guarded:
+        if not guarded:
+            raise RuntimeError("assessment guard lock unavailable（清理进行中或平台无锁原语）")
+        with log_lock(path) as locked:
+            if not locked:
+                raise RuntimeError(f"assessment write lock unavailable: {path}")
+            current = load_assessment(inbox, key)
+            new_doc = update(current)
+            if new_doc is None:
+                return current, False
+            atomic_write_text(path, dump_yaml(new_doc))
+            return new_doc, True
+
+
 def case_id_of(case: dict) -> str:
     return str(case.get("id") or "").strip()
 
@@ -226,6 +321,7 @@ def draft_text_of(case: dict) -> str:
         symptoms = [symptoms]
     parts = [
         str(case.get("title") or ""),
+        str(case.get("postmortem_text") or ""),
         " ".join(str(s) for s in symptoms),
         str(case.get("root_cause") or ""),
         str(case.get("fix") or ""),
@@ -253,7 +349,7 @@ def case_fingerprint(case: dict) -> str:
 CANONICAL_CONTENT_FIELDS = (
     "category", "tags", "symptoms", "root_cause", "fix", "compat", "platforms",
     "severity", "fix_side_effects", "fix_type",
-    "quickly_check", "diagnosis", "verification",
+    "quickly_check", "diagnosis", "verification", "postmortem_text",
 )
 #: 这些列表的顺序没有语义（集合），可以排序；其余列表（尤其 diagnosis）必须保序。
 SET_LIKE_FIELDS = {"tags", "platforms", "fix_side_effects"}
@@ -313,6 +409,8 @@ def work_order_id(order: dict) -> str:
         "snapshot_commit": (order.get("snapshot") or {}).get("commit"),
         "draft_key": (order.get("draft") or {}).get("draft_key"),
         "draft_sha256": (order.get("draft") or {}).get("case_sha256"),
+        **({"source_sha256": order["draft"]["source_sha256"]}
+           if "source_sha256" in (order.get("draft") or {}) else {}),
         "candidates": sorted(
             [{"id": str(c.get("id")), "content_sha256": c.get("content_sha256")}
              for c in order.get("candidates") or []],
@@ -336,6 +434,47 @@ def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_s
     })
 
 
+def assessment_action(doc: dict) -> str:
+    """返回本次评估要执行的动作；旧 human_decision 不再充当提交授权。
+
+    本地复盘和待答项不返回可提交动作。旧版 duplicate 仍映射到 covered，
+    供已创建 PR 按原绑定收尾。
+    """
+    assessment = doc.get("assessment") if isinstance(doc, dict) else {}
+    if (assessment or {}).get("disposition") in ("question", "deferred", "skipped", "local_only"):
+        return ""
+    action = str((assessment or {}).get("proposed_novelty") or "")
+    if action == "duplicate":
+        action = "covered"
+    return action if action in TERMINAL_ACTIONS else ""
+
+
+def compute_submission_id(record: dict) -> str:
+    """一次成功推送的身份；旧 PR 的结果不能越过这个绑定清理新评估。"""
+    return stable_sha({
+        "schema": "groom-submission-id/v1",
+        "draft": record.get("draft"),
+        "assessment_id": record.get("assessment_id"),
+        "action": record.get("action") or record.get("decision"),
+        "case_id": record.get("case_id") or record.get("submitted_case_id"),
+        "target_path": record.get("target_path"),
+        "head_commit": record.get("head_commit") or record.get("head"),
+        "submitted_content_sha256": record.get("submitted_content_sha256"),
+    })
+
+
+def rotate_submission(doc: dict) -> None:
+    """评估变化时停用当前提交绑定，同时保留上一轮证据供对账。"""
+    current = doc.get("submission")
+    if not isinstance(current, dict) or not current:
+        return
+    history = doc.get("submission_history")
+    history = list(history) if isinstance(history, list) else []
+    history.append(current)
+    doc["submission_history"] = history[-20:]
+    doc.pop("submission", None)
+
+
 def normalize_commit(repo: Path, ref: str):
     """ref → commit（失败返回 None）。"""
     proc = run_git(["rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=repo, check=False)
@@ -351,7 +490,7 @@ def is_ancestor(repo: Path, older: str, newer: str) -> bool:
 def knowledge_changes(repo: Path, older: str, newer: str) -> list:
     proc = run_git(["diff", "--name-only", f"{older}..{newer}", "--", "knowledge"], cwd=repo, check=False)
     if proc.returncode != 0:
-        return []
+        raise RuntimeError(f"git diff {older}..{newer} 失败：{proc.stderr.strip()}")
     # 生成物不是知识内容：索引重建不应把评估判成 stale。
     return [l for l in proc.stdout.splitlines()
             if l.strip() and "knowledge/_index" not in l.replace("\\", "/")]

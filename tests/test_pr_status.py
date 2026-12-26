@@ -786,6 +786,92 @@ class FlowTest(RepoCase):
         self.assertTrue(payload["ok"], payload)
         self.assertEqual(payload["pr"]["remote"], "origin")
 
+    def test_set_records_submission_identity(self):
+        code, payload = run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
+                                "--url", "https://github.com/o/r/pull/1",
+                                "--head", "a" * 40, "--submission-id", "b" * 64,
+                                "--base", "origin/main")
+        self.assertEqual(code, 0, payload)
+        saved = pr.load_ledger(self.repo)["prs"]["draft-a"]
+        self.assertEqual(saved["head"], "a" * 40)
+        self.assertEqual(saved["submission_id"], "b" * 64)
+        self.assertEqual(saved["base"], "origin/main")
+
+    def test_reassociation_preserves_previous_attempt_without_reusing_it(self):
+        self._set_pr()
+        run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
+                "--url", "https://github.com/o/r/pull/1",
+                "--head", "a" * 40, "--submission-id", "b" * 64)
+        run_cli("--root", str(self.repo), "--mark", "--draft", "draft-a", "--state", "closed")
+        code, payload = run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
+                                "--url", "https://github.com/o/r/pull/2",
+                                "--head", "c" * 40, "--submission-id", "d" * 64)
+        self.assertEqual(code, 0, payload)
+        current = payload["pr"]
+        self.assertEqual(current["number"], 2)
+        self.assertEqual(current["submission_id"], "d" * 64)
+        self.assertEqual(len(current["attempts"]), 1)
+        self.assertEqual(current["attempts"][0]["number"], 1)
+        self.assertEqual(current["attempts"][0]["submission_id"], "b" * 64)
+
+    def test_open_pr_cannot_be_replaced_by_a_late_reassociation(self):
+        self._set_pr()
+        run_cli("--root", str(self.repo), "--mark", "--draft", "draft-a", "--state", "open")
+        code, payload = run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
+                                "--url", "https://github.com/o/r/pull/2",
+                                "--head", "c" * 40, "--submission-id", "d" * 64)
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["error"]["code"], "E_PR_OPEN")
+        saved = pr.load_ledger(self.repo)["prs"]["draft-a"]
+        self.assertEqual(saved["number"], 1)
+        self.assertEqual(saved["state"], "open")
+
+    def test_same_pr_backfill_preserves_platform_facts(self):
+        self._set_pr()
+        run_cli("--root", str(self.repo), "--mark", "--draft", "draft-a", "--state", "merged")
+        ledger = pr.load_ledger(self.repo)
+        ledger["prs"]["draft-a"]["merge_commit"] = "e" * 40
+        pr.save_ledger(self.repo, ledger)
+        code, payload = run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
+                                "--url", "https://github.com/o/r/pull/1",
+                                "--head", "a" * 40, "--submission-id", "b" * 64)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["pr"]["state"], "merged")
+        self.assertEqual(payload["pr"]["merge_commit"], "e" * 40)
+        self.assertNotIn("attempts", payload["pr"])
+
+    def test_new_head_cannot_reuse_old_submission_id(self):
+        self._set_pr()
+        run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
+                "--url", "https://github.com/o/r/pull/1",
+                "--head", "a" * 40, "--submission-id", "b" * 64)
+        code, payload = run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
+                                "--url", "https://github.com/o/r/pull/1", "--head", "c" * 40)
+        self.assertEqual(code, 2)
+        self.assertIn("新 head 必须同时给新的 --submission-id", payload["error"]["message"])
+        saved = pr.load_ledger(self.repo)["prs"]["draft-a"]
+        self.assertEqual(saved["head"], "a" * 40)
+        self.assertEqual(saved["submission_id"], "b" * 64)
+
+    def test_set_uses_read_before_cas_even_without_explicit_token(self):
+        real_save = pr.save_ledger
+
+        def racing_save(root, data, expect_sha=None):
+            concurrent = pr.load_ledger(root)
+            concurrent["prs"]["other"] = {"url": "https://github.com/o/r/pull/9",
+                                          "state": "open"}
+            real_save(root, concurrent)
+            return real_save(root, data, expect_sha=expect_sha)
+
+        with mock.patch.object(pr, "save_ledger", side_effect=racing_save):
+            code, payload = run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
+                                    "--url", "https://github.com/o/r/pull/1")
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["error"]["code"], "E_CAS")
+        saved = pr.load_ledger(self.repo)
+        self.assertIn("other", saved["prs"])
+        self.assertNotIn("draft-a", saved["prs"])
+
     def test_set_from_url_only(self):
         code, payload = run_cli("--root", str(self.repo), "--set", "--draft", "draft-a",
                                 "--url", "https://github.com/o/r/pull/7")

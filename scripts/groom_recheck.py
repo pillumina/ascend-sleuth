@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-# groom_recheck.py —— 合入前复核：评估是不是还对着**当前集成状态**
+# groom_recheck.py —— 提交前复核：评估是否适用于当前目标分支
 #
 # 一条本地 groom 不可能看见所有并发草稿。本脚本不假装能看见；它保证的确定性事实：
-#   1. marker 字段齐全、枚举合法、没有重复字段；人的批准绑定到同一次评估与同一份内容；
-#   2. assessed_commit 存在且是 base 祖先；从它到 base 的相关知识变化 → 过期；
-#   3. 每个新增/修改的 Case 都必须有 marker，且提交内容的规范化哈希等于评估内容哈希；
-#   4. 人的决定要能授权该动作（reject/defer/covered 不授权新增或修改）；
+#   1. 本地评估高置信、验证通过、快照可信，草稿自评估后未变；
+#   2. assessed_commit 存在且是 base 祖先；从它到 base 的相关知识变化 → 仅该项过期；
+#   3. 每个新增/修改的 Case 都唯一对应本地评估，提交内容哈希等于评估内容哈希；
+#   4. --record-submission 把 base/head/内容绑定写入 ready 项，失败项不影响其他项记录；
 #   5. PR 新增 case 与 base 前进期间新增 case 有显著词法重叠 → 报可能重复，要求人复核。
 #
-# 这就是 PR-A 先合入、PR-B 仍带着对基线 commit 的评估那个场景的确定性处置：B 的 base 前进后，
-# 本检查会报 stale，要求 B 对新的 main 重跑。它不能替代分支保护（base 必须最新 + 必须
-# 跑这条检查），后者是部署前提，见 docs/mechanism/agent-groom.md。
+# 首次提 PR 和修改后重新提交时复核。已开放的 PR 不因主干变化自动重评。
 #
-# provenance marker（由 groom_record.py --pr-marker 生成，放进 PR body）：
+# 旧在途 PR 的 provenance marker 仍由 check() 兼容读取；新流程走 check_local()：
 #   <!-- groom-assessment
 #   schema: groom-pr/v2
 #   draft: <key>
@@ -32,7 +30,11 @@
 #   approval_stale: false
 #   -->
 #
-# 用法：
+# 新流程：
+#   python3 scripts/groom_recheck.py --draft-key <key> --base origin/main --head HEAD
+#   python3 scripts/groom_recheck.py --draft-key <key> --record-submission  # 推送成功后写绑定
+#
+# 旧流程兼容：
 #   python3 scripts/groom_recheck.py --pr-body-file /tmp/pr.md --base origin/main --head HEAD
 #   python3 scripts/groom_recheck.py --pr-body-file /tmp/pr.md            # --base 省略：用配置目标
 #   python3 scripts/groom_recheck.py --pr-body-file /tmp/pr.md --enforce   # 缺 marker 也算失败
@@ -42,16 +44,22 @@
 # 退出码：0 = 无需动作；2 = 过期/未决/可能撞车；3 = 参数或 git 不可用。
 
 import argparse
+import io
 import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 from _lexical import tokens_of
+from groom_decision import LOCAL_POSTMORTEMS
 from groom_common import (
-    canonical_content_sha, dump_json, is_ancestor, normalize_commit,
-    now_iso, repo_root, run_git,
+    source_changed, postmortem_matches,
+    assessment_action, canonical_content_sha, compute_submission_id, dump_json,
+    case_fingerprint, draft_cases, find_drafts, is_ancestor, load_assessment, normalize_commit,
+    now_iso, repo_root, rotate_submission, run_git, shared_inbox,
+    quarterly_postmortem, update_assessment, SET_LIKE_FIELDS, canonical_case_content,
 )
 from _cli import main_entry
 
@@ -145,7 +153,6 @@ def _show(repo: Path, commit: str, rel: str, required: bool = False):
             raise GitReadError(f"读取已改动文件 {commit}:{rel} 失败：{proc.stderr.strip()}")
         return None
     try:
-        import io
         import yaml
         return yaml.safe_load(io.StringIO(proc.stdout))
     except Exception as exc:
@@ -263,7 +270,11 @@ def _changed_cases(repo: Path, base: str, head: str):
     for status, path in _diff_cases(repo, base, head):
         if status[0] not in ("A", "M", "R"):
             continue
-        case = _case_of(_show(repo, head, path, required=True))
+        data = _show(repo, head, path, required=True)
+        cases = data.get("cases") if isinstance(data, dict) else None
+        if not isinstance(cases, list) or len(cases) != 1:
+            raise GitReadError(f"已改动文件 {head}:{path} 必须恰好包含一条 Case；多条请先拆分")
+        case = _case_of(data)
         if not case or not case.get("id"):
             raise GitReadError(f"已改动文件 {head}:{path} 缺少可读取的 Case 或 id")
         if case and case.get("id"):
@@ -300,6 +311,457 @@ def _authorization_errors(marker, case):
             return ["new_pattern 授权的是新增 Case，但 PR 修改了已有 Case"]
         return []
     return [f"未知授权动作 `{human}`"]
+
+
+def _postmortem_changes(repo: Path, base: str, head: str):
+    # 按路径读新增和修改。改名后的文件同样要与原来各季度的正文比对。
+    proc = run_git(["diff", "--no-renames", "--name-only", "--diff-filter=AM", "-z",
+                    f"{base}..{head}", "--", "postmortems"], cwd=repo, check=False)
+    if proc.returncode != 0:
+        raise GitReadError(f"git diff {base}..{head} 的 postmortems 读取失败：{proc.stderr.strip()}")
+    paths = proc.stdout.split("\0")
+    for path in paths:
+        if path.startswith("postmortems/inbox/") and path != "postmortems/inbox/README.md":
+            raise GitReadError(f"{path} 属于本地 inbox，请从待推送提交中移除")
+    return {path: _text_at(repo, head, path) for path in paths
+            if path.endswith(".md") and "/inbox/" not in path and "/.done/" not in path}
+
+
+def _text_at(repo: Path, commit: str, path: str):
+    proc = run_git(["show", f"{commit}:{path}"], cwd=repo, check=False)
+    if proc.returncode != 0:
+        raise GitReadError(f"读取 {commit}:{path} 失败：{proc.stderr.strip()}")
+    return proc.stdout
+
+
+def _evidence_lines(text: str) -> tuple[str, ...]:
+    """仅用于排除空改动，不能替代草稿全文校验和提交指纹。"""
+    text = re.sub(r"<!--.*?-->", "", text.lstrip("\ufeff"), flags=re.S)
+    return tuple(line.strip() for line in text.splitlines()
+                 if line.strip() and not re.match(r"^\s*source_session\s*[:=]", line))
+
+
+def _published_postmortems(repo: Path, base: str, changed):
+    """一次读取目标提交的季度复盘和本批涉及的历史路径，避开工作区改动。"""
+    tree = run_git(["ls-tree", "-r", "-z", base, "--", "postmortems"], cwd=repo, check=False)
+    if tree.returncode:
+        raise GitReadError(f"读取 {base} 的复盘目录失败：{tree.stderr.strip()}")
+    paths = []
+    blobs = []
+    for entry in tree.stdout.split("\0"):
+        meta, _, path = entry.partition("\t")
+        if quarterly_postmortem(path) or path in changed:
+            paths.append(path)
+            blobs.append(meta.split()[-1])
+    if not paths:
+        return {}
+    proc = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, capture_output=True,
+                          input=("\n".join(blobs) + "\n").encode("ascii"), timeout=120)
+    stream = io.BytesIO(proc.stdout)
+    published = {}
+    for path in paths:
+        header = stream.readline().split()
+        if proc.returncode or len(header) != 3 or header[1] != b"blob":
+            raise GitReadError(f"读取 {base}:{path} 失败")
+        body = stream.read(int(header[2]))
+        if stream.read(1) != b"\n":
+            raise GitReadError(f"读取 {base}:{path} 不完整")
+        published[path] = _evidence_lines(body.decode("utf-8", errors="replace"))
+    return published
+
+
+def _case_values(case: dict) -> dict:
+    """保留所有字段，只忽略 YAML 排版、注释和无序列表的排列。"""
+    canonical = canonical_case_content(case)
+    return {key: canonical[key] if key in SET_LIKE_FIELDS else value
+            for key, value in case.items()}
+
+
+def review_diff(repo: Path, base: str, head: str, *, target=None):
+    """初次复核和从旧提交绑定生成 PR 正文时，都检查整个提交范围。"""
+    cases = _changed_cases(repo, base, head)
+    postmortems = _postmortem_changes(repo, base, head)
+    # 生成正文前若目标前进，只要求重查实际涉及的路径，其他提交不影响本批。
+    if target and target != base and (cases or postmortems):
+        paths = [c["path"] for c in cases] + list(postmortems)
+        diff = run_git(["--literal-pathspecs", "diff", "--quiet", base, target, "--", *paths],
+                       cwd=repo, check=False)
+        if diff.returncode == 1:
+            raise GitReadError("目标分支上的待提交文件已变化，请对当前目标重新复核")
+        if diff.returncode:
+            raise GitReadError(f"检查目标分支变化失败：{diff.stderr.strip()}")
+    issues = {}
+    for case in cases:
+        if not case["is_new"]:
+            path = case["path"]
+            original = _case_of(_show(repo, base, path, required=True))
+            if original and _case_values(original) == _case_values(case["case"]):
+                issues[path] = "案例字段没有变化"
+    if postmortems:
+        published = _published_postmortems(repo, target or base, postmortems)
+        seen = {lines: path for path, lines in published.items()}
+        for path, text in postmortems.items():
+            lines = _evidence_lines(text)
+            # 不同实验可以得到同一句结果，保留每行的出现次数。
+            if not (Counter(lines) - Counter(published.get(path, ()))):
+                issues[path] = "复盘没有新增正文"
+            elif lines in seen:
+                issues[path] = f"复盘正文与 {seen[lines]} 重复"
+            else:
+                seen[lines] = path
+    return cases, postmortems, issues
+
+
+def _local_stale(repo: Path, doc: dict, base: str, post_merge: bool = False):
+    """返回一份评估的过期原因；每项独立计算，不污染同批其他草稿。"""
+    errors = []
+    prov = doc.get("provenance") or {}
+    assessed = str(prov.get("compared_against_commit") or "")
+    resolved = normalize_commit(repo, assessed)
+    if not resolved:
+        return assessed, ["评估 commit 在本仓库不存在或被改写"]
+    if not is_ancestor(repo, resolved, base):
+        return resolved, [f"评估 commit {resolved[:12]} 不是当前 base {base[:12]} 的祖先"]
+    if post_merge:
+        return resolved, []
+    assessment = doc.get("assessment") or {}
+    category = str(doc.get("draft_category") or "")
+    candidate = str(assessment.get("candidate_case") or "")
+    diff = run_git(["diff", "--name-only", f"{resolved}..{base}", "--", "knowledge"],
+                   cwd=repo, check=False)
+    if diff.returncode != 0:
+        raise GitReadError(f"读取评估后的知识变更失败：{diff.stderr.strip()}")
+    changed = [p for p in diff.stdout.splitlines()
+               if p.strip() and "knowledge/_index" not in p.replace("\\", "/")]
+    relevant = changed
+    if category:
+        relevant = [p for p in changed if f"/{category}/" in p or p.startswith("knowledge/common/")]
+    if candidate:
+        cand_file = find_case_file(repo, base, candidate)
+        if not cand_file:
+            errors.append(f"候选 {candidate} 在当前 base 的索引里找不到")
+        elif cand_file in changed:
+            relevant = sorted(set(relevant) | {cand_file})
+    if relevant:
+        errors.append(f"评估后相关知识变了 {len(relevant)} 个文件：" + "、".join(relevant[:8]))
+    return resolved, errors
+
+
+def _local_record(doc: dict, key: str, case=None, target_path="", content_sha="",
+                  base="", head="", validation=None):
+    assessment = doc.get("assessment") or {}
+    binding = doc.get("content_binding") or {}
+    action = assessment_action(doc)
+    case_id = ""
+    if action == "covered":
+        case_id = str(assessment.get("candidate_case") or "")
+    elif case is not None:
+        case_id = str(case.get("id") or "")
+    record = {
+        "schema": "groom-submission/v1",
+        "draft": key,
+        "action": action,
+        "decision": action,
+        "case_id": case_id,
+        "submitted_case_id": case_id,
+        "category": str(doc.get("draft_category") or (case or {}).get("category") or ""),
+        "candidate_case": str(assessment.get("candidate_case") or ""),
+        "assessment_id": str(doc.get("assessment_id") or ""),
+        "assessed_commit": str((doc.get("provenance") or {}).get("compared_against_commit") or ""),
+        "assessed_content_sha256": str(binding.get("sha256") or ""),
+        "submitted_content_sha256": content_sha,
+        "target_path": target_path,
+        "base_commit": base,
+        "head_commit": head,
+        "head": head,
+        "review_required": False,
+    }
+    if validation:
+        record["validation"] = validation
+    record["submission_id"] = compute_submission_id(record)
+    return record
+
+
+def _validate_submission_case(repo: Path, case: dict, path: str, ref_index=None):
+    """复用草稿结构检查和升格闸门，给提交绑定留下可复核结果。"""
+    from verify_case_draft import check_case, gate_case, load_reference_index
+
+    errors, warnings = [], []
+    refs = load_reference_index(repo) if ref_index is None else ref_index
+    target = Path(path)
+    check_case(case, target, refs, errors.append, warnings.append, repo)
+    gate = gate_case(case, target, repo, errors.append, warnings.append)
+    return {
+        "content_sha256": canonical_content_sha(case),
+        "checks": {"structure": "pass" if not errors else "block", "gate": gate},
+        "gate": gate,
+        "cosign": gate == "cosign",
+        "errors": errors,
+        "warnings": warnings,
+    }, refs
+
+
+def _field_values(value, name):
+    if isinstance(value, dict):
+        out = []
+        for key, item in value.items():
+            if key == name:
+                out.append(item)
+            out.extend(_field_values(item, name))
+        return out
+    if isinstance(value, list):
+        return [item for entry in value for item in _field_values(entry, name)]
+    return []
+
+
+def _submission_risks(repo: Path, base: str, case_info: dict, action: str):
+    """把既有高风险条款落到本次实际 diff，供 PR 摘要和双签复核使用。"""
+    risks = []
+    path = case_info["path"]
+    parts = Path(path).parts
+    if "common" in parts:
+        risks.append("common-authority")
+    if action == "new_pattern" and len(parts) >= 4:
+        framework_dir = Path(path).parent.parent.as_posix()
+        if run_git(["cat-file", "-e", f"{base}:{framework_dir}"], cwd=repo,
+                   check=False).returncode != 0:
+            risks.append("new-namespace")
+    if action == "variant":
+        old_path = find_case_file(repo, base, case_info["id"]) or path
+        old_case = _case_of(_show(repo, base, old_path))
+        if old_case:
+            for field in ("expected", "fix_on_mismatch", "compat", "score_override"):
+                if (_field_values(old_case, field)
+                        != _field_values(case_info["case"], field)):
+                    risks.append(field)
+    return risks
+
+
+def check_local(keys, repo: Path, base_ref: str, head_ref: str,
+                case_id_overrides=None, postmortem_overrides=None):
+    """直接按本地评估与实际待提交差异复核，不读取 PR body。"""
+    findings, draft_results, submissions, preview = [], [], [], []
+    case_id_overrides = case_id_overrides or {}
+    postmortem_overrides = postmortem_overrides or {}
+
+    def add(severity, code, message, draft=None, **extra):
+        item = {"severity": severity, "code": code, "message": message, **extra}
+        if draft:
+            item["draft"] = draft
+        findings.append(item)
+        if draft and severity == "error":
+            draft_results.append({"draft": draft, "status": "needs-rework",
+                                  "reason": message, "code": code})
+
+    def ready(record, title, assessment):
+        submissions.append(record)
+        draft_results.append({"draft": record["draft"], "status": "ready",
+                              "submission_id": record["submission_id"], "target_path": record["target_path"]})
+        # 仅供推送前在对话里展示，标题取自实际提交，不把清单写入提交绑定或 PR 正文。
+        basis = assessment.get("basis")
+        if not isinstance(basis, dict):
+            basis = {}
+        preview.append({"draft": record["draft"], "action": record["action"],
+                        "case_id": record["case_id"], "title": title or record["draft"],
+                        "target_path": record["target_path"],
+                        "summary": basis.get("increment") or basis.get("independent_cause") or "",
+                        "reason": assessment.get("rationale") or basis.get("same_cause") or ""})
+
+    base = normalize_commit(repo, base_ref)
+    head = normalize_commit(repo, head_ref)
+    if not base or not head:
+        add("error", "git-ref-unavailable",
+            f"取不到 base={base_ref!r} / head={head_ref!r} 的 commit；先 fetch 或修正引用。")
+        return findings, {"base": base, "head": head, "draft_results": draft_results,
+                          "submissions": []}
+    changed_cases, changed_postmortems, issues = review_diff(repo, base, head)
+
+    def no_increment(path, key=None):
+        if path not in issues:
+            return False
+        add("error", "no-increment", f"{path} {issues.pop(path)}。移除空改动后复核，"
+            "确认草稿也无增量时改判 skip。", key, path=path)
+        return True
+
+    claimed = set()
+    inbox = shared_inbox(repo)
+    drafts = {d.key: d for d in find_drafts(inbox)}
+    compared_commits = set()
+    validation_refs = None
+    for key in dict.fromkeys(keys):
+        try:
+            doc = load_assessment(inbox, key)
+        except Exception as exc:
+            add("error", "assessment-unreadable", f"评估记录读不出：{exc}", key)
+            continue
+        if not doc:
+            add("error", "missing-assessment", "没有本地评估记录；先完成语义比对", key)
+            continue
+        draft = drafts.get(key)
+        if draft is None:
+            add("error", "missing-draft", "草稿不在 inbox；不能为缺失草稿补写提交绑定", key)
+            continue
+        try:
+            cases = draft_cases(draft)
+            current_draft = cases[0] if cases else {}
+            if (len(cases) != 1 or not current_draft or source_changed(draft, doc)
+                    or case_fingerprint(current_draft) != doc.get("draft_sha256")
+                    or canonical_content_sha(current_draft)
+                    != (doc.get("content_binding") or {}).get("sha256")):
+                add("error", "draft-changed", "草稿在评估后发生变化；只重评这一项", key)
+                continue
+        except Exception as exc:
+            add("error", "draft-unreadable", f"草稿读不出：{exc}", key)
+            continue
+        action = assessment_action(doc)
+        assessment = doc.get("assessment") or {}
+        binding = doc.get("content_binding") or {}
+        prov = doc.get("provenance") or {}
+        if (assessment.get("proposed_novelty") in LOCAL_POSTMORTEMS
+                and not assessment.get("review_required")
+                and assessment.get("disposition") not in ("question", "deferred")):
+            # 旧版 ready 复盘也只留本地。若提交已夹带复盘，指出具体文件。
+            override = postmortem_overrides.get(key, "").replace("\\", "/")
+            matches = [p for p in changed_postmortems
+                       if (p == override if override else Path(p).name == f"{key}.md")]
+            if not matches:
+                draft_results.append({"draft": key, "status": "local_only",
+                                      "reason": "复盘保留在本地 inbox，不提 PR"})
+            for path in matches:
+                claimed.add(path)
+                if no_increment(path, key):
+                    continue
+                if (assessment["proposed_novelty"] == "postmortem_only"
+                        and not postmortem_matches(draft, changed_postmortems[path])):
+                    add("error", "content-mismatch", "复盘正文为空或与评估内容不一致，请移除本地复盘", key)
+                    continue
+                add("error", "local-only", f"{path} 是本地复盘，请从待推送提交中移除", key, path=path)
+            continue
+        if not action:
+            add("error", "assessment-not-actionable", "当前评估没有可提交的动作", key)
+            continue
+        if assessment.get("confidence") != "high" or assessment.get("review_required"):
+            add("error", "assessment-needs-review", "评估不是高置信可执行项；先补充证据或处理歧义", key)
+            continue
+        if not str(doc.get("assessment_id") or "") or not str(binding.get("sha256") or ""):
+            add("error", "assessment-binding-missing", "评估缺 assessment_id 或规范化内容指纹", key)
+            continue
+        if prov.get("snapshot_authoritative") is False or prov.get("binding_ok") is False:
+            add("error", "assessment-not-authoritative", "快照或证据绑定不可用", key)
+            continue
+        gate = doc.get("promotion_gate") or {}
+        if gate.get("blocked_reason"):
+            add("error", "assessment-gate-blocked",
+                f"评估闸门仍阻塞：{gate['blocked_reason']}", key)
+            continue
+        assessed, stale_errors = _local_stale(repo, doc, base)
+        # 过期项也要提示并发新增的潜在重复，但不可将缺失的提交交给 git diff。
+        if not stale_errors or (normalize_commit(repo, assessed) and is_ancestor(repo, assessed, base)):
+            compared_commits.add(assessed)
+        if stale_errors:
+            add("error", "assessment-stale", "；".join(stale_errors), key)
+            continue
+
+        override = case_id_overrides.get(key, "")
+        expected = override or str((doc.get("submission") or {}).get("submitted_case_id") or "")
+        if not expected:
+            expected = (str(assessment.get("candidate_case") or "") if action == "variant"
+                        else str(doc.get("draft_case_id") or ""))
+        if action == "variant" and expected != assessment.get("candidate_case"):
+            add("error", "case-target-mismatch", "更新目标与评估所选的案例不一致", key)
+            continue
+        if not expected:
+            add("error", "case-id-missing",
+                "缺少最终 Case ID；用 --case-id <draft>=<case-id> 明确指定", key)
+            continue
+        matches = [c for c in changed_cases if not expected or c["id"] == expected]
+        if len(matches) != 1:
+            add("error", "case-match-failed",
+                f"需要唯一匹配 {action} 的 Case（预期 {expected or '未指定'}），实际 {len(matches)} 个",
+                key)
+            continue
+        case = matches[0]
+        identity = (case["path"], case["id"])
+        if identity in claimed:
+            add("error", "case-claimed-by-multiple-drafts",
+                f"{case['id']} 同时匹配多份草稿，无法唯一归属", key)
+            continue
+        claimed.add(identity)
+        if no_increment(case["path"], key):
+            continue
+        if case["content_sha256"] != binding.get("sha256"):
+            add("error", "content-mismatch",
+                f"{case['id']} 的提交内容与评估指纹不一致", key, path=case["path"])
+            continue
+        if action == "new_pattern" and not case["is_new"]:
+            add("error", "action-mismatch", "new_pattern 只能新增 Case", key)
+            continue
+        if action == "variant" and case["is_new"]:
+            add("error", "action-mismatch", "variant 只能修改已有 Case", key)
+            continue
+        if str(doc.get("draft_category") or "") != str(case["case"].get("category") or ""):
+            add("error", "category-mismatch", "评估分类与提交 Case 不一致", key)
+            continue
+        validation, validation_refs = _validate_submission_case(
+            repo, case["case"], case["path"], validation_refs)
+        if validation["errors"] or validation["gate"] == "block":
+            add("error", "validation-failed",
+                "；".join(validation["errors"][:5]) or "结构校验未通过", key)
+            continue
+        if validation["cosign"]:
+            add("warning", "validation-cosign", "该草稿需要既有高风险双签", key)
+        risks = _submission_risks(repo, base, case, action)
+        if validation["cosign"]:
+            risks.append("trace-cosign")
+        validation["risk_flags"] = sorted(set(risks))
+        record = _local_record(doc, key, case=case["case"], target_path=case["path"],
+                               content_sha=case["content_sha256"], base=base, head=head,
+                               validation=validation)
+        if risks:
+            record["risk_flags"] = sorted(set(risks))
+        ready(record, case["case"].get("title"), assessment)
+
+    for case in changed_cases:
+        if (case["path"], case["id"]) not in claimed:
+            add("error", "case-without-assessment",
+                f"PR 新增或修改了 {case['id']}，但没有唯一匹配的本地评估",
+                case=case["id"], path=case["path"])
+    # 未列入本次草稿的空改动也会随整个提交推送。
+    for path in list(issues):
+        no_increment(path)
+    # 只传案例键也不能把同一提交里夹带的复盘推到远端。
+    for path in changed_postmortems:
+        if path not in claimed:
+            add("error", "local-only", f"{path} 是本地复盘，请从待推送提交中移除", path=path)
+    if changed_postmortems:
+        submissions.clear()
+    seen_duplicates = set()
+    for assessed in sorted(compared_commits):
+        possible = compare_new_cases(repo, assessed, base, head)
+        for item in possible:
+            identity = (item["pr_case"], item["main_case"])
+            if identity in seen_duplicates:
+                continue
+            seen_duplicates.add(identity)
+            add("error", "possible-duplicate-after-merge",
+                f"PR 新增 {item['pr_case']} 与 base 前进期间新增的 {item['main_case']} "
+                f"有共同字面量 {item['token_overlap']}，需要复核", detail=item)
+    return findings, {"base": base, "head": head, "submissions": submissions,
+                      "draft_results": draft_results,
+                      "pr_preview": [] if any(f["severity"] == "error" for f in findings) else preview,
+                      "changed_cases": [c["id"] for c in changed_cases]}
+
+
+def _key_values(items, value_name):
+    out = {}
+    for raw in items or []:
+        key, sep, value = str(raw).partition("=")
+        if not sep or not key.strip() or not value.strip():
+            raise ValueError(f"{value_name} 需要 <draft>=<值> 形式：{raw}")
+        if key in out and out[key] != value:
+            raise ValueError(f"{value_name} 对同一草稿给了两个值：{key}")
+        out[key] = value
+    return out
 
 
 def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
@@ -360,7 +822,12 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
         marker["_assessed_resolved"] = assessed_resolved
         valid_markers.append(marker)
 
-    changed_cases = _changed_cases(repo, base, head)
+    if post_merge:
+        changed_cases = _changed_cases(repo, base, head)
+    else:
+        changed_cases, _, issues = review_diff(repo, base, head)
+        for path, reason in issues.items():
+            add("error", "no-increment", f"{path} {reason}", path=path)
     covered_ids = set()
     for case in changed_cases:
         matching = [m for m in valid_markers if _marker_matches_case(m, case)]
@@ -474,10 +941,18 @@ def default_base(root: Path) -> str:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Groom 合入前复核（stale assessment / 并发 PR）")
+    ap = argparse.ArgumentParser(description="Groom 提交前复核（stale assessment / 并发 PR）")
     ap.add_argument("--repo", default=None)
     ap.add_argument("--pr-body-file", default=None)
     ap.add_argument("--pr-body", default=None)
+    ap.add_argument("--draft-key", action="append", default=None,
+                    help="按本地评估复核这些草稿（可重复）；新流程不需要 PR body")
+    ap.add_argument("--case-id", action="append", default=None,
+                    help="最终 Case ID 与草稿建议不同时，给 <draft>=<case-id>")
+    ap.add_argument("--postmortem", action="append", default=None,
+                    help="检查旧提交里夹带的复盘，用 <draft>=<path> 指明路径")
+    ap.add_argument("--record-submission", action="store_true",
+                    help="整批通过后，把 base/head/内容指纹写回各草稿的 submission")
     ap.add_argument("--base", default=None,
                     help="比较基准 ref（默认读 settings 的 target，未配置按归属仓默认分支，"
                          "解析不到用 origin/main）")
@@ -490,21 +965,82 @@ def main():
     args = ap.parse_args()
 
     root = repo_root(Path(args.repo).resolve() if args.repo else Path.cwd())
-    if args.pr_body_file:
-        body = Path(args.pr_body_file).read_text(encoding="utf-8")
-    elif args.pr_body is not None:
-        body = args.pr_body
-    else:
-        body = sys.stdin.read()
-
     base = args.base or default_base(root)
     if args.base is None:
         print(f"未传 --base，使用配置目标 {base}", file=sys.stderr)
-    findings, ctx = check(body, root, base, args.head, args.enforce, args.post_merge)
+    local_mode = bool(args.draft_key or args.record_submission)
+    if local_mode and (args.pr_body_file or args.pr_body is not None):
+        ap.error("--draft-key 的本地复核不与 --pr-body-file / --pr-body 混用")
+    if args.record_submission and not args.draft_key:
+        ap.error("--record-submission 需要至少一个 --draft-key")
+    if local_mode and args.post_merge:
+        ap.error("本地提交复核不使用 --post-merge；合入后收尾走 groom_close_after_merge.py")
+
+    recorded = []
+    if local_mode:
+        try:
+            case_ids = _key_values(args.case_id, "--case-id")
+            postmortems = _key_values(args.postmortem, "--postmortem")
+            findings, ctx = check_local(args.draft_key, root, base, args.head,
+                                        case_id_overrides=case_ids,
+                                        postmortem_overrides=postmortems)
+        except (GitReadError, ValueError) as exc:
+            findings = [{"severity": "error", "code": "git-read-failed", "message": str(exc)}]
+            ctx = {"base": base, "head": args.head, "submissions": [], "draft_results": []}
+        blocking = [f for f in findings if f["severity"] == "error"]
+        if args.record_submission:
+            inbox = shared_inbox(root)
+            by_key = {r["draft"]: r for r in ctx.get("submissions") or []}
+            local = {r["draft"] for r in ctx.get("draft_results", []) if r["status"] == "local_only"}
+            for key in dict.fromkeys(args.draft_key):
+                if key in local:
+                    continue
+                record = by_key.get(key)
+                if not record:
+                    if not any(f.get("draft") == key for f in blocking):
+                        findings.append({"severity": "error", "code": "submission-missing",
+                                         "message": f"{key} 没有可写入的提交绑定", "draft": key})
+                    continue
+                try:
+                    def _write_submission(doc):
+                        if doc.get("assessment_id") != record["assessment_id"]:
+                            raise RuntimeError("评估已在复核后变化，不能把旧提交绑到新评估")
+                        binding = doc.get("content_binding") or {}
+                        if binding.get("sha256") != record["assessed_content_sha256"]:
+                            raise RuntimeError("评估内容已在复核后变化，提交绑定已停用")
+                        current = doc.get("submission") or {}
+                        unchanged = current.get("submission_id") == record["submission_id"]
+                        if not unchanged:
+                            rotate_submission(doc)
+                        record["submitted_at"] = (current.get("submitted_at")
+                                                  if unchanged else record.get("submitted_at"))
+                        record["submitted_at"] = record.get("submitted_at") or now_iso()
+                        doc["submission"] = record
+                        history = list(doc.get("history") or [])
+                        if not history or history[-1].get("submission_id") != record["submission_id"]:
+                            history.append({"at": record["submitted_at"], "event": "submitted",
+                                            "submission_id": record["submission_id"],
+                                            "head_commit": record["head_commit"]})
+                        doc["history"] = history[-50:]
+                        return None if unchanged and len(history) <= 50 else doc
+
+                    update_assessment(inbox, key, _write_submission)
+                    recorded.append(key)
+                except Exception as exc:
+                    findings.append({"severity": "error", "code": "submission-write-failed",
+                                     "message": f"{key} 的提交绑定写入失败：{exc}", "draft": key})
+    else:
+        if args.pr_body_file:
+            body = Path(args.pr_body_file).read_text(encoding="utf-8")
+        elif args.pr_body is not None:
+            body = args.pr_body
+        else:
+            body = sys.stdin.read()
+        findings, ctx = check(body, root, base, args.head, args.enforce, args.post_merge)
     blocking = [f for f in findings if f["severity"] == "error"]
     markers = ctx.get("markers") or []
     result = {
-        "schema": "groom-recheck/v1",
+        "schema": "groom-recheck/v2" if local_mode else "groom-recheck/v1",
         "checked_at": now_iso(),
         "repo": str(root),
         "base": ctx.get("base"),
@@ -513,21 +1049,32 @@ def main():
         "head": ctx.get("head"),
         "markers": markers,
         "marker": markers[0] if len(markers) == 1 else None,
+        "submissions": ctx.get("submissions") or [],
+        "draft_results": ctx.get("draft_results") or [],
+        "recorded": recorded,
         "findings": findings,
         "ok": not blocking,
         "advisory": args.advisory,
     }
+    if local_mode and not args.record_submission:
+        result["pr_preview"] = ctx.get("pr_preview") or []
     if args.json:
         print(dump_json(result))
     else:
-        print(f"Groom 合入前复核：base {str(ctx.get('base'))[:12]} · head {str(ctx.get('head'))[:12]}")
+        print(f"Groom 提交前复核：base {str(ctx.get('base'))[:12]} · head {str(ctx.get('head'))[:12]}")
         if not findings:
             print("  通过：没有过期评估或潜在并发撞车。")
+        for row in result["draft_results"]:
+            if row["status"] == "local_only":
+                print(f"  {row['draft']} {row['reason']}")
         for f in findings:
             label = {"error": "✗", "warning": "⚠", "info": "·"}.get(f["severity"], "·")
-            print(f"  {label} [{f['code']}] {f['message']}")
+            prefix = f"{f['draft']}: " if f.get("draft") else ""
+            print(f"  {label} [{f['code']}] {prefix}{f['message']}")
             for path in f.get("files") or []:
                 print(f"      - {path}")
+        if recorded:
+            print("  已写提交绑定：" + "、".join(recorded))
     if args.advisory:
         return 3 if any(f["code"].startswith("git-") for f in findings) else 0
     return 0 if not blocking else 2

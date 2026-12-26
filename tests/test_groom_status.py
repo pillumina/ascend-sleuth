@@ -16,9 +16,85 @@ from tests.groom_fixtures import (  # noqa: E402
     commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft,
     write_json,
 )
-from groom_status import print_decision_prompts, status_rows  # noqa: E402
+from groom_status import print_decision_prompts, question_round, status_rows  # noqa: E402
 import groom_common  # noqa: E402
-from groom_common import assessment_path, case_fingerprint, work_order_id  # noqa: E402
+from groom_common import (  # noqa: E402
+    assessment_path, canonical_content_sha, case_fingerprint, work_order_id,
+)
+import pr_status  # noqa: E402
+
+
+class QuestionRoundTest(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            dict(draft=f"draft-{i}", assessment_id=f"version-{i}", age_days=i, group="question",
+                 title=f"现场 {i}", question=f"节点 {i} 还有日志吗？", proposed_novelty="postmortem_only")
+            for i in range(7)
+        ]
+        self.rows[0]["high_risk"] = True
+        self.rows[1]["age_days"] = 20
+        self.rows.extend([{"group": "ready"} for _ in range(92)])
+        self.rows.append(dict(draft="legacy", group="question", high_risk=True, age_days=30))
+
+    def test_first_line_is_actionable_and_matches_tool_order(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            print_decision_prompts(self.rows)
+        text = out.getvalue()
+        batch = question_round(self.rows)
+        self.assertTrue(text.startswith("【需要你回答】本轮 7 个问题。"))
+        self.assertEqual(batch["remaining"], 0)
+        self.assertEqual(batch["heading"], text.splitlines()[0])
+        self.assertEqual([q["draft"] for q in batch["questions"]],
+                         [f"draft-{i}" for i in (0, 1, 6, 5, 4, 3, 2)])
+        self.assertEqual(batch["needs_review"], 1)
+        for i, item in enumerate(batch["questions"], 1):
+            self.assertEqual(i, item["number"])
+            self.assertIn(item["text"], text)
+            self.assertTrue(item["can_accept"])
+        self.assertNotIn("legacy", text)
+        self.assertNotIn("下一组", text)
+        self.assertIn("可以只答部分", text)
+        self.assertIn("按题号", text)
+
+    def test_all_questions_even_above_manual_preview_limit(self):
+        rows = [dict(self.rows[0], draft=str(i), assessment_id=f"v{i}") for i in range(24)]
+        batch = question_round(rows)
+        self.assertEqual([q["number"] for q in batch["questions"]], list(range(1, 25)))
+        self.assertEqual(batch["remaining"], 0)
+        rows[2]["group"] = "ready"
+        self.assertEqual(len(question_round(rows)["questions"]), 23)
+
+    def test_explicit_preview_limit_and_seen_filter_still_work(self):
+        seen = [q["assessment_id"] for q in question_round(self.rows, limit=3)["questions"]]
+        self.rows[1]["group"] = "ready"
+        batch = question_round(self.rows, seen=seen, limit=3)
+        self.assertEqual([q["draft"] for q in batch["questions"]], ["draft-5", "draft-4", "draft-3"])
+        self.assertEqual((batch["remaining"], batch["shown_pending"]), (1, 2))
+        seen.extend(q["assessment_id"] for q in batch["questions"])
+        last = question_round(self.rows, seen=seen)
+        self.assertEqual([q["draft"] for q in last["questions"]], ["draft-2"])
+        self.rows[0].update(assessment_id="updated", proposed_novelty=None)
+        revised, = question_round(self.rows, seen=seen, limit=1)["questions"]
+        self.assertEqual(revised["assessment_id"], "updated")
+        self.assertFalse(revised["can_accept"])
+
+    def test_only_a_backed_recommendation_offers_acceptance(self):
+        self.rows[0]["proposed_novelty"] = None
+        out = io.StringIO()
+        with redirect_stdout(out):
+            print_decision_prompts(self.rows)
+        self.assertIn("暂缺依据，请补充事实", out.getvalue())
+        self.assertNotIn("建议暂留", out.getvalue())
+        self.assertIn("第2、3、4、5、6、7题可回复「按建议」", out.getvalue())
+
+    def test_empty_question_round_never_calls_for_a_reply(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            print_decision_prompts(self.rows[:1], seen=["version-0"])
+        self.assertNotIn("需要你回答", out.getvalue())
+        self.assertIn("未回答", out.getvalue())
+        self.assertFalse(question_round([{"group": "ready"}])["questions"])
 
 
 class StatusTest(unittest.TestCase):
@@ -59,15 +135,28 @@ class StatusTest(unittest.TestCase):
             "draft_key": key, "agent": {"id": "status-test"}, "comparisons": comparisons,
             "work_order_id": work_order_id(self.order),
             "snapshot_commit": self.order["snapshot"]["commit"],
+            "final_decision": {"action": "new_pattern", "needs_human": False,
+                               "reason": "已核实独立根因", "independent_cause": "恢复链路后复测通过",
+                               "distinguish": "先检查链路状态"},
             "draft_sha256": self.order["draft"]["case_sha256"],
             "candidate_ids": [c["id"] for c in self.order["candidates"]],
         })
+
+    def test_markdown_paragraph_and_list_do_not_break_batch(self):
+        for key, text in (("paragraph", "NIC failed."), ("list", "- no retry")):
+            (self.inbox / f"{key}.md").write_text("# Timeout\n" + text, encoding="utf-8")
+        rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+        self.assertEqual({r["draft"] for r in rows}, {"paragraph", "list", "draft-a"})
 
     def test_fresh_after_assessment(self):
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
         row = next(r for r in rows if r["draft"] == "draft-a")
         self.assertFalse(row["stale"], row)
         self.assertEqual(row["proposed_novelty"], "new_pattern")
+        self.assertEqual(row["group"], "ready")
+        self.assertEqual(row["human_decision"], "new_pattern")
+        self.assertTrue(row["human_decision_valid"])
+        self.assertFalse(row["needs_reapproval"])
 
     def test_knowledge_progress_makes_assessment_stale(self):
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-B.yaml",
@@ -91,6 +180,7 @@ class StatusTest(unittest.TestCase):
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
         row = next(r for r in rows if r["draft"] == "draft-b")
         self.assertTrue(row["stale"])
+        self.assertEqual(row["group"], "unassessed")
         self.assertIn("未评估", row["stale_reasons"])
 
     def test_check_stale_cli_exits_two(self):
@@ -104,56 +194,57 @@ class StatusTest(unittest.TestCase):
         p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta), "--check-stale")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
-    def test_decision_prompt_is_answerable_without_writing(self):
+    def test_ready_assessment_does_not_create_question_prompt(self):
         p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta),
                    "--decision-prompt")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("### draft-a", p.stdout)
-        self.assertIn("请选择", p.stdout)
-        self.assertIn("1. 同意建议", p.stdout)
-        self.assertIn("groom_decide", p.stdout)
+        self.assertIn("没有待回答", p.stdout)
+        self.assertNotIn("groom_decide", p.stdout)
         self.assertNotIn("已记录", p.stdout)
 
     def test_decision_prompt_does_not_offer_invalid_decision(self):
-        rows = [{"draft": "draft-x", "proposed_novelty": "ambiguous",
+        rows = [{"draft": "draft-x", "group": "question", "proposed_novelty": "ambiguous",
                  "candidate_case": None, "confidence": "low", "stale": False,
                  "human_decision": None, "rationale": "", "review_reasons": []}]
         out = io.StringIO()
         with redirect_stdout(out):
-            print_decision_prompts(rows)
+            print_decision_prompts(rows, draft_key="draft-x")
         text = out.getvalue()
-        self.assertIn("1. 先重跑/补证据", text)
+        self.assertIn("改判 new_pattern", text)
         self.assertNotIn("同意建议：ambiguous", text)
-        self.assertIn("reject", text)
+        self.assertNotIn("reject", text)
+        self.assertNotIn("defer", text)
+        self.assertIn("groom_answer", text)
 
     def test_duplicate_proposal_offers_covered(self):
         # agent 判精确重复（duplicate）时，人决定层没有这个枚举项，同意项要落到 covered。
-        rows = [{"draft": "draft-dup", "proposed_novelty": "duplicate",
+        rows = [{"draft": "draft-dup", "group": "question", "proposed_novelty": "duplicate",
                  "candidate_case": "CASE-A", "confidence": "high", "stale": False,
                  "human_decision": None, "rationale": "同一根因与失效机制", "review_reasons": []}]
         out = io.StringIO()
         with redirect_stdout(out):
-            print_decision_prompts(rows)
+            print_decision_prompts(rows, draft_key="draft-dup")
         text = out.getvalue()
         self.assertIn("1. 同意建议：covered（CASE-A）", text)
         self.assertNotIn("先重跑/补证据", text)
         self.assertIn("duplicate", text)
 
-    def test_stale_approval_gets_reapproval_prompt(self):
-        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", "draft-a",
-                   "--decision", "new_pattern", "--by", "owner-a", "--note", "initial")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+    def test_stale_legacy_approval_does_not_create_stale_or_question(self):
         path = assessment_path(self.inbox, "draft-a")
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["human_decision"] = {"decision": "new_pattern", "assessment_id": "0" * 64,
+                                 "content_sha256": "0" * 64}
         doc["human_decision_valid"] = False
         path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
         row = next(r for r in rows if r["draft"] == "draft-a")
-        self.assertTrue(row["needs_reapproval"], row)
+        self.assertFalse(row["stale"], row)
+        self.assertEqual(row["group"], "ready")
+        self.assertFalse(row["needs_reapproval"], row)
         out = io.StringIO()
         with redirect_stdout(out):
             print_decision_prompts(rows)
-        self.assertIn("重新确认", out.getvalue())
+        self.assertIn("没有待回答", out.getvalue())
 
     def test_freshness_git_calls_are_shared_between_drafts(self):
         """同一评估基准的草稿共用 ref 解析、祖先判定与知识库 diff。
@@ -198,6 +289,126 @@ class StatusTest(unittest.TestCase):
         self.assertTrue(row["stale"])
         self.assertTrue(any("解析失败" in r for r in row["stale_reasons"]), row)
 
+    def test_closed_pr_preserves_fresh_assessment_without_automatic_resubmit(self):
+        ledger = pr_status.empty_ledger()
+        ledger["prs"]["draft-a"] = {
+            "platform": "github", "repo": "owner/repo", "number": 7,
+            "url": "https://github.com/owner/repo/pull/7", "state": "closed",
+        }
+        pr_status.save_ledger(self.repo, ledger)
+        rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+        row = next(r for r in rows if r["draft"] == "draft-a")
+        self.assertFalse(row["stale"])
+        self.assertEqual(row["group"], "deferred")
+        self.assertIn("关闭原因", row["next_action"])
+
+    def test_main_progress_does_not_reopen_submitted_drafts(self):
+        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/PARALLEL.yaml",
+                   cid="PARALLEL", title="another PR")
+        advanced = commit_all(self.repo, "merge another PR")
+        ledger = pr_status.empty_ledger()
+        ledger["prs"]["draft-a"] = {
+            "platform": "github", "repo": "owner/repo", "number": 7,
+            "url": "https://github.com/owner/repo/pull/7", "state": "open",
+        }
+        pr_status.save_ledger(self.repo, ledger)
+        rows = status_rows(self.repo, advanced, self.inbox)
+        row = next(r for r in rows if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "in_flight")
+        self.assertFalse(row["stale"])
+
+    def test_open_and_unknown_pr_are_in_flight(self):
+        for state in ("open", "unknown"):
+            with self.subTest(state=state):
+                ledger = pr_status.empty_ledger()
+                ledger["prs"]["draft-a"] = {
+                    "platform": "github", "repo": "owner/repo", "number": 7,
+                    "url": "https://github.com/owner/repo/pull/7", "state": state,
+                }
+                pr_status.save_ledger(self.repo, ledger)
+                rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+                row = next(r for r in rows if r["draft"] == "draft-a")
+                self.assertEqual(row["group"], "in_flight")
+                self.assertEqual(row["pr_state"], state)
+                self.assertFalse(row["stale"])
+
+    def test_cli_question_round_retains_scope_and_excludes_seen_versions(self):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"].update(review_required=True, disposition="question", question="还有日志吗？")
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "pending-human-review"}
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+        for name in ("included", "unselected"):
+            (self.inbox / f"{name}.md").write_text("# 复盘", encoding="utf-8")
+        cmd = ["scripts/groom_status.py", "--snapshot", str(self.meta), "--json", "--decision-prompt",
+               "--draft-key", "draft-a", "--draft-key", "included", "--question-limit", "1"]
+        before = path.read_bytes()
+        p = run_py(self.repo, *cmd)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        payload = json.loads(p.stdout)
+        self.assertEqual({r["draft"] for r in payload["drafts"]}, {"draft-a", "included"})
+        item, = payload["question_round"]["questions"]
+        self.assertEqual(item["assessment_id"], doc["assessment_id"])
+        p = run_py(self.repo, *cmd, "--seen-assessment", item["assessment_id"])
+        self.assertEqual(json.loads(p.stdout)["question_round"]["questions"], [])
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(run_py(self.repo, *cmd, "--draft-key", "missing").returncode, 2)
+        (self.inbox / "included.md").unlink()
+        p = run_py(self.repo, *cmd, "--seen-assessment", "departed")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual([r["draft"] for r in json.loads(p.stdout)["drafts"]], ["draft-a"])
+        p = run_py(self.repo, *cmd[:5], "--draft-key", "included", "--seen-assessment", "departed")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(json.loads(p.stdout)["drafts"], [])
+
+    def test_question_and_deferred_groups_are_distinct(self):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"].update(proposed_novelty="ambiguous", confidence="low",
+                                 review_required=True, disposition="question")
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "pending-human-review"}
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        row = next(r for r in status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+                   if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "question")
+        doc["assessment"]["disposition"] = "deferred"
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "binding-mismatch"}
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        row = next(r for r in status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+                   if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "deferred")
+
+    def test_question_summary_caps_at_ten_and_sorts_priority(self):
+        rows = [{"draft": f"draft-{i:02d}", "group": "question",
+                 "proposed_novelty": "ambiguous", "confidence": "low",
+                 "age_days": i, "high_risk": False} for i in range(12)]
+        rows[3]["high_risk"] = True
+        rows[3]["age_days"] = 0
+        rows[4]["age_days"] = 30
+        out = io.StringIO()
+        with redirect_stdout(out):
+            print_decision_prompts(rows)
+        text = out.getvalue()
+        summaries = [line for line in text.splitlines() if line.startswith("- ")]
+        self.assertEqual(len(summaries), 10)
+        self.assertIn("draft-03", summaries[0])
+        self.assertIn("high_risk", summaries[0])
+        self.assertIn("draft-04", summaries[1])
+        self.assertIn("另有 2 条", text)
+        self.assertNotIn("###", text)
+        self.assertNotIn("groom_decide", text)
+
+    def test_multi_case_draft_is_deferred_with_split_reason(self):
+        doc = yaml.safe_load(self.draft.read_text(encoding="utf-8"))
+        doc["cases"].append(dict(doc["cases"][0], id="DRAFT-B"))
+        self.draft.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+                              encoding="utf-8")
+        row = next(r for r in status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+                   if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "deferred")
+        self.assertFalse(row["stale"])
+        self.assertIn("恰好 1 条", row["deferred_reasons"][0])
+
 
 class TargetRefTest(unittest.TestCase):
     """每份评估按自己的目标 ref 判新鲜度；兜底 ref 不再跨 ref 误报「知识前进」。"""
@@ -221,6 +432,10 @@ class TargetRefTest(unittest.TestCase):
 
     def assess(self, commit, target_ref=None, key="draft-a"):
         doc = {
+            "draft_sha256": case_fingerprint(yaml.safe_load(
+                (self.inbox / "draft-a.case.yaml").read_text(encoding="utf-8"))["cases"][0]),
+            "content_binding": {"sha256": canonical_content_sha(yaml.safe_load(
+                (self.inbox / "draft-a.case.yaml").read_text(encoding="utf-8"))["cases"][0])},
             "assessment": {"proposed_novelty": "new_pattern", "confidence": "high",
                            "rationale": "different", "review_required": False},
             "provenance": {"compared_against_commit": commit,

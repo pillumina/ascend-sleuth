@@ -17,6 +17,7 @@ fs.mkdirSync(path.join(done, 'E2E-DONE'), { recursive: true })
 fs.mkdirSync(path.join(done, 'E2E-EXTRA'), { recursive: true })
 fs.writeFileSync(path.join(inbox, 'E2E-FAIL.case.yaml'), 'cases: []\n')
 fs.writeFileSync(path.join(inbox, 'E2E-LOCK.case.yaml'), 'cases: []\n')
+fs.writeFileSync(path.join(inbox, 'E2E-REVIEW.case.yaml'), 'cases: []\n')
 const stateAt = '2026-11-11T09:10:00+08:00'
 fs.writeFileSync(path.join(groom, 'pr-state.json'), JSON.stringify({
   schema: 'groom-pr-state/v1',
@@ -30,6 +31,9 @@ fs.writeFileSync(path.join(groom, 'pr-state.json'), JSON.stringify({
       repo: 'example/repo', number: 3, checked_at: '2026-11-11T09:00:02+08:00' },
     'E2E-DONE': { state: 'merged', url: 'https://example/pull/4', platform: 'github',
       repo: 'example/repo', number: 4, checked_at: '2026-11-11T09:00:03+08:00' },
+    'E2E-REVIEW': { state: 'merged', url: 'https://example/pull/5', platform: 'github',
+      repo: 'example/repo', number: 5, merge_commit: 'bbbbbbbbbbbb',
+      checked_at: '2026-11-11T09:00:04+08:00' },
   },
 }))
 fs.writeFileSync(path.join(groom, 'sweep-log.jsonl'), JSON.stringify({
@@ -42,6 +46,14 @@ fs.writeFileSync(path.join(groom, 'autoclose-state.json'), JSON.stringify({
   lastOk: false,
   lastSummary: '收尾失败：E2E-LOCK：ledger denied',
   lastFailure: { draft: 'E2E-LOCK', status: 'failed', reason: 'ledger denied' },
+  lastResults: [
+    { draft: 'E2E-FAIL', status: 'error', reason: 'boom from draft results',
+      merge: 'aaaaaaaaaaaa', submission_id: 'sub-fail' },
+    { draft: 'E2E-REVIEW', status: 'waiting-review', reason: 'content changed',
+      merge: 'bbbbbbbbbbbb', submission_id: 'sub-review' },
+    { draft: 'E2E-DONE', status: 'closed', reason: '', merge: 'dddddddddddd', submission_id: 'sub-done' },
+  ],
+  lastResultSummary: { completed: 1, ready: 0, pending: 1, failed: 1 },
   failures: 2,
   paused: true,
   nextRun: '',
@@ -129,15 +141,21 @@ try {
   const data = (response.result && response.result.value) || (response.result || {})
   const fail = (data.pending || []).find(item => item.draft === 'E2E-FAIL')
   const lock = (data.pending || []).find(item => item.draft === 'E2E-LOCK')
+  const review = (data.pending || []).find(item => item.draft === 'E2E-REVIEW')
   assert.ok(fail, 'E2E-FAIL 有本地草稿，应保留在待本地处理')
-  assert.equal(fail.lastStatus, 'failed')
-  assert.equal(fail.lastReason, 'boom from log')
+  assert.equal(fail.lastStatus, 'error')
+  assert.equal(fail.lastReason, 'boom from draft results')
   assert.equal(fail.mergeCommit, 'aaaaaaaaaaaa')
+  assert.equal(fail.submissionId, 'sub-fail')
   assert.ok(lock, 'E2E-LOCK 有本地草稿，应保留在待本地处理')
   assert.equal(lock.lastStatus, 'failed', '没有日志的失败要从插件 lastFailure 兜底')
   assert.equal(lock.lastReason, 'ledger denied')
-  assert.equal(data.counts.merged, 4)
-  assert.equal(data.counts.pending, 2)
+  assert.ok(review, 'E2E-REVIEW 要显示自己的逐稿状态，不能继承同 PR 其他项')
+  assert.equal(review.lastStatus, 'waiting-review')
+  assert.equal(review.lastReason, 'content changed')
+  assert.equal(review.submissionId, 'sub-review')
+  assert.equal(data.counts.merged, 5)
+  assert.equal(data.counts.pending, 3)
   assert.equal(data.counts.noDraft, 1)
   assert.equal(data.counts.closed, 2)
   assert.equal(data.counts.doneOnly, 1)
@@ -148,6 +166,8 @@ try {
   assert.equal(data.last && data.last.source, 'plugin')
   assert.equal(data.last && data.last.ok, false)
   assert.equal(data.last && data.last.at, stateAt)
+  assert.equal(data.last && data.last.summary && data.last.summary.completed, 1)
+  assert.equal(data.last && data.last.draft_results && data.last.draft_results.length, 3)
   assert.equal(data.plugin && data.plugin.repo, 'D:\\repo')
   assert.equal(data.plugin && data.plugin.repoSource, 'plugin')
   assert.equal(data.plugin && data.plugin.python, 'python')
@@ -155,6 +175,7 @@ try {
   assert.equal(data.plugin && data.plugin.firstRunPending, true)
   assert.equal(data.plugin && data.plugin.firstRunConfirmed, false)
   assert.equal(data.plugin && data.plugin.preview && data.plugin.preview.total, 1)
+  assert.equal(data.plugin && data.plugin.lastResultSummary && data.plugin.lastResultSummary.failed, 1)
   assert.equal(data.lastCleanup && data.lastCleanup.deleted.assessments[0], 'E2E-EXTRA')
   assert.equal(data.lastCleanup && data.lastCleanup.complete, false)
   assert.equal((data.cleanupEntries || []).length, 2)

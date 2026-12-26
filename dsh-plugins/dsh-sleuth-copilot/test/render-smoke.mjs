@@ -618,6 +618,14 @@ function makeState(mode) {
       counts: { open: 1, pendingFeedback: 1, toSediment: 0 }, vocab: VOCAB, capabilities: CAPS,
     }
   }
+  if (mode === 'submitted') {
+    row.sedimented = { state: 'submitted', case_id: '' }
+    Object.assign(row.derived, { submitted: true, needPromote: true })
+    return {
+      ok: true, tracesDir: '/repo/traces', bound: row, recent: [row], all: [row],
+      counts: { open: 1, pendingFeedback: 1, toSediment: 0 }, vocab: VOCAB, capabilities: CAPS,
+    }
+  }
   if (mode === 'closed') {
     const closedRow = makeRow({
       status: 'resolved',
@@ -834,11 +842,11 @@ const SEDIMENT = {
   },
   primary: { kind: 'groom', label: '继续 groom', prompt: '继续 groom 的批次指令' },
   prompts: {
-    groom: '对 postmortems/inbox/ 做本周 groom。\n按 /knowledge-groom 执行，逐条问我，不替我决定。',
-    pr: '对 postmortems/inbox/ 里已决定的 2 份草稿，提到 origin/main（GitCode），按 /knowledge-groom 第 5 步提一个 PR。\n\n边界：先落盘并跑升格检查；recheck 不通过就停。',
+    groom: '对 postmortems/inbox/ 做本周 groom。\n按 /knowledge-groom 执行：常规项直接评估，只有歧义项集中问我；允许跳过。',
+    pr: '对 postmortems/inbox/ 里可提交的 2 份草稿，提到 origin/main（GitCode），按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节分批提 PR。\n\n边界：先落盘并跑升格检查；recheck 不通过就停。',
     check: '查合入状态的指令',
     close: '合入后收尾的指令',
-    prDetail: 'python3 scripts/verify_case_draft.py --gate <草稿路径>\npython3 scripts/groom_record.py --pr-marker --draft-key <key>',
+    prDetail: 'python3 scripts/verify_case_draft.py --gate <草稿路径>\npython3 scripts/groom_recheck.py --draft-key <key> --base origin/main --head <head>\npython3 scripts/groom_pr_body.py --draft-key <key> --target-ref origin/main --output-dir <正文目录> --json',
     checkDetail: '查合入状态的命令细节',
     closeDetail: '收尾的命令细节',
     groomDetail: 'groom 的命令细节',
@@ -849,7 +857,8 @@ const SEDIMENT = {
       path: 'postmortems/inbox/2026-10-28-pd-prefill-hang.case.yaml', caseId: 'VLLM-ASC-15201',
       state: 'need_decision', stage: '待决定', stageTone: 'warn', ageDays: 16, ageSource: 'created_at',
       createdAt: '2026-10-28T09:00:00+08:00', assessedShort: '4823d40',
-      novelty: 'new_pattern', confidence: 'high', candidate: '', rationale: '6 个候选的 quickly_check 都与证据不符。', reviewReasons: [],
+      novelty: 'postmortem_only', confidence: 'high', candidate: '', rationale: '已有超时记录，缺少复测结果。', reviewReasons: [],
+      question: '卡住时加载请求有返回吗？', impact: '有返回时改查后续同步。',
       stale: false, staleReasons: [], decision: '', decisionValid: false, decisionBy: '', decisionAt: '',
       source: { sessionId: ID, mismatch: 'none', sedimented: 'submitted' },
       promotion: { caseId: '', casePath: '', postmortemPath: '' }, pr: null,
@@ -2771,6 +2780,26 @@ if (process.env.SCP_HTML_OUT) {
 }
 
 {
+  const skipped = Object.assign({}, SEDIMENT.drafts[0], {
+    state: 'skipped', stage: '已跳过', ageDays: 20, novelty: 'skip', question: '', impact: '',
+    next: { kind: 'none', label: '', prompt: '' },
+  })
+  const queue = Object.assign({}, SEDIMENT, { drafts: [skipped], counts: { total: 1, oldestDays: 0 } })
+  const t = await mount('recent', { sediment: queue, prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} } })
+  click(findToolbar(t.view()))
+  await t.settle()
+  let view = await t.settle()
+  click(byClass(view, 'scp-view-tab').find((node) => nodeText(node).includes('沉淀')))
+  await t.settle()
+  view = await t.settle()
+  click(byClass(view, 'scp-sed-row')[0])
+  view = await t.settle()
+  expect('已跳过：详情显示原因且不催办', view.text.includes('无增量，已跳过') && !view.text.includes('超过 14 天建议线'))
+  expect('已跳过：不计最长等待时间', byClass(view, 'scp-batch-age').length === 0)
+  expect('已跳过：年龄不标红', byClass(view, 'scp-sed-age')[0]?.props['data-over'] === 'false')
+}
+
+{
   const t = await mount('recent', { prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} } })
   click(findToolbar(t.view()))
   let view = await t.settle()
@@ -2790,7 +2819,11 @@ if (process.env.SCP_HTML_OUT) {
   expect('沉淀队列：显示年龄', view.text.includes('16 天'))
 
   const rows = byClass(view, 'scp-sed-row')
-  click(rows[1])
+  click(rows[0])
+  view = await t.settle()
+  expect('沉淀详情：显示待确认的事实和建议', view.text.includes('卡住时加载请求有返回吗？') && view.text.includes('只写复盘'))
+  expect('沉淀详情：解释答复的影响', view.text.includes('有返回时改查后续同步。'))
+  click(byClass(view, 'scp-sed-row')[1])
   view = await t.settle()
   expect('沉淀详情：五步进度', view.text.includes('草稿已交') && view.text.includes('已评估') && view.text.includes('已提 PR'))
   expect('沉淀详情：显示人决定', view.text.includes('张工'))
@@ -2807,7 +2840,7 @@ if (process.env.SCP_HTML_OUT) {
   expect('提 PR 指令：默认短指令带 skill', view.text.includes('按 /knowledge-groom'))
   expect('提 PR 指令：有展开细节', !!findButtonContains(view, '展开命令细节'))
   expect('提 PR 指令：有目标行', view.text.includes('origin · main · GitCode'))
-  expect('提 PR 指令：说明会做什么', view.text.includes('会做什么：在 origin · main · GitCode 提一个 PR')
+  expect('提 PR 指令：说明会做什么', view.text.includes('会做什么：在 origin · main · GitCode 按批次提交')
     && view.text.includes('不自行合入'), view.text.slice(0, 600))
   expect('提 PR 指令：目标显示平台名而非裸 id', view.text.includes('GitCode') && !view.text.includes('origin · main · gitcode'))
   click(findButton(view, '填入输入框'))
@@ -2991,8 +3024,8 @@ if (process.env.SCP_HTML_OUT) {
     staleLabel ? nodeText(staleLabel) : 'missing')
   expect('PR 详情过期：写出过期原因', !!staleCallout && nodeText(staleCallout).includes(staleReason),
     staleCallout ? nodeText(staleCallout) : 'missing')
-  expect('PR 详情过期：说明合入前复核先重跑 groom 再更新 PR',
-    !!staleCallout && nodeText(staleCallout).includes('合入前复核报评估过期时，先重跑 groom 再更新 PR'),
+  expect('PR 详情过期：等待时不重评，修改后复核',
+    !!staleCallout && nodeText(staleCallout).includes('等待审核时无需重评。修改后重新提交前，复核受影响的草稿'),
     staleCallout ? nodeText(staleCallout) : 'missing')
   expect('PR 详情过期：抬头阶段仍是已提 PR', byClass(view, 'scp-identity').length === 1
     && nodeText(byClass(view, 'scp-identity')[0]).includes('已提 PR · 合入未确认'),
@@ -3907,6 +3940,26 @@ function rowText(view, prNumber) {
   view = await t.settle()
   expect('无候选沉淀：菜单里有「沉淀为 case」', !!findButtonContains(view, '沉淀为 case'), view.text.slice(-400))
   expect('无候选沉淀：标出按 trace 起草', view.text.includes('未标候选，按 trace 起草'), view.text.slice(-400))
+}
+
+{
+  const t = await mount('submitted')
+  click(findAria(t.view(), '更多操作'))
+  const view = await t.settle()
+  click(findButton(view, '升格草稿'))
+  await t.settle()
+  const draft = t.lastDraft()
+  expect('单条升格：限定当前诊断和来源', draft.includes('/knowledge-groom') &&
+    draft.includes('只处理 ' + ID) && draft.includes('traces/' + ID + '.yaml') &&
+    draft.includes('shared_dir.py inbox'), draft)
+  expect('单条升格：由 agent 按证据判断，保留仅复盘和跳过', draft.includes('自行判断') &&
+    draft.includes('新增案例、更新案例、仅写复盘或跳过') && !draft.includes('等我决定'), draft)
+  expect('单条升格：只问关键现场事实，工具不可用时明确提示', draft.includes('会改变处理的现场事实') &&
+    draft.includes('ask_user_question') && draft.includes('【需要你回答】'), draft)
+  expect('单条升格：保留案例校验和发布授权', draft.includes('verify_case_draft.py --gate "<本条案例草稿路径>"') &&
+    draft.includes('推送或提 PR 前') && draft.includes('明确同意'), draft)
+  expect('单条升格：仅本地复盘，提交案例先列清单再确认', draft.includes('仅复盘时留在本地 inbox，不推送、不提 PR') &&
+    draft.includes('一次问完') && draft.includes('列出案例编号、标题、改动和判定依据，再单独用 ask_user_question'), draft)
 }
 
 {
@@ -4938,7 +4991,7 @@ function clickWith(node, extra) {
     && scoped.args.promptKeys.length === 2
     && scoped.args.promptKeys.includes('2026-11-01-eplb-103900')
     && scoped.args.promptKeys.includes('2026-10-26-glm53-moe-shuffle'), JSON.stringify(scoped && scoped.args))
-  expect('所选提 PR：弹层显示按所选生成的指令', byClass(view, 'scp-prompt').some((node) => nodeText(node).includes('按 /knowledge-groom 第 5 步提一个 PR')), view.text.slice(-300))
+  expect('所选提 PR：弹层显示按所选生成的指令', byClass(view, 'scp-prompt').some((node) => nodeText(node).includes('按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节分批提 PR')), view.text.slice(-300))
 }
 
 {

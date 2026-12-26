@@ -54,6 +54,75 @@ class CandidateTest(unittest.TestCase):
         return run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
                       "--draft", str(self.draft), "--out", str(self.out), *extra)
 
+    def test_selected_yaml_and_markdown_match_batch_work_order(self):
+        for layout in ("flat", "directory"):
+            with self.subTest(layout=layout):
+                if layout == "directory":
+                    directory = self.draft.parent / "directory"
+                    directory.mkdir()
+                    self.draft = self.draft.rename(directory / "case.yaml")
+                    pm = directory / "postmortem.md"
+                else:
+                    pm = self.draft.with_name(self.draft.name.removesuffix(".case.yaml") + ".md")
+                pm.write_text("# 复盘\n现场复测超时。", encoding="utf-8")
+                p = self._run()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                selected, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+                self.assertIn("现场复测超时", selected["draft"]["postmortem_text"])
+                p = self._run("--draft", str(pm))
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                by_pair, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+                self.assertEqual(selected["work_order_id"], by_pair["work_order_id"])
+                p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                           "--all", "--out", str(self.out))
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                batch, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+                self.assertEqual(selected["work_order_id"], batch["work_order_id"])
+                pm.unlink()
+
+    def test_absolute_path_aliases_select_one_draft(self):
+        inbox = self.draft.parent
+        pm = inbox / "draft-link.md"
+        pm.write_text("# 复盘\n链路复测仍然超时。", encoding="utf-8")
+        # 用带 .. 的绝对路径模拟同一目录的不同写法，不依赖 Windows 卷启用短文件名。
+        alias = inbox / ".." / inbox.name
+        p = self._run("--draft", str(alias / pm.name), "--draft", str(alias / self.draft.name))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        order, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual(order["draft"]["draft_key"], "draft-link")
+        self.assertIn("链路复测仍然超时", order["draft"]["postmortem_text"])
+
+    def _link_draft(self, target):
+        target.mkdir()
+        link = self.draft.parent / "linked"
+        self.draft.rename(target / "case.yaml")
+        (target / "postmortem.md").write_text("# 复盘\n链路复测超时。", encoding="utf-8")
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            link.symlink_to(target, target_is_directory=True)
+        self.draft = link / "case.yaml"
+        return link
+
+    def test_linked_directory_keeps_inbox_draft_key(self):
+        link = self._link_draft(self.repo / "target")
+        p = self._run("--draft", str(link / "postmortem.md"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        order, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual(order["draft"]["draft_key"], "linked")
+        self.assertEqual(Path(order["draft"]["case_file"]).parent.name, "linked")
+
+    def test_alias_cannot_silently_select_another_inbox_draft(self):
+        inbox = self.draft.parent
+        link = self._link_draft(inbox / "target")
+        alias = inbox / ".." / inbox.name / link.name / "case.yaml"
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(alias), "--out", str(self.out))
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("路径对应多份草稿", p.stderr)
+        self.assertFalse(self.out.exists())
+
     def test_finds_paraphrase_and_excludes_unrelated(self):
         p = self._run("--top", "3")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -93,6 +162,25 @@ class CandidateTest(unittest.TestCase):
         meta = write_json(Path(self.tmp.name) / "bad-meta.json", snapshot_meta(bad))
         p = run_py(bad, "scripts/groom_candidates.py", "--snapshot", str(meta), "--all")
         self.assertEqual(p.returncode, 2)
+
+    def test_multi_or_empty_case_draft_is_left_with_reason(self):
+        import yaml
+        original = self.draft.read_text(encoding="utf-8")
+        for count in (0, 2):
+            with self.subTest(count=count):
+                doc = yaml.safe_load(original)
+                if count == 0:
+                    doc["cases"] = []
+                else:
+                    doc["cases"] = [doc["cases"][0], dict(doc["cases"][0], id="DRAFT-B")]
+                self.draft.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+                                      encoding="utf-8")
+                p = self._run()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                result = json.loads(self.out.read_text(encoding="utf-8"))
+                self.assertEqual(result["orders"], [])
+                self.assertEqual(result["skipped"][0]["group"], "deferred")
+                self.assertIn("恰好 1 条", result["skipped"][0]["reason"])
 
     def test_draft_not_in_inbox_still_works(self):
         outside = write_draft(Path(self.tmp.name) / "outside", key="outside",

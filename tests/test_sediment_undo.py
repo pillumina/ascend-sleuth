@@ -484,6 +484,33 @@ class SedimentUndoTest(unittest.TestCase):
         self.assertFalse((self.inbox / "draft-c.case.yaml").exists())
         self.assertEqual(load_yaml(self.repo / "traces" / "2026-11-01-a.yaml")["status"], "resolved")
 
+    def test_pr_submission_changed_after_plan_is_refused_before_writes(self):
+        key = "draft-a"
+        draft = write_flat_draft(self.repo, key, source_session="2026-11-01-demo")
+        trace = write_trace(self.repo, "2026-11-01-demo", state="submitted")
+        before = trace.read_bytes()
+        ledger = pr_status.empty_ledger()
+        ledger["prs"][key] = {
+            "platform": "github", "repo": "x/y", "number": 7,
+            "url": "https://github.com/x/y/pull/7", "state": "closed",
+            "head": "a" * 40, "submission_id": "old-submission",
+        }
+        pr_status.save_ledger(self.repo, ledger)
+        plan = su.build_plan(self.repo, self.inbox, self.repo / "traces", key, False)
+        self.assertEqual(plan["pr"]["submission_id"], "old-submission")
+
+        ledger = pr_status.load_ledger(self.repo)
+        ledger["prs"][key].update({"head": "b" * 40, "submission_id": "new-submission"})
+        pr_status.save_ledger(self.repo, ledger)
+        args = types.SimpleNamespace(by="user", note="")
+        with self.assertRaises(su.Refused) as ctx:
+            su._apply_plan(self.repo, self.inbox, self.repo / "traces", plan, su._stamp(), args)
+        self.assertEqual(ctx.exception.code, "E_PR_CHANGED")
+        self.assertTrue(draft.exists())
+        self.assertEqual(trace.read_bytes(), before)
+        current = pr_status.load_ledger(self.repo)["prs"][key]
+        self.assertEqual(current["submission_id"], "new-submission")
+
     def test_partial_move_rolls_back(self):
         # 平铺草稿有两个文件：第二个改名失败时，第一个要改回 inbox，草稿保持完整可重试。
         # 移动走 os.rename（原子），所以这里 mock 掉 rename 的失败形状，不经过复制回退。

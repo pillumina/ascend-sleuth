@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-# groom_record.py —— 校验子 agent 结果、保守聚合、写本地评估状态
+# groom_record.py —— 核对结果与证据绑定，写入本地评估状态。
 #
-# 职责边界（这是整套 Agent Groom 的安全阀）：
-#   - **校验**：子 agent 的 JSON 必须是工作单里列出的候选、枚举合法、每条候选都有结论；
-#     缺一条、乱填一个 id、或分类不在词表里 → 整份草稿降级为 ambiguous + 人工复核。
-#   - **保守聚合**：duplicate/covered 只有 high confidence 才可能成为建议；中/低置信度一律
-#     降为 ambiguous。一个候选说重复、另一个说独立 → ambiguous。复核 agent 说 challenge /
-#     false_merge_risk → ambiguous。
-#   - **人机分家**：`human_decision` 只由 groom_decide.py 写；本脚本重跑时原样保留，
-#     绝不覆盖，也不把 agent 建议写成决定。
+# 新结果用 final_decision 表达一份草稿的建议，身份、候选清单或依据有误就暂停该项。
+# 旧 comparisons 仍按候选证据与复核意见保守聚合。已有 human_decision 只作历史保留。
 #   - **provenance**：记录 compared_against_commit、候选清单、agent id、索引状态、是否权威。
 #
 # 子 agent 不写任何 Case 文件、不升格、不合并——它们只返回 JSON，本脚本只写本地 sidecar。
@@ -27,12 +21,16 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 from groom_common import (
     SCHEMA_ASSESSMENT, VALID_AXIS_VERDICTS, VALID_AXES, VALID_CLASSIFICATIONS,
     VALID_CONFIDENCE, CANONICAL_CONTENT_FIELDS, assessment_path, canonical_content_sha,
     case_fingerprint, compute_assessment_id, dump_json, load_assessment,
-    load_json, load_yaml, now_iso, shared_inbox, work_order_id, write_assessment,
+    load_json, load_yaml, now_iso, rotate_submission, shared_inbox, update_assessment,
+    SCHEMA_WORK_ORDER, Draft, read_postmortem, source_changed, work_order_id,
 )
+from groom_decision import LABELS, LOCAL_POSTMORTEMS, assessment_for, decision_errors
 from _cli import main_entry
 
 MERGE_CLASSES = ("duplicate", "covered")
@@ -46,8 +44,7 @@ def apply_evidence_guard(comparisons):
     规则（保守方向）：
       - 判 duplicate/covered，但 root_cause 或 mechanism 不是 same → 降为 ambiguous；
       - 根因/机制相同、但 fix 明确不同 → 降为 variant（是修复补充/变体，不是同一条）；
-      - 判 variant，但 root_cause 与 mechanism 都明确不同 → 降为 ambiguous
-        （不同根因不是 variant；但也不自动判成 new_pattern，交人）。
+      - 旧 variant 至少要求同因、同机制，不能因同一症状或证据不明就修改旧案例。
     没有 evidence 轴（None/缺字段）不视为 same——合并结论必须有证据。
     """
     reasons = []
@@ -65,8 +62,8 @@ def apply_evidence_guard(comparisons):
                 cls, why = "variant", "根因与机制相同但修复不同——是修复补充/变体，不是同一条"
             else:
                 why = None
-        elif cls == "variant" and root == "different" and mech == "different":
-            cls, why = "ambiguous", "variant 但根因与机制都明确不同——不自动判为同一主题的变体"
+        elif cls == "variant" and (root != "same" or mech != "same"):
+            cls, why = "ambiguous", "旧变体判断没有确认同一具体根因和机制，请按新规则核对"
         else:
             why = None
         if cls != before:
@@ -242,6 +239,17 @@ def load_results(results_dir: Path):
 
 def validate_primary(order, doc):
     errors = []
+    if "final_decision" in doc:
+        if (order.get("draft", {}).get("layout") == "markdown"
+                and isinstance(doc["final_decision"], dict)
+                and doc["final_decision"].get("action") in ("new_pattern", "variant")):
+            return ["仅有复盘，先补案例草稿再评估新增或更新"]
+        return decision_errors(doc["final_decision"],
+                               {str(c["id"]) for c in order.get("candidates") or []})
+    if (order.get("schema") != "groom-work-order/v1"
+            or "actions" in (order.get("instructions") or {})
+            or order.get("draft", {}).get("layout") == "markdown"):
+        return ["本工作单需要 final_decision，不能只提交候选比较结果"]
     if not isinstance(doc.get("comparisons"), list) or not doc["comparisons"]:
         errors.append("comparisons 必须是非空列表")
         return errors
@@ -288,6 +296,9 @@ def validate_primary(order, doc):
 # ---------------------------------------------------------------- 聚合
 
 def aggregate(order, doc, review_docs, meta):
+    if "final_decision" in doc:
+        return assessment_for(doc["final_decision"], meta.get("authoritative"))
+    # 旧结果只用于继续处理已落盘工作单，新提示词始终产出 final_decision。
     reasons = []
     comparisons = doc.get("_by_candidate") or {}
     reasons.extend(apply_evidence_guard(comparisons.values()))
@@ -354,16 +365,23 @@ def aggregate(order, doc, review_docs, meta):
     if not authoritative:
         reasons.append("快照非权威（离线或索引不可用）——不能据此升格")
 
+    # 复核 agent 的 confirm 只是证据，不再凭空制造一次人工授权。challenge /
+    # insufficient 已在上面把结论降为 ambiguous；confirm 附带的 issues 仍是待复核项。
+    review_issues = any(bool(review.get("issues")) for review in review_docs)
     review_required = (
-        proposed != "new_pattern"
+        proposed not in MERGE_CLASSES + ("variant", "new_pattern")
         or confidence != "high"
         or bool(ambiguous or low)
-        or bool(review_docs)
+        or review_issues
         or not authoritative
     )
-
-    if proposed == "new_pattern" and confidence == "high" and authoritative and not review_docs:
-        review_required = False
+    insufficient = any(
+        str(review.get("verdict") or "").strip().lower()
+        in ("insufficient", "insufficient_evidence")
+        for review in review_docs
+    )
+    disposition = ("deferred" if insufficient or not authoritative
+                   else ("question" if review_required else "ready"))
 
     rationale = str(doc.get("rationale") or "").strip()
     if not rationale:
@@ -379,6 +397,7 @@ def aggregate(order, doc, review_docs, meta):
         "candidate_case": candidate,
         "confidence": confidence,
         "review_required": review_required,
+        "disposition": disposition,
         "rationale": rationale[:MAX_RATIONALE],
         "review_reasons": reasons,
         "alternatives": [
@@ -408,6 +427,15 @@ def _first_case(path: Path):
     return first if isinstance(first, dict) else None
 
 
+def _draft_case(path: Path):
+    data = load_yaml(path)
+    cases = data.get("cases") if isinstance(data, dict) else None
+    if not isinstance(cases, list) or len(cases) != 1 or not isinstance(cases[0], dict):
+        count = len(cases) if isinstance(cases, list) else 0
+        raise ValueError(f"groom 草稿 cases 必须恰好 1 条（实际 {count} 条）；多条请拆分，空条请补齐")
+    return cases[0]
+
+
 def validate_binding(order, meta, result, snapshot_root: Path):
     """校验快照 ↔ 工作单 ↔ 结果 ↔ 草稿内容 ↔ 候选内容是否同一次评估。
 
@@ -426,16 +454,22 @@ def validate_binding(order, meta, result, snapshot_root: Path):
     draft_path = Path(str(draft.get("case_file") or ""))
     if not draft_path.is_absolute():
         draft_path = Path(meta.get("repo") or Path.cwd()) / draft_path
-    cases = []
     if draft_path.exists():
         try:
-            first = _first_case(draft_path)
-            cases = [first] if first else []
+            layout = draft.get("layout")
+            if order.get("schema") == SCHEMA_WORK_ORDER:
+                current = (Draft(key, draft_path, layout) if layout == "markdown"
+                           else Draft.from_case_file(draft_path))
+                if not draft.get("source_sha256") or source_changed(current, draft):
+                    errors.append("原始草稿或配套复盘在生成工作单后发生变化")
+            draft_case = (read_postmortem(draft_path) if draft.get("layout") == "markdown"
+                          else _draft_case(draft_path))
         except Exception as exc:
             errors.append(f"草稿读不出来：{exc}")
+            draft_case = {}
     else:
         errors.append(f"草稿文件不存在：{draft_path}")
-    draft_case = cases[0] if cases else {}
+        draft_case = {}
     current_draft_sha = case_fingerprint(draft_case) if draft_case else None
     if current_draft_sha and current_draft_sha != draft.get("case_sha256"):
         errors.append(
@@ -468,7 +502,11 @@ def validate_binding(order, meta, result, snapshot_root: Path):
                     f"结果字段 {field} 与工作单不一致（结果 {str(result.get(field))[:16]}，"
                     f"期望 {str(expected)[:16]}）"
                 )
-        got_ids = sorted(str(x) for x in (result.get("candidate_ids") or []))
+        ids = result.get("candidate_ids")
+        if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
+            errors.append("candidate_ids 必须是工作单候选编号列表")
+            ids = []
+        got_ids = sorted(ids)
         want_ids = sorted(str(c.get("id")) for c in order.get("candidates") or [])
         if got_ids != want_ids:
             errors.append(f"结果候选集与工作单不一致（结果 {got_ids}，工作单 {want_ids}）")
@@ -499,10 +537,12 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         assessment = aggregate(order, doc, review_docs, meta)
     else:
         assessment = {
-            "proposed_novelty": "ambiguous",
+            "proposed_novelty": ("ambiguous" if order.get("schema") == "groom-work-order/v1"
+                                 and "final_decision" not in doc else None),
             "candidate_case": None,
             "confidence": "low",
-            "review_required": True,
+            "review_required": False,
+            "disposition": "deferred",
             "rationale": ("证据绑定失败：" if not binding_ok else "子 agent 结果未通过校验：")
                          + "；".join((binding.get("errors") or errors)[:5]),
             "review_reasons": (binding.get("errors") or errors)[:10],
@@ -526,22 +566,20 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         and human.get("assessment_id") == assessment_id
         and human.get("content_sha256") == (binding.get("content_sha256") or "")
     )
-    stale_after_decision = bool(human and not human_ok)
-
     gate_reason = None
     if not binding_ok:
         gate_reason = "binding-mismatch"
     elif not meta.get("authoritative"):
         gate_reason = "stale-snapshot"
-    elif human and not human_ok:
-        gate_reason = "approval-stale"
-    elif human and human.get("decision") == "reject":
-        gate_reason = "human-rejected"
-    elif human and human.get("decision") == "defer":
-        gate_reason = "deferred"
-    elif assessment["proposed_novelty"] in MERGE_CLASSES + ("variant",) and not human:
-        gate_reason = "pending-human-review"
-    elif assessment["review_required"] and not human:
+    elif errors:
+        gate_reason = "validation-failed"
+    elif assessment.get("disposition") == "skipped":
+        gate_reason = "no-increment"
+    elif assessment.get("disposition") == "local_only":
+        gate_reason = "local-only"
+    elif assessment.get("disposition") == "deferred":
+        gate_reason = "evidence-insufficient"
+    elif assessment["review_required"]:
         gate_reason = "pending-human-review"
 
     now = now_iso()
@@ -559,12 +597,13 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         "agent": (doc.get("agent") or {}).get("id") if isinstance(doc.get("agent"), dict) else None,
     })
 
-    return {
+    new_doc = {
         "schema": SCHEMA_ASSESSMENT,
         "draft": key,
         "draft_case_id": draft.get("case_id"),
         "draft_category": draft.get("category"),
         "draft_file": draft.get("case_file"),
+        "source_sha256": draft.get("source_sha256"),
         "draft_sha256": draft.get("case_sha256"),
         "assessment_id": assessment_id,
         "content_binding": {
@@ -578,8 +617,8 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         "human_decision_history": list(existing.get("human_decision_history") or []),
         "human_decision_valid": human_ok,
         "review_state": ("binding-failed" if not binding_ok
-                         else ("revalidation-needed" if stale_after_decision
-                               else ("decided" if human else "pending-review"))),
+                         else (assessment["disposition"] if assessment.get("disposition") in ("skipped", "deferred", "local_only")
+                               else ("pending-review" if assessment["review_required"] else "ready"))),
         "promotion_gate": {"allowed": gate_reason is None, "blocked_reason": gate_reason},
         "provenance": {
             "compared_against_commit": meta.get("commit"),
@@ -593,6 +632,9 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
             "binding_ok": binding_ok,
             "binding_errors": list(binding.get("errors") or []),
             "candidates": [str(c.get("id")) for c in order.get("candidates") or []],
+            "candidate_titles": {
+                str(c["id"]): c["title"] for c in order.get("candidates") or [] if c.get("title")
+            },
             "candidate_files": {
                 str(c.get("id")): c.get("file") for c in order.get("candidates") or []
             },
@@ -612,6 +654,29 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         },
         "history": history[-50:],
     }
+    old_history = existing.get("submission_history")
+    new_doc["submission_history"] = list(old_history) if isinstance(old_history, list) else []
+    old_binding = (existing.get("content_binding") or {}).get("sha256")
+    same_assessment = bool(
+        existing
+        and existing.get("assessment_id") == assessment_id
+        and old_binding == new_doc["content_binding"]["sha256"]
+    )
+    # 复跑相同的原始结果时保留已答复的版本，避免重复提问或撤销等待材料的选择。
+    previous = (existing.get("assessment") or {}).get("answer_previous") or {}
+    if (assessment_id and previous.get("assessment_id") == assessment_id
+            and not errors and meta.get("authoritative")
+            and old_binding == new_doc["content_binding"]["sha256"]
+            and (existing.get("provenance") or {}).get("target_ref") == meta.get("ref")):
+        return existing
+    old_submission = existing.get("submission")
+    if isinstance(old_submission, dict) and old_submission:
+        # 同一次评估、同一份内容可以沿用提交证据；否则只把旧证据归档，
+        # 绝不能让旧 PR 的迟到结果落到新评估上。
+        new_doc["submission"] = dict(old_submission)
+        if not same_assessment:
+            rotate_submission(new_doc)
+    return new_doc
 
 
 def stable_view(doc):
@@ -633,23 +698,25 @@ def print_report(doc, path):
     print(f"\nDraft: {doc.get('draft')}（建议 id: {doc.get('draft_case_id') or '未填'}）")
     print(f"  知识快照: {doc.get('provenance', {}).get('compared_against_short')}"
           f" · {'fresh' if doc.get('provenance', {}).get('snapshot_fresh') else 'STALE'}")
-    print(f"  评估: {str(a.get('proposed_novelty')).upper()}"
-          + (f"（候选 {a.get('candidate_case')}）" if a.get("candidate_case") else "")
-          + f" · confidence={a.get('confidence')}"
-          + (" · REVIEW REQUIRED" if a.get("review_required") else ""))
-    print(f"  理由: {a.get('rationale')}")
-    if a.get("review_reasons"):
-        print(f"  待核: {'；'.join(a['review_reasons'][:5])}")
-    print(f"  人决定: {human.get('decision') or '未决定'}"
-          + (f"（{human.get('by')}）" if human.get("by") else ""))
-    if gate.get("blocked_reason"):
-        print(f"  升格: 阻塞（{gate['blocked_reason']}）")
+    action = a.get("proposed_novelty")
+    label = LABELS.get(action, action or "暂留草稿")
+    print(f"  建议 {label}" + (f"（{a['candidate_case']}）" if a.get("candidate_case") else ""))
+    print(f"  {a.get('rationale')}")
+    for item in a.get("review_reasons") or []:
+        print(f"  {item}")
+    if human:
+        print(f"  旧决定 {human.get('decision')}（{human.get('by') or '未署名'}）")
+    if gate.get("blocked_reason") == "local-only" or (
+            action in LOCAL_POSTMORTEMS and not gate.get("blocked_reason")):
+        print("  复盘留在本地 inbox，不推送、不提 PR。")
+    elif gate.get("blocked_reason"):
+        print(f"  不提交（{gate['blocked_reason']}）")
     else:
-        print("  升格: 可进入既有升格闸门（仍需人审）")
-    print(f"  状态文件: {path}")
+        print("  可准备提交，仍需复核和 PR 审核")
+    print(f"  状态文件 {path}")
     if a.get("proposed_novelty") in MERGE_CLASSES:
         print("  可做: 复核候选 case / 附证据 / 保留为独立 variant / 延后")
-    elif a.get("proposed_novelty") == "variant":
+    elif a.get("proposed_novelty") == "variant" and not gate.get("blocked_reason"):
         print("  可做: 整篇替换候选（先合并进草稿再评估）/ 保留独立 / 延后")
 
 
@@ -755,6 +822,12 @@ def main():
         else:
             errors += validate_primary(order, doc)
         review_docs = revs.get(key, [])
+        if doc and isinstance(doc.get("final_decision"), dict) and any(
+                str(r.get("verdict")).strip().lower() != "confirm"
+                or r.get("issues") or r.get("false_merge_risk") for r in review_docs):
+            response = doc["final_decision"].get("review_response")
+            if not isinstance(response, str) or not response.strip():
+                errors.append("请先在 review_response 说明如何处理复核疑点")
         binding = validate_binding(order, meta, doc, snapshot_root)
         expected_work = work_order_id(order)
         for review in review_docs:
@@ -775,36 +848,33 @@ def main():
             any_binding_failure = True
             errors = list(binding["errors"]) + errors
 
-        existing = {}
         path = assessment_path(inbox, key)
-        if path.exists():
-            try:
-                existing = load_assessment(inbox, key)
-            except Exception as exc:
-                # 半份/损坏的旧状态：留档再重写，不静默覆盖掉唯一副本
-                backup = path.with_suffix(path.suffix + f".corrupt-{now_iso().replace(':', '')}")
-                try:
-                    path.replace(backup)
-                except OSError:
-                    pass
-                errors.append(f"旧状态解析失败，已备份到 {backup.name}（{exc}）")
-                existing = {}
+        def _replace(existing):
+            new_doc = build_assessment(order, doc or {}, review_docs, meta, existing, errors, binding)
+            if existing and stable_view(existing) == stable_view(new_doc):
+                return None
+            return new_doc
 
-        new_doc = build_assessment(order, doc or {}, review_docs, meta, existing, errors, binding)
-        if existing and stable_view(existing) == stable_view(new_doc):
-            unchanged.append(key)
-            summaries.append({"draft": key, "state": "unchanged",
-                              "assessment": new_doc["assessment"],
-                              "human_decision": new_doc.get("human_decision"),
-                              "gate": new_doc.get("promotion_gate")})
-        else:
-            write_assessment(inbox, key, new_doc)
+        try:
+            new_doc, changed = update_assessment(inbox, key, _replace)
+        except yaml.YAMLError as exc:
+            # 锁不可用、权限错误等不是“坏 YAML”，不能借恢复名义覆盖现态。
+            backup = path.with_suffix(path.suffix + f".corrupt-{now_iso().replace(':', '')}")
+            path.replace(backup)
+            errors.append(f"旧状态解析失败，已备份到 {backup.name}（{exc}）")
+            new_doc, changed = update_assessment(inbox, key, _replace)
+
+        if changed:
             written.append(key)
-            summaries.append({"draft": key, "state": "written",
-                              "path": str(assessment_path(inbox, key)),
-                              "assessment": new_doc["assessment"],
-                              "human_decision": new_doc.get("human_decision"),
-                              "gate": new_doc.get("promotion_gate")})
+            state = "written"
+        else:
+            unchanged.append(key)
+            state = "unchanged"
+        summaries.append({"draft": key, "state": state,
+                          "path": str(assessment_path(inbox, key)),
+                          "assessment": new_doc["assessment"],
+                          "human_decision": new_doc.get("human_decision"),
+                          "gate": new_doc["promotion_gate"]})
         if args.report:
             print_report(new_doc, assessment_path(inbox, key))
 
