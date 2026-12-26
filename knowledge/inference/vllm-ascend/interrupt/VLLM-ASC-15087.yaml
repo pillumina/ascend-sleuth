@@ -71,7 +71,7 @@ cases:
         command_template: "grep 'KV pool load spec created.*load_async=True' {{log_path}}"
         rank_selector: coordinator
         expected: "regex:.*KV pool load spec created.*load_async=True"
-        note: "可观测症状：同一 reqid 每 ~1s 重复打 load spec 且计数冻结（静默活锁）——本现场证据命中"
+        note: "现场日志中，同一 reqid 约每秒打印一次 load spec，但计数始终不变。任务在反复执行，进度却没有推进（静默活锁）。"
 
     diagnosis:
       - step: 1

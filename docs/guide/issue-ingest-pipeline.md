@@ -1,10 +1,10 @@
 # Issue → Case 导入管道
 
-本文是把上游 issue 批量导入成 case 的操作指南。读者是做外部来源沉淀的维护者。只处理本地已有材料的沉淀不必读，那条路径见 [to-postmortem](../../skills/to-postmortem/SKILL.md)。
+上游仓库里有一批已关闭的 issue，哪些值得写成案例？按下面的步骤筛选、核对解决依据、生成草稿。如果手里已经有本地排查记录，可以直接用 [to-postmortem](../../skills/to-postmortem/SKILL.md)。
 
 ## 1 做完得到什么
 
-把上游 issue（GitHub 的 vllm-ascend、GitCode 的 cann 各仓等 closed issue）筛选、评估、沉淀为 case。自动化止步于产 draft，升格分场景（原则五：自动化产出建议，人做决定）。draft 默认进 inbox 批量审；owner 预授权的自动化源（本管道即配置的持续管道）产出的草稿 verification 链完整，可直接调 groom 升格，不等例行维护。知识生效点（draft → active）默认由人，自动化源的直接升格是 owner 预授权的例外。
+以 GitHub 上的 vllm-ascend 和 GitCode 上的 cann 各仓为例，工具从已关闭的 issue 中筛选案例，生成草稿，默认放入 inbox 等待批量审核。通常由审核人决定是否入库。只有负责人事先授权的自动化来源（如已配置的持续导入任务），在验证依据完整时才可直接调用 groom 入库，无需等到例行维护。
 
 管道流程是已落地部分；定时任务自动化是蓝图，见「定时任务设计（未落地，方案）」。
 

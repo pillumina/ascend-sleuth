@@ -26,7 +26,7 @@ DSH 会话中加载可视化面板、诊断状态条、诊断画布与实验台�
 命令行走路由三；命令行不在、
 日志里有带 token 的地址走路由四；都没有走路由五。其余形态的细节见文末附录。先跑第 0 步的现状检查
 判本机走哪条。
-装完要不要重启看装载结果：`application` 为 `applied` 时 host 半已经在跑，刷新页面即可；为
+回复时分清安装、服务端加载和页面显示三个结果。举例说，已确认服务端加载，但还没看到页面时，可以说「插件已加载。刷新页面后，看看侧栏有没有『诊断画布』。如果没有，请把设置页的插件版本发给我。」只说这次安装的插件。是否重启取决于加载结果：`application` 为 `applied` 时 host 半已经在跑，刷新页面即可；为
 `restart-required` 时才重启宿主进程。命令行不回显这个值，判法见路由三的验证。
 
 ## 第 0 步：判本机走哪条路
@@ -111,7 +111,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
    在 Ascend Sleuth 设置页的 Async Trace 里开启并选择报告模式）。
    命令做三件事：在 profile 目录跑包管理器、把依赖写成 `link:<仓库路径>`、把包名加进
    `dsh.profile.bundles`。最后一项决定启动时加载它——只写了依赖没进 bundles，等于没装。
-   输出里的 `Already up to date` 只说明包管理器没搬文件，装没装看下一行的 `dependencies:`。
+   看到 `Already up to date`，只能确定包管理器没有更新文件。再看 `dependencies:` 里有没有所需的包，并核对它是否已登记到 `dsh.profile.bundles`。
 
    **先看 profile 的 `pnpm.overrides`**：插件页装过的包会留一条指向 `.generations/live` 的覆盖，
    它压过 `dependencies` 里的 link。有这条的包继续用插件页更新（见「更新已装的面板」），不要用
@@ -134,7 +134,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
    1. 先判要不要重启。插件页装的看 `application`：`applied` 跳过重启，`restart-required` 重启一次。
       命令行装的不回显这个值。装完对刚装的包的 HTTP 前缀发一条不带 cookie 的 POST：401 说明该包的
       host 半已在跑，405 说明没加载，重启一次。各包的前缀与没有前缀时的信号见下表。
-   2. host 半在跑以后核对浏览器半：请用户刷新页面，再打开对应界面。诊断 tab 的版本串由构建时注入
+   2. 确认服务端加载了插件后，再请用户刷新页面、打开对应界面。诊断 tab 的版本串由构建时注入
       `lib/client.js` 的 `PANEL_VERSION` 决定，与包版本是否一致由 `node scripts/build_panel_bundle.js --check`
       判定；画布看侧栏「诊断画布」图标与页面右下脚注的版本串（等于
       `dsh-plugins/dsh-sleuth-canvas/package.json` 的版本）。vllm-kb 与 Async Trace 是 Ascend Sleuth

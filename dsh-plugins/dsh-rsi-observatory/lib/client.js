@@ -54,7 +54,7 @@ window.__ModuleLoader__.load({
     const COPY = {
       loading: '正在读取实验记录…',
       emptyTitle: '还没有实验记录',
-      emptyBody: '实验记录库里还没有数据。跑一次实验后回到这里刷新。',
+      emptyBody: '完成一次实验并保存结果后，点「刷新」查看记录。',
       emptySource: '数据源',
       retry: '重试',
       refresh: '刷新',
@@ -135,8 +135,8 @@ window.__ModuleLoader__.load({
 
     function pairedText(paired) {
       if (!paired || typeof paired !== 'object') return '—'
-      return '候选胜 ' + String(paired.b) + ' · 对照胜 ' + String(paired.c)
-        + ' · 样本 ' + String(paired.n)
+      return '改后更好 ' + String(paired.b) + ' · 改前更好 ' + String(paired.c)
+        + ' · 共 ' + String(paired.n) + ' 对样本'
     }
 
     function constraintLabel(name) {
@@ -157,8 +157,32 @@ window.__ModuleLoader__.load({
       return stageTone(stage) === 'ok' ? 'rsi-state-ok' : 'rsi-state-muted'
     }
 
+    // 只处理标题首尾单独标出的组号，保留版本号、错误码和原始记录。
+    function displayLabel(value, id) {
+      const text = String(value || '').trim()
+      if (text === id || text === '(未命名实验)') return ''
+      return text
+        .replace(/^(?:[TX]\d+|实验组\s*\d+)(?:\s*[:：]\s*|\s+|$)/, '')
+        .replace(/^(?:\[[TX]\d+\]|【[TX]\d+】|（[TX]\d+）|\([TX]\d+\))\s*/, '')
+        .replace(/\s*(?:\[[TX]\d+\]|【[TX]\d+】|（[TX]\d+）|\([TX]\d+\))$/, '')
+    }
+
+    function experimentName(item) {
+      return displayLabel(item.title, item.experimentId) || displayLabel(item.problem)
+        || item.component || '未记录实验名称'
+    }
+
     function stageSummary(stage) {
       const text = String((stage && stage.summary) || '')
+      // 旧版本把样本列表、候选编号同时写进摘要与完整记录。展开后仍可查看原文。
+      if (stage.id === 'attribute') {
+        const count = text.match(/^使用了? (\d+) 个真实样本[:：]/)
+        if (count) return '使用了 ' + count[1] + ' 个真实样本'
+      }
+      if (stage.id === 'select_candidate' && /^候选[:：]/.test(text)) {
+        return '展开查看候选记录'
+      }
+      if (stage.id === 'propose') return displayLabel(text) || '未记录改动说明'
       if (String(stage && stage.id) === 'gate') {
         const key = (text.match(/^(accept|reject|insufficient)\b/) || [])[1]
         return key ? decisionLabel(key) + ' · 结论详情见下方' : text
@@ -237,14 +261,13 @@ window.__ModuleLoader__.load({
             },
             h('span', { class: 'rsi-row-line' },
               h(Dot, { tone: tone }),
-              h('span', { class: 'rsi-row-title' }, String(item.title || item.proposalId)),
+              h('span', { class: 'rsi-row-title' }, displayLabel(item.title, item.proposalId) || item.component || '未记录提案名称'),
             ),
             h('span', { class: 'rsi-row-meta' },
-              String(item.proposalId),
-              item.target ? ' · ' + String(item.target) : '',
-              ' · ' + decisionLabel(item.decision),
+              item.target ? String(item.target) + ' · ' : '',
+              decisionLabel(item.decision),
             ),
-            item.problem ? h('span', { class: 'rsi-row-problem' }, '问题：' + String(item.problem)) : null,
+            displayLabel(item.problem) ? h('span', { class: 'rsi-row-problem' }, '问题：' + displayLabel(item.problem)) : null,
             h('span', { class: 'rsi-row-meta' }, '实验 ' + String((item.experimentIds || []).length) + ' 次 · ' + formatAt(item.at)),
             ),
           )
@@ -259,21 +282,20 @@ window.__ModuleLoader__.load({
             },
             h('span', { class: 'rsi-row-line' },
               h(Dot, { tone: tone }),
-              h('span', { class: 'rsi-row-title' }, String(item.title || '(未命名实验)')),
+              h('span', { class: 'rsi-row-title' }, experimentName(item)),
             ),
             h('span', { class: 'rsi-row-meta' },
-              String(item.proposalId || '—'),
-              item.target ? ' · ' + String(item.target) : '',
-              ' · ' + decisionLabel(item.decision),
+              item.target ? String(item.target) + ' · ' : '',
+              decisionLabel(item.decision),
             ),
-            item.problem ? h('span', { class: 'rsi-row-problem' }, '问题：' + String(item.problem)) : null,
+            displayLabel(item.problem) ? h('span', { class: 'rsi-row-problem' }, '问题：' + displayLabel(item.problem)) : null,
             h('span', { class: 'rsi-row-meta' }, formatAt(item.at)),
             ),
           )
         })
       if (!rows.length) {
         return h('div', { class: 'rsi-list-empty' },
-          mode === 'proposals' ? '还没有提案快照（提案只在进入实验后才可见）。' : '还没有实验记录。')
+          mode === 'proposals' ? '提案开始实验后才会出现在这里。' : '还没有实验记录。')
       }
       return h('ul', { class: 'rsi-list', 'aria-label': mode === 'proposals' ? '提案列表' : '实验列表' }, rows)
     }
@@ -419,8 +441,8 @@ window.__ModuleLoader__.load({
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '逐样本评分'),
         h('p', { class: 'rsi-explainer' },
-          '对照是没有改技能的原流程，候选是改了技能后的流程。',
-          '“正确”表示独立评审认为输出解决了样本问题；“变化”是候选相对对照的结果。',
+          '对照列显示原流程的结果，候选列显示改动后的结果。',
+          '独立评审认为回答解决了样本问题时，记为“正确”。最后一列显示改动前后的差别。',
         ),
         h('div', {
           class: 'rsi-table-wrap', tabIndex: 0, role: 'region',
@@ -439,13 +461,17 @@ window.__ModuleLoader__.load({
               const title = context[id]
               return h('tr', { key: id },
                 h('th', { scope: 'row', class: 'rsi-sample-cell' },
-                  h('span', { class: 'rsi-sample-id' }, String(id)),
-                  title ? h('span', { class: 'rsi-sample-title' }, title) : null,
+                  h('details', null,
+                    h('summary', { class: 'rsi-sample-title' }, displayLabel(title, id) || '未记录问题标题'),
+                    h('span', { class: 'rsi-sample-id' }, '样本编号 ' + String(id)),
+                    title && title !== id && title !== displayLabel(title, id)
+                      ? h('span', { class: 'rsi-sample-id' }, '原标题 ' + title) : null,
+                  ),
                 ),
                 h('td', null, baseline[id] === 1 ? '正确' : '错误'),
                 h('td', null, candidate[id] === 1 ? '正确' : '错误'),
                 h('td', { class: delta > 0 ? 'rsi-good' : (delta < 0 ? 'rsi-bad' : 'rsi-muted') },
-                  delta > 0 ? '修好' : (delta < 0 ? '变差' : '不变')),
+                  delta > 0 ? '改后答对' : (delta < 0 ? '改后答错' : '不变')),
               )
             })),
           ),
@@ -470,8 +496,9 @@ window.__ModuleLoader__.load({
           h('div', { class: 'rsi-kv-row' }, h('dt', null, '已回滚'),
             h('dd', null, rollout.rolled_back ? '是' : '否')),
         ),
-        samples.length ? h('p', { class: 'rsi-hint' }, '样本：' + samples.slice(0, 12).join(' · ')
-          + (samples.length > 12 ? ' …' : '')) : null,
+        samples.length ? h('details', { class: 'rsi-hint' },
+          h('summary', null, '查看样本编号'),
+          samples.slice(0, 12).join(' · ') + (samples.length > 12 ? ' …' : '')) : null,
       )
     }
 
@@ -497,7 +524,6 @@ window.__ModuleLoader__.load({
         return h('div', { class: 'rsi-empty' }, COPY.noProposal)
       }
       const rows = [
-        ['提案编号', String(proposal.id || '—')],
         ['EV 卡', String((proposal.artifact && proposal.artifact.ev_card) || '未绑定')],
         ['目标对象', String(proposal.target || '—')],
         ['影响范围', String(proposal.component || '—')],
@@ -510,6 +536,8 @@ window.__ModuleLoader__.load({
       ]
       return h('div', { class: 'rsi-card' },
         h('h3', { class: 'rsi-h3' }, '改动提案'),
+        proposal.id && proposal.id !== proposal.proposalId ? h('details', { class: 'rsi-meta', key: proposal.id },
+          h('summary', null, '查看提案编号'), String(proposal.id)) : null,
         h('dl', { class: 'rsi-kv' }, rows.map(function (row) {
           return h('div', { class: 'rsi-kv-row', key: row[0] },
             h('dt', null, row[0]), h('dd', null, row[1]))
@@ -608,19 +636,23 @@ window.__ModuleLoader__.load({
     function ProposalDetail(props) {
       const proposal = props.proposal || {}
       const linked = props.experiments || []
-      const problem = linked.map(function (item) { return item.problem }).find(Boolean) || ''
+      const problem = linked.map(function (item) { return displayLabel(item.problem) }).find(Boolean) || ''
       return h('div', null,
         h('div', { class: 'rsi-exp-head' },
           h('div', null,
-            h('h2', { class: 'rsi-h2' }, String(proposal.title || '改动提案')),
-            h('p', { class: 'rsi-meta' }, '提案编号 ' + String(proposal.proposalId || '—')
-              + (proposal.component ? ' · ' + String(proposal.component) : '')),
+            h('h2', { class: 'rsi-h2' }, displayLabel(proposal.title, proposal.proposalId) || '改动提案'),
+            proposal.component ? h('p', { class: 'rsi-meta' }, String(proposal.component)) : null,
+            h('details', { class: 'rsi-meta', key: proposal.proposalId },
+              h('summary', null, '查看原始提案信息'),
+              '提案编号 ' + String(proposal.proposalId || '—'),
+              proposal.title ? h('p', null, '原标题 ' + String(proposal.title)) : null,
+            ),
           ),
           h('div', { class: 'rsi-verdict' }, '只读提案'),
         ),
         problem ? h('p', { class: 'rsi-problem-line' }, '要解决的问题：' + String(problem)) : null,
         h('p', { class: 'rsi-scope' },
-          '提案 = 一条待验证的改动；实验 = 把提案放到真实样本上跑一次对照。'),
+          '提案说明准备改什么。下方的关联实验用真实样本检验改动的效果。'),
         h(ProposalPanel, { proposal: proposal }),
         h('div', { class: 'rsi-card' },
           h('h3', { class: 'rsi-h3' }, '关联实验'),
@@ -629,7 +661,7 @@ window.__ModuleLoader__.load({
               key: item.eventId, class: 'rsi-link-row', type: 'button',
               onClick: function () { props.onOpen(item.eventId) },
             },
-            h('span', { class: 'rsi-link-title' }, String(item.title || item.problem || '未命名实验')),
+            h('span', { class: 'rsi-link-title' }, experimentName(item)),
             h('span', { class: 'rsi-link-meta' }, decisionLabel(item.decision)
               + ' · ' + formatAt(item.at)),
             )
@@ -788,12 +820,13 @@ window.__ModuleLoader__.load({
             mode === 'experiments' && active ? h('div', null,
               h('div', { class: 'rsi-exp-head' },
                 h('div', null,
-                  h('h2', { class: 'rsi-h2' }, String(active.title || '(未命名实验)')),
-                  h('p', { class: 'rsi-meta' },
-                    String(active.experimentId || '—'),
-                    ' · ',
-                    String(active.proposalId || '—'),
-                    active.target ? ' · ' + String(active.target) : '',
+                  h('h2', { class: 'rsi-h2' }, experimentName(active)),
+                  active.target ? h('p', { class: 'rsi-meta' }, String(active.target)) : null,
+                  h('details', { class: 'rsi-meta', key: active.eventId },
+                    h('summary', null, '查看原始编号'),
+                    '实验 ' + String(active.experimentId || '—') + ' · 提案 ' + String(active.proposalId || '—'),
+                    active.title && active.title !== displayLabel(active.title, active.experimentId)
+                      ? h('p', null, '原标题 ' + active.title) : null,
                   ),
                 ),
                 h('div', { class: 'rsi-verdict' },
@@ -803,9 +836,9 @@ window.__ModuleLoader__.load({
                 ),
               ),
               h('p', { class: 'rsi-scope' },
-                '一次实验 = 一条候选改动，在同一批真实样本上与未改流程做对照。'),
-              active.problem ? h('p', { class: 'rsi-problem-line' },
-                '要解决的问题：' + String(active.problem)) : null,
+                '用同一批真实样本比较改动前后的结果，检查哪些问题有改善，哪些反而答错了。'),
+              displayLabel(active.problem) ? h('p', { class: 'rsi-problem-line' },
+                '要解决的问题：' + displayLabel(active.problem)) : null,
               h(Gaps, { gaps: (detail && detail.gaps) || active.gaps || [] }),
               detailPhase === 'error'
                 ? h(ErrorState, { message: detailError, onRefresh: refresh })
@@ -1033,8 +1066,8 @@ window.__ModuleLoader__.load({
         color:var(--dsw-alias-label-secondary);font-weight:600}
       .rsi-table tbody th{font-weight:550;background:var(--rsi-surface)}
       .rsi-sample-cell{max-width:360px}
-      .rsi-sample-id{display:block;font-weight:650}
-      .rsi-sample-title{display:block;margin-top:2px;font-size:10.5px;line-height:1.35;font-weight:400;
+      .rsi-sample-title{cursor:pointer;overflow-wrap:anywhere}
+      .rsi-sample-id{display:block;margin-top:2px;font-size:10.5px;line-height:1.35;font-weight:400;
         color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
       .rsi-explainer{margin:0 0 10px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
       .rsi-table tr:last-child th,.rsi-table tr:last-child td{border-bottom:0}

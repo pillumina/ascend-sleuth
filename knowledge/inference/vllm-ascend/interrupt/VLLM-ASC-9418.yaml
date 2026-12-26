@@ -71,7 +71,7 @@ cases:
       - step: 4
         check: "判别对照：多节点 EP + ROCE 下若仍报 507057/aicore（MoeDistributeDispatchV2）→ 走 VLLM-ASC-12461（MC2 算子 ROCE 兼容 bug，升级 0.20.2rc1+）"
         expected: "配置已对但故障面不同 → 切换 case 排查"
-        note: "12461 是 ROCE 正常组网下 MC2 算子的兼容问题；本条是没用 ROCE/背板导致拉不起——先判组网"
+        note: "先确认组网方式。本例因未使用 ROCE 或背板而无法启动。VLLM-ASC-12461 则是在 ROCE 组网正常时遇到 MC2 算子兼容问题。"
 
     severity: service-affecting
     fix_side_effects: [requires-restart]

@@ -315,7 +315,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
        - **外部来源（issue-ingest / reference-ingest 管道、无 `source_session`）→ 跳过结单要求**。这类 case 的「结单」是维护者结论 / fix PR 已经替它确认过的（其 `verification` 档位即证明），现场没有 session 可结单；对它们要求现场结单等于把知识注入的主通道堵死。
        - **自诊断来源（带 `source_session`）→ 默认须结单**（两轴，与 `trace-status.yaml` 一致）：**命中单**看来源 trace 的 `feedback.outcome: resolved`（fix 被应用且问题消失）；**无命中单**没有 case 可归属，看来源 trace 的 `status: resolved`。没结单的不必进知识库，留在本地即可。
        - **例外（未结单但已有强外部证据）**：`verification` ∈ {`upstream-fix-merged`、`upstream-maintainer-confirmed`、`upstream-official-doc`、`engineer-report`} → **需 owner 双签**方可升格。理由：新根因当天发现、修复尚未应用是知识增长的主路径，不能一律挡掉；但这档必须是**外部验证**，不接受 `investigation` 纯推断。
-       - `verification: investigation` 且未结单 → **拦下**，提示三条出路（等结单 / 补强外部证据 / 走双签例外，草稿产出时 to-postmortem 的报告里已写升格条件预判）。
+       - `verification: investigation` 且未结单 → **拦下**，说明要等现场确认并结单。若要提前入库，必须补足强外部证据并取得两位负责人的批准，和 to-postmortem 的说明一致。
     - **转正后回写来源 trace 的沉淀状态并让草稿出队（有 PR 时等合入）**：转正落位、复核通过、PR 开完后就停，草稿留在 inbox；查证为 merged 后跑
       `python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge <合入提交> --apply`（细节见「合入后统一收尾」一节）。
       没有 PR 的部署（本地沉淀）在落盘复核后跑 `python3 scripts/groom_close_draft.py --no-pr --apply`。
@@ -337,7 +337,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 2. **引用完整性校验**:扫所有 case 的 `references`,检查指向真实存在的文件和锚点。悬挂引用进变更摘要（自演化系统的「坏账」，不校验会静默累积）。
 2.5. **先验缺口检查（每轮必跑，只读脚本）**：跑 `python3 scripts/ref_gap_index.py` 与 `python3 scripts/tag_hygiene.py`。前者按 case 的 `title`/`symptoms` 聚合，给提炼、回链、复审三种动作；后者按 tag 聚类，标注机制、模型名、环境特性三类。两个脚本都不写文件，也不改知识库。
 
-   变更摘要固定一行：提炼 X 组 / 回链 Y 组 / 复审 Z 组（`ref_gap_index` 可处理 ≥3 的行）；本轮提炼 N 条，待 owner 定 M 组；tag 维度：机制族候选 K 组，模型名族与环境特性族合计 L 组（只计数，不进候选）。三档都没到阈值时写 0，不省略；脚本跑失败时写失败原因，不拿 0 顶替。
+   摘要先说哪些组需要负责人决定。按 `ref_gap_index` 可处理 ≥3 的行，分别列出需要提炼共性、给案例补上已有词条链接、重新审核的组数。另报本轮已提炼的条数、待负责人确认的组数。按标签统计机制相同的候选组数，模型名和环境特性相同的组只报合计数，不列为候选。未达到阈值写 0，脚本失败写明原因。
    具体提炼什么由 owner 决定。owner 认可后，agent 在同一轮执行 `/to-reference --ingest-cases "[id1, id2...]"`，候选只引用已升格的 case；判据与执行规则见「先验知识层」一节的 R8。
 3. **值重复检测**：框架 case 的 `expected`/`fix_on_mismatch` 是否硬编码了 `common/` 权威记录拥有的值？是 → 标 must-fix，要求改成引用。
 3.5. **现场回报结算**：跑 `python3 scripts/settle_trace_feedback.py`。游标默认落在 gitignored 的共享运行时件 `.settle-state.json`，故本步**不进 git、也不该由单次诊断自己开 PR**。这里是现场回报入库的**唯一入口**，一次覆盖当期全部事件。`--state` 仅用于显式指定或测试。它把 traces/ 里的 `feedback` 事件折成**条目使用记录**里的计数行（`metrics/entry-activity.d/<周>.yaml` 的 `kind: case`）。**不改案例文件**：脚本默认 dry-run，确认 diff 后 `--apply`。**幂等与最新结论规则**：按 `(session, case)` 以最后一条有效 feedback 事件为准；结论翻转或撤销时追加冲销或改判行（不重放、不虚增），冲销行写回原结论的事件周、新结论写当前事件周；行的 `week` 取事件自身时间（`at` / `confirmed_at`），缺失才退回运行周；事件对应的 case 还没落 knowledge/ 时**保持待结算**并在下次重跑时补上，游标不越过它前进；事件序列被改写（非追加）时脚本拒绝结算并告警，不猜。**只读复核**：`python3 scripts/settle_trace_feedback.py --audit` 交叉核对「游标说已结算」与「记录里看得见计数」，报出「已结算但无效果」的条目。这是发现证据静默丢失的唯一手段；出条目就删该 session 的游标条目后重跑。**结算规则（owner 设计决策，未变）**：只有 `feedback.resolved` 才 `resolved += 1`——命中（hit 事件）是系统检索行为，不代表 case 有效；可信反馈（用户确认"诊断解决了问题"）才是有效性信号。`not_resolved`/`partial` → `misdiagnosed += 1`；`self_resolved`/`validation_record` 结算语义见 `docs/spec/case-schema.md` §3.2-3.4，此处不重复。**无 feedback 事件时如实跳过**（反馈回收未发生 = 现状，不编造）。
@@ -468,7 +468,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
 - **"这条 last_verified 过期了"不是有效的分派信号**：标出陈旧只让人知道它旧，不产生"必须去看"的动作。实测里，读起来已经定论的条目被复核的概率显著更低。一旦它的来源被取代，基于它的判断会一致地错下去（错得还很有信心）。
 - **有效的是内容型规则**。本改动触及哪一面（某 case 的 `compat` 区间 / `expected` 阈值 / `fix_on_mismatch` / 某 reference 的命令副作用或数值上限），就把**对该面声明了阈值、区间或限制**的条目排在前面复核。它们与改动直接冲突或直接支持，是真正会改变结论的那些。同 namespace 同 category 的条目优先于全库扫描；无此类条目的改动不进这条排序（不为排序而排序）。
-- **落到哪个动作**：groom 的批审清单里，把这类条目单列一段（"本次改动面上声明了限制的条目"），排在常规清单之前；改 `compat`/`expected`/`fix_on_mismatch` 时，先把这些条目核完再签字（它们是高风险变更的双签依据）。
+- **落到哪个动作**：groom 的批审清单里，把这类条目单列一段（"哪些已有记录可能限制这次修改"），排在常规清单之前；改 `compat`/`expected`/`fix_on_mismatch` 时，先把这些条目核完再签字（它们是高风险变更的双签依据）。
 - 强度如实标注：这是**判断性规范**（哪些条目"声明了限制"要人判断），不进 CI；它约束的是复核顺序，不改变任何检查的硬度。
 
 ## 信号 → 动作（演化信号表）
@@ -500,7 +500,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
 批审产出、出变更摘要前，执行一次伴随演进评估（`read skills/evolve-check/SKILL.md`
 遵循；**先按它的第 0 步读部署角色**）。本轮暴露覆盖缺口、reference 家族需扩、或批审环节有重复手动动作与流程摩擦时，**只记录信号**（容量格子压线与健康指标恶化由体检脚本判，不记）：观察交给
-`python3 scripts/evolve_intake.py record …`；收尾不产 EV 卡、不跑实验。无信号则摘要加一行"evolve-check：无演进信号"。
+`python3 scripts/evolve_intake.py record …`；收尾不产 EV 卡、不跑实验。按 `evolve-check` 的收尾说明把检查结果并入摘要。
 这是流程默认收尾，**不需要用户另说"改进系统"**。
 
 > 为什么 groom 也要挂：groom 是**批量改动知识库的收尾动作**（升格 / 退休 / 汇总使用记录），

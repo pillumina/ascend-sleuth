@@ -444,9 +444,9 @@
 
     function reportDraft(row) {
       const reportFile = row.reportFile || (row.extra && row.extra.reportFile) || ('traces/' + row.sessionId + '.report.md')
-      return '为 ' + row.sessionId + ' 产出（或修订）人读定位报告 ' + reportFile
+      return '为 ' + row.sessionId + ' 撰写或修订定位报告 ' + reportFile
         + '：结构按 skills/diagnose/references/report-template.md，读者不重读 trace 也能复述结论与依据；结论逐条指回 trace 事件或证据文件，没证据的标「推测」；'
-        + '修订写在同一份文件的「修订记录」里。'
+        + '实验对比直接写各轮的配置和结果。正文和图表不用实验组号，未记录的条件不要猜。修订写在同一份文件的「修订记录」里。'
         + '写完跑 python3 scripts/report_lint.py ' + reportFile
         + '（来源 ' + traceSource(row) + '）'
     }

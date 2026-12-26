@@ -127,13 +127,11 @@ python3 scripts/issue_filter.py --state ingest-state.json \
 
 把本次处理过的编号（含评估跳过与已沉淀）追加 `processed`——下次拉取不重导。评估跳过的不反复评估。
 
-### 6. 报告位置
+### 6. 说明哪些问题整理成了草稿
 
-```
-拉取 N 条 → 候选 M 条 → 评估通过 K 条 → 沉淀 case 草稿 K 条 → inbox（待审；路径先 `python3 scripts/shared_dir.py inbox` 解析，锚主检出）
-已标记 J 条编号（含跳过）→ ingest-state.json（幂等）
-转正：维护者批量审 inbox（/knowledge-groom）
-```
+有写入失败时，先报实际写成的草稿数、失败数和如何重试，不能把评估通过数当成写入数。再交代拉取了多少条、多少条值得细看、评估通过几条、实际写出几份草稿。说明主要跳过原因。用 `python3 scripts/shared_dir.py inbox` 找到共享目录，给出实际路径。说明维护者会用 `/knowledge-groom` 批量审核，审核通过才会入库。
+
+另报 `ingest-state.json` 已标记的条数，提醒其中包含跳过的编号。比如「看了 12 条问题，其中 3 条有足够的排查证据，已整理成草稿。其余 9 条这次跳过。12 条都已记录，下次不会重复导入。」只有实际写入状态文件后才能这样说。
 
 ### 7. 收尾 evolve-check（伴随演进评估，默认执行）
 
@@ -146,7 +144,7 @@ python3 scripts/issue_filter.py --state ingest-state.json \
 **归纳 reference 只在 case 已升格入库后做**——本管道直接
 升格的批次可当轮做；落在 inbox 等例行维护的由 `knowledge-groom` 的 R8 执行
 （`sources[].cases` 不得引用未升格的草稿 id，CI 会红）。
-无信号则报告加一行"evolve-check：无演进信号"。演进评估与流程报告一并给出。
+按 `evolve-check` 的收尾说明把检查结果并入答复。
 
 ## 与既有 skill 的关系
 

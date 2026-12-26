@@ -47,7 +47,7 @@ content:
       symptoms:
         - "`OOM_TRIGGER.req_size` 很小"
         - "`OOM_TOP_ALLOC` 单块不大，但 `OOM_RECENT_ALLOC` 随 Step 均匀分布、总量随 Step 攀升"
-      cause: "累积型 OOM（泄漏或缓存增长）——不是某一次大申请打穿"
+      cause: "每次申请的内存不大，但内存占用逐步增加，最终耗尽可用内存。可能原因包括内存泄漏和缓存持续增长。"
       fix: "转泄漏诊断定位增长源；不要按“减小 batch/序列长度”处理（那是单次巨量申请的方向）"
     - pattern: OOM 由单次巨量申请触发
       symptoms:

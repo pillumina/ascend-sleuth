@@ -630,27 +630,27 @@ def print_report(doc, path):
     a = doc.get("assessment") or {}
     human = doc.get("human_decision") or {}
     gate = doc.get("promotion_gate") or {}
-    print(f"\nDraft: {doc.get('draft')}（建议 id: {doc.get('draft_case_id') or '未填'}）")
-    print(f"  知识快照: {doc.get('provenance', {}).get('compared_against_short')}"
-          f" · {'fresh' if doc.get('provenance', {}).get('snapshot_fresh') else 'STALE'}")
+    print(f"\n案例草稿: {doc.get('draft')}（建议编号 {doc.get('draft_case_id') or '未填'}）")
+    print(f"  对照的知识库版本: {doc.get('provenance', {}).get('compared_against_short')}"
+          f" · {'版本已核对' if doc.get('provenance', {}).get('snapshot_fresh') else '版本可能已过期，请重新核对'}")
     print(f"  评估: {str(a.get('proposed_novelty')).upper()}"
           + (f"（候选 {a.get('candidate_case')}）" if a.get("candidate_case") else "")
-          + f" · confidence={a.get('confidence')}"
-          + (" · REVIEW REQUIRED" if a.get("review_required") else ""))
+          + f" · 置信度 {a.get('confidence')}"
+          + (" · 需要人工复核" if a.get("review_required") else ""))
     print(f"  理由: {a.get('rationale')}")
     if a.get("review_reasons"):
         print(f"  待核: {'；'.join(a['review_reasons'][:5])}")
-    print(f"  人决定: {human.get('decision') or '未决定'}"
+    print(f"  审核决定: {human.get('decision') or '未决定'}"
           + (f"（{human.get('by')}）" if human.get("by") else ""))
     if gate.get("blocked_reason"):
-        print(f"  升格: 阻塞（{gate['blocked_reason']}）")
+        print(f"  暂不能入库（{gate['blocked_reason']}）")
     else:
-        print("  升格: 可进入既有升格闸门（仍需人审）")
+        print("  可以继续检查入库条件，仍需人工审核。")
     print(f"  状态文件: {path}")
     if a.get("proposed_novelty") in MERGE_CLASSES:
-        print("  可做: 复核候选 case / 附证据 / 保留为独立 variant / 延后")
+        print("  可复核相似案例、补充证据、作为独立变体保留，或稍后处理。")
     elif a.get("proposed_novelty") == "variant":
-        print("  可做: 整篇替换候选（先合并进草稿再评估）/ 保留独立 / 延后")
+        print("  可用整份草稿替换候选案例（先合并到草稿再评估）、单独保留，或稍后处理。")
 
 
 def pr_marker(doc, submitted_case_id=None, target_ref=None):

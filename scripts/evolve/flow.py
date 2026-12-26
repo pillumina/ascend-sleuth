@@ -168,13 +168,13 @@ def _stage_reports(proposal: Proposal, tasks: Dict[str, Any], judge_data: Dict[s
     ]
     return [
         {"id": "attribute", "label": "问题归因", "state": "recorded",
-         "summary": "使用了 {} 个真实样本：{}".format(len(samples), "、".join(samples)),
+         "summary": "使用了 {} 个真实样本".format(len(samples)),
          "fields": samples},
         {"id": "select_region", "label": "改动范围", "state": "recorded",
          "summary": "目标组件：{}".format(proposal.component or "未记录"),
          "fields": [proposal.component] if proposal.component else []},
         {"id": "select_candidate", "label": "候选选择", "state": "recorded",
-         "summary": "候选：{}".format(candidate_info.get("candidate_id") or "未记录"),
+         "summary": "改动文件：{}".format(candidate_info.get("file") or "未记录"),
          "fields": [str(candidate_info.get(key)) for key in ("candidate_id", "file", "base_rev")
                     if candidate_info.get(key)]},
         {"id": "propose", "label": "改动提案", "state": "recorded",
@@ -187,7 +187,7 @@ def _stage_reports(proposal: Proposal, tasks: Dict[str, Any], judge_data: Dict[s
          "fields": ["样本数：{}".format(len(samples))] + [
              "{}：{} 条".format(arm, count) for arm, count in counts.items()]},
         {"id": "judge", "label": "评分", "state": "recorded" if score_rows else "empty",
-         "summary": "逐样本评分如下", "fields": score_rows},
+         "summary": "逐条比较改动前后的得分", "fields": score_rows},
         {"id": "gate", "label": "结论", "state": "recorded" if decision else "empty",
          "summary": "{} · {}".format(decision or "未判定", conclusion.get("reason") or ""),
          "fields": [decision] if decision else []},

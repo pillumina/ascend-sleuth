@@ -1,8 +1,8 @@
 # case schema（`knowledge/<ns>/` 的 case 字段定义）
 
-本文是 case 文件字段定义、取值口径与入库禁令的权威处。canonical 示例是 [examples/sample-case.yaml](../../examples/sample-case.yaml)。
+一条案例要填哪些字段、每个值如何确定、什么情况不能入库，以本页为准。填写时可以对照[完整案例示例](../../examples/sample-case.yaml)。
 
-读者是写或改 case 的人：`to-postmortem` 产出草稿、groom 升格与合并、诊断时读候选本体的人。新增一条 case、改一条 case 的字段、或要解释某个字段为什么这样算时读本文。读完你能知道每个字段给谁用、哪个口径只承载一种证据、哪些内容不允许进库。只跑诊断、不改 case 的人不必读：候选的加载顺序与验证方式见 [3-cases.md](../../skills/diagnose/references/steps/3-cases.md)。
+从 `to-postmortem` 生成草稿、用 groom 审核或合并案例，到诊断时核对候选记录，各环节使用相同的字段定义。
 
 ## 1 管什么
 

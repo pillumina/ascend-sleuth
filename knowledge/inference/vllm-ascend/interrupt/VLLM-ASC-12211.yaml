@@ -58,12 +58,12 @@ cases:
         command_template: 'grep -aE "_patched_convert_[a-z_]+\(\) got an unexpected keyword argument" {{server_log}}'
         rank_selector: coordinator      # 报错端是承载 /v1/messages 的 API 前端（api_router）
         expected: 'regex:_patched_convert_\w+\(\) got an unexpected keyword argument .+merge_inline_system'
-        note: "命中即本条签名（被 patch 的函数名 + TypeError 措辞 + 上游新增关键字名），无需再看栈"
+        note: "被修改的函数名、TypeError 报错措辞和上游新增的关键字名都匹配时，就符合这个案例的报错特征，无需再看调用栈。"
       fallback:
         command_template: 'grep -aE "merge_inline_system|Error in create_messages" {{server_log}} {{launch_log}}'
         rank_selector: coordinator
         expected: 'regex:merge_inline_system'
-        note: "日志被裁剪/格式变化时用上游关键字名兜底；该名只出现在这条错配链上（补丁侧或上游 serving 侧）"
+        note: "日志不完整或格式变了，可以查上游新增的关键字名。它只出现在这处接口不匹配的报错中，可能来自补丁，也可能来自上游 serving 代码。"
 
     diagnosis:
       - step: 1
@@ -90,7 +90,7 @@ cases:
         expected: "regex:merge_inline_system"
         fix_on_mismatch: "上游 serving.py 无该关键字 → 打包的是旧 vLLM，本条错配不成立，回到「500 的其它原因」排查"
         rollback: "无（只读检查）"
-        note: "两侧同时成立才是本条：补丁侧旧签名 + 打包上游侧新调用点"
+        note: "要同时核实两件事。补丁里的函数仍用旧签名，而打包的上游代码已经按新接口调用。"
       - step: 5
         check: "修复方案选择：(a) 升级到 v0.23.0rc1 及以上（补丁已移除，上游自带 inline system 合并能力）；(b) 无法升级时，从构建里去掉该补丁文件；或 (c) 让两个补丁函数接受并尊重 merge_inline_system（并加 **kwargs 兜后续签名变化）"
         expected: "三条任选其一；改动后重启服务"

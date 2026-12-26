@@ -1,8 +1,8 @@
 # 推广就绪度评估（Rollout Assessment）
 
-本文是向团队交付前的依据文档：判断这套系统能不能交给第一个团队开始使用。
+能否把系统交给第一个团队使用，取决于现有机制能否运行、知识能否覆盖实际问题、有没有足够的数据判断效果，以及团队能否持续维护。
 
-判断按"机制 / 内容 / 数据 / 运维"四层做，方法是对照 [design-principles.md](../spec/design-principles.md) 十一条原则逐条核对实现证据。范围只覆盖推广就绪度；机制细节见 [docs/mechanism/](../mechanism/)，指标口径见 [metrics.md](../guide/metrics.md) 与 [eval.md](../guide/eval.md)。读者是要推广或评估推广的人，先读十一条原则。只跑日常诊断与沉淀的人不必读。
+下文对照[十一条设计原则](../spec/design-principles.md)逐条列出支持或限制推广的证据。实现细节见 [docs/mechanism/](../mechanism/)，指标计算和评测方法见 [metrics.md](../guide/metrics.md) 与 [eval.md](../guide/eval.md)。
 
 本文不是一次性报告：每次重大演进后应重估（原则十一：数据触发演进）。
 

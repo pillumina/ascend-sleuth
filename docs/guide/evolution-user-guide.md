@@ -1,20 +1,20 @@
 # 自演进用户指南
 
-本文写给使用这套系统的工程师：你用什么语言下目标、系统在什么时候只记录、什么时候会变重、怎么进入实验、怎么读结果。机制设计与判定细节见 [evolution-mechanism.md](../mechanism/evolution-mechanism.md)、[evaluation.md](../mechanism/evaluation.md) 与 [evolution-config.md](../mechanism/evolution-config.md)。
+排查结束后，系统会不会自行改动知识库？哪些实验需要你明确发起？下面按实际使用顺序说明每一步会做什么，以及怎样判断结果。具体规则见 [evolution-mechanism.md](../mechanism/evolution-mechanism.md)、[evaluation.md](../mechanism/evaluation.md) 与 [evolution-config.md](../mechanism/evolution-config.md)。
 
 ## 1 先看边界
 
-日常内容流程（诊断、补 case、reference 沉淀、issue 拉取、groom）收尾只做**信号记录**：
+诊断、补案例、整理词条、拉取 issue 或审核草稿结束时，默认只记录发现的问题。
 
 ```text
 内容流程完成
   → evolve-check 扫一遍现场
   → 有信号写主检出的 proposals/signals/
-  → 报告一行「信号 N 条 / 无信号」
+  → 告诉你记录了哪些问题，没有发现时简要说明
   → 结束
 ```
 
-不产 EV 卡，不跑受控实验，不跑验证门。这是默认行为，不需要你额外说「别跑重的」。
+这一步不会自动创建授权记录（EV 卡），也不会运行受控实验或验证流程。
 
 真正会改系统行为的三条路是分开的：
 
@@ -60,11 +60,11 @@ python3 scripts/evolve_signals.py mark <id> --status triaged|dropped|promoted --
 ```text
 聚合信号
   → 归类：确定性 bug / 内容缺口 / 行为候选 / 高风险 / 观察
-  → 输出候选队列
+  → 说明哪些改动现在能做，哪些还缺材料
   → 停，等你选择
 ```
 
-行为候选至少写清：
+如果想改善回答质量，先说清哪次回答遇到了什么问题、准备改哪里、为什么可能有效，以及如何验证、有什么风险、样本够不够。对应的记录字段如下。
 
 ```text
 source_signal
@@ -110,7 +110,9 @@ python3 scripts/evolve.py loop init --loop <搜索循环名> --state <state.json
 python3 scripts/evolve.py experiment arms init --spec <spec.yaml> --state <state.json>
 ```
 
-搜索循环负责批次、epoch、候选池与审计；预设只决定六个节点。多组结果只并列读数；合入仍按上节的配对门判一次。执行细节在 `evolve-drive` skill。
+搜索循环管理批次、训练轮次（epoch）、候选方案与审计。预设只决定六个节点。各组结果可以并排比较，但决定能否合入时，仍要按上节的方法在同一批样本上配对验证。执行细节见 `evolve-drive`。
+
+读实验报告时，先看各组改了什么。比如「沿用原提示」和「增加版本检查」两组用了同一批问题，报告就应说明多答对了哪些、哪些反而答错了、总共测了几条。组名直接写改动，正文和图表不列实验编号。两组同时换了提示和题目时，分数差不能单独归因于提示。
 
 默认算法用 `sleuth.config.yaml` 的 `evolution.policy.experiment.recipe` 选，参数在 `config/rsi/recipes/<名>.yaml` 里改；复制一份改名即可派生新 recipe。怎么选、怎么调参见 [algorithm-recipes.md](algorithm-recipes.md)。
 

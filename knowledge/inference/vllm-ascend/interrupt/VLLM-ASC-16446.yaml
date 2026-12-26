@@ -89,7 +89,7 @@ cases:
         expected: 'regex:npu_stream_switch|shared_experts_calculation_stream'
         fix_on_mismatch: "plog 里拿到 507034 的 subErrType/retCode 且指向某个确定性算子 → 那时应按算子/CANN 版本面另查（本条机制链没有代码级定位，只有维护者判词 + 消融）"
         rollback: "无（只读查证）"
-        note: "这一步是加深证据，不是判本条的必需条件——现场没有 plog 时如实记证据缺口"
+        note: "这一步用于补充证据。现场没有 plog 时记明缺少该日志，仍可根据其他证据判断是否符合此案例。"
       - step: 5
         check: "落地：升级到含 #15352 的版本（或应用条件互斥——FlashComm1 生效且 DP>1 时禁用 multistream_overlap_shared_expert 并打告警）；无法升级时按规避处置"
         expected: "同一启动命令能起得来（现场修复后约 4 分钟进入服务就绪），且日志里有互斥告警；无 507034"

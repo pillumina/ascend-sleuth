@@ -73,7 +73,7 @@ cases:
       - step: 3
         check: "修复验证：升级到含 PR #11824 的版本后重跑 batch invariance 测试是否通过？"
         expected: "通过（PR 用 Qwen3-30B 在 A5 验证）→ 确定性执行修复生效"
-        note: "warn_only=True 只告警不抛错——不可确定性算子不会中断测试，仅尽力保证确定化"
+        note: "设置 warn_only=True 后，遇到非确定性算子时只发出警告，测试会继续运行。测试跑完也不能保证结果完全确定。"
 
     severity: benign                # CI/测试门禁问题，不影响线上服务
     fix_side_effects: [requires-code-change]

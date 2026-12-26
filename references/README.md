@@ -1,6 +1,6 @@
 # references/ — 先验知识层（ADR-0008）
 
-先验知识的统一载体，与 `knowledge/`（case）并列。reference 词条是**独立于任何具体事故**的领域事实与方法论，诊断时由 agent 按需查询。
+查错误码、命令副作用、平台限制或通用排查方法时，从这里找词条（reference）。诊断时，agent 按需要查阅这些资料。要看一次具体故障的现象、证据和处理过程，查 `knowledge/` 下的案例（case）。
 
 设计决策、schema 定义、状态机与审核机制见 [ADR-0008](../docs/adr/0008-prior-knowledge-framework.md)。本 README 只做快速导航。
 

@@ -12,7 +12,7 @@
   // 页面把错误变成一条可见提示，不做静默失败。
   function makeSessionOpener(ctx) {
     return function openSession(id) {
-      if (!id) return Promise.reject(new Error('这条 trace 没有 harness_session，找不到对应的 DSH 会话'))
+      if (!id) return Promise.reject(new Error('诊断记录缺少 harness_session，无法打开对应的 DSH 会话'))
       let sessions = null
       try { sessions = ctx.get('sessions') } catch (error) { sessions = null }
       if (!sessions || typeof sessions.open !== 'function') {
@@ -31,7 +31,7 @@
     return {
       call(endpoint, payload) {
         if (!connection || !connection.rpc || typeof connection.rpc.call !== 'function') {
-          return Promise.reject(new Error('connection 服务不可用：拿不到 DSH 的 RPC 通道'))
+          return Promise.reject(new Error('无法连接到 DSH，请检查 connection 服务'))
         }
         return connection.rpc
           .call(CHANNEL, String(endpoint), payload === undefined ? {} : payload)

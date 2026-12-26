@@ -141,7 +141,7 @@ return {
               fn.call(host, target)
               return { ok: true }
             } catch (second) {
-              return { ok: false, reason: '拉过最新列表仍然没有这一条（外来单或已归档）：' + String((second && second.message) || second) }
+              return { ok: false, reason: '刷新后仍找不到这次会话，可能来自其他环境或已归档：' + String((second && second.message) || second) }
             }
           }
         }
@@ -1286,7 +1286,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           const tip = !hasStep
             ? STEP_SHORT[n] + '：轨迹里没有这一步的事件，本次没记'
             : cut
-              ? STEP_SHORT[n] + '：轨迹没写 ended_at，收尾段混进了诊断之外的活，这一段不计入合计'
+              ? STEP_SHORT[n] + '：缺少诊断结束时间 ended_at。最后一段可能包含其他操作，未计入总时长'
               : (ms === null
                 ? STEP_SHORT[n] + '：有这一步，但本机明细里没有它的耗时'
                 : STEP_SHORT[n] + '\n耗时 ' + msText(ms) + (ms === 0 ? '（窗口内没有工具调用）' : '')
@@ -1448,7 +1448,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       // 有结论步时不再提示：原先只看 status，结论步存在也照喊"还没有定位结论"。
       const noConclusionHint = (steps && steps.list && steps.list.length && shownIdx.at < 0 && s.status !== 'resolved')
         ? React.createElement('div', { style: { marginTop: 12, padding: 8, border: '1px solid ' + T.border, borderRadius: 'var(--r-md)', fontSize: 'var(--t-sm)', color: T.text2 } },
-            '本单还没有定位结论（轨迹末条是过程记录）。点「看完整轨迹」看全部事件，或等诊断收尾时补一条结论。')
+            '还没有定位结论。点「看完整轨迹」查看已经做过的检查，诊断结束时请补上结论。')
         : null
 
       // 取轨迹详情。quiet = true 时**不显示骨架**：收起再展开先用上次结果渲染，再后台刷新，
@@ -1801,7 +1801,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                 + '右边界' + (d5Win.truncated ? '取 updated_at（这单没写 ended_at），之后可能还有诊断之外的活' : '取 ended_at')
                 + '。所以这是下限，不是完整成本。')
             : (d5TokSession
-                ? '上面四个 token 数是本会话累计：本机明细是旧格式，没有按诊断窗口切，看不出这一单花了多少。'
+                ? '上面四项统计的是整个会话的 token 用量。旧版记录没有区分每次诊断，无法单独计算这次的用量。'
                   + '打开这一单会自动重建一次；仍失败时见下面「本机明细」一行给出的原因。'
                 : '')),
         React.createElement(LineRow, { label: '工具耗时' },
@@ -2491,7 +2491,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         }
         if (!canWrite) {
           if (caps && caps.reasonCode === 'E_NO_ROOT') {
-            setStEdit(v => ({ ...v, msg: '解析不到主检出：请在主检出的面板里打开这一单再写' }))
+            setStEdit(v => ({ ...v, msg: '找不到仓库的主工作目录。请在主工作目录打开面板，再修改这次诊断的状态' }))
             return
           }
           copyText(manualCmd()).then(ok => flashCopied('cmd', ok))
@@ -2629,7 +2629,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         'close-escalated': '本地不再跟进，交给厂商、技术支持或同事；要填「转交给」。',
         'close-archived': '没有人接手这单：问题消失、环境变了不复现、与已有单重复，或没走诊断就结束；要选收尾方式。',
         'correct-ending': '把收尾方式换成另一种（例如「根因明确」改成「问题未复现」），不重开。',
-        'backfill-ending': '这单当时没记收尾方式，补一条；状态不变。',
+        'backfill-ending': '补充这次诊断的结束方式，保留当前状态。',
         'reopen': '退回「进行中」继续查；原来的收尾记录保留，之后可以再收尾。',
       }[a.id] || ('写入后这一单变成「' + stStatusLabel((a.to && a.to[0]) || '') + '」。'))
       const stCurStatus = String((s && s.status) || 'unknown')

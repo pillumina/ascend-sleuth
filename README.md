@@ -16,11 +16,11 @@
   <a href="https://pillumina.github.io/ascend-sleuth/"><img alt="Landing page" src="https://img.shields.io/badge/landing%20page-online-FF6B5B"></a>
 </p>
 
-昇腾 NPU 上的训练与推理问题集中在中断（hang、crash、OOM）、精度异常（loss 发散、FP8 衰减）与性能退化（吞吐下降、通信占比过高）三类。根因高度重复，相关知识却散落在个人笔记、IM 聊天和 wiki 里；新 case 每周都在出现，A2-910B / A3-910C / A5-950 三代平台的差异还在扩大。
+训练卡在某一步，最后一条日志显示通信超时。是通信本身出了问题，还是有一个进程先退出，其他进程一直在等？单看最后一条报错很难判断。
 
-ascend-sleuth 把这些经验整理成结构化知识库。遇到问题时，agent 按症状路由，查先验知识（官方文档与已沉淀事实）框定方向，再加载候选 case 逐条验证；未命中时继续深度排查，可按版本拉源码分析，最后输出定位结论与修复建议。
+ascend-sleuth 帮你排查昇腾 NPU 上的训练和推理问题，包括中断（卡住、崩溃、内存不足）、精度异常（loss 发散、FP8 精度下降）和性能退化（吞吐下降、通信耗时占比过高）。它把散落在笔记、聊天记录和 wiki 里的经验整理成案例，并保留 A2-910B、A3-910C、A5-950 等平台的适用条件。
 
-定位结束后，新知识进入待审队列，由例行维护去重、升格为 case，共性归纳成先验知识。系统也依据使用记录演进：未命中、执行出错、条目过期先记为 signal；深度轮只分诊，确定性 bug 走回归测试，内容缺口走内容 skill，行为质量才进显式实验，高风险改动另做授权，所有改动最终经 PR 人审。
+遇到问题时，agent 先查官方资料和已有结论，再用现场证据逐条核对相似案例。找不到符合条件的案例，就继续查日志，必要时对照部署版本读源码。新案例经过审核、去重后才能入库。多个案例共有的排查方法可以单独整理成词条。
 
 skill 按 [Agent Skills](https://agentskills.io/) 标准打包，可在 pi、Claude Code、Codex、MiniMax Code、DeepSeek Harness（DSH）等支持该标准的 agent 中运行；推荐 DSH，面板加载见下文。
 
@@ -72,7 +72,14 @@ skills 是项目级的，不是全局安装：安装器只在检出目录里建�
 
 ### 使用示例
 
-在 agent 中调用 `/diagnose`，把客户给的症状、框架版本与日志片段粘贴给它：
+查一个设置、学一项技能和排查一次故障，可以分别这样问。
+
+```text
+/ask 我把 ASCEND_PROCESS_LOG_PATH 改了，为什么当前服务的日志还在原目录？
+/learn 我想学会从不同进程的日志里找出最早出错的那个进程。
+```
+
+排查现场问题时，把症状、框架版本和相关日志放在一起。
 
 ```
 /diagnose
@@ -82,9 +89,11 @@ skills 是项目级的，不是全局安装：安装器只在检出目录里建�
 [粘贴相关 rank 的日志片段]
 ```
 
-agent 按症状路由到 `training/mindspeed-llm/`，匹配并验证 case。命中时输出四段：结论、证据链（含命中的 `<CASE-ID>`、历史 `hits` 与 `misdiagnoses`）、修复方案与 rollback、可靠度与残余风险。未命中时转深度排查。信息不足时，agent 指出还要向客户补什么。
+在这个例子里，agent 先查 `training/mindspeed-llm/` 下的案例。即使超时报错相同，也要核对版本和各个进程出错的先后顺序。缺少关键日志时，它会说明还要采集哪些内容，以及这些内容能区分哪几种原因。
 
-诊断全程写 trace。被打断时可用 `/resume-diagnosis` 续接。
+确认命中后，答复会解释判断依据和剩余风险，给出适用的修复与回退方法，并保留案例编号、历史命中数（`hits`）和误诊数（`misdiagnoses`）供核对。没有匹配的案例时会继续排查。
+
+诊断过程会记入本地记录（trace）。中途退出后，用 `/resume-diagnosis` 接着查。
 
 ### 在 DeepSeek Harness 中加载面板
 
@@ -109,6 +118,8 @@ npx skills@latest add pillumina/ascend-sleuth -s diagnose -s to-postmortem -s to
 该方式安装的是 `skills/` 副本，更新需重新安装，也不沉淀回本仓。要在其他仓库中沉淀知识，按 [知识获取：三种起步形态](docs/guide/knowledge-acquisition.md) 配置。
 
 ## 工作原理
+
+日常使用中，查不到资料、执行失败或发现内容过期时，系统会先记下问题。请求检查全库后，系统才会归类并给出建议。程序错误用回归测试验证，缺少的内容由对应技能补充，回答质量的变化通过专门的对照实验判断。高风险改动还需要单独授权，所有修改都要经过 PR 审核。
 
 知识分三层按需加载，控制进 agent 上下文的量：
 
@@ -148,9 +159,9 @@ knowledge/
 ## 适用范围与限制
 
 - 诊断 agent 不访问客户环境，也不改生产：日志、版本与报错由工程师提供，修复建议由人应用。
-- 诊断质量随 agent 变化：prompt 纪律是概率性的，换一个 agent 或换一次会话，结果与 trace 质量可能不同。团队内建议统一 agent。跨 agent 对比时先归因执行差异，再判断是不是知识本身错。
+- 不同 agent 或不同会话可能对同一条指令作出不同理解。团队比较结果时，先核对实际执行了哪些步骤、记录是否齐全，再判断案例本身是否有误。团队内建议使用同一种 agent。
 - `data-loss-risk` 的根因不给修复方案，只输出停机、保留现场、通知 owner。
-- 版本匹配是软判据：`compat` 不匹配或无法比较只把 case 降为线索，不排除 case；这样的 case 不算命中，不能直接引用它的 fix。
+- 案例的版本范围（`compat`）与现场不符，或缺少版本信息时，案例只供排查参考。它不计为命中，也不能直接照用其中的修复方法。
 - 输出是给人看的建议，不对接 on-call 或 IM 通知链路。
 
 ## skill 清单
@@ -160,22 +171,22 @@ knowledge/
 
 | 场景 | skill | 说明 |
 |---|---|---|
-| 日常问答（1） | `ask` | 一句话能问完的问题直接答（码、变量值、MAC/SN 这类对象词、某类怎么定位、术语、库里有吗），症状定位转 diagnose |
-| 知识学习（1） | `learn` | 从知识库系统学一个主题：先摸底再按 0–5 级技能地图逐题教与考，进度存本地 learn-progress/，可续接 |
-| 日常诊断（2） | `diagnose` | — |
-|  | `resume-diagnosis` | — |
-| 知识沉淀（4） | `to-postmortem` | — |
-|  | `to-reference` | — |
-|  | `issue-ingest` | — |
-|  | `reference-ingest` | — |
-| 维护与演进（8） | `eval-ingest` | 评测集补充入口：从 GitHub/本地 issue 建 candidate，补答案、复核入池；不产 case、不自动 active |
-|  | `knowledge-groom` | — |
-|  | `self-evolve` | — |
-|  | `evolve-drive` | 搜索循环与组合实验驱动器，需能起 subagent 的会话 |
-|  | `evolve-check` | 内部协议，由内容流程收尾自动转接，不单独调用 |
-|  | `skill-review` | 内部协议，由用户显式触发做 skill 质量审视 |
-|  | `preload-panel` | 仅 DSH：按本机给模型的工具定装载路，有 cordis_define / cordis_run 热加载，有 plugin_manager 装常驻插件包，DSH Desktop 用安装目录自带的 dsh 命令行装（profile 记成 link），另有脚本经 /api 通路装与插件页粘贴两条备用路；含「装了但 tab 不出现」的排查顺序 |
-|  | `doctor` | 本机环境体检：一条命令报「哪些流程能跑、哪些会降级」并给修法；只读，不装包 |
+| 日常问答（1） | `ask` | 查错误码、环境变量、术语或排查方法。遇到具体故障时转到 diagnose |
+| 知识学习（1） | `learn` | 先用 3–5 道题摸底，一次一道，再按 0–5 级技能地图讲解和练习。进度保存在本地 learn-progress/，下次可以接着学 |
+| 日常诊断（2） | `diagnose` | 根据版本、日志和现场现象排查中断、精度或性能问题 |
+|  | `resume-diagnosis` | 从上次的记录继续排查，核对已有证据和待确认的问题 |
+| 知识沉淀（4） | `to-postmortem` | 把对话、日志或排查笔记整理成待审核的案例草稿 |
+|  | `to-reference` | 把手册、经验或多个案例里的共性整理成有出处的词条 |
+|  | `issue-ingest` | 从上游 issue 里筛选有排查价值的问题，生成案例草稿 |
+|  | `reference-ingest` | 批量扫描文档仓库，核对来源并整理词条 |
+| 维护与演进（8） | `eval-ingest` | 把 GitHub 或本地 issue 整理成评测候选，补齐答案并审核后才用于评测 |
+|  | `knowledge-groom` | 审核案例草稿、检查重复和过期内容，更新知识库 |
+|  | `self-evolve` | 查看反复出现的问题，建议先改什么、怎样验证，等你选择后再执行 |
+|  | `evolve-drive` | 运行多组对照实验或继续上次的搜索，需要能启动子 agent 的会话 |
+|  | `evolve-check` | 工作结束时自动记录发现的问题，无需单独调用 |
+|  | `skill-review` | 按你的要求检查技能是否好用，例如能否少问一轮就给出可执行的建议 |
+|  | `preload-panel` | 在 DSH 中加载面板，按环境选择临时加载或安装插件，排查安装后看不到页面的问题 |
+|  | `doctor` | 检查本机能运行哪些流程、缺少什么依赖，给出修复方法。检查时不安装软件 |
 <!-- END generated: skill-roster -->
 
 每个 skill 的触发条件与操作细节见各自的 `skills/<name>/SKILL.md`。
