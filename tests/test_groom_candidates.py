@@ -80,6 +80,49 @@ class CandidateTest(unittest.TestCase):
                 self.assertEqual(selected["work_order_id"], batch["work_order_id"])
                 pm.unlink()
 
+    def test_absolute_path_aliases_select_one_draft(self):
+        inbox = self.draft.parent
+        pm = inbox / "draft-link.md"
+        pm.write_text("# 复盘\n链路复测仍然超时。", encoding="utf-8")
+        # 用带 .. 的绝对路径模拟同一目录的不同写法，不依赖 Windows 卷启用短文件名。
+        alias = inbox / ".." / inbox.name
+        p = self._run("--draft", str(alias / pm.name), "--draft", str(alias / self.draft.name))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        order, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual(order["draft"]["draft_key"], "draft-link")
+        self.assertIn("链路复测仍然超时", order["draft"]["postmortem_text"])
+
+    def _link_draft(self, target):
+        target.mkdir()
+        link = self.draft.parent / "linked"
+        self.draft.rename(target / "case.yaml")
+        (target / "postmortem.md").write_text("# 复盘\n链路复测超时。", encoding="utf-8")
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            link.symlink_to(target, target_is_directory=True)
+        self.draft = link / "case.yaml"
+        return link
+
+    def test_linked_directory_keeps_inbox_draft_key(self):
+        link = self._link_draft(self.repo / "target")
+        p = self._run("--draft", str(link / "postmortem.md"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        order, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual(order["draft"]["draft_key"], "linked")
+        self.assertEqual(Path(order["draft"]["case_file"]).parent.name, "linked")
+
+    def test_alias_cannot_silently_select_another_inbox_draft(self):
+        inbox = self.draft.parent
+        link = self._link_draft(inbox / "target")
+        alias = inbox / ".." / inbox.name / link.name / "case.yaml"
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(alias), "--out", str(self.out))
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("路径对应多份草稿", p.stderr)
+        self.assertFalse(self.out.exists())
+
     def test_finds_paraphrase_and_excludes_unrelated(self):
         p = self._run("--top", "3")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

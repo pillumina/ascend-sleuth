@@ -364,6 +364,37 @@ def _reuse_assessment(repo: Path, inbox: Path, meta: dict, draft: Draft, pr_entr
     return None
 
 
+def _selected_drafts(inbox: Path, paths):
+    """点选时沿用批量扫描的草稿键，YAML 与配套复盘只生成一份工作单。"""
+    by_path = {p: draft for draft in find_drafts(inbox)
+               for p in (draft.case_path, draft.postmortem_path) if p is not None}
+    aliases = None
+    selected = {}
+    for value in paths:
+        path = Path(value).absolute()
+        # 先保留队列内的链接名。Windows 的绝对路径也可能带 8.3 短名。
+        draft = by_path.get(path)
+        if draft is None:
+            resolved = path.resolve()
+            if resolved != path:
+                # 链接和目标都可能是队列里的草稿。只在需要匹配别名时建一次索引。
+                if aliases is None:
+                    aliases = {}
+                    for source, candidate in by_path.items():
+                        aliases.setdefault(source.resolve(), []).append(candidate)
+                matches = aliases.get(resolved, [])
+                if len(matches) > 1:
+                    raise ValueError(f"路径对应多份草稿，请指定队列内的完整路径：{path}")
+                if matches:
+                    draft = matches[0]
+            if draft is None:
+                if path.suffix.lower() == ".md":
+                    raise ValueError(f"找不到对应的复盘草稿 {path}")
+                draft = Draft.from_case_file(resolved)
+        selected[draft.case_path] = draft
+    return list(selected.values())
+
+
 def main():
     global snapshot_path_root
     ap = argparse.ArgumentParser(description="生成 Groom 子 agent 工作单（候选有界）")
@@ -396,21 +427,11 @@ def main():
 
     inbox = shared_inbox(Path(meta["repo"]))
     if args.draft:
-        drafts = []
-        for p in args.draft:
-            path = Path(p)
-            if not path.is_absolute():
-                path = (Path.cwd() / path).resolve()
-            if path.suffix.lower() == ".md":
-                match = next((d for d in find_drafts(inbox)
-                              if path in (d.case_path, d.postmortem_path)), None)
-                if not match:
-                    print(f"找不到对应的复盘草稿 {path}", file=sys.stderr)
-                    return 2
-                drafts.append(match)
-                continue
-            drafts.append(Draft.from_case_file(path))
-        drafts = list({draft.case_path: draft for draft in drafts}.values())
+        try:
+            drafts = _selected_drafts(inbox, args.draft)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 2
     else:
         drafts = find_drafts(inbox)
     if not drafts:
