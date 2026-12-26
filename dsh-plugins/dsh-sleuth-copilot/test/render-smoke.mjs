@@ -618,6 +618,14 @@ function makeState(mode) {
       counts: { open: 1, pendingFeedback: 1, toSediment: 0 }, vocab: VOCAB, capabilities: CAPS,
     }
   }
+  if (mode === 'submitted') {
+    row.sedimented = { state: 'submitted', case_id: '' }
+    Object.assign(row.derived, { submitted: true, needPromote: true })
+    return {
+      ok: true, tracesDir: '/repo/traces', bound: row, recent: [row], all: [row],
+      counts: { open: 1, pendingFeedback: 1, toSediment: 0 }, vocab: VOCAB, capabilities: CAPS,
+    }
+  }
   if (mode === 'closed') {
     const closedRow = makeRow({
       status: 'resolved',
@@ -3932,6 +3940,24 @@ function rowText(view, prNumber) {
   view = await t.settle()
   expect('无候选沉淀：菜单里有「沉淀为 case」', !!findButtonContains(view, '沉淀为 case'), view.text.slice(-400))
   expect('无候选沉淀：标出按 trace 起草', view.text.includes('未标候选，按 trace 起草'), view.text.slice(-400))
+}
+
+{
+  const t = await mount('submitted')
+  click(findAria(t.view(), '更多操作'))
+  const view = await t.settle()
+  click(findButton(view, '升格草稿'))
+  await t.settle()
+  const draft = t.lastDraft()
+  expect('单条升格：限定当前诊断和来源', draft.includes('/knowledge-groom') &&
+    draft.includes('只处理 ' + ID) && draft.includes('traces/' + ID + '.yaml') &&
+    draft.includes('shared_dir.py inbox'), draft)
+  expect('单条升格：由 agent 按证据判断，保留仅复盘和跳过', draft.includes('自行判断') &&
+    draft.includes('新增案例、更新案例、仅写复盘或跳过') && !draft.includes('等我决定'), draft)
+  expect('单条升格：只问关键现场事实，工具不可用时明确提示', draft.includes('会改变处理的现场事实') &&
+    draft.includes('ask_user_question') && draft.includes('【需要你回答】'), draft)
+  expect('单条升格：保留案例校验和发布授权', draft.includes('verify_case_draft.py --gate "<本条案例草稿路径>"') &&
+    draft.includes('推送或提 PR 前') && draft.includes('明确同意'), draft)
 }
 
 {

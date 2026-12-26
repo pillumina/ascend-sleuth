@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.31.1'
+    const PLUGIN_VERSION = '0.31.2'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -2960,10 +2960,13 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     }
 
     function promoteDraft(row) {
-      return '用 /knowledge-groom 处理 ' + row.sessionId + ' 的沉淀草稿'
-        + '（草稿在共享 inbox，用 python3 scripts/shared_dir.py inbox 定位；来源 ' + traceSource(row) + '）。'
-        + '先给我分诊复核结论与缺字段，等我决定后再升格；'
-        + '升格前过 python3 scripts/verify_case_draft.py --gate'
+      return '用 /knowledge-groom 只处理 ' + row.sessionId + ' 的沉淀草稿'
+        + '（来源 ' + traceSource(row) + '，用 python3 scripts/shared_dir.py inbox 定位共享草稿目录）。\n'
+        + '先核对现场证据和已有知识，自行判断该新增案例、更新案例、仅写复盘或跳过，直接完成本地整理并说明依据。'
+        + '只有我能补充且会改变处理的现场事实才用 ask_user_question 问我。工具不可用时在回复首行标明【需要你回答】。'
+        + '证据不足时保留缺口，无增量就跳过。\n'
+        + '新增或更新案例前运行 python3 scripts/verify_case_draft.py --gate "<本条案例草稿路径>"，按校验结果处理。'
+        + '有改动时，推送或提 PR 前列出提交清单，等我明确同意。'
     }
 
     // 生成指令：只带界面知道的事实（单号、锚点、上次查证、环境缺口），流程指向 skill。
