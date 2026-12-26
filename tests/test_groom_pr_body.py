@@ -1,14 +1,18 @@
 """Groom PR 分批、四节正文与平台字数口径测试。"""
 
+import io
+import json
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from groom_pr_body import (  # noqa: E402
-    fit_pr_batches, plan_pr_batches, render_pr_body, text_length,
+    fit_pr_batches, main, plan_pr_batches, render_pr_body, text_length,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +43,8 @@ class PrBodyTest(unittest.TestCase):
                               ambiguous=3, deferred=4, duplicate_note="无新增提示")
         for heading in ("## 背景与动机", "## 初筛结论", "## 脱敏自查", "## 完整性"):
             self.assertIn(heading, body)
+        self.assertIn("仍待回答 3 份，暂留 4 份", body)
+        self.assertNotIn("歧义", body)
         self.assertNotIn("groom-assessment", body)
         self.assertNotIn("human_decision", body)
         self.assertNotIn("CASE-001", body)
@@ -46,6 +52,18 @@ class PrBodyTest(unittest.TestCase):
             [sys.executable, "scripts/verify_pr_body.py"], cwd=str(ROOT), input=body,
             capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_pending_count_and_old_option_both_describe_the_queue(self):
+        for option in ("--pending-questions", "--ambiguous"):
+            out = io.StringIO()
+            with self.subTest(option=option), redirect_stdout(out), patch(
+                    "groom_pr_body.load_assessment", return_value={"submission": record(1)}):
+                code = main(["--repo", str(ROOT), "--draft-key", "draft-01", "--target-ref",
+                             "origin/main", option, "7", "--deferred", "4", "--json"])
+                self.assertEqual(code, 0)
+                body = json.loads(out.getvalue())["batches"][0]["body"]
+                self.assertIn("仍待回答 7 份，暂留 4 份", body)
+                self.assertNotIn("ambiguous", body)
 
     def test_long_body_does_not_split_or_reject_by_default(self):
         target = "origin/" + "a" * 1100

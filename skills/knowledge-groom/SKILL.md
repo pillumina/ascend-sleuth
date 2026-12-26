@@ -14,13 +14,13 @@ disable-model-invocation: true
 
 ## 触发
 
-**只体验问答**。用户明确说「体验 groom」「模拟问答」时，运行 `python3 scripts/groom_demo.py` 查看假设场景，在对话里问同一个现场问题，等用户用自己的话回答。根据答复用 `--reply` 选择演示分支，说明会怎样处理。对方补充的事实不符合示例时，按下文分类规则解释。体验到此为止，不读写真实队列、不同步、不提交、不跑维护收尾。
+**只体验问答**。用户明确说「体验 groom」「模拟问答」时，运行 `python3 scripts/groom_demo.py` 查看假设场景，按第 4 步提问，等用户用自己的话回答。根据答复用 `--reply` 选择演示分支，说明会怎样处理。对方补充的事实不符合示例时，按下文分类规则解释。\n\n用户想体验批量时运行 `python3 scripts/groom_demo.py --batch`。用 `--batch 2` 和 `--batch 3` 预览后两组，只有用户要求继续时才展示。批量示例只演示提问和翻组，在对话里解释答复的影响，不把批量回答套到单题示例。体验全程不读写真实队列、不同步、不提交、不跑维护收尾。
 
 手动运行，节律由维护者决定（一周多次或数周一次都合法）——**这是人的节奏判断，不是脚本行为**（本仓没有 cadence 实现，别把它读成自动调度）。
 
 **触发场景区分**：
 - **人工使用场景（默认批量处理）**：人通过 diagnose/to-postmortem 等沉淀的草稿——攒 inbox
-  到本次例行维护统一处理。常规项由 agent 准备变更并直接进 PR 审核，只有歧义项集中问人，
+  到本次例行维护统一处理。常规项由 agent 准备变更并直接进 PR 审核，只有缺少关键现场事实时才向用户提问，
   把人的注意力留给证据冲突与高风险变更；
 - **自动化 ingest 场景（可直接升格，不等例行维护）**：issue-ingest / issue 回放校准集（S2）补 case 等自动化
   链路产出的草稿——verification 链完整（upstream-fix-merged 等外部验证）+ agent 已过
@@ -147,7 +147,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 - **结果文件**：每份草稿只放一个 `<draft_key>.result.json`；重复评估要覆盖同名文件，不要生成 `<draft_key>-r2.result.json`。出现第二份 primary 会整份拒绝，不会静默取第一份。
 - **子 agent 返回**：优先完整 JSON 或单个 ```json 围栏；第二个围栏、未闭合围栏、显式 `Correction:` / `Actual:` 第二份结果、独立成行的第二份 JSON 值都会拒绝。围栏外的普通解释可容忍；解析器不会在自然语言里扫描数字、引号或 `true`。
 - **按具体根因判断**。`variant` 要求本次独立证实同因、有增量、操作前能区分适用条件。`new_pattern` 要有独立根因和验证方法。不能证明同因也不能推定不同因。有可追溯的排查经验但还不能形成规则时选 `postmortem_only`。核实没有增量才选 `skip`。
-- `final_decision` 中没有安全建议时填 `action: null` 和 `missing_evidence`。疑点会影响决定才说明 `impact`，需要人补充时才填 `needs_human: true` 和 `question`。执行失败由 agent 修正，不能当成语义歧义或已覆盖。
+- `final_decision` 中没有安全建议时填 `action: null` 和 `missing_evidence`。疑点会影响决定才说明 `impact`，需要人补充时才填 `needs_human: true` 和 `question`。`ambiguous` 只标记存在会影响决定的疑点，不是分类，也不单独触发提问。执行失败由 agent 修正，不能当成语义歧义或已覆盖。
 - 旧结果没有 `final_decision` 时仍按原规则读取。新评估一律使用最终建议。脚本校验字段、候选和内容绑定，语义由 agent 负责。
 - **评估与提交绑定**：`assessment` 记录本次动作，`submission` 记录成功推送的提交与内容。
   重跑评估会停用旧提交绑定；`human_decision` 只作历史数据，不参与新授权。
@@ -156,7 +156,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 
 ### 4. 分流与集中问答
 
-先用 `python3 scripts/groom_status.py --json` 读取每份草稿的 `group`、`draft`、`assessment_id`。`python3 scripts/groom_status.py --decision-prompt` 提供会话预览。指定草稿时按选中范围过滤 JSON，按显示顺序保留题号与草稿、评估编号的对应关系。不要让工程师翻工作单或选择分类。
+运行 `python3 scripts/groom_status.py --decision-prompt --json`。只整理选中项时，逐项追加 `--draft-key <key>`。按 `drafts` 中的 `group` 分流，`question_round.questions` 给出当前组的题号、草稿键和评估版本。保留这份对应关系直到答复处理完毕。
 
 | 分组 | 本轮动作 |
 |---|---|
@@ -168,13 +168,25 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 | `in_flight` | 跟进已有 PR，避免重复评估或提交 |
 | `unassessed` | 先补语义比对 |
 
-先说本轮哪些可以继续、哪些需要回答。没有问题就直接继续。按高风险、超过两周、等待时间排序，每轮最多展示 10 份，其余只报数量。每份用故障标题定位，先给建议和依据，再问一个用户能回答的现场问题，说明不同结果会改变什么。案例编号首次出现时配上完整标题。旧结果只有分类、没有具体问题时，先从已有材料核实疑点，别把旧菜单转给用户。
+**只有现场问题需要人回答时才打断。** 先推进可处理项。旧评估只有分类时先核对疑点，不向用户展示分类菜单。无人值守时保留待答项，报告数量和继续入口。没有待答问题时无需提问，也不显示「需要你回答」。
 
-> 连接超时这份建议只写复盘。第一次换网卡后仍超时，只有第二次确认监听队列上限过低。
+**优先用提问工具。** 有 `ask_user` 就调用，DeepSeek Harness（DSH）中使用 `ask_user_question`，其他环境使用提供的等价工具。按 `question_round.questions` 一次发出本组问题，只支持单题的工具用 `--question-limit 1` 取一题。工具已成功展示时，聊天里不重复整组题。等待期间继续处理不依赖答复的项，不能代选。
+
+- 每题用故障标题和一两句现场记录唤起记忆，说明建议、还缺哪条事实、答复会改变什么。先查草稿、对应的诊断记录和已有日志。案例编号首次出现时配完整标题。
+- 选项给具体现场结果、它们之外的自由补充，以及「帮我回顾」「暂时查不到」。只有 `can_accept` 为真时可给「按建议」。不预选现场事实，不把默认项当回答。工具一次只能选一项时也允许用户用自己的话补充。
+- 用户选「帮我回顾」时，按当次记录简述现象、做过的操作和最后一次验证，附可访问的来源。材料缺失时直说，只追问仍影响处理的那一项。记不清不等于没做过。
+
+**工具缺失或调用失败时，在回复第一行明确写「【需要你回答】」和本轮题数。** 列出问题和答法后等用户在下一条消息统一回复。把详细整理报告放到答复后。示例：
+
+> **【需要你回答】本轮 1 个问题，另有 4 个未展示。**
 >
-> 第一次有没有只调高队列上限、其他条件不变的复测结果？如果能证实同因，就把排除步骤补进原案例。没有的话，只保留实验记录。
+> 1. **连接超时**。第一次换网卡后仍超时，只有第二次确认监听队列上限过低。第一次有没有只调高上限的复测结果？能证实同因就更新原案例，目前建议只写复盘。
+>
+> 请直接补充现场情况，也可以说「按建议」「帮我回顾」或「暂时查不到」。回复「下一组」再看其他问题。
 
-接受自然语言和带题号的组合回复，如「第一条按建议，第二条暂时查不到」。没答的留着，不代选。指代不清只澄清对应项。「按建议」只能采用已有依据的建议。「暂时查不到」保留缺口，材料没变不再问。对方补充事实时只复核受影响的判断，同意合并不能代替证据。若新事实需要改稿，先修正草稿再重评该项，不把旧回答套到新版。
+**大批量只展示一组。** 按高风险、超过两周、等待时间排序，默认每轮最多 3 题。工具和普通回复都说清还有几题未展示。答完本组后简述处理结果，提示「回复下一组可继续，未答的会保留」。用户主动说「下一组」再继续，不连续弹窗。保留本次会话中已展示的评估版本，取下一组时为每个版本追加 `--seen-assessment <id>`，沿用原范围。翻组只看原范围内仍在队列的草稿。已有答复或草稿出队后不要按固定位置翻页。用户说「先到这里」或取消时结束提问，未答项保留，其他项照常推进。
+
+接受自然语言和组合回复，如「第一条按建议，第二条暂时查不到」。只处理明确指向的题目，有歧义就问清指代。多题时标明可直接接受建议的题号。单说「按建议」不能推定为全选。即使用户说「这组都按建议」，也只处理本组已展示且有依据的建议。未展示的、没答的和要求回顾的都不写答复。明确说「暂时查不到」才按缺材料暂留。补充事实只复核相关项，若需改稿，先改稿再重评，旧答复不得套用到新版本。
 
 每份答复按提问时的版本写回。选下面对应的一条，`--note` 记录对方提供的事实或明确选择。
 
@@ -206,10 +218,12 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
   --base <目标远端>/<目标分支> --head <成功推送的提交> --record-submission
 python3 scripts/groom_pr_body.py --draft-key <key> [--draft-key <另一份>] \
   --target-ref <目标远端>/<目标分支> \
-  --ambiguous <歧义数> --deferred <押后数> --output-dir <正文目录> --json
+  --pending-questions <待回答数> --deferred <暂留数> --output-dir <正文目录> --json
 ```
 
-纯新增 PR 每批最多 15 份；`variant`、`postmortem_only`、旧 `covered` 与新增分批。正文只有模板要求的四节，保留动作计数、风险与双签、潜在重复、歧义与留队数量、评估快照和目标分支，不列逐稿 Case ID，也不在正文或 commit message 写机器标记。正文不限字数，保留完整的风险与复核信息。输出目录里的 `batch-NN.md` 用于逐批创建 PR，`plan.json` 记录批次与提交绑定。
+待回答数按本次范围内仍有具体问题的 `question` 草稿统计，包含尚未展示的题目。不要按 `ambiguous` 标记计数。暂留数取 `deferred` 组。
+
+纯新增 PR 每批最多 15 份；`variant`、`postmortem_only`、旧 `covered` 与新增分批。正文只有模板要求的四节，保留动作计数、风险与双签、潜在重复、待回答与暂留数量、评估快照和目标分支，不列逐稿 Case ID，也不在正文或 commit message 写机器标记。正文不限字数，保留完整的风险与复核信息。输出目录里的 `batch-NN.md` 用于逐批创建 PR，`plan.json` 记录批次与提交绑定。
 
 每批创建 PR 后逐份登记同一个链接：
 
@@ -293,7 +307,7 @@ python3 scripts/groom_close_draft.py --draft-key <key> --archive \
       没有 PR 的部署（本地沉淀）在落盘复核后跑 `python3 scripts/groom_close_draft.py --no-pr --apply`。
       收尾脚本核实产物后，`new_pattern` 和 `variant` 写入 `knowledge` 与最终案例编号，`postmortem_only` 写入 `archived` 并清空案例编号。旧 `duplicate` 按 `covered` 收尾，保留覆盖案例编号。核对失败就保留草稿。成功时脚本将草稿移入 `postmortems/inbox/.done/` 并写 `.groom/close-log.jsonl`，随后才清理评估。
    - 在摘要标明等待超过两周的待处理项，排除已跳过的草稿。
-    - **建议与审核分开**：预分诊只排序注意力，agent 按证据分流；歧义答复只修正评估，正式入库仍由 PR 审核决定。
+    - **建议与审核分开**：预分诊只排序注意力，agent 按证据分流；用户答复只修正评估，正式入库仍由 PR 审核决定。
 1.5. **case 分类校验（三分类强制，废弃 other）**：审核/升格 case 时校验 `category` ∈ {interrupt, precision, performance}。**不存在 other**。发现 other 的 case → 重新分类（按症状性质归入三分类：启动失败/崩溃/资源→interrupt，输出错误/乱码/数值异常→precision，吞吐/延迟→performance）；分不进去 → 标 `needs-human-review`，由 owner 定夺，不静默保留 other。reason：other 是分类残余，实践表明残余全部可归入三分类（曾重分类 5 条全部归入，无一条真属"其他"）；保留 other 会让路由层永远无法到达这些 case（triage-tree 无 other 分支）。
 2. **引用完整性校验**:扫所有 case 的 `references`,检查指向真实存在的文件和锚点。悬挂引用进变更摘要（自演化系统的「坏账」，不校验会静默累积）。
 2.5. **先验缺口检查（每轮必跑，只读脚本）**：跑 `python3 scripts/ref_gap_index.py` 与 `python3 scripts/tag_hygiene.py`。前者按 case 的 `title`/`symptoms` 聚合，给提炼、回链、复审三种动作；后者按 tag 聚类，标注机制、模型名、环境特性三类。两个脚本都不写文件，也不改知识库。

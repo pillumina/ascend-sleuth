@@ -43,17 +43,21 @@ class DecisionTest(unittest.TestCase):
         decision["distinguish"] = "检查监听上限和接收线程状态"
         self.assertFalse(decision_errors(decision, []))
 
+    def test_ambiguity_is_not_an_action_or_a_request_to_ask(self):
+        self.assertTrue(decision_errors(dict(action="ambiguous", reason="缺日志", needs_human=False), []))
+        decision = dict(QUESTION, question="", needs_human=False)
+        self.assertFalse(decision_errors(decision, []))
+        state = assessment_for(decision)
+        self.assertTrue(state["ambiguous"])
+        self.assertEqual(state["proposed_novelty"], "postmortem_only")
+        self.assertEqual(state["disposition"], "ready")
+        self.assertFalse(state["review_required"])
+
     def test_only_a_material_question_blocks_postmortem(self):
         self.assertTrue(decision_errors(dict(QUESTION, impact="  "), []))
         self.assertTrue(decision_errors(dict(QUESTION, increment=""), []))
         self.assertTrue(decision_errors(dict(QUESTION, question=[]), []))
         self.assertEqual(assessment_for(QUESTION, False)["disposition"], "deferred")
-        decision = dict(QUESTION, question="", needs_human=False)
-        self.assertFalse(decision_errors(decision, []))
-        state = assessment_for(decision)
-        self.assertTrue(state["ambiguous"])
-        self.assertEqual(state["disposition"], "ready")
-        self.assertFalse(state["review_required"])
 
     def test_no_answer_cannot_create_a_recommendation(self):
         doc = example()

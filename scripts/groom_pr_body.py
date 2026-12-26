@@ -112,7 +112,7 @@ def render_pr_body(records: list[dict], target_ref: str, *, ambiguous: int = 0,
         f"- 分类与数量：{action_summary}。",
         f"- 评估快照：{snapshots}；目标分支：{target_ref}。",
         f"- 风险与双签：{_risk_summary(records)}。",
-        f"- 留队：歧义 {ambiguous} 份，押后 {deferred} 份。",
+        f"- 仍待回答 {ambiguous} 份，暂留 {deferred} 份。",
     ]
     if duplicate:
         lines.append(f"- 潜在重复：{duplicate}")
@@ -175,7 +175,8 @@ def main(argv=None):
     ap.add_argument("--max-chars", type=int, help="可选，默认不限制正文长度")
     ap.add_argument("--count-mode", choices=COUNT_MODES, default="codepoints",
                     help="按目标平台的实际口径选择；默认 Python Unicode 代码点")
-    ap.add_argument("--ambiguous", type=int, default=0)
+    ap.add_argument("--pending-questions", "--ambiguous", type=int, default=0,
+                    help="仍需用户回答的草稿数量，旧参数 --ambiguous 继续可用")
     ap.add_argument("--deferred", type=int, default=0)
     ap.add_argument("--duplicate-note", default="")
     ap.add_argument("--output-dir", default=None, help="可选：写 batch-NN.md 与 plan.json")
@@ -198,7 +199,7 @@ def main(argv=None):
     try:
         batches = fit_pr_batches(
             records, args.target_ref, max_chars=args.max_chars, count_mode=args.count_mode,
-            new_cap=args.new_cap, ambiguous=max(0, args.ambiguous),
+            new_cap=args.new_cap, ambiguous=max(0, args.pending_questions),
             deferred=max(0, args.deferred), duplicate_note=args.duplicate_note)
     except ValueError as exc:
         errors.append({"draft": "", "reason": str(exc)})

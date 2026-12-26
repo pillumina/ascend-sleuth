@@ -7,7 +7,7 @@ from _cli import main_entry
 from groom_answer import apply_answer
 from groom_decision import LABELS, decision_errors
 from groom_record import build_assessment
-from groom_status import print_decision_prompts
+from groom_status import print_decision_prompts, question_round
 
 CANDIDATE = "NET-01"
 QUESTION = {
@@ -47,18 +47,57 @@ def respond(doc, reply):
     return updated["assessment"]
 
 
+def batch_example():
+    """模拟一百份草稿，七份有现场问题。演示翻组时不做答复。"""
+    rows = [{"group": group} for group, n in (("ready", 71), ("skipped", 18), ("deferred", 4))
+            for _ in range(n)]
+    examples = [
+        ("写入中断", "重试后任务结束，日志没记录校验结果。", "重试后核对过输出文件吗？",
+         "若仍有缺失，需要在复盘里保留数据丢失风险。"),
+        ("连接超时", "换网卡后仍超时，另一次已确认是监听队列上限过低。", "当时只调高队列上限后，超时还会复现吗？",
+         "若复测确认同因，可把排除步骤补进已有案例。"),
+        ("升级后吞吐下降", "回退版本后吞吐恢复，但两次压测参数没留全。", "两次压测的并发数相同吗？",
+         "若并发数不同，就不能把差异归因于版本。"),
+        ("推理输出异常", "单条输入正常，批量运行时出现乱码。", "当时能用相同的输入稳定复现吗？",
+         "有稳定样例时可补充复现步骤。"),
+        ("启动失败", "清理缓存并重启后恢复。", "之前试过只重启吗？",
+         "若只重启也能恢复，就不推荐清理缓存。"),
+        ("通信中断", "链路告警和超时出现在同一时段。", "告警端口属于这次任务所在节点吗？",
+         "若节点不同，就排除这条告警。"),
+        ("显存不足", "调小批量后连续运行了两小时。", "原来一般运行多久会报错？",
+         "若原本就要更久才能复现，复盘中需注明验证时间不足。"),
+    ]
+    for i, (title, reason, question, impact) in enumerate(examples):
+        rows.append(dict(draft=f"example-{i}", assessment_id=f"version-{i}", title=title,
+                         group="question", high_risk=i == 0, age_days=21 - i,
+                         proposed_novelty="postmortem_only", rationale=reason,
+                         question=question, impact=impact))
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reply", choices=REPLIES, help="模拟一种已知答复")
     mode.add_argument("--interactive", action="store_true", help="在终端选择模拟答复")
+    mode.add_argument("--batch", nargs="?", type=int, const=1, choices=(1, 2, 3),
+                      help="预览模拟整理 100 份草稿时的第几组问题，默认第一组")
     args = parser.parse_args()
+    if args.batch:
+        rows = batch_example()
+        seen = []
+        for _ in range(args.batch - 1):
+            shown = question_round(rows, seen=seen)["questions"]
+            seen.extend(q["assessment_id"] for q in shown)
+        print_decision_prompts(rows, seen=seen)
+        print(f"\n模拟整理 {len(rows)} 份草稿，第 {args.batch} 组。不会改动知识库。")
+        return
     doc = example()
-    print("模拟整理 5 份草稿，不会改动知识库。")
     rows = [{"group": group} for group in ("ready", "ready", "skipped", "deferred")]
     rows.append({"draft": doc["draft"], "title": "两次连接超时能否合并",
                  "group": doc["assessment"]["disposition"], **doc["assessment"]})
     print_decision_prompts(rows)
+    print("\n模拟整理 5 份草稿，不会改动知识库。")
     reply = args.reply
     if args.interactive:
         for index, (note, *_) in enumerate(REPLIES.values(), 1):

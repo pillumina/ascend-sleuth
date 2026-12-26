@@ -2,7 +2,7 @@
 # groom_status.py —— 本地草稿的 Groom 状态与新鲜度（人读一屏 + 机器可读）
 #
 # 回答三个问题：
-#   1. 这份草稿评估过没有？评的是什么（covered / variant / new_pattern / ambiguous）？
+#   1. 这份草稿评估过没有？建议跳过、更新、新增、只写复盘，还是还缺材料？
 #   2. 评估之后知识库有没有前进？草稿有没有被改过？（→ stale，需要重跑）
 #   3. 下一步该谁做什么？（复核 / 升格 / 等证据 / 重跑）
 #
@@ -463,12 +463,12 @@ def question_text(row, number=1):
     title = row.get("title") or row["draft"]
     risk = "（高风险）" if row.get("high_risk") else ""
     action = row.get("proposed_novelty")
-    advice = LABELS.get(action, "暂留草稿")
+    advice = "建议" + LABELS[action] if action in LABELS else "暂缺依据，请补充事实"
     if row.get("candidate_title"):
         advice += f"《{row['candidate_title']}》"
     elif row.get("candidate_case"):
         advice += f"（案例编号 {row['candidate_case']}）"
-    lines = [f"{number}. {title}{risk} · 建议{advice}"]
+    lines = [f"{number}. {title}{risk} · {advice}"]
     if row.get("rationale"):
         lines.append(f"   {row['rationale']}")
     lines.append(f"   {row['question']}")
@@ -477,11 +477,40 @@ def question_text(row, number=1):
     return "\n".join(lines)
 
 
-def print_decision_prompts(rows, draft_key=None):
-    """新评估直接展示可回答的问题。旧评估仍支持展开原有选项。"""
+QUESTION_LIMIT = 3
+
+
+def question_round(rows, *, seen=(), limit=QUESTION_LIMIT):
+    """同一轮的用户文案和题号绑定。已展示项按版本排除，答复后列表缩短也不会跳题。"""
+    seen = set(seen)
     pending = _question_rows(rows)
+    concrete = [r for r in pending if r.get("question")]
+    unseen = [r for r in concrete if r.get("assessment_id") not in seen]
+    questions = [
+        {"number": i, "draft": r["draft"], "assessment_id": r.get("assessment_id"),
+         "text": question_text(r, i), "can_accept": r.get("proposed_novelty") in LABELS}
+        for i, r in enumerate(unseen[:limit], 1)
+    ]
+    remaining = len(unseen) - len(questions)
+    heading = ""
+    if questions:
+        heading = f"【需要你回答】本轮 {len(questions)} 个问题"
+        if remaining:
+            heading += f"，另有 {remaining} 个未展示"
+        heading += "。"
+    return {"heading": heading, "questions": questions, "remaining": remaining,
+            "shown_pending": len(concrete) - len(unseen),
+            "needs_review": len(pending) - len(concrete)}
+
+
+def print_decision_prompts(rows, draft_key=None, *, seen=(), limit=QUESTION_LIMIT):
+    """新评估优先展示待答问题。旧评估仍支持展开原有选项。"""
     if draft_key is not None:
-        pending = [r for r in pending if r.get("draft") == draft_key]
+        rows = [r for r in rows if r.get("draft") == draft_key]
+    batch = question_round(rows, seen=seen, limit=limit)
+    questions = batch["questions"]
+    if questions:
+        print(batch["heading"])
     if draft_key is None:
         counts = []
         for group, label in (("ready", "可准备提交"), ("skipped", "无增量"),
@@ -492,29 +521,30 @@ def print_decision_prompts(rows, draft_key=None):
                 counts.append(f"{n} 份{label}")
         if counts:
             print("，".join(counts) + "。")
-    if not pending:
-        print("没有待回答的问题。")
-        return
-    if any(r.get("question") for r in pending[:10]):
-        print(f"有 {len(pending)} 份草稿需要你补充现场信息。")
-        for index, row in enumerate(pending[:10], 1):
-            if row.get("question"):
-                print("\n" + question_text(row, index))
-            else:
-                print(f"\n{index}. {row['draft']} 的旧评估缺少具体问题，先由 agent 核对。")
-        if len(pending) > 10:
-            print(f"另有 {len(pending) - 10} 份留到下轮。")
-        if any(r.get("proposed_novelty") in LABELS for r in pending[:10]):
-            hint = "可以直接补充现场情况。有建议的条目可回复「按建议」，想先留着可回复「暂时查不到」。"
-        else:
-            hint = "可以直接补充现场情况，想先留着可回复「暂时查不到」。"
-        if len(pending) > 1:
-            hint += "多条请带题号，没答的先保留。"
+    if batch["shown_pending"]:
+        print(f"之前展示的 {batch['shown_pending']} 个问题仍未回答，先保留。")
+    if questions:
+        for item in questions:
+            print("\n" + item["text"])
+        hint = "请按题号回复现场情况。" if len(questions) > 1 else "请直接回复现场情况。"
+        eligible = [str(q["number"]) for q in questions if q["can_accept"]]
+        if eligible:
+            subject = "第" + "、".join(eligible) + "题" if len(questions) > 1 else "也"
+            hint += subject + "可回复「按建议」。"
+        hint += "记不清可说「帮我回顾」或「暂时查不到」。"
+        if batch["remaining"]:
+            hint += "\n回复「下一组」再看其余问题，或说「先到这里」。未答的保留。"
         print("\n" + hint)
+        if batch["needs_review"]:
+            print(f"另有 {batch['needs_review']} 份旧评估待核对。")
+        return
+    pending = [r for r in _question_rows(rows) if not r.get("question")]
+    if not pending:
+        print("没有新的待答问题。" if batch["shown_pending"] else "没有待回答的问题。")
         return
     if draft_key is None:
         shown = pending[:10]
-        print(f"\n待你拍板 {len(pending)} 条（按高风险、超过两周、等待时长排序）：")
+        print(f"旧评估 {len(pending)} 条，需先核对具体疑点。")
         for r in shown:
             risk = " · high_risk" if r.get("high_risk") else ""
             candidate = f" · {r['candidate_case']}" if r.get("candidate_case") else ""
@@ -617,13 +647,16 @@ def main():
                     help="先 fetch 配置目标的远端分支；未配置时 fetch 归属仓默认分支")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--decision-prompt", action="store_true",
-                    help="只展示待答问题、处理建议及影响，每次最多 10 份")
-    ap.add_argument("--draft-key", default=None,
-                    help="只查看一份草稿；仅配合 --decision-prompt 展开详细选项")
+                    help="预览提问。配合 --json 返回本轮题号、草稿键与评估版本")
+    ap.add_argument("--draft-key", action="append", help="按草稿键限定提问范围，可重复")
+    ap.add_argument("--seen-assessment", action="append", default=[],
+                    help="已展示的评估版本，可重复。只影响本轮提问，不修改状态")
+    ap.add_argument("--question-limit", type=int, choices=range(1, 11),
+                    help="本轮现场问题数，默认 3，手动预览最多 10")
     ap.add_argument("--check-stale", action="store_true", help="有 stale/未评估则退出 2")
     args = ap.parse_args()
-    if args.draft_key and not args.decision_prompt:
-        ap.error("--draft-key 只配合 --decision-prompt 使用")
+    if not args.decision_prompt and (args.draft_key or args.seen_assessment or args.question_limit):
+        ap.error("--draft-key、--seen-assessment 和 --question-limit 只配合 --decision-prompt 使用")
 
     root = repo_root(Path(args.repo).resolve() if args.repo else Path.cwd())
     if args.target and not normalize_commit(root, args.target):
@@ -721,20 +754,31 @@ def main():
 
     rows = status_rows(root, target, inbox, target_ref=explicit_ref,
                        configured_target_ref=configured_ref)
-    if args.draft_key:
-        rows = [r for r in rows if r.get("draft") == args.draft_key]
-        if not rows:
-            print(f"没有找到草稿 {args.draft_key}", file=sys.stderr)
-            return 2
+    selected = set(args.draft_key or [])
+    if selected:
+        rows = [r for r in rows if r.get("draft") in selected]
+        missing = selected.difference(r["draft"] for r in rows)
+        if missing:
+            if not args.seen_assessment:
+                print(f"没有找到草稿 {'、'.join(sorted(missing))}", file=sys.stderr)
+                return 2
+            # 翻组时，已处理的选中草稿可能已出队。范围只会缩小，不回退到全队。
+            warning = f"原选中的 {len(missing)} 份草稿已不在当前队列，只展示剩余选中项。"
+            warnings.append(warning)
+            if not args.json:
+                print(warning, file=sys.stderr)
+    options = {"seen": args.seen_assessment, "limit": args.question_limit or QUESTION_LIMIT}
     if args.json:
+        extra = {"question_round": question_round(rows, **options)} if args.decision_prompt else {}
         print(dump_json({"schema": "groom-status/v1", "generated_at": now_iso(),
                          "target_commit": target, "target_short": short_sha(target),
                          "target_ref": target_ref, "target_source": target_source,
                          "configured_target_ref": configured_ref,
                          "target_warnings": warnings,
-                         "inbox": str(inbox), "drafts": rows}))
+                         "inbox": str(inbox), "drafts": rows, **extra}))
     elif args.decision_prompt:
-        print_decision_prompts(rows, draft_key=args.draft_key)
+        key = next(iter(selected)) if len(selected) == 1 else None
+        print_decision_prompts(rows, draft_key=key, **options)
     else:
         print(f"目标知识版本 {short_sha(target)} · {basis} · inbox {inbox}")
         for warning in warnings:

@@ -581,7 +581,7 @@ def _label_text(target_info: dict) -> str:
 
 
 def _prompt_groom(inbox_rel: str, rows: list) -> str:
-    """批次 prompt：常规项直接推进，只把歧义项集中交给操作者。"""
+    """批次 prompt：常规项直接推进，只请操作者补充关键事实。"""
     need = len([r for r in rows if r["state"] == "need_decision"])
     deferred = len([r for r in rows if r["state"] == "deferred"])
     overdue = sum(r["state"] != "skipped" and r["ageDays"] > OVERDUE_DAYS for r in rows)
@@ -590,8 +590,9 @@ def _prompt_groom(inbox_rel: str, rows: list) -> str:
             + json.dumps(keys, ensure_ascii=False) + "\n"
             + "待回答 " + str(need) + " 份；押后 " + str(deferred) + " 份；超过 "
             + str(OVERDUE_DAYS) + " 天 " + str(overdue) + " 份。\n"
-            + "按 /knowledge-groom 执行。请先说明建议和依据，只问我能补充、会改变处理的现场事实。"
-            + "我可以用自己的话回答、按建议处理或暂时不答。没有新材料时不用反复问，其他项继续。")
+            + "按 /knowledge-groom 执行。只问我能补充、会改变处理的现场事实。"
+            + "优先用 ask_user_question 提问，工具不可用时在回复首行标明【需要你回答】。"
+            + "每轮最多 3 个问题，先简述现场和建议。我说「下一组」再继续问，未答的保留，其他项继续。")
 
 
 def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows: list) -> str:

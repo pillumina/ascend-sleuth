@@ -241,6 +241,8 @@ class StateTest(SedimentCase):
         self.assertNotIn("prompt", row["next"])
         self.assertIn("knowledge-groom", payload["prompts"]["groom"])
         self.assertIn("会改变处理的现场事实", payload["prompts"]["groom"])
+        for wording in ("ask_user_question", "【需要你回答】", "最多 3 个问题", "下一组"):
+            self.assertIn(wording, payload["prompts"]["groom"])
         self.assertNotIn("reject / defer", payload["prompts"]["groom"])
         self.assertIn("groom_status.py", payload["prompts"]["groomDetail"])
         self.assertNotIn("--decision-prompt", payload["prompts"]["groomDetail"])

@@ -16,12 +16,76 @@ from tests.groom_fixtures import (  # noqa: E402
     commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft,
     write_json,
 )
-from groom_status import print_decision_prompts, status_rows  # noqa: E402
+from groom_status import print_decision_prompts, question_round, status_rows  # noqa: E402
 import groom_common  # noqa: E402
 from groom_common import (  # noqa: E402
     assessment_path, canonical_content_sha, case_fingerprint, work_order_id,
 )
 import pr_status  # noqa: E402
+
+
+class QuestionRoundTest(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            dict(draft=f"draft-{i}", assessment_id=f"version-{i}", age_days=i, group="question",
+                 title=f"现场 {i}", question=f"节点 {i} 还有日志吗？", proposed_novelty="postmortem_only")
+            for i in range(7)
+        ]
+        self.rows[0]["high_risk"] = True
+        self.rows[1]["age_days"] = 20
+        self.rows.extend([{"group": "ready"} for _ in range(92)])
+        self.rows.append(dict(draft="legacy", group="question", high_risk=True, age_days=30))
+
+    def test_first_line_is_actionable_and_matches_tool_order(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            print_decision_prompts(self.rows)
+        text = out.getvalue()
+        batch = question_round(self.rows)
+        self.assertTrue(text.startswith("【需要你回答】本轮 3 个问题，另有 4 个未展示。"))
+        self.assertEqual(batch["heading"], text.splitlines()[0])
+        self.assertEqual([q["draft"] for q in batch["questions"]], ["draft-0", "draft-1", "draft-6"])
+        self.assertEqual(batch["needs_review"], 1)
+        for i, item in enumerate(batch["questions"], 1):
+            self.assertEqual(i, item["number"])
+            self.assertIn(item["text"], text)
+            self.assertTrue(item["can_accept"])
+        self.assertNotIn("节点 5", text)
+        self.assertNotIn("legacy", text)
+        self.assertIn("下一组", text)
+        self.assertIn("先到这里", text)
+        self.assertIn("按题号", text)
+
+    def test_partial_reply_and_next_round_do_not_drop_or_reask(self):
+        seen = [q["assessment_id"] for q in question_round(self.rows)["questions"]]
+        self.rows[1]["group"] = "ready"
+        batch = question_round(self.rows, seen=seen)
+        self.assertEqual([q["draft"] for q in batch["questions"]], ["draft-5", "draft-4", "draft-3"])
+        self.assertEqual((batch["remaining"], batch["shown_pending"]), (1, 2))
+        seen.extend(q["assessment_id"] for q in batch["questions"])
+        last = question_round(self.rows, seen=seen)
+        self.assertEqual([q["draft"] for q in last["questions"]], ["draft-2"])
+        self.rows[0].update(assessment_id="updated", proposed_novelty=None)
+        revised, = question_round(self.rows, seen=seen, limit=1)["questions"]
+        self.assertEqual(revised["assessment_id"], "updated")
+        self.assertFalse(revised["can_accept"])
+
+    def test_only_a_backed_recommendation_offers_acceptance(self):
+        self.rows[0]["proposed_novelty"] = None
+        out = io.StringIO()
+        with redirect_stdout(out):
+            print_decision_prompts(self.rows)
+        self.assertIn("暂缺依据，请补充事实", out.getvalue())
+        self.assertNotIn("建议暂留", out.getvalue())
+        self.assertIn("第2、3题可回复「按建议」", out.getvalue())
+
+    def test_empty_question_round_never_calls_for_a_reply(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            print_decision_prompts(self.rows[:1], seen=["version-0"])
+        self.assertNotIn("需要你回答", out.getvalue())
+        self.assertIn("未回答", out.getvalue())
+        self.assertFalse(question_round([{"group": "ready"}])["questions"])
 
 
 class StatusTest(unittest.TestCase):
@@ -258,6 +322,35 @@ class StatusTest(unittest.TestCase):
                 self.assertEqual(row["group"], "in_flight")
                 self.assertEqual(row["pr_state"], state)
                 self.assertFalse(row["stale"])
+
+    def test_cli_question_round_retains_scope_and_excludes_seen_versions(self):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"].update(review_required=True, disposition="question", question="还有日志吗？")
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "pending-human-review"}
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+        for name in ("included", "unselected"):
+            (self.inbox / f"{name}.md").write_text("# 复盘", encoding="utf-8")
+        cmd = ["scripts/groom_status.py", "--snapshot", str(self.meta), "--json", "--decision-prompt",
+               "--draft-key", "draft-a", "--draft-key", "included", "--question-limit", "1"]
+        before = path.read_bytes()
+        p = run_py(self.repo, *cmd)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        payload = json.loads(p.stdout)
+        self.assertEqual({r["draft"] for r in payload["drafts"]}, {"draft-a", "included"})
+        item, = payload["question_round"]["questions"]
+        self.assertEqual(item["assessment_id"], doc["assessment_id"])
+        p = run_py(self.repo, *cmd, "--seen-assessment", item["assessment_id"])
+        self.assertEqual(json.loads(p.stdout)["question_round"]["questions"], [])
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(run_py(self.repo, *cmd, "--draft-key", "missing").returncode, 2)
+        (self.inbox / "included.md").unlink()
+        p = run_py(self.repo, *cmd, "--seen-assessment", "departed")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual([r["draft"] for r in json.loads(p.stdout)["drafts"]], ["draft-a"])
+        p = run_py(self.repo, *cmd[:5], "--draft-key", "included", "--seen-assessment", "departed")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(json.loads(p.stdout)["drafts"], [])
 
     def test_question_and_deferred_groups_are_distinct(self):
         path = assessment_path(self.inbox, "draft-a")

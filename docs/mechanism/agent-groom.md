@@ -19,7 +19,7 @@ groom 负责把本地草稿升格成知识条目。它在**确定的远端知识
 明确不做：
 
 - **不承诺全局唯一**。抓取是必要的，但不充分；平台侧不要求基线最新时，本机制不能阻止旧评估合入。
-- **不自动合并，也不绕过 PR 审核**。agent 可以准备常规 Case 变更，正式入库授权点是 PR 审核与合入；只有歧义项集中问人。
+- **不自动合并，也不绕过 PR 审核**。agent 可以准备常规 Case 变更，正式入库授权点是 PR 审核与合入；只有缺少关键现场事实时才向用户提问。
 - **不新建数据库或集中服务**。评估、提交绑定和 PR 关联都是本地 YAML/JSON；PR 正文只保留审阅摘要，不传逐稿机器标记。
 - **不恢复确定性语义指纹方案**。根因改写、缺失中间步骤、AND/OR、多物理实例这些反例说明结构规范化不能单独承担语义身份；本机制把它们当作 agent 比对的对抗输入。
 
@@ -91,7 +91,7 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 | 角色 | 输入 | 输出 | 不做什么 |
 |---|---|---|---|
 | 比较 agent | 一份工作单 | 综合全部候选的最终动作和理由 | 不写文件、不升格、不跨草稿 |
-| 复核 agent（可选） | 工作单加第一份结论 | `confirm`、`challenge`、`insufficient`、误合并风险 | 不重新找候选，不能把 ambiguous 改成合并 |
+| 复核 agent（可选） | 工作单加第一份结论 | `confirm`、`challenge`、`insufficient`、误合并风险 | 不重新找候选，不能在疑点未解决时建议合并 |
 
 先核实本次现场，再比较所有候选。agent 负责解释证据，程序只检查所选动作的必要字段和绑定。这遵循[设计原则](../spec/design-principles.md)第三、五、六条。比较结果写入 `final_decision`，不用为每个候选投票。
 
@@ -129,8 +129,13 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 在终端运行 `python3 scripts/groom_demo.py --interactive` 可以用连接超时的假设场景体验不同答复。演示只在内存里运行，不读写草稿。
 
-运行 `python3 scripts/groom_status.py --decision-prompt` 查看本轮需要回答的问题。脚本按风险和等待时间排序，每轮最多展示 10 份。agent 用 `--json` 保存题号对应的草稿键和评估版本，不让操作者填写编号、置信度或分类。
+运行 `python3 scripts/groom_status.py --decision-prompt` 预览问题。加 `--json` 时，`question_round` 提供相同的题序、草稿键和评估版本。脚本只生成内容，由 agent 调用提问工具（DSH 中为 `ask_user_question`）。工具不可用时，agent 在回复第一行标出「【需要你回答】」和题数，用户在下一条消息中回复。没有待答问题就直接继续。
 
+脚本按风险和等待时间排序，默认每组 3 题。若工具只支持单题，用 `--question-limit 1`。手动预览可调至 10 题。用多个 `--draft-key` 限定选择范围。用户要求看下一组时，沿用该范围并为本次会话中已展示的每个版本追加 `--seen-assessment <id>`。此参数只过滤提问，不改草稿状态。首次指定不存在的草稿会报错。翻组时如果已有草稿出队，只返回原范围内仍在队列的草稿。旧评估缺少具体问题时由 agent 先核对，另保留旧版终端明细供排查。
+
+`python3 scripts/groom_demo.py --batch` 可以预览 100 份模拟草稿中 7 份需要补充信息的场景。`--batch 2` 和 `--batch 3` 展示后续各组。
+
+- 回复「帮我回顾」时，agent 根据已有诊断记录和日志简述当时做过什么、验证到哪一步。回复「先到这里」时保留未答项，继续处理其他草稿。
 - 直接说明现场事实。agent 只更新受影响的判断，使用 `groom_answer.py --action` 写入相应依据。改过草稿需重评。
 - 回复「按建议」时，agent 用 `--accept` 采用已经有依据的建议。没有建议时不能直接确认。
 - 回复「暂时查不到」时，agent 用 `--wait` 暂留本项。未回复的项目保持原状。外部材料有变化时，用 `groom_candidates.py --snapshot <快照> --draft <草稿路径> --refresh` 重评这一份。
@@ -175,7 +180,7 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] --b
 
 复核逐条检查快照祖先关系、评估后的相关知识变化、动作与规范化内容是否一致、新增或修改动作是否匹配，以及并发新增的潜在重复。`new_pattern` 只能新增 Case，`variant` 只能修改已有 Case，`postmortem_only` 只允许提交季度复盘。旧 `covered` 继续转正复盘并保留覆盖案例编号。失败项返回具体原因，其他有效项继续；退出码仍是 0 通过、2 需要重跑或复核、3 参数或 git 不可用。
 
-成功推送后用实际 head 加 `--record-submission`，把评估、目标、提交和内容绑定写入 sidecar。随后运行 `groom_pr_body.py`，它按提交绑定分批并生成 PR 正文：纯新增每批最多 15 份，`variant`、`postmortem_only`、历史 `covered` 与新增分开；正文保留模板四节、动作计数、风险与双签、潜在重复、歧义和留队数量、评估快照及目标分支，不列全量 Case ID，不在正文或 commit message 写机器标记。
+成功推送后用实际 head 加 `--record-submission`，把评估、目标、提交和内容绑定写入 sidecar。随后运行 `groom_pr_body.py`，它按提交绑定分批并生成 PR 正文：纯新增每批最多 15 份，`variant`、`postmortem_only`、历史 `covered` 与新增分开；正文保留模板四节、动作计数、风险与双签、潜在重复、待回答和暂留数量、评估快照及目标分支，不列全量 Case ID，不在正文或 commit message 写机器标记。
 
 默认按动作和草稿数量分批，正文长度不影响批次。输出目录中的 `batch-NN.md` 用于创建 PR，`plan.json` 保存批次与提交绑定；创建成功后用 `pr_status.py --set --head <提交> --submission-id <绑定 id> --base <目标>` 登记草稿与 PR 的关系。旧在途 PR 的 `groom-assessment` 标记只保留兼容读取，不再作为新流程的传递格式。
 
@@ -266,7 +271,7 @@ PR 关闭未合入、查询失败、状态未知、证据缺失或归属不唯�
 | `scripts/groom_snapshot.py` | 列出远端名、建快照、抓取、worktree、索引校验 |
 | `scripts/groom_candidates.py` | 候选打分与有界工作单 |
 | `scripts/groom_record.py` | 证据一致性校验、保守聚合与评估记录 |
-| `scripts/groom_answer.py` | 把歧义答复写回评估，停用旧提交绑定 |
+| `scripts/groom_answer.py` | 把现场问题的答复写回评估，停用旧提交绑定 |
 | `scripts/groom_status.py` | 状态分组与新鲜度 |
 | `scripts/groom_recheck.py` | 本地差异复核与提交绑定 |
 | `scripts/groom_pr_body.py` | 分批并生成精简 PR 正文 |
