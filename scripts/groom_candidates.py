@@ -31,8 +31,9 @@ from groom_common import (
     SCHEMA_WORK_ORDER, Draft, canonical_content_sha, case_fingerprint, draft_cases,
     draft_text_of, dump_json, find_drafts, is_ancestor, knowledge_changes, load_assessment,
     load_json, load_yaml, normalize_commit, now_iso, sanitize_key, shared_inbox, short_sha,
-    work_order_id,
+    source_changed, source_fingerprint, work_order_id,
 )
+from groom_decision import ACTIONS
 import pr_status
 from _cli import main_entry
 
@@ -208,6 +209,8 @@ def case_excerpt(path: Path, row, rel_file: str):
 
 
 def draft_payload(draft: Draft, case: dict):
+    postmortem = (draft.postmortem_path.read_text(encoding="utf-8")
+                  if draft.postmortem_path else case.get("postmortem_text"))
     symptoms = case.get("symptoms") or []
     if isinstance(symptoms, str):
         symptoms = [symptoms]
@@ -229,6 +232,9 @@ def draft_payload(draft: Draft, case: dict):
         "diagnosis": case.get("diagnosis") or [],
         "source_session": case.get("source_session"),
         "case_sha256": case_fingerprint(case),
+        "source_sha256": source_fingerprint(draft),
+        **({"postmortem_text": _trunc(postmortem, 6000),
+            "postmortem_truncated": len(postmortem.strip()) > 6000} if postmortem else {}),
     }
 
 
@@ -326,6 +332,7 @@ def _reuse_assessment(repo: Path, inbox: Path, meta: dict, draft: Draft, pr_entr
         doc.get("assessment_id")
         and binding.get("sha256")
         and doc.get("draft_sha256") == current_draft
+        and not source_changed(draft, doc)
         and binding.get("sha256") == current_content
         and provenance.get("binding_ok") is not False
         and provenance.get("snapshot_authoritative") is not False
@@ -346,7 +353,10 @@ def _reuse_assessment(repo: Path, inbox: Path, meta: dict, draft: Draft, pr_entr
         reason = "评估与当前内容和知识版本仍绑定，复用评估"
         if state == "closed":
             return "deferred", reason + "。PR 已关闭，先核对关闭原因，再决定是否重新关联"
-        return "ready", reason
+        group = (doc.get("assessment") or {}).get("disposition")
+        if (doc.get("promotion_gate") or {}).get("blocked_reason") == "validation-failed":
+            return None
+        return group or "ready", reason
     return None
 
 
@@ -363,7 +373,11 @@ def main():
     ap.add_argument("--run-id", default=None, help="本次运行 id（默认按 commit + 时间生成）")
     ap.add_argument("--skip-open-pr", action="store_true",
                     help="兼容参数：现在默认复用有效评估，并跳过 open/unknown PR 的在途草稿")
+    ap.add_argument("--refresh", action="store_true",
+                    help="有新材料时只重评 --draft 指定的草稿，保留已有 PR 关联")
     args = ap.parse_args()
+    if args.refresh and (not args.draft or args.all):
+        ap.error("--refresh 仅限 --draft 指定的草稿")
 
     meta = load_json(Path(args.snapshot))
     if not meta.get("ok"):
@@ -383,9 +397,16 @@ def main():
             path = Path(p)
             if not path.is_absolute():
                 path = (Path.cwd() / path).resolve()
-            # 两种命名都要认：<id>.case.yaml 与 <uuid>/case.yaml
-            drafts.append(Draft(key=path.parent.name if path.name == "case.yaml" else path.name.replace(".case.yaml", ""),
-                                case_path=path, layout="directory" if path.name == "case.yaml" else "flat"))
+            if path.suffix.lower() == ".md":
+                match = next((d for d in find_drafts(inbox)
+                              if path in (d.case_path, d.postmortem_path)), None)
+                if not match:
+                    print(f"找不到对应的复盘草稿 {path}", file=sys.stderr)
+                    return 2
+                drafts.append(match)
+                continue
+            drafts.append(Draft.from_case_file(path))
+        drafts = list({draft.case_path: draft for draft in drafts}.values())
     else:
         drafts = find_drafts(inbox)
     if not drafts:
@@ -413,6 +434,8 @@ def main():
         if draft.key in prs and not isinstance(entry, dict):
             skip_keys[draft.key] = ("stale", "PR 记录损坏，先核对关联")
             continue
+        if args.refresh and entry is None:
+            continue
         reused = _reuse_assessment(Path(meta["repo"]), inbox, meta, draft, entry)
         if reused:
             group, reason = reused
@@ -435,7 +458,12 @@ def main():
                             "reason": f"groom 草稿 cases 必须恰好 1 条（实际 {len(cases)} 条）；"
                                       "多条请拆分，空条请补齐"})
             continue
-        payload = draft_payload(draft, cases[0])
+        try:
+            payload = draft_payload(draft, cases[0])
+        except (OSError, UnicodeError) as exc:
+            skipped.append({"draft": draft.key, "group": "deferred",
+                            "reason": f"原始文件读取失败：{exc}"})
+            continue
         candidates, pool_size, omitted = select_candidates(rows, payload, top, min_candidates)
         order = {
             "schema": SCHEMA_WORK_ORDER,
@@ -455,11 +483,11 @@ def main():
             "instructions": {
                 "compare_each_candidate": True,
                 "must_cover_all_candidates": True,
-                "classifications": ["duplicate", "covered", "variant", "new_pattern", "ambiguous"],
+                "actions": list(ACTIONS),
                 "conservative_rule": (
-                    "只在根因与失效机制都被现有 case 支持时才判 duplicate/covered；"
-                    "只是措辞相近、症状相同或主题相同 → variant 或 ambiguous；"
-                    "证据不足 → ambiguous，不要猜。"
+                    "综合所有候选输出一个 final_decision。更新须有本次同因证据、增量、操作前可区分的条件。"
+                    "新增须独立证实根因并给出区分方法。不能证明同因不等于不同因。"
+                    "有可追溯新线索可仅复盘，已核实无增量才跳过。只有答案会改变处理时才提问。"
                 ),
             },
         }

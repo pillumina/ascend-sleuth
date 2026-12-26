@@ -11,7 +11,9 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import init_repo, run_py, write_case, write_draft  # noqa: E402
-from groom_common import assessment_path  # noqa: E402
+from groom_common import (  # noqa: E402
+    assessment_path, case_fingerprint, draft_cases, find_drafts, read_postmortem, source_fingerprint,
+)
 from groom_close_draft import promoted_postmortem  # noqa: E402
 import pr_status  # noqa: E402
 
@@ -88,6 +90,47 @@ class CloseDraftTest(unittest.TestCase):
         write_case(self.repo, f"knowledge/inference/vllm-ascend/interrupt/{cid}.yaml",
                    cid=cid, title="HCCL timeout", symptoms=("HCCL timeout",),
                    root_cause="link failure", fix="restore link", tags=("hccl",))
+
+    def test_postmortem_only_needs_same_text_and_no_case_id(self):
+        key = "timeout"
+        self.inbox.mkdir(parents=True, exist_ok=True)
+        draft = self.inbox / f"{key}.md"
+        draft.write_text("# 超时排查，未确认根因", encoding="utf-8")
+        sidecar = self.assess(key, "postmortem_only")
+        doc = yaml.safe_load(sidecar.read_text(encoding="utf-8"))
+        doc["draft_sha256"] = case_fingerprint(read_postmortem(draft))
+        sidecar.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        promoted = self.repo / "postmortems" / "2026-Q4" / draft.name
+        promoted.parent.mkdir(parents=True, exist_ok=True)
+        promoted.write_text("# 另一份复盘", encoding="utf-8")
+        self.assertEqual(self.close("--draft-key", key, "--apply").returncode, 2)
+        self.assertTrue(draft.exists())
+        promoted.write_text(draft.read_text(encoding="utf-8"), encoding="utf-8")
+        proc = self.close("--draft-key", key, "--apply", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        row = json.loads(proc.stdout)["results"][0]
+        self.assertEqual((row["state"], row["case_id"]), ("archived", ""))
+
+    def test_paired_postmortem_must_match_assessment_and_quarterly_copy(self):
+        key = self.make_draft()
+        pm = self.inbox / f"{key}.md"
+        body = "# 链路复测\n\n未能复现"
+        pm.write_text(body, encoding="utf-8")
+        draft = find_drafts(self.inbox)[0]
+        sidecar = self.assess(key, "postmortem_only")
+        doc = yaml.safe_load(sidecar.read_text(encoding="utf-8"))
+        doc.update(draft_sha256=case_fingerprint(draft_cases(draft)[0]),
+                   source_sha256=source_fingerprint(draft))
+        sidecar.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        promoted = self.repo / "postmortems" / "2026-Q4" / pm.name
+        promoted.parent.mkdir(parents=True, exist_ok=True)
+        promoted.write_text("# 无关复盘", encoding="utf-8")
+        self.assertEqual(self.close("--draft-key", key, "--apply").returncode, 2)
+        pm.write_text("# 无关复盘", encoding="utf-8")
+        self.assertEqual(self.close("--draft-key", key, "--apply").returncode, 2)
+        pm.write_text(body, encoding="utf-8")
+        promoted.write_text(body, encoding="utf-8")
+        self.assertEqual(self.close("--draft-key", key, "--apply").returncode, 0)
 
     def test_duplicate_maps_to_covered_and_moves_draft(self):
         key = self.make_draft()

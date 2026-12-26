@@ -849,7 +849,8 @@ const SEDIMENT = {
       path: 'postmortems/inbox/2026-10-28-pd-prefill-hang.case.yaml', caseId: 'VLLM-ASC-15201',
       state: 'need_decision', stage: '待决定', stageTone: 'warn', ageDays: 16, ageSource: 'created_at',
       createdAt: '2026-10-28T09:00:00+08:00', assessedShort: '4823d40',
-      novelty: 'new_pattern', confidence: 'high', candidate: '', rationale: '6 个候选的 quickly_check 都与证据不符。', reviewReasons: [],
+      novelty: 'postmortem_only', confidence: 'high', candidate: '', rationale: '已有超时记录，缺少复测结果。', reviewReasons: [],
+      question: '卡住时加载请求有返回吗？', impact: '有返回时改查后续同步。',
       stale: false, staleReasons: [], decision: '', decisionValid: false, decisionBy: '', decisionAt: '',
       source: { sessionId: ID, mismatch: 'none', sedimented: 'submitted' },
       promotion: { caseId: '', casePath: '', postmortemPath: '' }, pr: null,
@@ -2763,6 +2764,26 @@ if (process.env.SCP_HTML_OUT) {
 }
 
 {
+  const skipped = Object.assign({}, SEDIMENT.drafts[0], {
+    state: 'skipped', stage: '已跳过', ageDays: 20, novelty: 'skip', question: '', impact: '',
+    next: { kind: 'none', label: '', prompt: '' },
+  })
+  const queue = Object.assign({}, SEDIMENT, { drafts: [skipped], counts: { total: 1, oldestDays: 0 } })
+  const t = await mount('recent', { sediment: queue, prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} } })
+  click(findToolbar(t.view()))
+  await t.settle()
+  let view = await t.settle()
+  click(byClass(view, 'scp-view-tab').find((node) => nodeText(node).includes('沉淀')))
+  await t.settle()
+  view = await t.settle()
+  click(byClass(view, 'scp-sed-row')[0])
+  view = await t.settle()
+  expect('已跳过：详情显示原因且不催办', view.text.includes('无增量，已跳过') && !view.text.includes('超过 14 天建议线'))
+  expect('已跳过：不计最长等待时间', byClass(view, 'scp-batch-age').length === 0)
+  expect('已跳过：年龄不标红', byClass(view, 'scp-sed-age')[0]?.props['data-over'] === 'false')
+}
+
+{
   const t = await mount('recent', { prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} } })
   click(findToolbar(t.view()))
   let view = await t.settle()
@@ -2782,7 +2803,11 @@ if (process.env.SCP_HTML_OUT) {
   expect('沉淀队列：显示年龄', view.text.includes('16 天'))
 
   const rows = byClass(view, 'scp-sed-row')
-  click(rows[1])
+  click(rows[0])
+  view = await t.settle()
+  expect('沉淀详情：显示待确认的事实和建议', view.text.includes('卡住时加载请求有返回吗？') && view.text.includes('只写复盘'))
+  expect('沉淀详情：解释答复的影响', view.text.includes('有返回时改查后续同步。'))
+  click(byClass(view, 'scp-sed-row')[1])
   view = await t.settle()
   expect('沉淀详情：五步进度', view.text.includes('草稿已交') && view.text.includes('已评估') && view.text.includes('已提 PR'))
   expect('沉淀详情：显示人决定', view.text.includes('张工'))

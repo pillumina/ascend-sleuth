@@ -15,7 +15,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    commit_all, git, init_repo, run_py, write_case, write_draft,
+    commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import (  # noqa: E402
     assessment_path, canonical_content_sha, compute_submission_id, sha256_full,
@@ -215,6 +215,59 @@ class AfterMergeTest(unittest.TestCase):
         proc = self.run_local(KEY, merge=self.merge)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(self.trace_doc()["sedimented"]["state"], "knowledge")
+
+    def test_markdown_only_through_recheck_merge_cleanup_without_case_id(self):
+        key = "timeout"
+        body = "# 连接超时\n\nsource_session: example-timeout\n\n切换网卡复测仍超时，未确认根因。\n"
+        trace = self.repo / "traces" / "example-timeout.yaml"
+        trace.write_text(TRACE_TMPL.format(sid="example-timeout", key=key).replace(
+            'case_id: ""', 'case_id: "OLD-ID"'), encoding="utf-8")
+        (self.inbox / f"{key}.md").write_text(body, encoding="utf-8")
+        (self.inbox / "README.md").write_text("# 说明", encoding="utf-8")
+        make_index(self.repo)
+        base = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        meta = write_json(self.base / "meta.json", snapshot_meta(self.repo))
+        work = self.base / "orders.json"
+
+        def ok(*args):
+            p = run_py(self.repo, *args)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            return p.stdout
+
+        ok("scripts/groom_candidates.py", "--snapshot", str(meta), "--all", "--out", str(work))
+        orders = json.loads(work.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual([o["draft"]["draft_key"] for o in orders], [key])
+        order = orders[0]
+        self.assertIn("切换网卡", order["draft"]["postmortem_text"])
+        result = {"draft_key": key, "work_order_id": order["work_order_id"],
+                  "draft_sha256": order["draft"]["case_sha256"], "snapshot_commit": base,
+                  "candidate_ids": [c["id"] for c in order["candidates"]],
+                  "final_decision": {"action": "postmortem_only", "needs_human": False,
+                                     "increment": "换网卡的排除实验", "reason": "只有排除实验可验证"}}
+        results = self.base / "results"
+        write_json(results / f"{key}.result.json", result)
+        ok("scripts/groom_record.py", "--snapshot", str(meta), "--work-orders", str(work),
+           "--results-dir", str(results))
+        pm = self.repo / "postmortems" / "2026-Q4" / f"{key}.md"
+        pm.parent.mkdir(exist_ok=True)
+        pm.write_text(body, encoding="utf-8")
+        self.head = self.merge = commit_all(self.repo, "postmortem only")
+        ok("scripts/groom_recheck.py", "--draft-key", key, "--base", base, "--head", self.head,
+           "--record-submission")
+        self.write_pr(key)
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        draft = self.inbox / f"{key}.md"
+        draft.write_text(body.replace("example-timeout", "other"), encoding="utf-8")
+        self.assertEqual(self.run_local(key).returncode, 2)
+        self.assertTrue(draft.is_file())
+        draft.write_text(body, encoding="utf-8")
+        p = self.run_local(key, cleanup=True)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        state = yaml.safe_load(trace.read_text(encoding="utf-8"))["sedimented"]
+        self.assertEqual((state["state"], state["case_id"]), ("archived", ""))
+        self.assertTrue((self.inbox / ".done" / key / f"{key}.md").is_file())
+        self.assertFalse(assessment_path(self.inbox, key).exists())
+        self.assertEqual(self.close_logs()[-1]["decision"], "postmortem_only")
 
     def test_covered_checks_full_text_hash(self):
         self.make_covered()

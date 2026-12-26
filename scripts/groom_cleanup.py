@@ -37,7 +37,7 @@ from pathlib import Path
 from _yaml import load_file
 from exec_log_path import log_lock
 from groom_common import (
-    assessment_guard, assessment_path, dump_json, load_json, normalize_commit, now_iso,
+    TERMINAL_ACTIONS, assessment_guard, assessment_path, dump_json, load_json, normalize_commit, now_iso,
     repo_root, sanitize_key, shared_inbox, short_sha,
 )
 from groom_recheck import check as recheck_check
@@ -88,7 +88,7 @@ def _submission_mismatches(record, doc):
 def _eligible(marker):
     if marker.get("schema") == "groom-submission/v1":
         return bool(marker.get("submission_id")) and str(
-            marker.get("action") or marker.get("decision") or "") in TERMINAL_DECISIONS
+            marker.get("action") or marker.get("decision") or "") in TERMINAL_ACTIONS
     if str(marker.get("approval_stale")).lower() == "true":
         return False
     return str(marker.get("human_decision") or "") in TERMINAL_DECISIONS

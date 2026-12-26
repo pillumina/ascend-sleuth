@@ -34,10 +34,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from groom_common import (
-    assessment_action, canonical_content_sha, case_fingerprint, draft_cases, dump_json,
+    source_changed, assessment_action, canonical_content_sha, case_fingerprint, draft_cases, dump_json,
     find_drafts, is_ancestor, knowledge_changes, load_assessment, load_json, load_yaml,
     normalize_commit, now_iso, repo_root, run_git, sanitize_key, shared_inbox, short_sha,
 )
+from groom_decision import LABELS
 from _cli import main_entry
 
 
@@ -65,7 +66,9 @@ def _action(group, pr_state=None, target_state=None):
     if group == "ready":
         return "直接走 PR：准备实际差异并跑本地复核，PR 审核作为正式授权"
     if group == "question":
-        return "待你拍板：仅处理分类歧义；单条展开后用 groom_answer.py 写回答复"
+        return "有一个现场问题会改变处理方式，查看 --decision-prompt"
+    if group == "skipped":
+        return "已核实没有增量，保留本地记录，不提 PR"
     if group == "deferred":
         if pr_state == "closed":
             return "PR 已关闭，先核对关闭原因，确认要重提后再解除旧关联并复核"
@@ -77,7 +80,9 @@ def _draft_meta(draft, cases):
     """等待时长与提问优先级；无法读时间时退回文件 mtime。"""
     raw = {}
     try:
-        raw = load_yaml(draft.case_path) or {}
+        if draft.layout != "markdown":
+            data = load_yaml(draft.case_path)
+            raw = data if isinstance(data, dict) else {}
     except Exception:
         pass
     case = cases[0] if len(cases) == 1 else {}
@@ -120,6 +125,8 @@ def _group(doc, assessment, gate, stale_reasons, *, draft_error=None,
         return "deferred"
     blocked = str((gate or {}).get("blocked_reason") or "")
     disposition = str(assessment.get("disposition") or "")
+    if disposition == "skipped" and blocked == "no-increment":
+        return "skipped"
     if disposition == "deferred" or blocked in (
             "binding-mismatch", "validation-failed", "evidence-insufficient", "stale-snapshot"):
         return "deferred"
@@ -312,7 +319,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
                 stale_reasons.append("评估基准与目标不在同一历史线或被改写，无法比较")
             if current and not doc.get("draft_sha256"):
                 stale_reasons.append("评估缺草稿内容绑定，需要重跑")
-            elif current and current != doc.get("draft_sha256"):
+            elif current and (current != doc.get("draft_sha256") or source_changed(d, doc)):
                 stale_reasons.append("草稿内容在评估后被改过")
             if current_content and not binding.get("sha256"):
                 stale_reasons.append("评估缺规范化内容绑定，需要重跑")
@@ -329,9 +336,13 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         gate = doc.get("promotion_gate") or {}
         group = _group(doc, a, gate, stale_reasons, draft_error=draft_error,
                        count_error=count_error, load_error=load_error, pr_state=pr_state)
-        if pr_state == "closed" and group == "ready":
+        if pr_state == "closed" and group in ("ready", "question"):
             group = "deferred"
             deferred_reasons.append("PR 已关闭未合入，不自动重提")
+        if group == "deferred" and not deferred_reasons:
+            reason = a.get("missing_evidence") or a.get("rationale")
+            if reason:
+                deferred_reasons.append(reason)
         age_days, high_risk = _draft_meta(d, cases)
         effective_action = assessment_action(doc)
         # Copilot 旧字段保留在 JSON 中，但值从当前评估投影；sidecar 里的旧
@@ -342,6 +353,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         rows.append({
             "draft": d.key,
             "case_id": case_id,
+            "title": str(cases[0].get("title") or "") if len(cases) == 1 else "",
+            "assessment_id": doc.get("assessment_id"),
             "layout": d.layout,
             "group": group,
             "pr_state": pr_state,
@@ -350,9 +363,15 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "assessed": bool(doc),
             "proposed_novelty": a.get("proposed_novelty"),
             "candidate_case": a.get("candidate_case"),
+            "candidate_title": (prov.get("candidate_titles") or {}).get(a.get("candidate_case")) or "",
             "confidence": a.get("confidence"),
             "rationale": a.get("rationale") or "",
             "review_reasons": a.get("review_reasons") or [],
+            "question": a.get("question") or "",
+            "ambiguous": bool(a.get("ambiguous")),
+            "impact": a.get("impact") or "",
+            "basis": a.get("basis") or {},
+            "missing_evidence": a.get("missing_evidence") or "",
             "review_required": a.get("review_required"),
             "human_decision": compatible_decision,
             "human_decision_valid": compatible_valid,
@@ -439,13 +458,59 @@ def _question_rows(rows):
     ))
 
 
+def question_text(row, number=1):
+    """用户回答现场问题，动作、候选和评估版本由 agent 从同一行取。"""
+    title = row.get("title") or row["draft"]
+    risk = "（高风险）" if row.get("high_risk") else ""
+    action = row.get("proposed_novelty")
+    advice = LABELS.get(action, "暂留草稿")
+    if row.get("candidate_title"):
+        advice += f"《{row['candidate_title']}》"
+    elif row.get("candidate_case"):
+        advice += f"（案例编号 {row['candidate_case']}）"
+    lines = [f"{number}. {title}{risk} · 建议{advice}"]
+    if row.get("rationale"):
+        lines.append(f"   {row['rationale']}")
+    lines.append(f"   {row['question']}")
+    if row.get("impact"):
+        lines.append(f"   {row['impact']}")
+    return "\n".join(lines)
+
+
 def print_decision_prompts(rows, draft_key=None):
-    """批量只列最多 10 条摘要；指定单条时才展开可回答选项。"""
+    """新评估直接展示可回答的问题。旧评估仍支持展开原有选项。"""
     pending = _question_rows(rows)
     if draft_key is not None:
         pending = [r for r in pending if r.get("draft") == draft_key]
+    if draft_key is None:
+        counts = []
+        for group, label in (("ready", "可准备提交"), ("skipped", "无增量"),
+                             ("deferred", "暂留"), ("in_flight", "已有 PR"),
+                             ("stale", "待重新核对"), ("unassessed", "待评估")):
+            n = sum(r.get("group") == group and not r.get("orphan") for r in rows)
+            if n:
+                counts.append(f"{n} 份{label}")
+        if counts:
+            print("，".join(counts) + "。")
     if not pending:
-        print("\n没有待回答的分类歧义。")
+        print("没有待回答的问题。")
+        return
+    if any(r.get("question") for r in pending[:10]):
+        print(f"有 {len(pending)} 份草稿需要你补充现场信息。")
+        for index, row in enumerate(pending[:10], 1):
+            if row.get("question"):
+                print("\n" + question_text(row, index))
+            else:
+                print(f"\n{index}. {row['draft']} 的旧评估缺少具体问题，先由 agent 核对。")
+        if len(pending) > 10:
+            print(f"另有 {len(pending) - 10} 份留到下轮。")
+        if any(r.get("proposed_novelty") in LABELS for r in pending[:10]):
+            hint = "可以直接补充现场情况。有建议的条目可回复「按建议」，想先留着可回复「暂时查不到」。"
+        else:
+            hint = "可以直接补充现场情况，想先留着可回复「暂时查不到」。"
+        if len(pending) > 1:
+            hint += "多条请带题号，没答的先保留。"
+        print("\n" + hint)
         return
     if draft_key is None:
         shown = pending[:10]
@@ -456,6 +521,8 @@ def print_decision_prompts(rows, draft_key=None):
             print(f"- {r['draft']}: {r.get('proposed_novelty') or 'ambiguous'}"
                   f"（{r.get('confidence') or '—'}）{candidate}{risk}"
                   f" · 等待 {int(r.get('age_days') or 0)} 天")
+            if r.get("question"):
+                print("  " + r["question"])
         if len(pending) > len(shown):
             print(f"另有 {len(pending) - len(shown)} 条本轮跳过，下轮再评估；"
                   "单条查看用 --decision-prompt --draft-key <key>。")
@@ -550,7 +617,7 @@ def main():
                     help="先 fetch 配置目标的远端分支；未配置时 fetch 归属仓默认分支")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--decision-prompt", action="store_true",
-                    help="批量最多列 10 条歧义摘要；配合 --draft-key 才展开单条选项")
+                    help="只展示待答问题、处理建议及影响，每次最多 10 份")
     ap.add_argument("--draft-key", default=None,
                     help="只查看一份草稿；仅配合 --decision-prompt 展开详细选项")
     ap.add_argument("--check-stale", action="store_true", help="有 stale/未评估则退出 2")
@@ -666,13 +733,13 @@ def main():
                          "configured_target_ref": configured_ref,
                          "target_warnings": warnings,
                          "inbox": str(inbox), "drafts": rows}))
+    elif args.decision_prompt:
+        print_decision_prompts(rows, draft_key=args.draft_key)
     else:
         print(f"目标知识版本 {short_sha(target)} · {basis} · inbox {inbox}")
         for warning in warnings:
             print(f"⚠ {warning}")
         print_rows(rows, known_warnings=set(warnings))
-        if args.decision_prompt:
-            print_decision_prompts(rows, draft_key=args.draft_key)
     if args.check_stale:
         bad = [r for r in rows if r.get("stale")]
         if bad:

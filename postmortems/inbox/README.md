@@ -5,14 +5,13 @@
 
 ## 语义
 
-- **本目录是队列，不是档案**：每周 `/knowledge-groom` 批处理清空（三分类 new_pattern / variant_of / covered_by，见其 SKILL.md）
-- 停留 >2 周的条目在 groom 变更摘要里标红提醒
-- **硬件条目草案**（`<id>.entry.yaml`）不进 case 的三分类：人审后跑 `python3 scripts/promote_entry_draft.py`，它校验域 schema 与样本回放后写入 `knowledge/hardware/`
-- **covered ≠ 丢弃**：postmortem 照样转正到 `../YYYY-QN/`（Tier 3 语料），只是不升格 Tier 2
+- `/knowledge-groom` 按需处理草稿。新增或更新案例要有本次根因证据。只有可复用的排查线索时，可以单独提交季度复盘，草稿用 `<key>.md`，不必虚构案例编号。
+- 核实没有增量的草稿只在本地记录跳过原因，不提交 PR。旧版 `covered` 仍按原决定转正复盘。
+- 停留超过两周的待处理项在摘要中提醒。暂缺材料时记录缺口，等事实变化。
+- 硬件条目草案与配套复盘单独处理。人审后跑 `python3 scripts/promote_entry_draft.py`，它校验域 schema 与样本回放后写入 `knowledge/hardware/`。
 - 诊断时 Tier 3 的 `rg` 检索会自然扫到本目录（可用，但内容未经人审，引用时标注）
 
 ## 为什么是队列而不是即时审
 
-持续汇入（200~400 篇/年）下，"定位完顺手审知识"反工程师节律。批处理 + 周节律才可持续：
-预分诊（agent）负责排序注意力，人只做 accept / adjust / reject，~30 秒/条。
+agent 批量核对草稿和已有案例。需要补充现场事实、且答案会改变处理方式时才询问工程师。其他草稿可以继续准备，提交后由维护者审核。
 设计论证见 [docs/adr/0002](../../docs/adr/0002-retrieval-no-rag-lightweight-index.md)。

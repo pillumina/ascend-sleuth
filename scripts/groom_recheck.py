@@ -52,10 +52,11 @@ from pathlib import Path
 
 from _lexical import tokens_of
 from groom_common import (
+    source_changed, postmortem_matches,
     assessment_action, canonical_content_sha, compute_submission_id, dump_json,
     case_fingerprint, draft_cases, find_drafts, is_ancestor, load_assessment, normalize_commit,
     now_iso, repo_root, rotate_submission, run_git, sha256_full, shared_inbox,
-    update_assessment,
+    quarterly_postmortem, update_assessment,
 )
 from _cli import main_entry
 
@@ -505,7 +506,7 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
         try:
             cases = draft_cases(draft)
             current_draft = cases[0] if cases else {}
-            if (not current_draft
+            if (len(cases) != 1 or not current_draft or source_changed(draft, doc)
                     or case_fingerprint(current_draft) != doc.get("draft_sha256")
                     or canonical_content_sha(current_draft)
                     != (doc.get("content_binding") or {}).get("sha256")):
@@ -519,7 +520,7 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
         binding = doc.get("content_binding") or {}
         prov = doc.get("provenance") or {}
         if not action:
-            add("error", "assessment-not-actionable", "评估仍是歧义项，不能直接提交", key)
+            add("error", "assessment-not-actionable", "当前评估没有可提交的动作", key)
             continue
         if assessment.get("confidence") != "high" or assessment.get("review_required"):
             add("error", "assessment-needs-review", "评估不是高置信可执行项；先补充证据或处理歧义", key)
@@ -543,7 +544,7 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
             add("error", "assessment-stale", "；".join(stale_errors), key)
             continue
 
-        if action == "covered":
+        if action in ("covered", "postmortem_only"):
             override = postmortem_overrides.get(key, "")
             matches = ([p for p in changed_postmortems
                         if p["path"] == override.replace("\\", "/")] if override else
@@ -551,16 +552,26 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
                         if Path(p["path"]).name == f"{key}.md"])
             if len(matches) != 1:
                 add("error", "postmortem-match-failed",
-                    f"covered 需要唯一转正复盘；实际匹配 {len(matches)} 个"
+                    f"{action} 需要唯一转正复盘；实际匹配 {len(matches)} 个"
                     + ("；用 --postmortem <draft>=<path> 指定" if not override else ""), key)
                 continue
             path = matches[0]["path"].replace("\\", "/")
+            if action == "postmortem_only" and not quarterly_postmortem(path):
+                add("error", "postmortem-path", "复盘须位于 postmortems/YYYY-QN/ 下", key)
+                continue
+            if path in claimed:
+                add("error", "postmortem-claimed", "多份草稿不能使用同一篇复盘", key)
+                continue
+            claimed.add(path)
             try:
                 text = _text_at(repo, head, path)
             except GitReadError as exc:
                 add("error", "postmortem-unreadable", str(exc), key)
                 continue
             content_sha = sha256_full(text.replace("\r\n", "\n").replace("\r", "\n"))
+            if action == "postmortem_only" and not postmortem_matches(draft, text):
+                add("error", "content-mismatch", "复盘正文为空或与评估内容不一致", key)
+                continue
             record = _local_record(doc, key, target_path=path, content_sha=content_sha,
                                    base=base, head=head)
             submissions.append(record)
@@ -573,6 +584,9 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
         if not expected:
             expected = (str(assessment.get("candidate_case") or "") if action == "variant"
                         else str(doc.get("draft_case_id") or ""))
+        if action == "variant" and expected != assessment.get("candidate_case"):
+            add("error", "case-target-mismatch", "更新目标与评估所选的案例不一致", key)
+            continue
         if not expected:
             add("error", "case-id-missing",
                 "缺少最终 Case ID；用 --case-id <draft>=<case-id> 明确指定", key)
@@ -838,7 +852,7 @@ def main():
     ap.add_argument("--case-id", action="append", default=None,
                     help="最终 Case ID 与草稿建议不同时，给 <draft>=<case-id>")
     ap.add_argument("--postmortem", action="append", default=None,
-                    help="covered 的转正复盘路径不能按草稿键确定时，给 <draft>=<path>")
+                    help="转正复盘路径不能按草稿键确定时，给 <draft>=<path>")
     ap.add_argument("--record-submission", action="store_true",
                     help="整批通过后，把 base/head/内容指纹写回各草稿的 submission")
     ap.add_argument("--base", default=None,

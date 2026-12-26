@@ -60,6 +60,9 @@ class BindingTest(unittest.TestCase):
             "draft_key": order["draft"]["draft_key"],
             "work_order_id": work_order_id(order),
             "snapshot_commit": order["snapshot"]["commit"],
+            "final_decision": {"action": "new_pattern", "needs_human": False,
+                               "reason": "已核实独立根因", "independent_cause": "恢复链路后复测通过",
+                               "distinguish": "先检查链路状态"},
             "draft_sha256": order["draft"]["case_sha256"],
             "candidate_ids": [c["id"] for c in order["candidates"]],
             "agent": {"id": "binding-test"},
@@ -143,7 +146,9 @@ class BindingTest(unittest.TestCase):
         path = assessment_path(self.inbox, "draft-a")
         if path.exists():
             doc = load_yaml(path)
-            self.assertEqual(doc["assessment"]["proposed_novelty"], "ambiguous")
+            self.assertIsNone(doc["assessment"]["proposed_novelty"])
+            self.assertEqual(doc["assessment"]["disposition"], "deferred")
+            self.assertEqual(p.returncode, 2)
             self.assertEqual(doc["promotion_gate"]["blocked_reason"], "binding-mismatch")
         else:
             self.assertIn("binding", (p.stdout + p.stderr).lower())
@@ -255,7 +260,8 @@ class BindingTest(unittest.TestCase):
         p = run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(meta_a),
                    "--work-orders", str(work), "--results-dir", str(self.results))
         doc = load_yaml(assessment_path(self.inbox, "draft-a"))
-        self.assertEqual(doc["assessment"]["proposed_novelty"], "ambiguous")
+        self.assertIsNone(doc["assessment"]["proposed_novelty"])
+        self.assertEqual(doc["assessment"]["disposition"], "deferred")
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "binding-mismatch")
         self.assertEqual(p.returncode, 2)
 

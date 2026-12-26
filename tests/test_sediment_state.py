@@ -240,8 +240,8 @@ class StateTest(SedimentCase):
         # 批次指令只在顶层 prompts 出一份，行内不再复制（payload 不随行数平方增长）。
         self.assertNotIn("prompt", row["next"])
         self.assertIn("knowledge-groom", payload["prompts"]["groom"])
-        self.assertIn("只有歧义项集中问我", payload["prompts"]["groom"])
-        self.assertIn("不提供 reject / defer", payload["prompts"]["groom"])
+        self.assertIn("会改变处理的现场事实", payload["prompts"]["groom"])
+        self.assertNotIn("reject / defer", payload["prompts"]["groom"])
         self.assertIn("groom_status.py", payload["prompts"]["groomDetail"])
         self.assertNotIn("--decision-prompt", payload["prompts"]["groomDetail"])
         self.assertIn("shared_dir.py inbox", payload["prompts"]["groomDetail"])
@@ -281,6 +281,36 @@ class StateTest(SedimentCase):
         other = ss.collect(self.repo, prompt_keys=["draft-a"])
         self.assertIn("draft-a", other["prompts"]["pr"])
         self.assertNotIn("draft-b", other["prompts"]["pr"])
+
+    def test_groom_questions_respect_selection_and_skip_is_not_a_task(self):
+        for key in ("draft-a", "draft-b"):
+            write_draft(self.repo, key=key, cid=key.upper())
+        prompts = ss.collect(self.repo, prompt_keys=["draft-b"])["prompts"]
+        for kind in ("groom", "groomDetail"):
+            self.assertIn("draft-b", prompts[kind])
+            self.assertNotIn("draft-a", prompts[kind])
+            self.assertNotIn("--all", prompts[kind])
+        row = {"assessed": True, "group": "skipped", "proposed_novelty": "skip"}
+        self.assertEqual(ss._classify(row, None, False), "skipped")
+        self.assertEqual(ss._assessment_action(row), "")
+        rows = [{"key": "old", "state": "skipped", "ageDays": 22},
+                {"key": "new", "state": "unassessed", "ageDays": 1}]
+        self.assertEqual(ss._counts(rows)["overdue"], 0)
+        self.assertEqual(ss._counts(rows)["oldestDays"], 1)
+        self.assertIn("超过 14 天 0 份", ss._prompt_groom("inbox", rows))
+        self.assertEqual(ss._assessment_action({"proposed_novelty": "postmortem_only"}),
+                         "postmortem_only")
+
+    def test_postmortem_only_does_not_request_yaml_case_validation(self):
+        write_draft(self.repo)
+        write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo),
+                         decision="postmortem_only")
+        write_ledger(self.repo, target=GITHUB_TARGET)
+        payload = self.collect()
+        self.assertEqual(self.draft(payload)["state"], "decided")
+        self.assertIn("只提交季度复盘", payload["prompts"]["pr"])
+        self.assertNotIn("verify_case_draft.py", payload["prompts"]["prDetail"])
+        self.assertIn("groom_recheck.py", payload["prompts"]["prDetail"])
 
     def test_stale_assessment_needs_rerun(self):
         write_draft(self.repo)

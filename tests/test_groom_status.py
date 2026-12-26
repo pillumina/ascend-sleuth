@@ -62,9 +62,18 @@ class StatusTest(unittest.TestCase):
             "draft_key": key, "agent": {"id": "status-test"}, "comparisons": comparisons,
             "work_order_id": work_order_id(self.order),
             "snapshot_commit": self.order["snapshot"]["commit"],
+            "final_decision": {"action": "new_pattern", "needs_human": False,
+                               "reason": "已核实独立根因", "independent_cause": "恢复链路后复测通过",
+                               "distinguish": "先检查链路状态"},
             "draft_sha256": self.order["draft"]["case_sha256"],
             "candidate_ids": [c["id"] for c in self.order["candidates"]],
         })
+
+    def test_markdown_paragraph_and_list_do_not_break_batch(self):
+        for key, text in (("paragraph", "NIC failed."), ("list", "- no retry")):
+            (self.inbox / f"{key}.md").write_text("# Timeout\n" + text, encoding="utf-8")
+        rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+        self.assertEqual({r["draft"] for r in rows}, {"paragraph", "list", "draft-a"})
 
     def test_fresh_after_assessment(self):
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)

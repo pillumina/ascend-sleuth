@@ -54,6 +54,32 @@ class CandidateTest(unittest.TestCase):
         return run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
                       "--draft", str(self.draft), "--out", str(self.out), *extra)
 
+    def test_selected_yaml_and_markdown_match_batch_work_order(self):
+        for layout in ("flat", "directory"):
+            with self.subTest(layout=layout):
+                if layout == "directory":
+                    directory = self.draft.parent / "directory"
+                    directory.mkdir()
+                    self.draft = self.draft.rename(directory / "case.yaml")
+                    pm = directory / "postmortem.md"
+                else:
+                    pm = self.draft.with_name(self.draft.name.removesuffix(".case.yaml") + ".md")
+                pm.write_text("# 复盘\n现场复测超时。", encoding="utf-8")
+                p = self._run()
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                selected, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+                self.assertIn("现场复测超时", selected["draft"]["postmortem_text"])
+                p = self._run("--draft", str(pm))
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                by_pair, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+                self.assertEqual(selected["work_order_id"], by_pair["work_order_id"])
+                p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                           "--all", "--out", str(self.out))
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                batch, = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+                self.assertEqual(selected["work_order_id"], batch["work_order_id"])
+                pm.unlink()
+
     def test_finds_paraphrase_and_excludes_unrelated(self):
         p = self._run("--top", "3")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

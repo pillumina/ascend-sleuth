@@ -35,7 +35,7 @@ import _yaml  # noqa: E402
 
 SCHEMA_ASSESSMENT = "groom-assessment/v1"
 SCHEMA_SNAPSHOT = "groom-snapshot/v1"
-SCHEMA_WORK_ORDER = "groom-work-order/v1"
+SCHEMA_WORK_ORDER = "groom-work-order/v2"
 SCHEMA_RESULT = "groom-result/v1"
 
 VALID_CLASSIFICATIONS = ("duplicate", "covered", "variant", "new_pattern", "ambiguous")
@@ -43,7 +43,7 @@ VALID_CONFIDENCE = ("high", "medium", "low")
 VALID_AXES = ("root_cause", "mechanism", "trigger", "symptoms", "fix", "environment", "verification")
 VALID_AXIS_VERDICTS = ("same", "different", "unknown")
 VALID_HUMAN_DECISIONS = ("new_pattern", "variant", "covered", "defer", "reject")
-TERMINAL_ACTIONS = ("new_pattern", "variant", "covered")
+TERMINAL_ACTIONS = ("new_pattern", "variant", "postmortem_only", "covered")
 
 
 def now_iso() -> str:
@@ -119,9 +119,20 @@ def shared_inbox(root: Path) -> Path:
 class Draft:
     key: str
     case_path: Path
-    layout: str                  # flat | directory
+    layout: str                  # flat | directory | markdown
     postmortem_path: Path = None
     sources_path: Path = None
+
+    @classmethod
+    def from_case_file(cls, path: Path):
+        """点选、批量读取和记录时使用同一个配套复盘路径。"""
+        if path.name == "case.yaml":
+            pm, src = path.with_name("postmortem.md"), path.with_name("sources.yaml")
+            return cls(path.parent.name, path, "directory", pm if pm.is_file() else None,
+                       src if src.is_file() else None)
+        key = path.name.removesuffix(".case.yaml")
+        pm = path.with_name(f"{key}.md")
+        return cls(key, path, "flat", pm if pm.is_file() else None)
 
     def relative_case(self, root: Path) -> str:
         try:
@@ -133,7 +144,8 @@ class Draft:
 def find_drafts(inbox: Path) -> list:
     """扫描 inbox，返回可消费草稿。
 
-    两种形态：
+    支持以下形态：
+      - markdown：只有复盘正文的 <key>.md，不分配案例编号。
       - flat：`<case-id>.case.yaml`（现有 to-postmortem 的落点）+ 可选同名 `.md`；
       - directory：`<uuid>/case.yaml`（V2 预留形态）+ 可选 `postmortem.md` / `sources.yaml`。
     刻意不读 `<uuid>/sources.yaml` 当作草稿：它是来源说明，不承载 case 内容。
@@ -144,25 +156,69 @@ def find_drafts(inbox: Path) -> list:
     for path in sorted(inbox.glob("*.case.yaml")):
         if path.name.startswith("_"):
             continue
-        stem = path.name[: -len(".case.yaml")]
-        md = inbox / f"{stem}.md"
-        drafts.append(Draft(key=stem, case_path=path, layout="flat",
-                            postmortem_path=md if md.exists() else None))
+        drafts.append(Draft.from_case_file(path))
     for child in sorted(inbox.iterdir()):
         if not child.is_dir() or child.name.startswith(".") or child.name.startswith("_"):
             continue
         case = child / "case.yaml"
         if not case.exists():
             continue
-        pm = child / "postmortem.md"
-        src = child / "sources.yaml"
-        drafts.append(Draft(key=child.name, case_path=case, layout="directory",
-                            postmortem_path=pm if pm.exists() else None,
-                            sources_path=src if src.exists() else None))
+        drafts.append(Draft.from_case_file(case))
+    known = {draft.key for draft in drafts}
+    # 硬件条目和配套复盘由 promote_entry_draft.py 处理，不能再生成软件案例工作单。
+    for entry in inbox.glob("*.entry.yaml"):
+        key = entry.name[:-len(".entry.yaml")]
+        known.update((key, key + "-postmortem"))
+    for path in sorted(inbox.glob("*.md")):
+        if (not path.is_file() or path.stem in known or path.name.startswith((".", "_"))
+                or path.stem.lower() == "readme"):
+            continue
+        drafts.append(Draft(key=path.stem, case_path=path, layout="markdown"))
     return drafts
 
 
+def read_postmortem(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8")
+    if not text.strip():
+        raise ValueError(f"{path} 复盘正文为空")
+    title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), path.stem)
+    return {"title": title, "postmortem_text": text}
+
+
+def source_fingerprint(draft: Draft) -> str:
+    """核对原始文件中的来源注释与配套复盘，换行符差异不影响结果。"""
+    return stable_sha([p.read_text(encoding="utf-8") if p else None
+                       for p in (draft.case_path, draft.postmortem_path)])
+
+
+def source_changed(draft: Draft, doc: dict) -> bool:
+    expected = doc.get("source_sha256")
+    if expected is None:
+        return False
+    try:
+        return source_fingerprint(draft) != expected
+    except (OSError, UnicodeError):
+        return True
+
+
+def postmortem_matches(draft: Draft, text: str) -> bool:
+    """有复盘原文时须全文一致。只有 YAML 的草稿允许整理出新复盘。"""
+    path = draft.case_path if draft.layout == "markdown" else draft.postmortem_path
+    if not text.strip() or not path:
+        return bool(text.strip())
+    try:
+        return path.read_text(encoding="utf-8") == text.replace("\r\n", "\n").replace("\r", "\n")
+    except (OSError, UnicodeError):
+        return False
+
+
+def quarterly_postmortem(path: str) -> bool:
+    return bool(re.fullmatch(r"postmortems/[0-9]{4}-Q[1-4]/[^/]+[.]md", path))
+
+
 def draft_cases(draft: Draft) -> list:
+    if draft.layout == "markdown":
+        return [read_postmortem(draft.case_path)]
     data = load_yaml(draft.case_path)
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list):
         raise ValueError(f"{draft.case_path}: 顶层缺 `cases` 列表")
@@ -247,6 +303,7 @@ def draft_text_of(case: dict) -> str:
         symptoms = [symptoms]
     parts = [
         str(case.get("title") or ""),
+        str(case.get("postmortem_text") or ""),
         " ".join(str(s) for s in symptoms),
         str(case.get("root_cause") or ""),
         str(case.get("fix") or ""),
@@ -274,7 +331,7 @@ def case_fingerprint(case: dict) -> str:
 CANONICAL_CONTENT_FIELDS = (
     "category", "tags", "symptoms", "root_cause", "fix", "compat", "platforms",
     "severity", "fix_side_effects", "fix_type",
-    "quickly_check", "diagnosis", "verification",
+    "quickly_check", "diagnosis", "verification", "postmortem_text",
 )
 #: 这些列表的顺序没有语义（集合），可以排序；其余列表（尤其 diagnosis）必须保序。
 SET_LIKE_FIELDS = {"tags", "platforms", "fix_side_effects"}
@@ -334,6 +391,8 @@ def work_order_id(order: dict) -> str:
         "snapshot_commit": (order.get("snapshot") or {}).get("commit"),
         "draft_key": (order.get("draft") or {}).get("draft_key"),
         "draft_sha256": (order.get("draft") or {}).get("case_sha256"),
+        **({"source_sha256": order["draft"]["source_sha256"]}
+           if "source_sha256" in (order.get("draft") or {}) else {}),
         "candidates": sorted(
             [{"id": str(c.get("id")), "content_sha256": c.get("content_sha256")}
              for c in order.get("candidates") or []],
@@ -364,6 +423,8 @@ def assessment_action(doc: dict) -> str:
     决定是提问还是押后，避免把 ambiguous 当成可提交动作。
     """
     assessment = doc.get("assessment") if isinstance(doc, dict) else {}
+    if (assessment or {}).get("disposition") in ("question", "deferred", "skipped"):
+        return ""
     action = str((assessment or {}).get("proposed_novelty") or "")
     if action == "duplicate":
         action = "covered"

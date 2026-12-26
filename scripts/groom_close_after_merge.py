@@ -41,7 +41,9 @@ from _cli import main_entry
 from exec_log_path import resolve_traces
 import pr_status
 from groom_common import (
+    source_changed, postmortem_matches,
     Draft, assessment_action, canonical_content_sha, compute_submission_id, dump_json,
+    case_fingerprint, draft_cases, quarterly_postmortem,
     find_drafts, load_assessment, now_iso, repo_root, run_git, sha256_full, shared_inbox,
 )
 from groom_close_draft import (
@@ -601,6 +603,8 @@ def _done_evidence_draft(inbox: Path, key: str):
         return Draft(key=key, case_path=directory_case, layout="directory",
                      postmortem_path=pm if pm.is_file() else None,
                      sources_path=src if src.is_file() else None)
+    if (base / f"{key}.md").is_file():
+        return Draft(key=key, case_path=base / f"{key}.md", layout="markdown")
     return None
 
 
@@ -611,6 +615,8 @@ def _recovery_drafts(inbox: Path, key: str, current):
     done = _done_evidence_draft(inbox, key)
     if done is None:
         return None, None
+    if done.layout == "markdown":
+        return Draft(key=key, case_path=inbox / f"{key}.md", layout="markdown"), done
     if done.layout == "directory":
         case = inbox / key / "case.yaml"
         pm = inbox / key / "postmortem.md"
@@ -734,9 +740,11 @@ def _plan_submission(content: Path, root: Path, inbox: Path, key: str,
         result["reason"] = "missing-submission-binding：本地评估没有本次提交绑定"
         return result
 
-    required = ("schema", "draft", "action", "case_id", "assessment_id",
+    required = ("schema", "draft", "action", "assessment_id",
                 "assessed_commit", "assessed_content_sha256",
                 "submitted_content_sha256", "target_path", "base_commit", "submission_id")
+    if submission.get("action") != "postmortem_only":
+        required += ("case_id",)
     missing = [name for name in required if not str(submission.get(name) or "")]
     head_value = str(submission.get("head_commit") or submission.get("head") or "")
     if not head_value:
@@ -820,7 +828,10 @@ def _plan_submission(content: Path, root: Path, inbox: Path, key: str,
         return result
 
     case_id = str(submission.get("submitted_case_id") or submission.get("case_id") or "")
-    if action == "covered":
+    if action in ("postmortem_only", "covered"):
+        if action == "postmortem_only" and (case_id or not quarterly_postmortem(rel)):
+            result["reason"] = "仅复盘须指向季度目录下的复盘文件，不能绑定案例编号"
+            return result
         if not rel.startswith("postmortems/") or "/inbox/" in rel or "/.done/" in rel:
             result["reason"] = "covered 的目标不是转正后的 postmortem"
             return result
@@ -829,8 +840,7 @@ def _plan_submission(content: Path, root: Path, inbox: Path, key: str,
             result["reason"] = why
             return result
         content_sha = _text_sha(text)
-        knowledge = knowledge_cases(content)
-        if case_id not in knowledge:
+        if action == "covered" and case_id not in knowledge_cases(content):
             result["reason"] = f"covered 的候选 {case_id} 不在合入后的 knowledge/ 里"
             return result
     else:
@@ -857,6 +867,16 @@ def _plan_submission(content: Path, root: Path, inbox: Path, key: str,
         result["code"] = "missing-draft"
         result["reason"] = "草稿不在 inbox 或 .done，且没有匹配的成功收尾记录"
         return result
+    if action == "postmortem_only":
+        try:
+            cases = draft_cases(evidence_draft)
+            if (len(cases) != 1 or case_fingerprint(cases[0]) != doc.get("draft_sha256")
+                    or source_changed(evidence_draft, doc) or not postmortem_matches(evidence_draft, text)):
+                result["reason"] = "复盘来源草稿与评估不一致"
+                return result
+        except Exception as exc:
+            result["reason"] = f"复盘草稿读取失败，保留待核对。{exc}"
+            return result
     session, session_reason, ambiguous = source_session_of(evidence_draft)
     if ambiguous:
         result["reason"] = session_reason

@@ -43,6 +43,7 @@ STATE_META = {
     "pr_merged": ("已合入 · 待收尾", "ok"),
     "pr_closed": ("PR 已关闭", "bad"),
     "deferred": ("已延后", "gray"),
+    "skipped": ("无增量 · 已跳过", "gray"),
     "rejected": ("已否决", "gray"),
     "orphan": ("孤儿状态", "bad"),
     "done": ("已升格", "ok"),
@@ -67,7 +68,7 @@ NEXT_KIND = {
     "pr_closed": "groom",
 }
 
-TERMINAL_DECISIONS = ("new_pattern", "variant", "covered")
+TERMINAL_DECISIONS = ("new_pattern", "variant", "postmortem_only", "covered")
 OVERDUE_DAYS = 14
 PR_STATES = ("open", "merged", "closed", "unknown")
 
@@ -278,6 +279,8 @@ def _done_draft(inbox: Path, key: str, gm):
         if case_path.is_file():
             return gm.Draft(key=key, case_path=case_path, layout=layout,
                             postmortem_path=postmortem if postmortem.is_file() else None)
+    if (base / f"{key}.md").is_file():
+        return gm.Draft(key=key, case_path=base / f"{key}.md", layout="markdown")
     return None
 
 
@@ -379,7 +382,7 @@ def _title_of(gm, draft, key: str) -> str:
 def _promotion(root: Path, gm, key: str, trace, action: str, candidate: str,
                cases: list, kb_ids: set) -> dict:
     """升格位置按当前评估动作确定；路径扫 knowledge/ 与 postmortems/，不猜。"""
-    case_id = str(trace["case_id"]) if trace else ""
+    case_id = str(trace["case_id"]) if trace and action != "postmortem_only" else ""
     if not case_id:
         if action in ("variant", "covered"):
             case_id = str(candidate or "")
@@ -435,8 +438,8 @@ def _classify(row: dict, pr_entry, done: bool) -> str:
         state = "decided"
     elif group == "question":
         state = "need_decision"
-    elif group == "deferred":
-        state = "deferred"
+    elif group in ("deferred", "skipped"):
+        state = group
     elif group == "stale":
         state = "need_rerun"
     elif group == "in_flight":
@@ -581,12 +584,14 @@ def _prompt_groom(inbox_rel: str, rows: list) -> str:
     """批次 prompt：常规项直接推进，只把歧义项集中交给操作者。"""
     need = len([r for r in rows if r["state"] == "need_decision"])
     deferred = len([r for r in rows if r["state"] == "deferred"])
-    overdue = len([r for r in rows if r["ageDays"] > OVERDUE_DAYS])
-    return ("对 " + inbox_rel + " 里的 " + str(len(rows)) + " 份草稿做知识 groom。\n"
+    overdue = sum(r["state"] != "skipped" and r["ageDays"] > OVERDUE_DAYS for r in rows)
+    keys = [r["key"] for r in rows if r["state"] in ("unassessed", "need_decision", "need_rerun", "pr_closed")]
+    return ("只整理 " + inbox_rel + " 里的以下草稿，其他草稿不动。\n"
+            + json.dumps(keys, ensure_ascii=False) + "\n"
             + "待回答 " + str(need) + " 份；押后 " + str(deferred) + " 份；超过 "
             + str(OVERDUE_DAYS) + " 天 " + str(overdue) + " 份。\n"
-            + "按 /knowledge-groom 执行：常规项直接评估，只有歧义项集中问我；允许跳过，"
-            + "不提供 reject / defer 两个动作。")
+            + "按 /knowledge-groom 执行。请先说明建议和依据，只问我能补充、会改变处理的现场事实。"
+            + "我可以用自己的话回答、按建议处理或暂时不答。没有新材料时不用反复问，其他项继续。")
 
 
 def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows: list) -> str:
@@ -608,6 +613,8 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
         decision = row["decision"]
         if decision == "variant" and row["candidate"]:
             decision_text = f"variant_of {row['candidate']}；整篇替换已有 case"
+        elif decision == "postmortem_only":
+            decision_text = "只提交季度复盘，不修改案例"
         elif decision == "covered" and row["candidate"]:
             decision_text = f"covered_by {row['candidate']}"
         else:
@@ -616,7 +623,8 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
         lines.append(f"{index}. {row['key']} — {decision_text}；落点 {landing}")
     lines += [
         "",
-        "边界：先落盘并过升格检查；groom_recheck.py 不通过就停；PR 开完就停，不自行合入，也不要跑 close / cleanup；"
+        "案例先落盘并过升格检查，仅复盘时核对季度目录和正文。"
+        "groom_recheck.py 不通过就停。PR 开完就停，不自行合入，也不要跑 close / cleanup。"
         + _label_text(target_info) + "。",
         "开完 PR 后用 `python3 scripts/pr_status.py --set` 写记录，不要手编 JSON；",
         f"记录文件：{_ledger_rel(root, inbox)}。",
@@ -670,12 +678,13 @@ def _prompt_close(rows: list) -> str:
     return "\n".join(lines)
 
 
-def _groom_detail() -> str:
+def _groom_detail(rows) -> str:
+    drafts = " ".join("--draft " + _q(r["path"]) for r in rows if r.get("path"))
     return "\n".join([
         "python3 scripts/shared_dir.py inbox",
         "python3 scripts/groom_snapshot.py --list-remotes",
         "python3 scripts/groom_snapshot.py [--remote <远端>] --require-fresh --json > <快照 meta.json>",
-        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --all",
+        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> " + drafts,
         "python3 scripts/groom_status.py",
     ])
 
@@ -803,7 +812,8 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
         return ""
     lines = []
     for row in rows:
-        lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
+        if row.get("decision") != "postmortem_only":
+            lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
     draft_args = " ".join("--draft-key " + _q(row["key"]) for row in rows)
@@ -979,7 +989,7 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
     stage, tone = STATE_META.get(state, (state, "gray"))
 
     created_at = ""
-    if draft is not None:
+    if draft is not None and draft.layout != "markdown":
         try:
             draft_doc = gm.load_yaml(draft.case_path) or {}
             if isinstance(draft_doc, dict):
@@ -1024,6 +1034,8 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
         "confidence": row.get("confidence") or None,
         "candidate": str(row.get("candidate_case") or ""),
         "rationale": str(row.get("rationale") or ""),
+        "question": str(row.get("question") or "") if state == "need_decision" else "",
+        "impact": str(row.get("impact") or ""),
         "reviewReasons": list(row.get("review_reasons") or []),
         "stale": bool(row.get("stale") or row.get("progress_notes")),
         "staleReasons": list(row.get("stale_reasons") or []) + list(row.get("progress_notes") or []),
@@ -1150,6 +1162,8 @@ def _counts(rows: list) -> dict:
                "need_rerun": "needRerun", "decided": "decided",
                "pr_open": "prOpen", "pr_merged": "prMerged"}
     for row in rows:
+        if row["state"] == "skipped":
+            continue
         name = key_map.get(row["state"])
         if name:
             counts[name] += 1
@@ -1185,7 +1199,7 @@ def _attach_prompts(root: Path, rows: list, target_info: dict, adapters: list,
         "check": _prompt_check(root, inbox, adapters, checking),
         "close": _prompt_close(closing),
         "restore": "\n\n".join(r.get("restore") or "" for r in restoring).strip(),
-        "groomDetail": _groom_detail() if groom_rows else "",
+        "groomDetail": _groom_detail(groom_rows) if groom_rows else "",
         "prDetail": _pr_detail(root, target_info, adapters, decided),
         "checkDetail": _check_detail(adapters, checking),
         "closeDetail": _close_detail(target_info, closing),

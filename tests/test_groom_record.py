@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    init_repo, legacy_order, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import assessment_path, update_assessment, work_order_id  # noqa: E402
 from groom_record import pr_marker  # noqa: E402
@@ -47,7 +47,9 @@ class RecordTest(unittest.TestCase):
         self.key = self.order["draft"]["draft_key"]
 
     # ---------------------------------------------------------------- helpers
-    def result(self, overrides=None, all_high=True):
+    def result(self, overrides=None, all_high=True, legacy=True):
+        if legacy and self.order["schema"] != "groom-work-order/v1":
+            self.order = legacy_order(self.work)
         overrides = overrides or {}
         comparisons = []
         for cand in self.order["candidates"]:
@@ -340,6 +342,215 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(doc["assessment"]["disposition"], "deferred")
         self.assertEqual(doc["review_state"], "deferred")
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "evidence-insufficient")
+
+    def final_result(self, action="new_pattern", **kwargs):
+        doc = self.result(legacy=False)
+        if action == "new_pattern":
+            kwargs.setdefault("independent_cause", "链路断开，恢复后同一任务通过")
+            kwargs.setdefault("distinguish", "复测端口状态，排除缓存分配失败")
+        doc["final_decision"] = {
+            "action": action, "candidate_case": None,
+            "needs_human": False, "reason": "根因与修复明确，综合候选后采用此动作",
+            **kwargs,
+        }
+        return doc
+
+    def test_clear_fix_with_uncertain_candidate_is_not_ambiguous(self):
+        doc = self.final_result()
+        doc["comparisons"][0].update(classification="ambiguous", confidence="low")
+        self.write_result(doc)
+        proc = self.run_record()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        assessment = self.load_sidecar()["assessment"]
+        self.assertEqual(assessment["proposed_novelty"], "new_pattern")
+        self.assertEqual(assessment["disposition"], "ready")
+        self.assertFalse(assessment["review_required"])
+
+    def test_confirmed_fix_pr26487_is_ready_without_candidate_votes(self):
+        # 根据公开修复 PR 描述构造输入，不声称复现了原现场评估。
+        doc = self.final_result()
+        doc.pop("comparisons")
+        doc["final_decision"]["reason"] = (
+            "vllm-ascend #26487：二维存储使 NZ 转换丢失 wo_a 分组维度；"
+            "保留连续三维分配，ND 路径保持地址。PR 记录了 A3 复现与 24 组算子验证。"
+            "现有候选未覆盖此机制，新增。")
+        self.write_result(doc)
+        proc = self.run_record()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        a = self.load_sidecar()["assessment"]
+        self.assertEqual(a["disposition"], "ready")
+        self.assertEqual(a["proposed_novelty"], "new_pattern")
+        self.assertIn("#26487", a["rationale"])
+
+    def test_agent_can_skip_despite_multiple_similar_candidates(self):
+        doc = self.final_result("skip", candidate_case=self.order["candidates"][0]["id"],
+                                same_cause="本次也记录到链路断开", reason="原检查与修复已覆盖")
+        for cmp in doc["comparisons"]:
+            cmp.update(classification="covered", confidence="high")
+        self.write_result(doc)
+        proc = self.run_record()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        a = self.load_sidecar()["assessment"]
+        self.assertEqual(a["proposed_novelty"], "skip")
+        self.assertEqual(a["disposition"], "skipped")
+        self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "no-increment")
+        status = self.status()
+        self.assertEqual(status["group"], "skipped")
+        self.assertFalse(status["human_decision_valid"])
+
+    def test_new_order_does_not_accept_legacy_votes_without_decision(self):
+        vote = self.result(legacy=False)
+        self.write_result(vote)
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "validation-failed")
+        self.assertIn("final_decision", doc["assessment"]["rationale"])
+        self.assertNotEqual(work_order_id(legacy_order(self.work)), vote["work_order_id"])
+
+    def test_paired_postmortem_change_invalidates_answer(self):
+        pm = self.draft.with_name(f"{self.key}.md")
+        pm.write_text("# 复盘\nsource_session: correct", encoding="utf-8")
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(self.draft), "--out", str(self.work))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        cmd = self.ask()
+        pm.write_text("# 复盘\nsource_session: wrong", encoding="utf-8")
+        p = run_py(self.repo, *cmd, "--accept", "--note", "认可建议")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("配套复盘", p.stderr)
+        self.assertTrue(self.status()["stale"])
+        self.assertEqual(self.run_record().returncode, 2)
+
+    def test_challenge_requires_explanation_before_promotion(self):
+        doc = self.final_result()
+        self.write_result(doc)
+        write_json(self.results / f"{self.key}.review.json", {
+            **{k: doc[k] for k in ("draft_key", "work_order_id", "snapshot_commit", "draft_sha256")},
+            "verdict": "challenge", "issues": ["怎样排除端口故障？"],
+        })
+        self.assertEqual(self.run_record().returncode, 0)
+        self.assertIn("review_response", self.load_sidecar()["assessment"]["rationale"])
+        doc["final_decision"]["review_response"] = "端口正常，只恢复断开的链路即可复现和消除故障。"
+        self.write_result(doc)
+        self.assertEqual(self.run_record().returncode, 0)
+        self.assertTrue(self.load_sidecar()["promotion_gate"]["allowed"])
+
+    def test_final_decision_does_not_require_per_candidate_votes(self):
+        doc = self.final_result()
+        doc.pop("comparisons")
+        self.write_result(doc)
+        proc = self.run_record()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.load_sidecar()["assessment"]["disposition"], "ready")
+
+    def test_only_explicit_question_needs_operator(self):
+        self.write_result(self.final_result("postmortem_only", needs_human=True,
+                                           increment="已验证的排除步骤", question="哪一条链路有告警？",
+                                           impact="确认告警位置后才能判断是否补充旧案例。"))
+        proc = self.run_record()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        a = self.load_sidecar()["assessment"]
+        self.assertEqual(a["disposition"], "question")
+        self.assertIn("哪一条", a["review_reasons"][0])
+
+    def test_missing_evidence_is_deferred(self):
+        self.write_result(self.final_result(None, missing_evidence="缺修复后的复测记录"))
+        proc = self.run_record()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        a = self.load_sidecar()["assessment"]
+        self.assertEqual(a["disposition"], "deferred")
+        self.assertFalse(a["review_required"])
+
+    def test_invalid_final_target_is_not_submittable(self):
+        self.write_result(self.final_result("skip", same_cause="复测同因", candidate_case="NOT-IN-WORK-ORDER"))
+        proc = self.run_record()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(self.load_sidecar()["promotion_gate"]["allowed"])
+
+    def test_question_without_actual_question_is_deferred(self):
+        self.write_result(self.final_result(None, needs_human=True, missing_evidence="缺读数"))
+        proc = self.run_record()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        a = self.load_sidecar()["assessment"]
+        self.assertEqual(a["disposition"], "deferred")
+        self.assertFalse(self.load_sidecar()["promotion_gate"]["allowed"])
+
+    def status(self):
+        p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta), "--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return json.loads(p.stdout)["drafts"][0]
+
+    def ask(self):
+        self.write_result(self.final_result(
+            "postmortem_only", increment="故障期间已验证备用链路正常",
+            reason="只有第二天的端口日志，不能确认第一天也断链。",
+            needs_human=True, question="第一天的端口也有断链告警吗？",
+            impact="确认同一端口断链后，可把新的检查步骤补到原案例。"))
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        row = self.status()
+        self.assertEqual(row["group"], "question")
+        self.assertFalse(row["gate"]["allowed"])
+        self.assertFalse(row["human_decision_valid"])
+        return ["scripts/groom_answer.py", "--draft-key", self.key,
+                "--assessment-id", row["assessment_id"]]
+
+    def test_factual_prompt_and_accept_are_bound_to_the_question(self):
+        cmd = self.ask()
+        p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta),
+                   "--decision-prompt")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        for text in ("网络链路故障", "第一天的端口也有断链告警吗？", "只有第二天", "建议只写复盘",
+                     "补到原案例", "暂时查不到"):
+            self.assertIn(text, p.stdout)
+        for text in ("postmortem_only", "ambiguous", "请给候选", "groom_answer", "assessment_id"):
+            self.assertNotIn(text, p.stdout)
+        self.assertEqual(run_py(self.repo, *cmd[:-1], "outdated", "--accept", "--note", "仅复盘").returncode, 2)
+        p = run_py(self.repo, *cmd, "--accept", "--note", "没有第一天的日志，只保留排除步骤")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        row = self.status()
+        self.assertEqual((row["group"], row["proposed_novelty"]), ("ready", "postmortem_only"))
+        self.assertEqual(row["question"], "")
+        self.assertNotEqual(row["assessment_id"], cmd[-1])
+        self.assertEqual(run_py(self.repo, *cmd, "--wait", "--note", "晚到").returncode, 2)
+
+    def test_question_can_wait_without_reasking_or_becoming_skip(self):
+        cmd = self.ask()
+        before = self.sidecar().read_bytes()
+        for args in (["--action", "variant", "--candidate", "NOT-BOUND"],
+                     ["--action", "variant", "--candidate", "CASE-LINK"],
+                     ["--action", "new_pattern"], ["--action", "covered", "--candidate", "CASE-LINK"]):
+            self.assertEqual(run_py(self.repo, *cmd, *args, "--note", "我同意").returncode, 2)
+        self.assertEqual(self.sidecar().read_bytes(), before)
+        p = run_py(self.repo, *cmd, "--wait", "--note", "原日志暂时找不到")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.run_record().returncode, 0)
+        row = self.status()
+        self.assertEqual(row["group"], "deferred")
+        self.assertFalse(row["gate"]["allowed"])
+        self.assertIn("第一天", row["missing_evidence"])
+        self.assertIsNone(row["proposed_novelty"])
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--all", "--out", str(self.work))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(json.loads(self.work.read_text(encoding="utf-8"))["skipped"][0]["group"],
+                         "deferred")
+
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(self.draft), "--refresh", "--out", str(self.work))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(len(json.loads(self.work.read_text(encoding="utf-8"))["orders"]), 1)
+
+    def test_question_answer_with_evidence_can_update_bound_candidate(self):
+        cmd = self.ask()
+        p = run_py(self.repo, *cmd, "--action", "variant", "--candidate", "CASE-LINK",
+                   "--note", "第一天也出现告警", "--same-cause", "第一天同一端口断链后重连恢复",
+                   "--increment", "新增端口告警检查", "--distinguish", "按驱动版本选择命令")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        row = self.status()
+        self.assertEqual((row["group"], row["candidate_case"]), ("ready", "CASE-LINK"))
+        self.assertIn("重连恢复", row["basis"]["same_cause"])
 
     def test_all_new_pattern_high_needs_no_agent_review(self):
         self.write_result(self.result())

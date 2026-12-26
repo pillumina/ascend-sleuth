@@ -59,16 +59,15 @@ except ImportError:  # pragma: no cover - 环境问题，明确报错而不是�
 from exec_log_path import log_lock, resolve_traces
 import pr_status
 from groom_common import (
-    assessment_action, assessment_guard, assessment_path, draft_cases, dump_json,
+    source_changed, postmortem_matches,
+    assessment_action, assessment_guard, assessment_path, case_fingerprint, draft_cases, dump_json,
     find_drafts, load_assessment, now_iso,
-    repo_root, shared_inbox,
+    quarterly_postmortem, repo_root, shared_inbox,
 )
 from _cli import main_entry
 
-# 人决定的终态：只有这三个会触发"知识已落盘"的状态回写。
-TERMINAL = ("new_pattern", "variant", "covered")
-# sedimented 的目标值：covered 只沉淀成 postmortem（Tier 3），其余进 Tier 2。
-TARGET_STATE = {"covered": "archived", "new_pattern": "knowledge", "variant": "knowledge"}
+TARGET_STATE = {"covered": "archived", "postmortem_only": "archived",
+                "new_pattern": "knowledge", "variant": "knowledge"}
 # 草稿头注释与 case 字段里可能出现两种指针写法。
 TRACE_REF_RE = re.compile(r"traces[/\\]([A-Za-z0-9._-]+)\.ya?ml")
 SESSION_RE = re.compile(r"source_session\s*[:=]\s*[\"']?([A-Za-z0-9._-]+)")
@@ -278,7 +277,7 @@ def plan_one(doc: dict, draft, root: Path, knowledge: dict, override: str | None
         result["status"] = "ignored"
         result["reason"] = "没有本地评估（先跑 groom_candidates + 子 agent 比对 + groom_record）"
         return result
-    if decision not in TERMINAL:
+    if decision not in TARGET_STATE:
         result["status"] = "ignored"
         result["reason"] = f"不是终态决定（{decision or '未决定'}），不动 trace、不移动草稿"
         return result
@@ -287,8 +286,29 @@ def plan_one(doc: dict, draft, root: Path, knowledge: dict, override: str | None
         result["reason"] = f"promotion_gate 阻塞：{gate['blocked_reason']}"
         return result
 
-    case_id, why = resolve_case_id(doc, draft, decision, knowledge, override)
-    if not case_id:
+    if decision == "postmortem_only":
+        try:
+            cases = draft_cases(draft)
+            if (len(cases) != 1 or case_fingerprint(cases[0]) != doc.get("draft_sha256")
+                    or source_changed(draft, doc)):
+                result["reason"] = "复盘来源草稿与评估不一致"
+                return result
+        except Exception as exc:
+            result["reason"] = f"复盘草稿读取失败，保留待核对。{exc}"
+            return result
+        path = promoted_postmortem(root, key=draft.key, override=postmortem)
+        if (not path or not path.is_file() or not path.resolve().is_relative_to(root.resolve())
+                or not quarterly_postmortem(path.resolve().relative_to(root.resolve()).as_posix())):
+            result["reason"] = "仅复盘需要已转正的季度复盘文件"
+            return result
+        text = path.read_text(encoding="utf-8")
+        if not postmortem_matches(draft, text):
+            result["reason"] = "复盘正文为空或与草稿不一致"
+            return result
+        case_id = ""
+    else:
+        case_id, why = resolve_case_id(doc, draft, decision, knowledge, override)
+    if case_id is None:
         result["reason"] = why
         return result
     if decision == "covered" and promoted_postmortem(root, key=draft.key, override=postmortem) is None:
@@ -601,7 +621,7 @@ def main(argv=None) -> int:
     ap.add_argument("--case-id", default=None,
                     help="new_pattern 升格时改过 id 才需要；只配单份 --draft-key")
     ap.add_argument("--postmortem", default=None,
-                    help="covered 的转正证据路径（目录形态草稿用）；只配单份 --draft-key")
+                    help="复盘的转正证据路径（目录形态草稿用）；只配单份 --draft-key")
     ap.add_argument("--repo", default=None, help="仓库根（默认当前目录）")
     ap.add_argument("--traces", default=None, help="traces 目录（默认主检出那一份）")
     ap.add_argument("--apply", action="store_true", help="真正执行；不给只打印计划")

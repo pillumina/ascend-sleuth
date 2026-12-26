@@ -499,7 +499,7 @@
                     h('span', { className: 'scp-sed-main' },
                       h('span', { className: 'scp-sed-line' },
                         h('span', { className: 'scp-sed-title', title: draft.title || draft.key }, draft.title || draft.key),
-                        h('span', { className: 'scp-sed-age', 'data-over': age !== null && age !== undefined && Number(age) > 14 ? 'true' : 'false' }, sedAgeText(draft))),
+                        h('span', { className: 'scp-sed-age', 'data-over': draft.state !== 'skipped' && age !== null && age !== undefined && Number(age) > 14 ? 'true' : 'false' }, sedAgeText(draft))),
                       h('span', { className: 'scp-sed-meta' },
                         // 有进度行时不再显示旧阶段 chip（否则「已提 PR · 合入未确认」与「已合入」并排）。
                         runState
@@ -607,7 +607,12 @@
             assessmentRows.push(h('div', { key: 'rationale', className: 'scp-sed-kv-row' },
               h('dt', {}, tr('sediment.detail.rationale')), h('dd', {}, sedPick.rationale)))
           }
-          if (sedPick.reviewReasons && sedPick.reviewReasons.length) {
+          if (sedPick.question) {
+            assessmentRows.unshift(h('div', { key: 'question', className: 'scp-sed-kv-row' },
+              h('dt', {}, tr('sediment.detail.question')), h('dd', {}, sedPick.question)))
+            if (sedPick.impact) assessmentRows.push(h('div', { key: 'impact', className: 'scp-sed-kv-row' },
+              h('dt', {}, tr('sediment.detail.impact')), h('dd', {}, sedPick.impact)))
+          } else if (sedPick.reviewReasons && sedPick.reviewReasons.length) {
             assessmentRows.push(h('div', { key: 'review', className: 'scp-sed-kv-row' },
               h('dt', {}, tr('sediment.detail.review')), h('dd', {}, sedPick.reviewReasons.join('；'))))
           }
@@ -745,7 +750,7 @@
               onClick: () => setSedLedeOpenKey(sedLedeOpen ? '' : String(sedPick.key || '')),
             }, sedLedeOpen ? tr('lede.collapse') : tr('lede.expand')))
           }
-          if (sedPick.ageDays !== null && sedPick.ageDays !== undefined && Number(sedPick.ageDays) > 14) {
+          if (sedPick.state !== 'skipped' && sedPick.ageDays !== null && sedPick.ageDays !== undefined && Number(sedPick.ageDays) > 14) {
             head.push(h('div', { key: 'overdue', className: 'scp-sed-hint' },
               tr('sediment.overdue') + ' · ' + tr('sediment.batch.oldest', { n: sedPick.ageDays })))
           }

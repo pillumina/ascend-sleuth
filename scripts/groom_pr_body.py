@@ -16,6 +16,7 @@ COUNT_MODES = ("codepoints", "utf16", "utf8")
 ACTION_LABELS = {
     "new_pattern": "新增 Case",
     "variant": "修改变体",
+    "postmortem_only": "仅复盘",
     "covered": "仅转正复盘",
 }
 RISK_LABELS = {
@@ -44,14 +45,14 @@ def plan_pr_batches(records: list[dict], new_cap: int = NEW_PATTERN_CAP) -> list
     """纯新增按上限分批；变体与 covered 不和新增混在同一 PR。"""
     if not 1 <= new_cap <= NEW_PATTERN_CAP:
         raise ValueError(f"新增批次上限必须在 1..{NEW_PATTERN_CAP}")
-    groups = {"new_pattern": [], "variant": [], "covered": []}
+    groups = {action: [] for action in ACTION_LABELS}
     for record in records:
         action = str(record.get("action") or record.get("decision") or "")
         if action not in groups:
             raise ValueError(f"{record.get('draft') or '<未知草稿>'} 的动作不可提交：{action or '空'}")
         groups[action].append(record)
     batches = []
-    for action in ("new_pattern", "variant", "covered"):
+    for action in groups:
         rows = sorted(groups[action], key=lambda row: str(row.get("draft") or ""))
         if action == "new_pattern":
             batches.extend(rows[i:i + new_cap] for i in range(0, len(rows), new_cap))

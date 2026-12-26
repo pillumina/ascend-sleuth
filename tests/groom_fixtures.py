@@ -127,6 +127,19 @@ def write_json(path: Path, obj):
     return path
 
 
+def legacy_order(work: Path):
+    """还原升级前已落盘的工作单，供旧比较结果和已覆盖流程的兼容测试使用。"""
+    from groom_common import work_order_id
+    data = json.loads(work.read_text(encoding="utf-8"))
+    order = data["orders"][0]
+    order["schema"] = "groom-work-order/v1"
+    order["instructions"].pop("actions", None)
+    order["draft"].pop("source_sha256", None)
+    order["work_order_id"] = work_order_id(order)
+    write_json(work, data)
+    return order
+
+
 def write_draft(repo: Path, key="draft-a", **kwargs):
     inbox = repo / "postmortems" / "inbox"
     case = write_case(repo, f"postmortems/inbox/{key}.case.yaml", **kwargs)

@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    commit_all, git, init_repo, make_index, run_py, write_case, write_draft,
+    commit_all, git, init_repo, legacy_order, make_index, run_py, write_case, write_draft,
 )
 from groom_recheck import check_local  # noqa: E402
 
@@ -36,6 +36,8 @@ def groom_once(test, clone, draft_key, coverage_case=None):
     run_ok(test, clone, "scripts/groom_candidates.py", "--snapshot", str(snap),
            "--all", "--out", str(work), "--top", "8")
     order = json.loads(work.read_text(encoding="utf-8"))["orders"][0]
+    if coverage_case:
+        order = legacy_order(work)
     comparisons = []
     for cand in order["candidates"]:
         is_target = coverage_case and cand["id"] == coverage_case
@@ -55,6 +57,9 @@ def groom_once(test, clone, draft_key, coverage_case=None):
     results.mkdir(exist_ok=True)
     (results / f"{draft_key}.result.json").write_text(json.dumps({
         "draft_key": draft_key, "agent": {"id": "fake-comparator"}, "comparisons": comparisons,
+        **({} if coverage_case else {"final_decision": {
+            "action": "new_pattern", "needs_human": False, "reason": "已验证独立根因",
+            "independent_cause": "恢复链路后复测通过", "distinguish": "先核对链路状态"}}),
         "work_order_id": order["work_order_id"],
         "snapshot_commit": order["snapshot"]["commit"],
         "draft_sha256": order["draft"]["case_sha256"],
