@@ -37,6 +37,7 @@ from _trace_state import check_vocab, is_terminal, load_vocab, load_traces  # no
 import _domains  # noqa: E402
 from exec_log_path import resolve_traces  # noqa: E402
 from trace_metrics import KNOWN_OUTCOMES, KNOWN_VERIFY  # noqa: E402
+from metrics.schema import KNOWN_ORIGINS  # noqa: E402
 
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)$")
 # 面板源码里不许再出现的旧常量与旧文案：这些是「面板自己实现判据」的痕迹。
@@ -77,6 +78,17 @@ def missing_output_events(doc: dict) -> list[int]:
             and not str(ev.get("output") or "").strip()]
 
 
+def origin_warnings(doc: dict, sid: str) -> list[str]:
+    """顶层 origin 写了词表外的值：收尾门禁按 diagnose 处理（不放宽），这里报出来由人改正。"""
+    if "origin" not in doc:
+        return []
+    value = str(doc.get("origin") or "").strip()
+    if value in KNOWN_ORIGINS:
+        return []
+    return [f"{sid}: origin={doc.get('origin')!r} 不在词表（{' / '.join(KNOWN_ORIGINS)}）；"
+            "收尾门禁按 diagnose 处理"]
+
+
 def trace_field_warnings(root: Path, doc: dict, sid: str) -> list[str]:
     """收尾后对当前这一单跑一遍字段检查，返回人读警告（不判状态、不写盘）。
 
@@ -95,6 +107,7 @@ def trace_field_warnings(root: Path, doc: dict, sid: str) -> list[str]:
         for key in sorted(set(doc) - known - LEGACY_TOP_LEVEL):
             warnings.append(f"顶层字段 {key!r} 未登记（清单在 diagnosis_state.yaml.example；"
                             "删掉它，或另开 PR 登记后再用）")
+    warnings.extend(origin_warnings(doc, sid))
     warnings.extend(check_events(doc, sid, True))
     return warnings
 
@@ -253,6 +266,7 @@ def check_trace(entry: dict, vocab: dict, strict: bool, imported: bool,
         for key in sorted(set(doc) - known - LEGACY_TOP_LEVEL):
             errs.append(f"{sid}: 顶层字段 {key!r} 未登记（清单在 diagnosis_state.yaml.example；"
                         "删掉它，或另开 PR 登记后再用）")
+    errs.extend(origin_warnings(doc, sid))
 
     # 四层时间线 + 修订记录（contract 第 1、2 节）。旧 trace 没有这些字段时这里返回空，
     # 不报错也不要求回填；字段内口径统一由 `_trace_content` 提供，和写入口共用一份。

@@ -123,6 +123,7 @@ def _render_markdown(m: dict, detail: dict, kb_baseline: dict, *,
         "| 指标 | 值 |",
         "|---|---|",
         f"| 诊断 session 数 | {m['sessions_total']}（其中在办 {sessions_in_progress}；重复 {sessions_duplicate}；活跃 + 历史） |",
+        f"| 事后整理 trace（不计入诊断统计） | {m.get('retrospective_excluded', 0)} 条 |",
         f"| Tier 2 命中 session（已结单且非重复） | {m['tier2_hit']}（未回报 {unreported_hits}） |",
         "| 命中单占比（已结单且非重复 session 里命中真实 case） | "
         + (f"{hit_rate['ok']}/{hit_rate['total']} ({hit_rate['ok'] / hit_rate['total']:.0%})"

@@ -1054,6 +1054,7 @@ trace:
         path = self.traces / "s1.yaml"
         path.write_text(
             "session_id: s1\nstatus: resolved\nsummary: \"已定位\"\n"
+            "created_at: \"2026-12-20T09:00:00+08:00\"\n"
             "severity: service-affecting\nfix_emitted: false\n"
             "resolved_at: 2026-10-29\nending: {kind: root_cause}\n"
             "updated_at: \"2026-10-30T09:00:00+08:00\"\n"
@@ -1075,6 +1076,7 @@ trace:
         path = self.traces / "s1.yaml"
         path.write_text("""session_id: s1
 status: in_progress
+created_at: "2026-12-20T09:00:00+08:00"
 summary: "训练挂起"
 severity: service-affecting
 fix_emitted: false
@@ -1088,6 +1090,129 @@ trace:
                                 args(to="resolved", stop_reason="resolved_confirmed"))
         self.assertEqual(ctx.exception.code, "E_GATE")
         self.assertIn("triage.routed", ctx.exception.extra.get("requirements") or [])
+
+
+class ClosingGateOriginTest(_TraceCase):
+    """收尾门禁按来源（origin）与收尾方式分档（issue #874）。"""
+
+    REPORT_EVENT = '  - {role: agent, step: 6, action: report, output: "整理对话结论"}\n'
+
+    def write(self, sid="s1", *, created="2026-12-20T09:00:00+08:00", origin=None,
+              events=None, status="in_progress", extra=""):
+        lines = [f'session_id: "{sid}"', f"status: {status}"]
+        if origin is not None:
+            lines.append(f"origin: {origin}")
+        if created is not None:
+            lines.append(f'created_at: "{created}"')
+        lines += [
+            'summary: "对话里已定位：算子 shape 不匹配"',
+            "severity: service-affecting",
+            "fix_emitted: false",
+            'updated_at: "2026-12-20T09:00:00+08:00"',
+        ]
+        if extra:
+            lines.append(extra.rstrip("\n"))
+        lines.append("trace:")
+        lines.append((events if events is not None else self.REPORT_EVENT).rstrip("\n"))
+        path = self.traces / (sid + ".yaml")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    def test_retrospective_with_report_closes_archived_without_process_events(self):
+        self.write(origin="retrospective")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(to="archived", kind="not_reproducible", stop_reason="closed_by_user"))
+        doc = self.load()
+        self.assertEqual((doc["status"], doc["ending"]["kind"]), ("archived", "not_reproducible"))
+
+    def test_retrospective_can_close_resolved_without_process_events(self):
+        self.write(origin="retrospective")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(to="resolved", stop_reason="resolved_confirmed"))
+        doc = self.load()
+        self.assertEqual((doc["status"], doc["ending"]["kind"]), ("resolved", "root_cause"))
+
+    def test_retrospective_still_requires_stop_reason(self):
+        self.write(origin="retrospective")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(to="archived", kind="not_reproducible"))
+        self.assertEqual(ctx.exception.code, "E_GATE")
+        self.assertEqual(ctx.exception.extra.get("requirements"), ["stop_reason"])
+
+    def test_live_new_trace_missing_conclusion_event_is_rejected(self):
+        self.write(events='  - {role: agent, step: 2, action: triage, routed: [inference/vllm-ascend/]}\n')
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertEqual(ctx.exception.code, "E_GATE")
+        self.assertIn("conclusion_event", ctx.exception.extra.get("requirements") or [])
+        self.assertTrue(str(ctx.exception).startswith("收尾校验未通过：")
+                        or "收尾校验未通过" in ctx.exception.args[0], ctx.exception.args)
+
+    def test_live_non_conclusion_endings_need_only_stop_reason(self):
+        cases = [
+            ("archived", {"kind": "not_reproducible"}),
+            ("archived", {"kind": "no_diagnosis"}),
+            ("archived", {"kind": "withdrawn"}),
+            ("archived", {"kind": "duplicate", "duplicate_of": "session:other"}),
+            ("escalated", {"handed_to": "张工 · CANN 组"}),
+        ]
+        for i, (target, extra) in enumerate(cases):
+            with self.subTest(target=target, extra=extra):
+                sid = f"s{i}"
+                self.write(sid)
+                tt.apply_transition(ROOT, self.traces, sid,
+                                    args(to=target, stop_reason="closed_by_user", **extra))
+                self.assertEqual(self.load(sid)["status"], target)
+
+    def test_live_workaround_requires_conclusion_chain(self):
+        self.write(events='  - {role: agent, step: 2, action: triage, routed: [inference/vllm-ascend/]}\n')
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(to="resolved", kind="workaround", note="回退版本后不复现",
+                                     stop_reason="resolved_confirmed"))
+        self.assertEqual(ctx.exception.code, "E_GATE")
+        self.assertIn("conclusion_event", ctx.exception.extra.get("requirements") or [])
+
+    def test_correct_ending_to_archived_needs_only_stop_reason(self):
+        self.write(extra="resolved_at: 2026-12-20\nending: {kind: root_cause}")
+        path = self.traces / "s1.yaml"
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["status"] = "resolved"
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(correct_ending=True, to="archived", kind="withdrawn"))
+        self.assertEqual(ctx.exception.code, "E_GATE")
+        self.assertEqual(ctx.exception.extra.get("requirements"), ["stop_reason"])
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(correct_ending=True, to="archived", kind="withdrawn",
+                                 stop_reason="closed_by_user"))
+        self.assertEqual(self.load()["status"], "archived")
+
+    def test_legacy_trace_before_cutoff_is_grandfathered(self):
+        self.write(created="2026-12-18T09:00:00+08:00",
+                   events='  - {role: agent, step: 2, action: triage}\n')
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertEqual(self.load()["status"], "resolved")
+
+    def test_trace_without_created_at_is_grandfathered(self):
+        self.write(created=None, events='  - {role: agent, step: 2, action: triage}\n')
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertEqual(self.load()["status"], "resolved")
+
+    def test_unknown_origin_is_treated_as_diagnose(self):
+        self.write(origin="retro")
+        with self.assertRaises(tt.Fail) as ctx:
+            tt.apply_transition(ROOT, self.traces, "s1",
+                                args(to="resolved", stop_reason="resolved_confirmed"))
+        self.assertEqual(ctx.exception.code, "E_GATE")
+        reqs = ctx.exception.extra.get("requirements") or []
+        self.assertIn("triage.routed", reqs)
+        self.assertIn("conclusion_event", reqs)
 
 
 if __name__ == "__main__":

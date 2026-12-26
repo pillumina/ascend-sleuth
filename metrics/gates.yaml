@@ -112,6 +112,7 @@ readability: []
 #       新指标没声明就报红，而不是安静地没有强度。增删指标时改这里一处。
 metric_strength:
   sessions_total: 确定性
+  retrospective_excluded: 确定性
   sessions_in_progress: 确定性
   sessions_duplicate: 确定性
   tier2_hit: 自报

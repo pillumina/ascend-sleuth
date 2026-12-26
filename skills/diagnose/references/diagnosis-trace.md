@@ -465,7 +465,34 @@ trace 不止当过程记录读，还有第二个用途：换一个探索策略�
 
 用 `python3 scripts/trace_begin.py --slug <日期>-<issue 号>-<短名>` 起顶层 header：`session_id` / `harness_session` /
 `created_at` / `kb_rev` 都是派生值，由脚本填；`$DSH_SESSION_ID` 取不到时它**留空并说明**，不猜。
-之后每步只往 `trace[]` 追加事件（字段定义见本文件其余部分）。
+之后每步只往 `trace[]` 追加事件（字段定义见本文件其余部分）。来源不是实时 `/diagnose` 时加 `--origin retrospective`
+（见下一节）。
+
+## 顶层 `origin`（来源：实时诊断 / 事后整理）
+
+`origin` 两档：`diagnose`（实时 `/diagnose` 的过程记录，缺省）与 `retrospective`（事后按多轮对话整理的记录）。
+建单时写定，之后不改写，面板也不提供编辑入口。缺字段、空串或词表外的值一律按 `diagnose` 处理（保守方向：不放宽
+实时诊断的收尾门禁），`verify_trace_status.py` 对词表外的取值报告警。
+
+**什么时候用 `retrospective`**：用户和 agent 多轮对话后问题已经定位清楚（日志、验证结果与结论都在对话里），用户要求
+「把前面的历史总结成 trace」，想拿到诊断工作台收尾并沉淀。这类记录有结论和依据，但没走过 `/diagnose` 的步骤，
+通常没有带 `routed` 的 `triage`，也没有 `hit` / `miss` / `tier3`。
+
+建单同样用脚本，只是多带一个参数：`python3 scripts/trace_begin.py --slug <日期>-<短名> --origin retrospective`。
+最小内容：
+
+- 顶层 `origin: retrospective`、`summary`、`created_at`；
+- 至少一条 user 事件，写清问题与现场证据（`content` / `evidence`）；
+- 一条说明结论的 `report` 事件（带 `report_file`）或顶层结论字段；
+- `feedback` / `sediment_candidates` 有就写，没有不编。
+
+**不收尾门禁约束的地方**：事后整理单收尾只查 `stop_reason`，不要求 `triage.routed`、结论事件或 `feedback.outcome`；
+选「已定位」也一样。**不要为了过校验补写没发生过的过程事件**——`triage` / `hit` / `miss` / `tier3` 这些过程动作词只记录
+真实发生过的诊断步骤；真实对话里确实查过 case 并命中了库，带上 `hit` 是事实，不在此列。
+
+**不计入诊断统计**：`retrospective` 单不进 `trace_metrics.py` 与 `metrics/compute.py` 的诊断过程指标（也留在现场读数
+的逐 session 计算之外），两个输出各报一个被排除条数 `retrospective_excluded`；条目侧的反馈结算与条目引用照旧计入
+（`settle_trace_feedback.py` / `trace_entry_activity.py` 不按 `origin` 过滤）。
 
 ## 顶层 `harness_session`（可选，一次写定）
 

@@ -16,7 +16,7 @@ from .schema import (
     KNOWN_VERIFY, KNOWN_CAPABILITIES, CAPABILITY_FRAMEWORKS, KNOWN_FRAMEWORKS,
     KNOWN_EXTERNAL, KNOWN_EXTERNAL_REASONS, KNOWN_STOP_REASONS, KNOWN_KB_MERGE,
     normalize_framework, FEEDBACK_OUTCOMES, FEEDBACK_PENDING, TERMINAL_STATUSES,
-    parse_iso_date,
+    parse_iso_date, ORIGIN_RETROSPECTIVE, normalize_origin,
 )
 from .trace import ns_map_from_index, read_trace_file
 
@@ -56,6 +56,15 @@ def _compute_metrics(states: list, by_case: dict):
     纯计算，不打印、不读盘。`by_case` 只用于命中 case 的归属与置信度分布。
     明细里的每个值都是 `m` 之外的原始计数（违规列表、各切片的分母等），渲染侧只读它。
     """
+    # 事后整理 trace（origin: retrospective）不计入诊断过程统计；被排除的条数单独报出，
+    # 避免总数变少却说不出原因（条目侧的反馈结算不走这里，照常计入）。
+    kept = []
+    for st in states:
+        if isinstance(st, dict) and normalize_origin(st.get("origin")) == ORIGIN_RETROSPECTIVE:
+            continue
+        kept.append(st)
+    retrospective_excluded = len(states) - len(kept)
+    states = kept
     n = len(states)
     routed_ok = routed_total = 0
     tier2_hit = 0
@@ -440,6 +449,7 @@ def _compute_metrics(states: list, by_case: dict):
     # ---- 统一指标 dict（单一数据源：markdown 概览与 YAML 快照同源）----
     m = {
         "sessions_total": n,
+        "retrospective_excluded": retrospective_excluded,
         "sessions_in_progress": sessions_in_progress,
         "sessions_duplicate": sessions_duplicate,
         "tier2_hit": tier2_hit,
@@ -502,6 +512,7 @@ def _compute_metrics(states: list, by_case: dict):
 
     detail = {
         "n": n,
+        "retrospective_excluded": retrospective_excluded,
         "tier2_hit": tier2_hit,
         "routed_ok": routed_ok,
         "routed_total": routed_total,
@@ -662,6 +673,9 @@ def session_metrics(root: Path, traces_dir: Optional[Path] = None):
         st, err = read_trace_file(f)
         if st is None:
             errors.append(f"{f.name}: {err}")
+            continue
+        # 事后整理 trace 不进诊断统计（也不留在现场读数的 session 状态里）。
+        if isinstance(st, dict) and normalize_origin(st.get("origin")) == ORIGIN_RETROSPECTIVE:
             continue
         m, _detail = _compute_metrics([st], by_case)
         rows.append((f.stem, m))

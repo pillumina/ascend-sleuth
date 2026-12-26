@@ -20,10 +20,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from _yaml import load_file, load_text
+from metrics.schema import normalize_origin
 
 # 投影缓存（`scripts/trace_state.py` 的 `.state-cache.json`）的键含本值：派生量或其判据
 # 变化时必须 bump，否则升级后命中旧缓存的面板会继续拿旧判据（筛选恒空或分类错）。
-SCHEME = "ascend-sleuth-trace-state/5"
+# /6：行新增 origin（trace 来源：diagnose | retrospective）。
+SCHEME = "ascend-sleuth-trace-state/6"
 
 # 与 `scripts/sediment_batch.py:48-50` 同一组判据：真 case id / 占位串。两处分家会造出
 # 「面板说已闭环、闸门拦下」的反例（`verify_case_draft.py` 顶部注释也点了这件事）。
@@ -770,6 +772,7 @@ def project(traces_root: Path | str, kb_root: Path | str, caps: dict | None = No
             "file": entry["file"],
             "contentSha256": entry["contentSha256"],
             "status": str(doc.get("status") or "unknown"),
+            "origin": normalize_origin(doc.get("origin")),
             "ending": doc.get("ending") if isinstance(doc.get("ending"), dict) else None,
             "feedback": feedback_of(doc),
             "sedimented": {

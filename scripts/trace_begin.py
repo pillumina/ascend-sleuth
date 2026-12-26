@@ -14,6 +14,7 @@
 用法：
 
   python3 scripts/trace_begin.py --slug 2026-10-30-welink-sr16520588 --framework vllm-ascend --platform A2-910B --category interrupt
+  python3 scripts/trace_begin.py --slug … --origin retrospective  # 事后按多轮对话整理的记录（缺省 diagnose）
   python3 scripts/trace_begin.py --slug … --print-only     # 只打印，不落盘
   python3 scripts/trace_begin.py --selftest                # 四条环境用例
   python3 scripts/trace_begin.py --dry-run-env             # 看这台机器能取到哪些派生值
@@ -45,6 +46,10 @@ try:
     import kb_sync  # noqa: E402  （知识库同步；失败不阻塞建单）
 except Exception:  # 最小环境缺 PyYAML 等依赖时，同步降级但不挡建单
     kb_sync = None
+try:
+    from metrics.schema import KNOWN_ORIGINS as ORIGIN_CHOICES  # noqa: E402
+except Exception:  # 最小环境缺 PyYAML 等依赖时的词表兜底（与 kb_sync 同一降级）
+    ORIGIN_CHOICES = ("diagnose", "retrospective")
 from exec_log_path import resolve_traces  # noqa: E402  （运行时件锚主检出，同 shared_dir.py）
 from evolve.harness_usage import (  # noqa: E402  （模型名与 token 只从 DSH 会话记录读）
     model_of, normalize_session_id, tokens_of,
@@ -255,6 +260,7 @@ def ensure_traces_writable(traces: Path) -> str:
 
 
 def build_header(*, slug: str, harness_session: str, created_at: str, kb_rev: str,
+                 origin: str = "diagnose",
                  kb_rev_dirty: bool | None = None,
                  kb_remote: str = "", kb_remote_rev: str = "unknown",
                  kb_behind: int | str = "unknown", kb_sync_state: str = "off",
@@ -272,6 +278,7 @@ def build_header(*, slug: str, harness_session: str, created_at: str, kb_rev: st
         "# 诊断轨迹。顶层 header 由 `python3 scripts/trace_begin.py` 产出（派生字段机器填），",
         "# 每步由 skills/diagnose 往 trace[] 追加事件；字段口径见 skills/diagnose/references/diagnosis-trace.md。",
         "session_id: " + q(slug),
+        "origin: " + q(origin) + "   # diagnose（实时 /diagnose）| retrospective（事后按多轮对话整理）",
         "harness_session: " + q(harness_session) + ("" if harness_session else "   # 缺！建会话时取 $DSH_SESSION_ID；取不到就留空"),
         "model: " + q(model) + ("" if model else "   # 取不到模型名就留空，不猜"),
         "tokens_start: " + (str(tokens_start) if isinstance(tokens_start, int) and not isinstance(tokens_start, bool) else "null") + "   # 建单时会话累计；窗口切不出时按差值算单次 token",
@@ -325,6 +332,8 @@ def build_header(*, slug: str, harness_session: str, created_at: str, kb_rev: st
 def main() -> int:
     ap = argparse.ArgumentParser(description="起一份诊断轨迹的顶层 header（派生字段机器填）")
     ap.add_argument("--slug", help="会话名，形如 2026-10-30-<issue 号>-<短名>（= 文件名）")
+    ap.add_argument("--origin", default="diagnose",
+                    help="trace 来源：diagnose（实时 /diagnose，缺省）| retrospective（事后按多轮对话整理）")
     ap.add_argument("--framework", default="", help="detected_framework（材料里有就填）")
     ap.add_argument("--platform", default="", help="detected_platform（如 A2-910B）")
     ap.add_argument("--category", default="", help="detected_category（interrupt | precision | performance；硬件域留空）")
@@ -350,6 +359,9 @@ def main() -> int:
         why = "由 --harness-session 显式指定"
     if args.tokens_start is not None and args.tokens_start < 0:
         print("--tokens-start 不能为负数", file=sys.stderr)
+        return 2
+    if args.origin not in ORIGIN_CHOICES:
+        print("--origin 只能是 " + " / ".join(ORIGIN_CHOICES) + "：" + str(args.origin), file=sys.stderr)
         return 2
 
     if args.dry_run_env:
@@ -399,7 +411,8 @@ def main() -> int:
     if tokens_start is None and session:
         tokens_start = tokens_of(session)
     text = build_header(slug=args.slug, harness_session=session, created_at=now_stamp(),
-                        kb_rev=kb, kb_rev_dirty=kb_dirty, **kb_fields(result),
+                        kb_rev=kb, origin=args.origin,
+                        kb_rev_dirty=kb_dirty, **kb_fields(result),
                         framework=args.framework, platform=args.platform,
                         category=args.category, domain=args.domain, layer=args.layer,
                         summary=args.summary,

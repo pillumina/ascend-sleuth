@@ -84,6 +84,7 @@ STATES = [
 
 EXPECTED_METRICS = {
     "sessions_total": 3,
+    "retrospective_excluded": 0,
     "sessions_in_progress": 0,
     "sessions_duplicate": 0,
     "tier2_hit": 2,
@@ -128,6 +129,7 @@ EXPECTED_ROWS = [
     "| 指标 | 值 |",
     "|---|---|",
     "| 诊断 session 数 | 3（其中在办 0；重复 0；活跃 + 历史） |",
+    "| 事后整理 trace（不计入诊断统计） | 0 条 |",
     "| Tier 2 命中 session（已结单且非重复） | 2（未回报 0） |",
     "| 命中单占比（已结单且非重复 session 里命中真实 case） | 2/3 (67%)",
     "| 命中后解决率（有回报命中单里反馈 resolved） | 1/2 (50%)",
