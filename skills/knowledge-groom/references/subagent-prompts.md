@@ -29,27 +29,13 @@
 
 只有疑点会改变动作、目标或适用范围时才写 impact，说明哪项事实会怎样改变建议。ambiguous 是这个疑点的标记，不是动作。材料可以查到就先查，多个候选中已有一个能明确解释时直接给出依据。若只有操作者能提供一条关键事实，再写 needs_human: true 和一个可直接回答的 question。没有材料可补、无关候选不确定或只需记录已验证的排查方法时，不追问。无人值守时只建议证据足够的动作，否则保留缺口。
 
-例如，两次都出现连接超时，第二次已确认监听队列上限过低。第一次只验证了换网卡无效，不能把第二次的原因写进第一次。若工程师正考虑合并且可能留有首次复测结果，可以这样返回。
+只返回一个 JSON 对象，按工作单填写以下顶层字段。
+- draft_key、work_order_id、snapshot_commit、draft_sha256 分别取 draft.draft_key、work_order_id、snapshot.commit、draft.case_sha256。
+- candidate_ids 列出工作单里全部候选的 id，零候选写 []。
+- agent 是包含 id 和 role 的对象，role 填 "comparator"。
+- final_decision 是一个对象，必填 action、reason 和布尔值 needs_human。只填所选动作需要的依据。没有足够证据给出建议时，action 填 JSON 的 null，并写明 missing_evidence。仅在 needs_human 为 true 时填写 question，此时 impact 也必填。
 
-{
-  "draft_key": "<草稿键>",
-  "work_order_id": "<工作单 id>",
-  "snapshot_commit": "<快照 commit>",
-  "draft_sha256": "<草稿指纹>",
-  "candidate_ids": ["<工作单的全部候选 id>"],
-  "agent": {"id": "<标识>", "role": "comparator"},
-  "final_decision": {
-    "action": "postmortem_only",
-    "candidate_case": null,
-    "reason": "只有第二次确认了队列上限过低。第一次换网卡后仍超时，可以保留这个排除实验。",
-    "increment": "首次故障中换网卡后超时仍可复现。",
-    "needs_human": true,
-    "question": "第一次故障时，有没有只调高监听队列上限、其余条件不变的复测结果？",
-    "impact": "如果复测能确认同因，就把排除步骤补进原案例。否则只记录实验结果。"
-  }
-}
-
-身份字段和 candidate_ids 必须完整回显，零候选写 []。只填所选动作需要的依据，reason 和布尔值 needs_human 必填。名称、置信度和候选票数都不能代替证据。无需返回 comparisons。
+名称、置信度和候选票数都不能代替证据。无需返回 comparisons。
 ```
 
 ## 独立复核 agent 提示词（只在需要时使用）
