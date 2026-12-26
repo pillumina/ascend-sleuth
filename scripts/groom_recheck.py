@@ -44,10 +44,12 @@
 # 退出码：0 = 无需动作；2 = 过期/未决/可能撞车；3 = 参数或 git 不可用。
 
 import argparse
+import io
 import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 from _lexical import tokens_of
@@ -56,7 +58,7 @@ from groom_common import (
     assessment_action, canonical_content_sha, compute_submission_id, dump_json,
     case_fingerprint, draft_cases, find_drafts, is_ancestor, load_assessment, normalize_commit,
     now_iso, repo_root, rotate_submission, run_git, sha256_full, shared_inbox,
-    quarterly_postmortem, update_assessment,
+    quarterly_postmortem, update_assessment, SET_LIKE_FIELDS, canonical_case_content,
 )
 from _cli import main_entry
 
@@ -150,7 +152,6 @@ def _show(repo: Path, commit: str, rel: str, required: bool = False):
             raise GitReadError(f"读取已改动文件 {commit}:{rel} 失败：{proc.stderr.strip()}")
         return None
     try:
-        import io
         import yaml
         return yaml.safe_load(io.StringIO(proc.stdout))
     except Exception as exc:
@@ -312,20 +313,13 @@ def _authorization_errors(marker, case):
 
 
 def _postmortem_changes(repo: Path, base: str, head: str):
-    proc = run_git(["diff", "--name-status", f"{base}..{head}", "--", "postmortems"],
-                   cwd=repo, check=False)
+    # 按路径读新增和修改。改名后的文件同样要与原来各季度的正文比对。
+    proc = run_git(["diff", "--no-renames", "--name-only", "--diff-filter=AM", "-z",
+                    f"{base}..{head}", "--", "postmortems"], cwd=repo, check=False)
     if proc.returncode != 0:
         raise GitReadError(f"git diff {base}..{head} 的 postmortems 读取失败：{proc.stderr.strip()}")
-    out = []
-    for line in proc.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) < 2 or not parts[-1].endswith(".md"):
-            continue
-        path = parts[-1].replace("\\", "/")
-        if "/inbox/" in f"/{path}" or "/.done/" in f"/{path}":
-            continue
-        out.append({"status": parts[0][0], "path": path})
-    return out
+    return {path: _text_at(repo, head, path) for path in proc.stdout.split("\0")
+            if path.endswith(".md") and "/inbox/" not in path and "/.done/" not in path}
 
 
 def _text_at(repo: Path, commit: str, path: str):
@@ -333,6 +327,84 @@ def _text_at(repo: Path, commit: str, path: str):
     if proc.returncode != 0:
         raise GitReadError(f"读取 {commit}:{path} 失败：{proc.stderr.strip()}")
     return proc.stdout
+
+
+def _evidence_lines(text: str) -> tuple[str, ...]:
+    """仅用于排除空改动，不能替代草稿全文校验和提交指纹。"""
+    text = re.sub(r"<!--.*?-->", "", text.lstrip("\ufeff"), flags=re.S)
+    return tuple(line.strip() for line in text.splitlines()
+                 if line.strip() and not re.match(r"^\s*source_session\s*[:=]", line))
+
+
+def _published_postmortems(repo: Path, base: str, changed):
+    """一次读取目标提交的季度复盘和本批涉及的历史路径，避开工作区改动。"""
+    tree = run_git(["ls-tree", "-r", "-z", base, "--", "postmortems"], cwd=repo, check=False)
+    if tree.returncode:
+        raise GitReadError(f"读取 {base} 的复盘目录失败：{tree.stderr.strip()}")
+    paths = []
+    blobs = []
+    for entry in tree.stdout.split("\0"):
+        meta, _, path = entry.partition("\t")
+        if quarterly_postmortem(path) or path in changed:
+            paths.append(path)
+            blobs.append(meta.split()[-1])
+    if not paths:
+        return {}
+    proc = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, capture_output=True,
+                          input=("\n".join(blobs) + "\n").encode("ascii"), timeout=120)
+    stream = io.BytesIO(proc.stdout)
+    published = {}
+    for path in paths:
+        header = stream.readline().split()
+        if proc.returncode or len(header) != 3 or header[1] != b"blob":
+            raise GitReadError(f"读取 {base}:{path} 失败")
+        body = stream.read(int(header[2]))
+        if stream.read(1) != b"\n":
+            raise GitReadError(f"读取 {base}:{path} 不完整")
+        published[path] = _evidence_lines(body.decode("utf-8", errors="replace"))
+    return published
+
+
+def _case_values(case: dict) -> dict:
+    """保留所有字段，只忽略 YAML 排版、注释和无序列表的排列。"""
+    canonical = canonical_case_content(case)
+    return {key: canonical[key] if key in SET_LIKE_FIELDS else value
+            for key, value in case.items()}
+
+
+def review_diff(repo: Path, base: str, head: str, *, target=None):
+    """初次复核和从旧提交绑定生成 PR 正文时，都检查整个提交范围。"""
+    cases = _changed_cases(repo, base, head)
+    postmortems = _postmortem_changes(repo, base, head)
+    # 生成正文前若目标前进，只要求重查实际涉及的路径，其他提交不影响本批。
+    if target and target != base and (cases or postmortems):
+        paths = [c["path"] for c in cases] + list(postmortems)
+        diff = run_git(["--literal-pathspecs", "diff", "--quiet", base, target, "--", *paths],
+                       cwd=repo, check=False)
+        if diff.returncode == 1:
+            raise GitReadError("目标分支上的待提交文件已变化，请对当前目标重新复核")
+        if diff.returncode:
+            raise GitReadError(f"检查目标分支变化失败：{diff.stderr.strip()}")
+    issues = {}
+    for case in cases:
+        if not case["is_new"]:
+            path = case["path"]
+            original = _case_of(_show(repo, base, path, required=True))
+            if original and _case_values(original) == _case_values(case["case"]):
+                issues[path] = "案例字段没有变化"
+    if postmortems:
+        published = _published_postmortems(repo, target or base, postmortems)
+        seen = {lines: path for path, lines in published.items()}
+        for path, text in postmortems.items():
+            lines = _evidence_lines(text)
+            # 不同实验可以得到同一句结果，保留每行的出现次数。
+            if not (Counter(lines) - Counter(published.get(path, ()))):
+                issues[path] = "复盘没有新增正文"
+            elif lines in seen:
+                issues[path] = f"复盘正文与 {seen[lines]} 重复"
+            else:
+                seen[lines] = path
+    return cases, postmortems, issues
 
 
 def _local_stale(repo: Path, doc: dict, base: str, post_merge: bool = False):
@@ -483,8 +555,15 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
             f"取不到 base={base_ref!r} / head={head_ref!r} 的 commit；先 fetch 或修正引用。")
         return findings, {"base": base, "head": head, "draft_results": draft_results,
                           "submissions": []}
-    changed_cases = _changed_cases(repo, base, head)
-    changed_postmortems = _postmortem_changes(repo, base, head)
+    changed_cases, changed_postmortems, issues = review_diff(repo, base, head)
+
+    def no_increment(path, key=None):
+        if path not in issues:
+            return False
+        add("error", "no-increment", f"{path} {issues.pop(path)}。移除空改动后复核，"
+            "确认草稿也无增量时改判 skip。", key, path=path)
+        return True
+
     claimed = set()
     inbox = shared_inbox(repo)
     drafts = {d.key: d for d in find_drafts(inbox)}
@@ -546,16 +625,14 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
 
         if action in ("covered", "postmortem_only"):
             override = postmortem_overrides.get(key, "")
-            matches = ([p for p in changed_postmortems
-                        if p["path"] == override.replace("\\", "/")] if override else
-                       [p for p in changed_postmortems
-                        if Path(p["path"]).name == f"{key}.md"])
+            matches = [p for p in changed_postmortems
+                       if (p == override.replace("\\", "/") if override else Path(p).name == f"{key}.md")]
             if len(matches) != 1:
                 add("error", "postmortem-match-failed",
                     f"{action} 需要唯一转正复盘；实际匹配 {len(matches)} 个"
                     + ("；用 --postmortem <draft>=<path> 指定" if not override else ""), key)
                 continue
-            path = matches[0]["path"].replace("\\", "/")
+            path = matches[0]
             if action == "postmortem_only" and not quarterly_postmortem(path):
                 add("error", "postmortem-path", "复盘须位于 postmortems/YYYY-QN/ 下", key)
                 continue
@@ -563,11 +640,9 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
                 add("error", "postmortem-claimed", "多份草稿不能使用同一篇复盘", key)
                 continue
             claimed.add(path)
-            try:
-                text = _text_at(repo, head, path)
-            except GitReadError as exc:
-                add("error", "postmortem-unreadable", str(exc), key)
+            if no_increment(path, key):
                 continue
+            text = changed_postmortems[path]
             content_sha = sha256_full(text.replace("\r\n", "\n").replace("\r", "\n"))
             if action == "postmortem_only" and not postmortem_matches(draft, text):
                 add("error", "content-mismatch", "复盘正文为空或与评估内容不一致", key)
@@ -604,6 +679,8 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
                 f"{case['id']} 同时匹配多份草稿，无法唯一归属", key)
             continue
         claimed.add(identity)
+        if no_increment(case["path"], key):
+            continue
         if case["content_sha256"] != binding.get("sha256"):
             add("error", "content-mismatch",
                 f"{case['id']} 的提交内容与评估指纹不一致", key, path=case["path"])
@@ -643,6 +720,9 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
             add("error", "case-without-assessment",
                 f"PR 新增或修改了 {case['id']}，但没有唯一匹配的本地评估",
                 case=case["id"], path=case["path"])
+    # 未列入本次草稿的空改动也会随整个提交推送。
+    for path in list(issues):
+        no_increment(path)
     seen_duplicates = set()
     for assessed in sorted(compared_commits):
         possible = compare_new_cases(repo, assessed, base, head)
@@ -729,7 +809,12 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
         marker["_assessed_resolved"] = assessed_resolved
         valid_markers.append(marker)
 
-    changed_cases = _changed_cases(repo, base, head)
+    if post_merge:
+        changed_cases = _changed_cases(repo, base, head)
+    else:
+        changed_cases, _, issues = review_diff(repo, base, head)
+        for path, reason in issues.items():
+            add("error", "no-increment", f"{path} {reason}", path=path)
     covered_ids = set()
     for case in changed_cases:
         matching = [m for m in valid_markers if _marker_matches_case(m, case)]

@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tests.groom_fixtures import (  # noqa: E402
     commit_all, git, init_repo, make_index, run_py, write_case, write_draft,
 )
-from groom_recheck import check, check_local  # noqa: E402
+from groom_recheck import check, check_local, review_diff  # noqa: E402
 from groom_common import assessment_path, canonical_content_sha, case_fingerprint  # noqa: E402
 
 
@@ -89,6 +89,17 @@ class RecheckTest(unittest.TestCase):
     def test_fresh_assessment_passes(self):
         findings, _ = check(marker(self.m0, self.b_sha), self.repo, self.m0, self.head_b, enforce_marker=True)
         self.assertEqual(findings, [])
+
+    def test_legacy_recheck_rejects_blank_lines_before_merge(self):
+        pm = self.repo / "postmortems/legacy/draft-b.md"
+        pm.parent.mkdir(parents=True)
+        pm.write_bytes(b"existing investigation\n")
+        base = commit_all(self.repo, "legacy investigation")
+        pm.write_bytes(pm.read_bytes() + b"\n")
+        head = commit_all(self.repo, "blank line")
+        body = marker(base, self.a_sha, novelty="covered", candidate="CASE-A", human="covered")
+        findings, _ = check(body, self.repo, base, head, enforce_marker=True)
+        self.assertIn("no-increment", [f["code"] for f in findings])
 
     def test_optional_target_ref_in_marker_is_accepted(self):
         # groom_record --pr-marker 现在会带 target_ref；它是可选的，不能变成必填字段。
@@ -336,6 +347,108 @@ class LocalSubmissionTest(unittest.TestCase):
         self.assertIn("content-mismatch", proc.stdout)
         path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
         self.assertNotIn("submission", yaml.safe_load(path.read_text(encoding="utf-8")))
+
+    def test_blank_postmortem_cannot_be_recorded_or_reused_for_pr(self):
+        git(self.repo, "reset", "--hard", "-q", self.base)
+        rel = "postmortems/2026-Q4/draft-b.md"
+        pm = self.repo / rel
+        pm.parent.mkdir(parents=True)
+        body = "# 连接超时\n\n切换网卡后仍然超时。\n"
+        pm.write_bytes(body.encode())
+        base = commit_all(self.repo, "existing investigation")
+        inbox = self.repo / "postmortems/inbox"
+        path = assessment_path(inbox, "draft-b")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"].update(proposed_novelty="postmortem_only")
+        doc["provenance"]["compared_against_commit"] = base
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        for target in (pm, inbox / pm.name):
+            target.write_bytes((body + "\n").encode())
+        head = commit_all(self.repo, "one extra blank line")
+        result = run_py(self.repo, "scripts/groom_recheck.py", "--draft-key", "draft-b",
+                        "--base", base, "--head", head, "--record-submission", "--json")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["draft_results"][0]["code"], "no-increment")
+        self.assertNotIn("submission", yaml.safe_load(path.read_text(encoding="utf-8")))
+
+        doc["submission"] = {"draft": "draft-b", "action": "postmortem_only",
+                             "base_commit": base, "head_commit": head, "target_path": rel,
+                             "submission_id": "c" * 64}
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", base)
+        cmd = ["scripts/groom_pr_body.py", "--draft-key", "draft-b", "--target-ref", "origin/main"]
+        result = run_py(self.repo, *cmd)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["batches"], [])
+        self.assertIn("没有新增正文", result.stdout)
+
+        pm.write_bytes((body + "降低并发后连接恢复。\n").encode())
+        fixed = commit_all(self.repo, "add a verified observation")
+        findings, _ = check_local(["draft-b"], self.repo, base, fixed)
+        self.assertIn("content-mismatch", [f["code"] for f in findings])
+        (inbox / pm.name).write_bytes(pm.read_bytes())
+        findings, ctx = check_local(["draft-b"], self.repo, base, fixed)
+        self.assertFalse(findings)
+        doc["submission"] = ctx["submissions"][0]
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        result = run_py(self.repo, *cmd)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["batches"][0]["drafts"], ["draft-b"])
+
+        # 旧绑定里有增量，但目标已收录新证据，当前 PR 只多一个空行。
+        pm.write_bytes(pm.read_bytes() + b"\n")
+        doc["submission"]["head_commit"] = commit_all(self.repo, "trailing blank")
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", fixed)
+        result = run_py(self.repo, *cmd)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["batches"], [])
+        self.assertIn("当前目标重新复核", result.stdout)
+
+    def test_batch_detects_formatting_copies_and_empty_postmortems(self):
+        quarter = self.repo / "postmortems/2026-Q3"
+        quarter.mkdir(parents=True)
+        body = "# 超时\n\n复测仍然失败。\n"
+        (quarter / "original.md").write_bytes(body.encode())
+        experiments = quarter / "two-experiments.md"
+        experiments.write_bytes(b"## serial\nretry failed\n## parallel\n")
+        legacy = quarter.with_name("legacy") / "draft-b.md"
+        legacy.parent.mkdir()
+        legacy.write_bytes(b"source_session: probe\ncached evidence\n")
+        base = commit_all(self.repo, "published")
+        experiments.write_bytes(experiments.read_bytes() + b"retry failed\n")
+        legacy.write_bytes(b"source_session: other\ncached evidence\n\n")
+        next_quarter = quarter.with_name("2026-Q4")
+        next_quarter.mkdir()
+        (quarter / "original.md").write_bytes("\ufeff# 超时  \r\n复测仍然失败。".encode())
+        (next_quarter / "副本.md").write_bytes(("<!-- 来源 -->\n" + body).encode())
+        (next_quarter / "empty.md").write_bytes(b"  \n<!-- metadata -->\n")
+        for name in ("first.md", "second.md"):
+            (next_quarter / name).write_bytes((body + "更换链路后恢复。\n").encode())
+        head = commit_all(self.repo, "mixed batch")
+        _, _, issues = review_diff(self.repo, base, head)
+        self.assertEqual({Path(path).name for path in issues},
+                         {"original.md", "副本.md", "empty.md", "second.md", "draft-b.md"})
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, head)
+        self.assertEqual(ctx["draft_results"][0]["status"], "ready")
+        self.assertIn("no-increment", [f["code"] for f in findings])
+
+    def test_variant_rejects_yaml_formatting_without_field_changes(self):
+        git(self.repo, "reset", "--hard", "-q", self.base)
+        target = self.repo / "knowledge/inference/vllm-ascend/interrupt/CASE-A.yaml"
+        write_draft(self.repo, "draft-b", cid="CASE-A", title="已有案例")
+        case = yaml.safe_load(target.read_text(encoding="utf-8"))["cases"][0]
+        path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc.update(draft_sha256=case_fingerprint(case))
+        doc["content_binding"]["sha256"] = canonical_content_sha(case)
+        doc["assessment"].update(proposed_novelty="variant", candidate_case="CASE-A")
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        target.write_text("# 仅更新注释\n" + yaml.safe_dump({"cases": [case]}), encoding="utf-8")
+        head = commit_all(self.repo, "reformat existing case")
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, head)
+        self.assertIn("no-increment", [f["code"] for f in findings])
+        self.assertFalse(ctx["submissions"])
 
     def test_covered_binds_the_actual_postmortem_text(self):
         git(self.repo, "reset", "--hard", "-q", self.base)

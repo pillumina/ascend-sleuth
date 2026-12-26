@@ -624,7 +624,8 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
         lines.append(f"{index}. {row['key']} — {decision_text}；落点 {landing}")
     lines += [
         "",
-        "案例先落盘并过升格检查，仅复盘时核对季度目录和正文。"
+        "案例先落盘并过升格检查。仅复盘时先对照目标分支已有的季度复盘，核实新增的排查证据。"
+        "剔除本轮空改动后再复核，整批无增量就不开 PR。"
         "groom_recheck.py 不通过就停。PR 开完就停，不自行合入，也不要跑 close / cleanup。"
         + _label_text(target_info) + "。",
         "开完 PR 后用 `python3 scripts/pr_status.py --set` 写记录，不要手编 JSON；",

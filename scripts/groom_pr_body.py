@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 from _cli import main_entry
-from groom_common import dump_json, load_assessment, repo_root, shared_inbox, short_sha
+from groom_common import dump_json, load_assessment, normalize_commit, repo_root, shared_inbox, short_sha
+from groom_recheck import GitReadError, review_diff
 
 NEW_PATTERN_CAP = 15
 COUNT_MODES = ("codepoints", "utf16", "utf8")
@@ -185,6 +187,8 @@ def main(argv=None):
     root = repo_root(Path(args.repo).resolve() if args.repo else Path.cwd())
     inbox = shared_inbox(root)
     records, errors = [], []
+    checked = {}
+    target = normalize_commit(root, args.target_ref)
     for key in dict.fromkeys(args.draft_key):
         try:
             doc = load_assessment(inbox, key)
@@ -194,6 +198,26 @@ def main(argv=None):
         record = doc.get("submission") or {}
         if not record or record.get("draft") != key or not record.get("submission_id"):
             errors.append({"draft": key, "reason": "缺 submission；先通过 groom_recheck 并写提交绑定"})
+            continue
+        # 旧版本的提交绑定可能只改了空行。同一提交范围只检查一次，避免漏掉夹带的空改动。
+        base, head = record.get("base_commit"), record.get("head_commit")
+        if not target:
+            errors.append({"draft": key, "reason": f"找不到目标 {args.target_ref}，请先 fetch 或核对分支名"})
+            continue
+        if not all(re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", str(sha)) for sha in (base, head)):
+            errors.append({"draft": key, "reason": "提交绑定缺少有效的 base 或 head，请重新复核"})
+            continue
+        if (base, head) not in checked:
+            try:
+                cases, postmortems, issues = review_diff(root, base, head, target=target)
+                paths = {c["path"] for c in cases} | set(postmortems)
+                reason = "、".join(f"{p} {msg}" for p, msg in issues.items())
+            except GitReadError as exc:
+                paths, reason = set(), str(exc)
+            checked[base, head] = paths, reason
+        paths, reason = checked[base, head]
+        if reason or record.get("target_path") not in paths:
+            errors.append({"draft": key, "reason": reason or "目标文件没有变更，请重新复核"})
             continue
         records.append(record)
     try:

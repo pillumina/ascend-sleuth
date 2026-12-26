@@ -23,6 +23,7 @@ def record(index, action="new_pattern", risks=None):
         "draft": f"draft-{index:02d}", "action": action,
         "case_id": f"CASE-{index:03d}", "submission_id": f"{index:064x}",
         "assessment_id": "a" * 64, "assessed_commit": "b" * 40,
+        "base_commit": "b" * 40, "target_path": f"knowledge/CASE-{index:03d}.yaml",
         "head_commit": "c" * 40, "submitted_content_sha256": "d" * 64,
         "risk_flags": list(risks or []),
         "validation": {"gate": "cosign" if risks else "pass",
@@ -57,9 +58,10 @@ class PrBodyTest(unittest.TestCase):
         for option in ("--pending-questions", "--ambiguous"):
             out = io.StringIO()
             with self.subTest(option=option), redirect_stdout(out), patch(
-                    "groom_pr_body.load_assessment", return_value={"submission": record(1)}):
+                    "groom_pr_body.load_assessment", return_value={"submission": record(1)}), patch(
+                    "groom_pr_body.review_diff", return_value=([{"path": record(1)["target_path"]}], {}, {})):
                 code = main(["--repo", str(ROOT), "--draft-key", "draft-01", "--target-ref",
-                             "origin/main", option, "7", "--deferred", "4", "--json"])
+                             "HEAD", option, "7", "--deferred", "4", "--json"])
                 self.assertEqual(code, 0)
                 body = json.loads(out.getvalue())["batches"][0]["body"]
                 self.assertIn("仍待回答 7 份，暂留 4 份", body)

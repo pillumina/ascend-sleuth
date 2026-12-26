@@ -146,7 +146,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 
 - **结果文件**：每份草稿只放一个 `<draft_key>.result.json`；重复评估要覆盖同名文件，不要生成 `<draft_key>-r2.result.json`。出现第二份 primary 会整份拒绝，不会静默取第一份。
 - **子 agent 返回**：优先完整 JSON 或单个 ```json 围栏；第二个围栏、未闭合围栏、显式 `Correction:` / `Actual:` 第二份结果、独立成行的第二份 JSON 值都会拒绝。围栏外的普通解释可容忍；解析器不会在自然语言里扫描数字、引号或 `true`。
-- **按具体根因判断**。`variant` 要求本次独立证实同因、有增量、操作前能区分适用条件。`new_pattern` 要有独立根因和验证方法。不能证明同因也不能推定不同因。有可追溯的排查经验但还不能形成规则时选 `postmortem_only`。核实没有增量才选 `skip`。
+- **按具体根因判断**。`variant` 要求本次独立证实同因、有增量、操作前能区分适用条件。`new_pattern` 要有独立根因和验证方法。不能证明同因也不能推定不同因。有可追溯的排查经验但还不能形成规则时，先在目标分支的季度复盘里查实验步骤和结果。能指出下次排查可以多做哪项检查或少走哪一步，才选 `postmortem_only`。已有案例或复盘完整记录了同一经验时选 `skip`，写清依据。
 - `final_decision` 中没有安全建议时填 `action: null` 和 `missing_evidence`。疑点会影响决定才说明 `impact`，需要人补充时才填 `needs_human: true` 和 `question`。`ambiguous` 只标记存在会影响决定的疑点，不是分类，也不单独触发提问。执行失败由 agent 修正，不能当成语义歧义或已覆盖。
 - 旧结果没有 `final_decision` 时仍按原规则读取。新评估一律使用最终建议。脚本校验字段、候选和内容绑定，语义由 agent 负责。
 - **评估与提交绑定**：`assessment` 记录本次动作，`submission` 记录成功推送的提交与内容。
@@ -205,7 +205,9 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
 
 `groom_recheck.py` 是确定性检查，直接执行。它逐条核对快照祖先关系、相关知识变化、动作与内容一致性、潜在重复并返回过期原因；失败项不影响其他项。`--base` 省略时读主检出 `.local/settings.json` 的 `target`，没有配置目标时退回 `origin/main` 并说明。
 
-成功推送后，用实际提交头写入提交绑定，再生成精简正文：
+复核报 `no-increment` 时，先移除本轮产生的空改动。若草稿里有新证据但漏写了，补齐后再复核。若已有记录完整覆盖，只对该草稿用 `--refresh` 重评为 `skip`。不要靠补空行、换文件名或改注释凑提交。批量处理时只推送重新复核通过的差异，整批没有增量就报告跳过原因，不推送、不开 PR。
+
+成功推送后，用实际提交头写入提交绑定，再生成精简正文。生成前确认本地能解析 `--target-ref`。若目标分支上的待提交文件已变化，先对最新目标重新复核。只使用本次命令成功后 `plan.json` 列出的正文。
 
 ```bash
 python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
