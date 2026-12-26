@@ -2466,6 +2466,17 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       // 同一个脚本，校验/留痕/权限判断一样，不是绕过校验的旁路。
       const agentPrompt = (cmd) => '请执行下面这条命令，并把输出贴回给我（在仓库根目录运行；执行完点一下面板的刷新）：\n' + cmd
 
+      // 收尾校验未通过（E_GATE）不是写入失败：直接给校验结论与按缺项给的下一步。
+      const gateNextStepOf = (requirements) => {
+        const missing = Array.isArray(requirements) ? requirements : []
+        const hints = []
+        if (missing.indexOf('stop_reason') >= 0) hints.push('补停止原因后重试')
+        if (missing.indexOf('triage.routed') >= 0 || missing.indexOf('conclusion_event') >= 0) {
+          hints.push('按提示补齐诊断事件后重试；如果这单本来是从对话事后整理的，应在 trace 顶层标 origin: retrospective；或改用不声称已定位的收尾方式（如「不再跟进」）')
+        }
+        if (missing.indexOf('feedback.outcome') >= 0) hints.push('先在「回报结果」里记一条现场回报，再回来收尾')
+        return hints.length ? ' 下一步：' + hints.join('；') : ''
+      }
       const submitState = () => {
         if (!stAct || stEdit.busy || stEdit.done) return
         const invalid = validateState()
@@ -2509,6 +2520,10 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
             if (code === 'E_PERM' && caps && caps.reasonCode !== 'E_NO_ROOT') {
               // 写不进去就把同一行命令复制走，结果就地反馈（不再往步骤 3 塞一句人可能看不见的话）
               copyText(manualCmd()).then(ok => { setStEdit(v => ({ ...v, busy: false })); flashCopied('cmd', ok) })
+              return
+            }
+            if (code === 'E_GATE') {
+              setStEdit(v => ({ ...v, busy: false, msg: String((r && r.message) || '收尾校验未通过') + gateNextStepOf(r && r.requirements) }))
               return
             }
             setStEdit(v => ({ ...v, busy: false, msg: '失败：' + String((r && (r.message || code)) || '未知错误')
@@ -2717,6 +2732,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           React.createElement('span', { style: { fontSize: 'var(--t-md)', fontWeight: 700 } }, '改这一单的状态'),
           stStatusChip(stCurStatus, '当前 · '),
           React.createElement('button', { type: 'button', onClick: () => setMenuOpen(null), title: '收起状态编辑器（Esc 同样可以）', style: { ...btnGhost, padding: '2px 10px', marginLeft: 'auto' } }, '收起')),
+        (st && st.origin === 'retrospective') ? React.createElement('div', { key: 'retro', style: { fontSize: 'var(--t-tiny)', color: T.text2, lineHeight: 'var(--lh-base)' } },
+          '事后整理记录：不要求补诊断事件，不计入诊断统计。') : null,
         // ① 选结局
         React.createElement('div', { key: 'step1', style: { display: 'flex', flexDirection: 'column', gap: 6 } },
           stSecTitle('1', '选结局', stHasEnding ? '选一个，只出现该结局要填的字段' : '这一单已经收尾：下面是维护记录的动作'),
@@ -2900,6 +2917,10 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
               title: '本单的收尾方式（写入 trace 的 ending.kind）'
                 + (st.ending.note ? '：' + String(st.ending.note) : ''), style: tinyBadge('var(--d-amber)'),
             }, ((VOCAB_CACHE && VOCAB_CACHE.endings) || []).reduce((acc, e2) => e2.value === st.ending.kind ? e2.label : acc, st.ending.kind)) : null,
+            (st && st.origin === 'retrospective') ? React.createElement('span', {
+              title: '事后整理记录：从多轮对话总结而来，不是 /diagnose 的实时过程；收尾只查停止原因、不要求补诊断事件，不计入诊断统计',
+              style: tinyBadge('var(--d-blue)'),
+            }, '事后整理') : null,
             (st && st.provenance && st.provenance.at) ? React.createElement('span', { style: { color: T.text2, fontSize: 'var(--t-tiny)' } },
               '记录于 ' + String(st.provenance.at).slice(5, 16).replace('T', ' ') + ' · '
               + (st.provenance.source === 'import' ? (st.provenance.sourceLabel || '上一台机器') : (st.provenance.byLabel || ''))) : null,

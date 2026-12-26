@@ -104,6 +104,30 @@ class TraceMetricsTest(_MetricsHarness):
         self.assertEqual(m["sessions_total"], 2)
         self.assertEqual(m["tier2_hit"], 1)
 
+    def test_retrospective_traces_are_excluded_and_counted(self):
+        """事后整理 trace 不进诊断统计；被排除的条数单独报出。"""
+        self.write_session("s1-live", case=self.case_a)
+        self.write_session("s2-retro", case=self.case_a, extra="origin: retrospective\n")
+        m = self.metrics()
+        self.assertEqual(m["sessions_total"], 1)
+        self.assertEqual(m["retrospective_excluded"], 1)
+        self.assertEqual(m["tier2_hit"], 1)
+        j = self.metrics_json()
+        self.assertEqual((j["sessions_total"], j["retrospective_excluded"]), (1, 1))
+        self.assertIn("事后整理 trace（不计入诊断统计） | 1 条", self.run_metrics())
+
+    def test_session_metrics_skips_retrospective_sessions(self):
+        """现场读数逐 session 算指标时同样跳过事后整理 trace。"""
+        self.write_session("s1-live", case=self.case_a)
+        self.write_session("s2-retro", case=self.case_a, extra="origin: retrospective\n")
+        scripts = str(ROOT / "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        from metrics.compute import session_metrics
+        rows, errors = session_metrics(ROOT, self.traces)
+        self.assertEqual(errors, [])
+        self.assertEqual([stem for stem, _m in rows], ["s1-live"])
+
     # ---------------------------------------------------------------- 路由准确率
     def test_routing_accuracy_compares_routed_ns_with_hit_case_ns(self):
         """分母 = 有 hit 且带路由且 case 在索引里的 session；分子 = 路由与 case 归属一致。"""

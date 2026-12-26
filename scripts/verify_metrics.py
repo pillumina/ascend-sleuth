@@ -43,7 +43,7 @@ STRENGTH_VALUES = ("确定性", "代理", "自报", "人工")
 #   （实测：某格已 85/30、快照里还停在 36/30）。字段名仍是白名单制，防漂移。
 LIVE_FIELDS = {
     # 诊断侧（trace_metrics.py）
-    "sessions_total", "sessions_in_progress", "sessions_duplicate", "tier2_hit", "unreported_hits",
+    "sessions_total", "retrospective_excluded", "sessions_in_progress", "sessions_duplicate", "tier2_hit", "unreported_hits",
     "pending_hit_sessions", "oldest_pending_days", "routed_accuracy", "misdiagnosis_rate",
     "hit_rate", "resolution_rate",
     "by_category_hit", "attribution_ratio", "confidence_distribution",

@@ -37,6 +37,9 @@ harness_session: "session-XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"
 model: ""                               # 建单时 trace_begin.py 从 DSH 会话记录写；取不到留空，不猜
 tokens_start: null                      # 建单时会话累计 token；窗口切不出时按差值算单次
 tokens: null                            # 本次诊断 token 总数；trace_usage.py 收尾写
+origin: diagnose                        # 来源：diagnose（实时 /diagnose，缺省）| retrospective（事后按多轮对话整理）。
+                                        # 事后整理单收尾只查 stop_reason、不计入诊断统计；词表外取值按 diagnose 处理。
+                                        # 由 trace_begin.py --origin 写定，之后不改写。
 status: in_progress                    # 取值见 trace-status.yaml；终态后文件留在 traces/
 current_step: 3
 summary: "用户报告训练挂起（HCCL 相关）。环境 mindspeed-llm/A5。关键报错 HCCL timeout。已定位：待确认"  # 问题背景段（agent 整合，面板直接显示）

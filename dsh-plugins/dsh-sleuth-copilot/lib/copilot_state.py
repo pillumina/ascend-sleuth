@@ -738,6 +738,7 @@ def main(argv=None) -> int:
             "file": session.get("file"),
             "contentSha256": session.get("contentSha256"),
             "status": session.get("status"),
+            "origin": session.get("origin"),
             "error": session.get("error"),
             "errorCode": session.get("errorCode"),
             "ending": session.get("ending"),

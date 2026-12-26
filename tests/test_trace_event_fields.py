@@ -167,6 +167,14 @@ class TopLevelFieldTest(unittest.TestCase):
         errs = self.check(make_doc(side="training", side_source="evidence"), known)
         self.assertFalse(any("未登记" in e for e in errs), errs)
 
+    def test_invalid_origin_value_is_reported(self):
+        errs = vt.origin_warnings({"origin": "retro"}, "s1")
+        self.assertTrue(any("origin" in e and "不在词表" in e for e in errs), errs)
+        self.assertTrue(vt.origin_warnings({"origin": ""}, "s1"))
+        self.assertEqual(vt.origin_warnings({"origin": "retrospective"}, "s1"), [])
+        self.assertEqual(vt.origin_warnings({"origin": "diagnose"}, "s1"), [])
+        self.assertEqual(vt.origin_warnings({}, "s1"), [])
+
     def test_trace_without_transitions_is_grandfathered(self):
         known = vt.known_top_level(ROOT)
         doc = make_doc(root_cause_status="x")

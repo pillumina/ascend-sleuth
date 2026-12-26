@@ -85,6 +85,19 @@ class HeaderTest(unittest.TestCase):
         )
         self.assertIn("kb_rev_dirty: false", clean)
 
+    def test_header_defaults_origin_to_diagnose_and_takes_retrospective(self):
+        default = trace_begin.build_header(
+            slug="2026-10-30-demo", harness_session="session-abc",
+            created_at="2026-10-30T10:00:00+08:00", kb_rev="deadbee",
+        )
+        self.assertIn('origin: "diagnose"', default)
+        retro = trace_begin.build_header(
+            slug="2026-10-30-demo", harness_session="session-abc",
+            created_at="2026-10-30T10:00:00+08:00", kb_rev="deadbee",
+            origin="retrospective",
+        )
+        self.assertIn('origin: "retrospective"', retro)
+
     def test_header_marks_missing_session_rather_than_inventing_one(self):
         text = trace_begin.build_header(
             slug="2026-10-30-demo", harness_session="",
@@ -141,6 +154,17 @@ class CliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             r = self.run_cli("--slug", "乱七八糟", "--repo", td)
             self.assertEqual(r.returncode, 2)
+
+    def test_origin_flag_is_written_and_invalid_value_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            r = self.run_cli("--slug", "2026-10-30-demo", "--print-only", "--repo", td,
+                             "--origin", "retrospective", "--no-sync",
+                             env={"DSH_SESSION_ID": "session-abc"})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn('origin: "retrospective"', r.stdout)
+            bad = self.run_cli("--slug", "2026-10-30-demo", "--print-only", "--repo", td,
+                               "--origin", "retro", "--no-sync")
+            self.assertEqual(bad.returncode, 2)
 
 
 def sync_result(**overrides):

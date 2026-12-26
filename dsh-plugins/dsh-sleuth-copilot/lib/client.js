@@ -158,6 +158,8 @@ window.__ModuleLoader__.load({
       'stepsShort': '{n}/{m}',
       'chip.miss': '知识库未覆盖',
       'chip.excluded': '已排除 {n} 条',
+      'chip.retrospective': '事后整理',
+      'chip.retrospectiveTitle': '事后整理记录：从多轮对话总结而来，不是 /diagnose 的实时过程；收尾只查停止原因、不要求补诊断事件，不计入诊断统计',
       'chip.sample': '候选样本',
       'sample.pop.title': '候选样本',
       'sample.pop.state': '状态',
@@ -439,6 +441,7 @@ window.__ModuleLoader__.load({
       'form.required': '请先填：{fields}',
       'form.pick': '请选择',
       'form.feedbackFirst': '这单命中 case 但还没有现场回报：先去「回报结果」，再回来收尾。',
+      'form.retrospectiveNote': '事后整理记录：不要求补诊断事件，不计入诊断统计。',
       'write.disabled': '当前会话没有写权限',
       'write.done': '已记录：{from} → {to}',
       'write.doneSimple': '已记录',
@@ -475,6 +478,10 @@ window.__ModuleLoader__.load({
       'write.stateChanged': '这单在别处被改过，已刷新，请重试。',
       'write.failed': '写入失败：{message}',
       'write.requirements': '（缺：{fields}）',
+      'write.gateStop': '补停止原因后重试',
+      'write.gateEvents': '按提示补齐诊断事件后重试；如果这单本来是从对话事后整理的，应在 trace 顶层标 origin: retrospective；或改用不声称已定位的收尾方式（如「不再跟进」）',
+      'write.gateFeedback': '先在「回报结果」里记一条现场回报，再回来收尾',
+      'write.gateHint': '下一步：{hint}',
       'write.permissionHint': '面板写不进这一单（沙箱或文件权限拒绝）。可以生成一条指令，交给会话里的 agent 用脚本写；不会自动发送。',
       'write.permissionRetry': '生成指令（填入输入框）',
       'palette.title': '诊断工作台',
@@ -831,6 +838,8 @@ window.__ModuleLoader__.load({
       'stepsShort': '{n}/{m}',
       'chip.miss': 'not in knowledge base',
       'chip.excluded': '{n} excluded',
+      'chip.retrospective': 'Retrospective',
+      'chip.retrospectiveTitle': 'Retrospective record: summarized from a conversation, not a live /diagnose run; closing only checks stop_reason, and it is excluded from diagnosis stats',
       'chip.sample': 'Sample',
       'sample.pop.title': 'Candidate sample',
       'sample.pop.state': 'State',
@@ -1111,6 +1120,7 @@ window.__ModuleLoader__.load({
       'form.required': 'Fill first: {fields}',
       'form.pick': 'Select…',
       'form.feedbackFirst': 'This case is a KB hit without a field outcome yet: report the outcome first, then close.',
+      'form.retrospectiveNote': 'Retrospective record: no diagnosis events required, excluded from diagnosis stats.',
       'write.disabled': 'This session has no write access',
       'write.done': 'Recorded: {from} → {to}',
       'write.doneSimple': 'Recorded',
@@ -1147,6 +1157,10 @@ window.__ModuleLoader__.load({
       'write.stateChanged': 'The trace changed elsewhere; refreshed, try again.',
       'write.failed': 'Write failed: {message}',
       'write.requirements': ' (missing: {fields})',
+      'write.gateStop': 'add a stop reason and retry',
+      'write.gateEvents': 'add the missing diagnosis events and retry; if this record was summarized from a conversation, set origin: retrospective at the top of the trace; or switch to an ending that does not claim a located root cause',
+      'write.gateFeedback': 'record a field report in "Report result" first, then close',
+      'write.gateHint': 'Next: {hint}',
       'write.permissionHint': 'The panel cannot write this trace (refused by the sandbox or file permissions). Generate a command so the agent in this session can write it with the script; nothing is sent automatically.',
       'write.permissionRetry': 'Generate a command (fill input)',
       'palette.title': 'Diagnosis workbench',
@@ -2769,6 +2783,9 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       const derived = (row && row.derived) || {}
       const extra = (row && row.extra) || {}
       const chips = []
+      if (row && row.origin === 'retrospective') {
+        chips.push({ key: 'retrospective', tone: 'idle', text: tr('chip.retrospective'), title: tr('chip.retrospectiveTitle') })
+      }
       if (row && row.activeCase) chips.push({ key: 'hit', tone: 'brand', text: tr('chip.hit', { id: row.activeCase }) })
       else if (derived.caseKind === 'none') chips.push({ key: 'miss', tone: 'idle', text: tr('chip.miss') })
       const sample = extra.sample || (row && row.sample)
@@ -2797,7 +2814,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     //（未覆盖与命中互斥，同一单只会出现其中之一）；
     // 错误态不经过这里——dock 的 error 分支整卡换 error tone，不走 chip。
     function dockChip(row, stale, onSample) {
-      const chips = identityChips(row, onSample).filter((chip) => chip.key !== 'excluded')
+      const chips = identityChips(row, onSample).filter((chip) => chip.key !== 'excluded' && chip.key !== 'retrospective')
       if (stale) chips.push({ key: 'stale', tone: 'warn', text: tr('chip.stale') })
       const order = ['feedback', 'stale', 'promote', 'reportReview', 'sediment', 'review', 'sample', 'miss', 'hit']
       for (const key of order) {
@@ -2867,12 +2884,15 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           title: [sample.id, ...(sample.reasons || []), ...(sample.duplicates || [])].filter(Boolean).join(' · '),
         })
       }
+      if (row.origin === 'retrospective') {
+        chips.push({ key: 'retrospective', tone: 'idle', text: tr('chip.retrospective'), title: tr('chip.retrospectiveTitle') })
+      }
       if (derived.upstreamPending) chips.push({ key: 'upstream', tone: 'idle', text: tr('chip.upstream') })
       if (row.activeCase) chips.push({ key: 'hit', tone: 'brand', text: tr('chip.hit', { id: row.activeCase }) })
       if (extra.excludedCases && extra.excludedCases.length) {
         chips.push({ key: 'excluded', tone: 'idle', text: tr('chip.excluded', { n: extra.excludedCases.length }) })
       }
-      return chips.slice(0, 4)
+      return chips.slice(0, 5)
     }
 
     function traceSource(row) {
@@ -3556,6 +3576,24 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       return lines.join('\n')
     }
 
+    // 收尾校验未通过（E_GATE）的下一步提示：按缺项给可执行的建议。文案不带错误码，
+    // 区分靠 result.code，不靠匹配 message 文本。
+    function gateNextStep(requirements) {
+      const missing = Array.isArray(requirements) ? requirements : []
+      const hints = []
+      if (missing.indexOf('stop_reason') >= 0) hints.push(tr('write.gateStop'))
+      if (missing.indexOf('triage.routed') >= 0 || missing.indexOf('conclusion_event') >= 0) {
+        hints.push(tr('write.gateEvents'))
+      }
+      if (missing.indexOf('feedback.outcome') >= 0) hints.push(tr('write.gateFeedback'))
+      if (!hints.length) return ''
+      return ' ' + tr('write.gateHint', { hint: hints.join('；') })
+    }
+
+    function retrospectiveNote(row) {
+      return row && row.origin === 'retrospective' ? tr('form.retrospectiveNote') : ''
+    }
+
     function WriteForm(props) {
       const { form, row, onSubmit, onCancel, busy, error, canWrite, disabledReason } = props
       const [values, setValues] = React.useState(() => {
@@ -3863,6 +3901,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           kind: 'correct-ending',
           to: String(target.to || ''),
           title: tr('action.correctEnding') + '：' + String(target.label || target.to || ''),
+          note: retrospectiveNote(row),
           fields,
         }
       }
@@ -3876,7 +3915,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           },
           ...endingExtraFields(),
         ]
-        return { kind: 'backfill-ending', title: tr('action.backfillEnding'), fields }
+        return { kind: 'backfill-ending', title: tr('action.backfillEnding'), note: retrospectiveNote(row), fields }
       }
 
       const [form, setForm] = React.useState(() => (autoForm === 'feedback' ? feedbackForm() : null))
@@ -3938,6 +3977,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             text: writeFallbackDraft(row, attemptRef.current, tr('feedback.restartReason'), { reason: 'stale-host' }),
             hint: tr('write.staleHostHint'),
           })
+        }
+        // 收尾校验未通过不是文件读写错误：不套「写入失败：」，直接给校验结论与下一步。
+        if (code === 'E_GATE') {
+          setError(scriptMessage + gateNextStep(result && result.requirements))
+          return
         }
         // 脚本的文件级拒绝已经带路径与系统原因：直接显示，避免「写入失败：文件操作被系统拒绝：」叠加。
         if (code === 'E_PERM' && scriptMessage.indexOf('文件操作被系统拒绝') === 0) {
@@ -4274,8 +4318,8 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           onSelect: () => openForm({
             kind: 'close:resolved',
             title: tr('close.resolved'),
-            note: (row.activeCase || derived.caseKind === 'case') && !String(feedback.outcome || '').trim()
-              ? tr('form.feedbackFirst') : '',
+            note: [(row.activeCase || derived.caseKind === 'case') && !String(feedback.outcome || '').trim()
+              ? tr('form.feedbackFirst') : '', retrospectiveNote(row)].filter(Boolean).join(' '),
             fields: [
               { name: 'summary', type: 'textarea', rows: 6, label: tr('form.summary'), required: true, value: row.summary || '', placeholder: tr('form.summaryHint') },
               {
@@ -4296,6 +4340,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           onSelect: () => openForm({
             kind: 'close:escalated',
             title: tr('close.escalated'),
+            note: retrospectiveNote(row),
             fields: [
               { name: 'summary', type: 'textarea', rows: 6, label: tr('form.summary'), required: true, value: row.summary || '', placeholder: tr('form.summaryHint') },
               { name: 'handedTo', type: 'text', label: tr('form.handedTo'), required: true, hint: tr('form.handedToHint') },
@@ -4307,6 +4352,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           onSelect: () => openForm({
             kind: 'close:archived',
             title: tr('close.archived'),
+            note: retrospectiveNote(row),
             fields: [
               { name: 'summary', type: 'textarea', rows: 6, label: tr('form.summary'), required: true, value: row.summary || '', placeholder: tr('form.summaryHint') },
               {

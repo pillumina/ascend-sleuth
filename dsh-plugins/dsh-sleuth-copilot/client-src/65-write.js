@@ -138,6 +138,24 @@
       return lines.join('\n')
     }
 
+    // 收尾校验未通过（E_GATE）的下一步提示：按缺项给可执行的建议。文案不带错误码，
+    // 区分靠 result.code，不靠匹配 message 文本。
+    function gateNextStep(requirements) {
+      const missing = Array.isArray(requirements) ? requirements : []
+      const hints = []
+      if (missing.indexOf('stop_reason') >= 0) hints.push(tr('write.gateStop'))
+      if (missing.indexOf('triage.routed') >= 0 || missing.indexOf('conclusion_event') >= 0) {
+        hints.push(tr('write.gateEvents'))
+      }
+      if (missing.indexOf('feedback.outcome') >= 0) hints.push(tr('write.gateFeedback'))
+      if (!hints.length) return ''
+      return ' ' + tr('write.gateHint', { hint: hints.join('；') })
+    }
+
+    function retrospectiveNote(row) {
+      return row && row.origin === 'retrospective' ? tr('form.retrospectiveNote') : ''
+    }
+
     function WriteForm(props) {
       const { form, row, onSubmit, onCancel, busy, error, canWrite, disabledReason } = props
       const [values, setValues] = React.useState(() => {
@@ -445,6 +463,7 @@
           kind: 'correct-ending',
           to: String(target.to || ''),
           title: tr('action.correctEnding') + '：' + String(target.label || target.to || ''),
+          note: retrospectiveNote(row),
           fields,
         }
       }
@@ -458,7 +477,7 @@
           },
           ...endingExtraFields(),
         ]
-        return { kind: 'backfill-ending', title: tr('action.backfillEnding'), fields }
+        return { kind: 'backfill-ending', title: tr('action.backfillEnding'), note: retrospectiveNote(row), fields }
       }
 
       const [form, setForm] = React.useState(() => (autoForm === 'feedback' ? feedbackForm() : null))
@@ -520,6 +539,11 @@
             text: writeFallbackDraft(row, attemptRef.current, tr('feedback.restartReason'), { reason: 'stale-host' }),
             hint: tr('write.staleHostHint'),
           })
+        }
+        // 收尾校验未通过不是文件读写错误：不套「写入失败：」，直接给校验结论与下一步。
+        if (code === 'E_GATE') {
+          setError(scriptMessage + gateNextStep(result && result.requirements))
+          return
         }
         // 脚本的文件级拒绝已经带路径与系统原因：直接显示，避免「写入失败：文件操作被系统拒绝：」叠加。
         if (code === 'E_PERM' && scriptMessage.indexOf('文件操作被系统拒绝') === 0) {
@@ -856,8 +880,8 @@
           onSelect: () => openForm({
             kind: 'close:resolved',
             title: tr('close.resolved'),
-            note: (row.activeCase || derived.caseKind === 'case') && !String(feedback.outcome || '').trim()
-              ? tr('form.feedbackFirst') : '',
+            note: [(row.activeCase || derived.caseKind === 'case') && !String(feedback.outcome || '').trim()
+              ? tr('form.feedbackFirst') : '', retrospectiveNote(row)].filter(Boolean).join(' '),
             fields: [
               { name: 'summary', type: 'textarea', rows: 6, label: tr('form.summary'), required: true, value: row.summary || '', placeholder: tr('form.summaryHint') },
               {
@@ -878,6 +902,7 @@
           onSelect: () => openForm({
             kind: 'close:escalated',
             title: tr('close.escalated'),
+            note: retrospectiveNote(row),
             fields: [
               { name: 'summary', type: 'textarea', rows: 6, label: tr('form.summary'), required: true, value: row.summary || '', placeholder: tr('form.summaryHint') },
               { name: 'handedTo', type: 'text', label: tr('form.handedTo'), required: true, hint: tr('form.handedToHint') },
@@ -889,6 +914,7 @@
           onSelect: () => openForm({
             kind: 'close:archived',
             title: tr('close.archived'),
+            note: retrospectiveNote(row),
             fields: [
               { name: 'summary', type: 'textarea', rows: 6, label: tr('form.summary'), required: true, value: row.summary || '', placeholder: tr('form.summaryHint') },
               {

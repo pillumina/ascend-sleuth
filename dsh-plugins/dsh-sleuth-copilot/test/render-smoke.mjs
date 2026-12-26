@@ -940,6 +940,14 @@ async function mount(mode, options) {
     ;(payload.recent || []).forEach(patch)
     ;(payload.all || []).forEach(patch)
   }
+  if (opts.rowOrigin) {
+    const patch = (item) => {
+      if (item) item.origin = opts.rowOrigin
+    }
+    patch(payload.bound)
+    ;(payload.recent || []).forEach(patch)
+    ;(payload.all || []).forEach(patch)
+  }
   if (opts.noDirectWrite) {
     payload.hostWrites = []
   }
@@ -3806,6 +3814,50 @@ function rowText(view, prNumber) {
   await t.settle()
   const payload = t.lastTransition()
   expect('不再跟进：提交带上 ending.kind', !!payload && payload.endingKind === 'not_reproducible', JSON.stringify(payload))
+}
+
+{
+  // 事后整理单（origin: retrospective）：挂「事后整理」徽标，收尾表单说明不要求补诊断事件。
+  const tBadge = await mount('recent', { rowOrigin: 'retrospective' })
+  const titleBtn = findNode(tBadge.view(), (node) => node.type === 'button' && node.props
+    && node.props['aria-label'] && node.props['aria-label'].startsWith('诊断工作台：'))
+  click(titleBtn)
+  const badgeView = await tBadge.settle()
+  expect('事后整理：工作台详情挂「事后整理」徽标', badgeView.text.includes('事后整理'), badgeView.text.slice(0, 700))
+  const t = await mount('recent', { rowOrigin: 'retrospective' })
+  let view = t.view()
+  click(findAria(view, '更多操作'))
+  view = await t.settle()
+  click(findButton(view, '不再跟进'))
+  view = await t.settle()
+  expect('事后整理：收尾表单说明不要求补诊断事件、不计入诊断统计',
+    view.text.includes('不要求补诊断事件，不计入诊断统计'), view.text.slice(-400))
+}
+
+{
+  // 收尾校验未通过（E_GATE）：不套「写入失败：」，直接给校验结论与下一步提示。
+  const gate = {
+    ok: false, code: 'E_GATE',
+    message: '收尾校验未通过：缺结论事件（hit / miss / tier3）',
+    requirements: ['conclusion_event'],
+  }
+  const t = await mount('recent', {
+    prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} },
+    transitionResult: gate,
+  })
+  let view = t.view()
+  click(findAria(view, '更多操作'))
+  view = await t.settle()
+  click(findButton(view, '不再跟进'))
+  view = await t.settle()
+  const form = findNode(view, (node) => node.type === 'form')
+  form.props.onSubmit({ preventDefault() {} })
+  view = await t.settle()
+  expect('收尾校验：不套「写入失败：」前缀',
+    view.text.includes('收尾校验未通过：缺结论事件') && !view.text.includes('写入失败：收尾校验未通过'),
+    view.text.slice(-500))
+  expect('收尾校验：给出下一步提示（补事件或标 origin: retrospective）',
+    view.text.includes('下一步：') && view.text.includes('origin: retrospective'), view.text.slice(-600))
 }
 
 {
