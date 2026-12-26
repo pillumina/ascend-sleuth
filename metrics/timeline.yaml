@@ -476,6 +476,7 @@ periods:
     '
 metric_strength:
   sessions_total: 确定性
+  retrospective_excluded: 确定性
   sessions_in_progress: 确定性
   sessions_duplicate: 确定性
   tier2_hit: 自报

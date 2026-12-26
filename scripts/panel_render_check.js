@@ -2545,6 +2545,8 @@ _MS._run_no_pipe = no_fallback`)
       fs.writeFileSync(path.join(tracesDir, 's-arch.yaml'), traceYaml('s-arch', 'archived', 'not_reproducible'))
       fs.writeFileSync(path.join(tracesDir, 's-arch-noend.yaml'), traceYaml('s-arch-noend', 'archived', null))
       fs.writeFileSync(path.join(tracesDir, 's-esc.yaml'), traceYaml('s-esc', 'escalated', null))
+      fs.writeFileSync(path.join(tracesDir, 's-retro.yaml'),
+        traceYaml('s-retro', 'in_progress', null).replace('summary:', 'origin: retrospective\nsummary:'))
       let proj = null
       try {
         proj = JSON.parse(pyRun(['scripts/trace_state.py', '--json', '--can-write', '--traces', tracesDir],
@@ -2562,6 +2564,9 @@ _MS._run_no_pipe = no_fallback`)
           && actionIds('s-noend') === 'backfill-ending,reopen'
           && actionIds('s-ended') === 'correct-ending,reopen',
           JSON.stringify(['s-progress', 's-noend', 's-ended'].map(id => [id, actionIds(id)])))
+        expect('状态投影：行带 origin（缺省 diagnose / 显式 retrospective）',
+          byId['s-progress'].origin === 'diagnose' && byId['s-retro'].origin === 'retrospective',
+          JSON.stringify([byId['s-progress'].origin, byId['s-retro'].origin]))
         const mkStateSession = (st) => ({
           sessionId: st.sessionId, file: st.file, status: st.status,
           framework: 'vllm-ascend', platform: 'A2-910B', category: 'interrupt',
@@ -2747,6 +2752,38 @@ _MS._run_no_pipe = no_fallback`)
             const t = ui.text()
             check('escalated 单补记不要求勾选且预览状态不变',
               !new RegExp(RISK).test(t) && /只改收尾内容，状态不变/.test(t) && /转交他人/.test(t), ui) }
+        }
+
+        // —— 事后整理单与收尾校验（issue #874）——
+        {
+          const st = byId['s-retro']
+          const ui = interactiveRender(ascSrc, { sessionId: 'sess-1' }, hostFor(st))
+          await ui.pump(6)
+          expect('事后整理：列表行挂「事后整理」徽标', /事后整理/.test(ui.text()), ui.text().slice(0, 300))
+          ui.click('改状态'); await ui.pump(2)
+          expect('事后整理：状态编辑器说明不要求补诊断事件、不计入诊断统计',
+            /不要求补诊断事件，不计入诊断统计/.test(ui.text()), ui.text().slice(-300))
+        }
+        {
+          // 收尾校验未通过（E_GATE）：直接给校验结论与下一步，不套「失败：」或「写入失败：」。
+          const st = byId['s-progress']
+          const gate = { ok: false, code: 'E_GATE',
+            message: '收尾校验未通过：缺结论事件（hit / miss / tier3）', requirements: ['conclusion_event'] }
+          const baseHost = hostFor(st)
+          const ui = interactiveRender(ascSrc, { sessionId: 'sess-1' },
+            (m, a) => m === 'ascend-trace-transition' ? gate : baseHost(m, a))
+          await ui.pump(6)
+          ui.click('改状态'); await ui.pump(2)
+          ui.clickExact('已定位'); await ui.pump(2)
+          ui.setSelect('收尾方式', 'root_cause'); await ui.pump(2)
+          ui.setSelect('严重级', 'service-affecting'); await ui.pump(2)
+          ui.setSelect('本次给出了可执行的修复', 'false'); await ui.pump(2)
+          ui.clickExact('确认收尾'); await ui.pump(3)
+          const t = ui.text()
+          expect('收尾校验：显示校验结论且不套「失败：」前缀',
+            /收尾校验未通过：缺结论事件/.test(t) && !/失败：收尾校验/.test(t), t.slice(-300))
+          expect('收尾校验：给按缺项给的下一步提示',
+            /下一步：/.test(t) && /origin: retrospective/.test(t), t.slice(-400))
         }
       }
       // 静态守卫：用到的状态函数必须在同一份源码里声明过。它盯的是"删了 useState 声明、
