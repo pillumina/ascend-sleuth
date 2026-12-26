@@ -496,6 +496,59 @@ class RecordTest(unittest.TestCase):
         return ["scripts/groom_answer.py", "--draft-key", self.key,
                 "--assessment-id", row["assessment_id"]]
 
+    def test_search_uses_current_answer_and_excludes_previous_advice(self):
+        def search(term):
+            p = run_py(self.repo, "scripts/search_postmortems.py", "--", term)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            return json.loads(p.stdout)["local_unreviewed"]
+
+        cmd = self.ask()
+        self.assertEqual(search("备用链路正常"), [])  # 仍待现场确认
+        p = run_py(self.repo, *cmd, "--action", "postmortem_only",
+                   "--increment", "先做排除实验\n核对 PFC_PAUSE_7，再判断是否断链",
+                   "--note", "第一天没有告警，仅第二天有日志")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(search("备用链路正常"), [])  # 仅存于旧建议
+        for term in ("PFC_PAUSE_7", "第一天没有告警"):
+            hit, = search(term)
+            self.assertEqual(Path(hit["path"]), self.sidecar().resolve())
+            line = self.sidecar().read_text(encoding="utf-8").splitlines()[hit["line"] - 1]
+            self.assertIn(term, line)
+            self.assertNotIn(term, str(hit))
+        original, = search("link failure")
+        self.assertEqual(Path(original["path"]), self.draft.resolve())
+        self.assertEqual(Path(original["assessment"]["path"]), self.sidecar().resolve())
+        self.assertIn("answer_note", original["assessment"]["lines"])
+        self.assertIn("basis.increment", original["assessment"]["lines"])
+        self.assertEqual(len(search("链路")), 1)
+
+        doc = self.load_sidecar()
+        self.write_sidecar({**doc, "promotion_gate": {"blocked_reason": "validation-failed"}})
+        self.assertEqual(search("PFC_PAUSE_7"), [])
+        self.write_sidecar(doc)
+        (self.draft.parent / f"{self.key}.md").write_text("补充了复测", encoding="utf-8")
+        self.assertEqual(search("PFC_PAUSE_7"), [])
+        self.assertNotIn("assessment", search("link failure")[0])
+
+    def test_bad_assessment_preserves_draft_hit_without_printing_its_contents(self):
+        self.write_result(self.final_result("postmortem_only", increment="private-note"))
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        for provenance in ([], {**doc["provenance"], "binding_ok": "false"}, None):
+            with self.subTest(provenance=type(provenance).__name__):
+                if provenance is None:
+                    self.sidecar().write_text("assessment: [private-note", encoding="utf-8")
+                else:
+                    self.write_sidecar({**doc, "provenance": provenance})
+                p = run_py(self.repo, "scripts/search_postmortems.py", "--", "link failure")
+                self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+                result = json.loads(p.stdout)
+                self.assertEqual(Path(result["unreadable"][0]["path"]), self.sidecar().resolve())
+                hit, = result["local_unreviewed"]
+                self.assertEqual(Path(hit["path"]), self.draft.resolve())
+                self.assertNotIn("assessment", hit)
+                self.assertNotIn("private-note", p.stdout + p.stderr)
+
     def test_factual_prompt_and_accept_are_bound_to_the_question(self):
         cmd = self.ask()
         p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta),

@@ -1,6 +1,7 @@
 """深度排查检索本地草稿，不依赖开发者的 inbox。"""
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,6 +54,27 @@ class PostmortemSearchTest(unittest.TestCase):
                               ["pair.md", "only.case.yaml", "postmortem.md"])
         self.assertEqual(self.search("从未出现的症状"),
                          {"local_unreviewed": [], "quarterly": [], "unreadable": []})
+
+    def test_hardware_postmortem_is_searchable_with_entry_present(self):
+        for name in ("card.entry.yaml", "card-postmortem.md", "board.entry.yaml", "board.md"):
+            (self.inbox / name).write_text("ECC_DEMO_7", encoding="utf-8")
+        result = self.search("ecc_demo_7")
+        self.assertCountEqual([Path(row["path"]).name for row in result["local_unreviewed"]],
+                              ["card-postmortem.md", "board.md"])
+
+    def test_quarter_link_cannot_publish_a_draft(self):
+        draft = self.inbox / "local.md"
+        draft.write_text("排查线索", encoding="utf-8")
+        quarter = self.inbox.parent / "2026-Q4"
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(self.inbox), str(quarter))
+            self.addCleanup(quarter.rmdir)
+        else:
+            quarter.symlink_to(self.inbox, target_is_directory=True)
+        result = self.search("排查线索")
+        self.assertEqual(result["quarterly"], [])
+        self.assertEqual(result["local_unreviewed"], [{"path": str(draft.resolve()), "line": 1}])
 
     def test_unreadable_draft_does_not_hide_other_hits(self):
         (self.inbox / "bad.md").write_bytes(b"\xff")

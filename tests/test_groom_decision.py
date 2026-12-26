@@ -87,6 +87,9 @@ class DecisionTest(unittest.TestCase):
             for name in ("README.md", "_template.md", "fault.entry.yaml", "fault-postmortem.md",
                          "a.case.yaml", "a.md", "b.md"):
                 (inbox / name).write_text("# 现场", encoding="utf-8")
+            if sys.platform == "win32":
+                for name in ("Card.entry.yaml", "card-postmortem.md", "Board.entry.yaml", "board.md"):
+                    (inbox / name).write_text("# 设备告警", encoding="utf-8")
             self.assertEqual([(d.key, d.layout) for d in find_drafts(inbox)],
                              [("a", "flat"), ("b", "markdown")])
 

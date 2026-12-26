@@ -28,10 +28,10 @@ from pathlib import Path
 
 from _lexical import tokens_of
 from groom_common import (
-    SCHEMA_WORK_ORDER, Draft, canonical_content_sha, case_fingerprint, draft_cases,
+    SCHEMA_WORK_ORDER, Draft, assessment_matches_draft, canonical_content_sha, case_fingerprint, draft_cases,
     draft_text_of, dump_json, find_drafts, is_ancestor, knowledge_changes, load_assessment,
     load_json, load_yaml, normalize_commit, now_iso, sanitize_key, shared_inbox, short_sha,
-    source_changed, source_fingerprint, work_order_id,
+    source_fingerprint, work_order_id,
 )
 from groom_decision import ACTIONS, LOCAL_POSTMORTEMS
 import pr_status
@@ -324,19 +324,8 @@ def _reuse_assessment(repo: Path, inbox: Path, meta: dict, draft: Draft, pr_entr
             return "in_flight", f"PR {state}，尚无本地评估；先核对在途提交，不重复评估"
         return None
 
-    binding = doc.get("content_binding") or {}
     provenance = doc.get("provenance") or {}
-    current_draft = case_fingerprint(cases[0])
-    current_content = canonical_content_sha(cases[0])
-    valid = bool(
-        doc.get("assessment_id")
-        and binding.get("sha256")
-        and doc.get("draft_sha256") == current_draft
-        and not source_changed(draft, doc)
-        and binding.get("sha256") == current_content
-        and provenance.get("binding_ok") is not False
-        and provenance.get("snapshot_authoritative") is not False
-    )
+    valid = assessment_matches_draft(draft, cases[0], doc)
     # 在途 PR 只核对本地草稿，目标分支前进不触发重新评估。
     if state in ("open", "unknown"):
         if valid:

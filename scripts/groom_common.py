@@ -141,7 +141,7 @@ class Draft:
             return str(self.case_path)
 
 
-def find_drafts(inbox: Path) -> list:
+def find_drafts(inbox: Path, *, include_hardware_postmortems=False) -> list:
     """扫描 inbox，返回可消费草稿。
 
     支持以下形态：
@@ -164,13 +164,15 @@ def find_drafts(inbox: Path) -> list:
         if not case.exists():
             continue
         drafts.append(Draft.from_case_file(case))
-    known = {draft.key for draft in drafts}
-    # 硬件条目和配套复盘由 promote_entry_draft.py 处理，不能再生成软件案例工作单。
-    for entry in inbox.glob("*.entry.yaml"):
-        key = entry.name[:-len(".entry.yaml")]
-        known.update((key, key + "-postmortem"))
+    # 用路径配对，Windows 上文件名大小写不同仍指向同一份复盘。
+    known = {inbox / f"{draft.key}.md" for draft in drafts}
+    # 诊断可以查硬件复盘。Groom 默认跳过它们，避免生成软件案例工作单。
+    if not include_hardware_postmortems:
+        for entry in inbox.glob("*.entry.yaml"):
+            key = entry.name[:-len(".entry.yaml")]
+            known.update((inbox / f"{key}.md", inbox / f"{key}-postmortem.md"))
     for path in sorted(inbox.glob("*.md")):
-        if (not path.is_file() or path.stem in known or path.name.startswith((".", "_"))
+        if (not path.is_file() or path in known or path.name.startswith((".", "_"))
                 or path.stem.lower() == "readme"):
             continue
         drafts.append(Draft(key=path.stem, case_path=path, layout="markdown"))
@@ -223,6 +225,22 @@ def draft_cases(draft: Draft) -> list:
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list):
         raise ValueError(f"{draft.case_path}: 顶层缺 `cases` 列表")
     return [c for c in data["cases"] if isinstance(c, dict)]
+
+
+def assessment_matches_draft(draft: Draft, case: dict, doc: dict) -> bool:
+    """核对本地草稿和评估所用的内容。提交时另行核对目标分支的知识版本。"""
+    binding = doc.get("content_binding")
+    provenance = doc.get("provenance") or {}
+    return bool(
+        doc.get("assessment_id")
+        and isinstance(binding, dict) and isinstance(provenance, dict)
+        and binding.get("sha256")
+        and doc.get("draft_sha256") == case_fingerprint(case)
+        and not source_changed(draft, doc)
+        and binding.get("sha256") == canonical_content_sha(case)
+        and provenance.get("binding_ok") is not False
+        and provenance.get("snapshot_authoritative") is not False
+    )
 
 
 def assessment_path(inbox: Path, key: str) -> Path:
