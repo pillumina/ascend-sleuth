@@ -39,8 +39,14 @@ class PrBodyTest(unittest.TestCase):
         self.assertEqual([batch[0]["action"] for batch in batches],
                          ["new_pattern", "new_pattern", "variant"])
 
+    def test_local_only_cannot_be_rendered_from_an_old_binding(self):
+        with self.assertRaisesRegex(ValueError, "本地"):
+            render_pr_body([record(1, "postmortem_only")], "origin/main")
+        mixed = fit_pr_batches([record(1, "postmortem_only"), record(2)], "origin/main")
+        self.assertEqual([batch["drafts"] for batch in mixed], [["draft-02"]])
+
     def test_body_has_four_required_sections_and_no_machine_markers(self):
-        body = render_pr_body([record(1), record(2, "covered")], "origin/main",
+        body = render_pr_body([record(1), record(2, "variant")], "origin/main",
                               ambiguous=3, deferred=4, duplicate_note="无新增提示")
         for heading in ("## 背景与动机", "## 初筛结论", "## 脱敏自查", "## 完整性"):
             self.assertIn(heading, body)
@@ -101,11 +107,11 @@ class PrBodyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不删风险与复核信息"):
             fit_pr_batches(rows, "origin/main", max_chars=100)
 
-    def test_covered_and_variant_do_not_mix_with_new_pattern(self):
+    def test_legacy_covered_is_local_and_variant_stays_separate(self):
         rows = [record(1), record(2, "variant"), record(3, "covered")]
         batches = plan_pr_batches(rows)
         self.assertEqual([[row["action"] for row in batch] for batch in batches],
-                         [["new_pattern"], ["variant"], ["covered"]])
+                         [["new_pattern"], ["variant"]])
 
 
 if __name__ == "__main__":

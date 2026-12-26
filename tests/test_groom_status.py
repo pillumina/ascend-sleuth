@@ -42,24 +42,33 @@ class QuestionRoundTest(unittest.TestCase):
             print_decision_prompts(self.rows)
         text = out.getvalue()
         batch = question_round(self.rows)
-        self.assertTrue(text.startswith("【需要你回答】本轮 3 个问题，另有 4 个未展示。"))
+        self.assertTrue(text.startswith("【需要你回答】本轮 7 个问题。"))
+        self.assertEqual(batch["remaining"], 0)
         self.assertEqual(batch["heading"], text.splitlines()[0])
-        self.assertEqual([q["draft"] for q in batch["questions"]], ["draft-0", "draft-1", "draft-6"])
+        self.assertEqual([q["draft"] for q in batch["questions"]],
+                         [f"draft-{i}" for i in (0, 1, 6, 5, 4, 3, 2)])
         self.assertEqual(batch["needs_review"], 1)
         for i, item in enumerate(batch["questions"], 1):
             self.assertEqual(i, item["number"])
             self.assertIn(item["text"], text)
             self.assertTrue(item["can_accept"])
-        self.assertNotIn("节点 5", text)
         self.assertNotIn("legacy", text)
-        self.assertIn("下一组", text)
-        self.assertIn("先到这里", text)
+        self.assertNotIn("下一组", text)
+        self.assertIn("可以只答部分", text)
         self.assertIn("按题号", text)
 
-    def test_partial_reply_and_next_round_do_not_drop_or_reask(self):
-        seen = [q["assessment_id"] for q in question_round(self.rows)["questions"]]
+    def test_all_questions_even_above_manual_preview_limit(self):
+        rows = [dict(self.rows[0], draft=str(i), assessment_id=f"v{i}") for i in range(24)]
+        batch = question_round(rows)
+        self.assertEqual([q["number"] for q in batch["questions"]], list(range(1, 25)))
+        self.assertEqual(batch["remaining"], 0)
+        rows[2]["group"] = "ready"
+        self.assertEqual(len(question_round(rows)["questions"]), 23)
+
+    def test_explicit_preview_limit_and_seen_filter_still_work(self):
+        seen = [q["assessment_id"] for q in question_round(self.rows, limit=3)["questions"]]
         self.rows[1]["group"] = "ready"
-        batch = question_round(self.rows, seen=seen)
+        batch = question_round(self.rows, seen=seen, limit=3)
         self.assertEqual([q["draft"] for q in batch["questions"]], ["draft-5", "draft-4", "draft-3"])
         self.assertEqual((batch["remaining"], batch["shown_pending"]), (1, 2))
         seen.extend(q["assessment_id"] for q in batch["questions"])
@@ -77,7 +86,7 @@ class QuestionRoundTest(unittest.TestCase):
             print_decision_prompts(self.rows)
         self.assertIn("暂缺依据，请补充事实", out.getvalue())
         self.assertNotIn("建议暂留", out.getvalue())
-        self.assertIn("第2、3题可回复「按建议」", out.getvalue())
+        self.assertIn("第2、3、4、5、6、7题可回复「按建议」", out.getvalue())
 
     def test_empty_question_round_never_calls_for_a_reply(self):
         out = io.StringIO()

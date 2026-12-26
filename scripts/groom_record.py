@@ -30,7 +30,7 @@ from groom_common import (
     load_json, load_yaml, now_iso, rotate_submission, shared_inbox, update_assessment,
     SCHEMA_WORK_ORDER, Draft, read_postmortem, source_changed, work_order_id,
 )
-from groom_decision import LABELS, assessment_for, decision_errors
+from groom_decision import LABELS, LOCAL_POSTMORTEMS, assessment_for, decision_errors
 from _cli import main_entry
 
 MERGE_CLASSES = ("duplicate", "covered")
@@ -575,6 +575,8 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         gate_reason = "validation-failed"
     elif assessment.get("disposition") == "skipped":
         gate_reason = "no-increment"
+    elif assessment.get("disposition") == "local_only":
+        gate_reason = "local-only"
     elif assessment.get("disposition") == "deferred":
         gate_reason = "evidence-insufficient"
     elif assessment["review_required"]:
@@ -615,7 +617,7 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         "human_decision_history": list(existing.get("human_decision_history") or []),
         "human_decision_valid": human_ok,
         "review_state": ("binding-failed" if not binding_ok
-                         else (assessment["disposition"] if assessment.get("disposition") in ("skipped", "deferred")
+                         else (assessment["disposition"] if assessment.get("disposition") in ("skipped", "deferred", "local_only")
                                else ("pending-review" if assessment["review_required"] else "ready"))),
         "promotion_gate": {"allowed": gate_reason is None, "blocked_reason": gate_reason},
         "provenance": {
@@ -704,7 +706,10 @@ def print_report(doc, path):
         print(f"  {item}")
     if human:
         print(f"  旧决定 {human.get('decision')}（{human.get('by') or '未署名'}）")
-    if gate.get("blocked_reason"):
+    if gate.get("blocked_reason") == "local-only" or (
+            action in LOCAL_POSTMORTEMS and not gate.get("blocked_reason")):
+        print("  复盘留在本地 inbox，不推送、不提 PR。")
+    elif gate.get("blocked_reason"):
         print(f"  不提交（{gate['blocked_reason']}）")
     else:
         print("  可准备提交，仍需复核和 PR 审核")

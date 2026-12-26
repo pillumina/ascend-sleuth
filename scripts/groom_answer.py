@@ -133,9 +133,10 @@ def apply_answer(doc, action, candidate, by, note, *, expected_id=None, basis=No
     if provenance.get("snapshot_authoritative") is False:
         doc["review_state"] = "deferred"
         doc["promotion_gate"] = {"allowed": False, "blocked_reason": "stale-snapshot"}
-    elif assessment["disposition"] in ("skipped", "deferred"):
+    elif assessment["disposition"] in ("skipped", "deferred", "local_only"):
         doc["review_state"] = assessment["disposition"]
-        block = "no-increment" if doc["review_state"] == "skipped" else "evidence-insufficient"
+        block = {"skipped": "no-increment", "deferred": "evidence-insufficient",
+                 "local_only": "local-only"}[doc["review_state"]]
         doc["promotion_gate"] = {"allowed": False, "blocked_reason": block}
     else:
         doc["review_state"] = "ready"
@@ -241,7 +242,7 @@ def main():
         label = LABELS.get(action, action or "暂留草稿，等材料变化")
         print(("已记录" if changed else "未变") + f" {args.draft_key} → {label}"
               + (f"（{payload['candidate_case']}）" if payload["candidate_case"] else ""))
-        if payload["gate"].get("blocked_reason") not in (None, "no-increment", "evidence-insufficient"):
+        if payload["gate"].get("blocked_reason") not in (None, "no-increment", "evidence-insufficient", "local-only"):
             print(f"升格仍被阻塞：{payload['gate']['blocked_reason']}")
     return 0
 

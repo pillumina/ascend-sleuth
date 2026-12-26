@@ -50,7 +50,7 @@ class DecisionTest(unittest.TestCase):
         state = assessment_for(decision)
         self.assertTrue(state["ambiguous"])
         self.assertEqual(state["proposed_novelty"], "postmortem_only")
-        self.assertEqual(state["disposition"], "ready")
+        self.assertEqual(state["disposition"], "local_only")
         self.assertFalse(state["review_required"])
 
     def test_only_a_material_question_blocks_postmortem(self):
@@ -76,8 +76,10 @@ class DecisionTest(unittest.TestCase):
         self.assertFalse(assessment_action({"assessment": assessment_for(decision)}))
         with self.assertRaises(ValueError):
             plan_pr_batches([{"action": "skip"}])
-        self.assertEqual(len(plan_pr_batches([{"action": "postmortem_only"},
-                                              {"action": "covered"}])), 2)
+        local = [{"action": "postmortem_only"}, {"action": "covered"}]
+        self.assertEqual(plan_pr_batches(local), [])
+        case = {"action": "variant", "draft": "case"}
+        self.assertEqual(plan_pr_batches(local + [case]), [[case]])
 
     def test_only_standalone_software_postmortems_get_an_order(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -103,6 +105,7 @@ class DecisionTest(unittest.TestCase):
                 self.assertFalse(assessment_action(doc))
                 result = respond(doc, reply)
                 self.assertEqual(result["proposed_novelty"], action)
-                self.assertEqual(result["disposition"], "ready" if action else "deferred")
+                expected = {"accept": "local_only", "wait": "deferred"}.get(reply, "ready")
+                self.assertEqual(result["disposition"], expected)
                 self.assertEqual(result["question"], "")
-                self.assertEqual(doc["promotion_gate"]["allowed"], bool(action))
+                self.assertEqual(doc["promotion_gate"]["allowed"], expected == "ready")

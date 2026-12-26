@@ -151,7 +151,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 - `postmortems/inbox/<case-id>.md`（postmortem 或指针）
 - `postmortems/inbox/<case-id>.case.yaml`（YAML 草稿）
 - 草稿 case YAML 顶层加 `created_at: <ISO-8601 带时区>`。它只给沉淀队列算年龄、提醒超过 2 周；升格写进 `knowledge/` 时删掉，它不是 case schema 字段。
-- inbox 是待审队列，见 `postmortems/inbox/README.md`。`/knowledge-groom` 核对本次证据，有增量时可新增或更新案例，也可只提交季度复盘。已核实没有增量时只在本地记录原因。
+- inbox 是待审队列，见 `postmortems/inbox/README.md`。`/knowledge-groom` 核对本次证据，有增量且证据充分时可新增或更新案例。仅复盘的草稿保留在本地 inbox，不推送、不提 PR。已核实没有增量时只在本地记录原因。
 
 **同一个问题只沉淀一次**——本 skill **只有新增路径、没有更新模式**，重复调用不会改已有条目：
 

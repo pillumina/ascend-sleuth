@@ -53,11 +53,12 @@ from collections import Counter
 from pathlib import Path
 
 from _lexical import tokens_of
+from groom_decision import LOCAL_POSTMORTEMS
 from groom_common import (
     source_changed, postmortem_matches,
     assessment_action, canonical_content_sha, compute_submission_id, dump_json,
     case_fingerprint, draft_cases, find_drafts, is_ancestor, load_assessment, normalize_commit,
-    now_iso, repo_root, rotate_submission, run_git, sha256_full, shared_inbox,
+    now_iso, repo_root, rotate_submission, run_git, shared_inbox,
     quarterly_postmortem, update_assessment, SET_LIKE_FIELDS, canonical_case_content,
 )
 from _cli import main_entry
@@ -318,7 +319,11 @@ def _postmortem_changes(repo: Path, base: str, head: str):
                     f"{base}..{head}", "--", "postmortems"], cwd=repo, check=False)
     if proc.returncode != 0:
         raise GitReadError(f"git diff {base}..{head} 的 postmortems 读取失败：{proc.stderr.strip()}")
-    return {path: _text_at(repo, head, path) for path in proc.stdout.split("\0")
+    paths = proc.stdout.split("\0")
+    for path in paths:
+        if path.startswith("postmortems/inbox/") and path != "postmortems/inbox/README.md":
+            raise GitReadError(f"{path} 属于本地 inbox，请从待推送提交中移除")
+    return {path: _text_at(repo, head, path) for path in paths
             if path.endswith(".md") and "/inbox/" not in path and "/.done/" not in path}
 
 
@@ -535,7 +540,7 @@ def _submission_risks(repo: Path, base: str, case_info: dict, action: str):
 def check_local(keys, repo: Path, base_ref: str, head_ref: str,
                 case_id_overrides=None, postmortem_overrides=None):
     """直接按本地评估与实际待提交差异复核，不读取 PR body。"""
-    findings, draft_results, submissions = [], [], []
+    findings, draft_results, submissions, preview = [], [], [], []
     case_id_overrides = case_id_overrides or {}
     postmortem_overrides = postmortem_overrides or {}
 
@@ -547,6 +552,20 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
         if draft and severity == "error":
             draft_results.append({"draft": draft, "status": "needs-rework",
                                   "reason": message, "code": code})
+
+    def ready(record, title, assessment):
+        submissions.append(record)
+        draft_results.append({"draft": record["draft"], "status": "ready",
+                              "submission_id": record["submission_id"], "target_path": record["target_path"]})
+        # 仅供推送前在对话里展示，标题取自实际提交，不把清单写入提交绑定或 PR 正文。
+        basis = assessment.get("basis")
+        if not isinstance(basis, dict):
+            basis = {}
+        preview.append({"draft": record["draft"], "action": record["action"],
+                        "case_id": record["case_id"], "title": title or record["draft"],
+                        "target_path": record["target_path"],
+                        "summary": basis.get("increment") or basis.get("independent_cause") or "",
+                        "reason": assessment.get("rationale") or basis.get("same_cause") or ""})
 
     base = normalize_commit(repo, base_ref)
     head = normalize_commit(repo, head_ref)
@@ -598,6 +617,26 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
         assessment = doc.get("assessment") or {}
         binding = doc.get("content_binding") or {}
         prov = doc.get("provenance") or {}
+        if (assessment.get("proposed_novelty") in LOCAL_POSTMORTEMS
+                and not assessment.get("review_required")
+                and assessment.get("disposition") not in ("question", "deferred")):
+            # 旧版 ready 复盘也只留本地。若提交已夹带复盘，指出具体文件。
+            override = postmortem_overrides.get(key, "").replace("\\", "/")
+            matches = [p for p in changed_postmortems
+                       if (p == override if override else Path(p).name == f"{key}.md")]
+            if not matches:
+                draft_results.append({"draft": key, "status": "local_only",
+                                      "reason": "复盘保留在本地 inbox，不提 PR"})
+            for path in matches:
+                claimed.add(path)
+                if no_increment(path, key):
+                    continue
+                if (assessment["proposed_novelty"] == "postmortem_only"
+                        and not postmortem_matches(draft, changed_postmortems[path])):
+                    add("error", "content-mismatch", "复盘正文为空或与评估内容不一致，请移除本地复盘", key)
+                    continue
+                add("error", "local-only", f"{path} 是本地复盘，请从待推送提交中移除", key, path=path)
+            continue
         if not action:
             add("error", "assessment-not-actionable", "当前评估没有可提交的动作", key)
             continue
@@ -621,37 +660,6 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
             compared_commits.add(assessed)
         if stale_errors:
             add("error", "assessment-stale", "；".join(stale_errors), key)
-            continue
-
-        if action in ("covered", "postmortem_only"):
-            override = postmortem_overrides.get(key, "")
-            matches = [p for p in changed_postmortems
-                       if (p == override.replace("\\", "/") if override else Path(p).name == f"{key}.md")]
-            if len(matches) != 1:
-                add("error", "postmortem-match-failed",
-                    f"{action} 需要唯一转正复盘；实际匹配 {len(matches)} 个"
-                    + ("；用 --postmortem <draft>=<path> 指定" if not override else ""), key)
-                continue
-            path = matches[0]
-            if action == "postmortem_only" and not quarterly_postmortem(path):
-                add("error", "postmortem-path", "复盘须位于 postmortems/YYYY-QN/ 下", key)
-                continue
-            if path in claimed:
-                add("error", "postmortem-claimed", "多份草稿不能使用同一篇复盘", key)
-                continue
-            claimed.add(path)
-            if no_increment(path, key):
-                continue
-            text = changed_postmortems[path]
-            content_sha = sha256_full(text.replace("\r\n", "\n").replace("\r", "\n"))
-            if action == "postmortem_only" and not postmortem_matches(draft, text):
-                add("error", "content-mismatch", "复盘正文为空或与评估内容不一致", key)
-                continue
-            record = _local_record(doc, key, target_path=path, content_sha=content_sha,
-                                   base=base, head=head)
-            submissions.append(record)
-            draft_results.append({"draft": key, "status": "ready",
-                                  "submission_id": record["submission_id"], "target_path": path})
             continue
 
         override = case_id_overrides.get(key, "")
@@ -711,9 +719,7 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
                                validation=validation)
         if risks:
             record["risk_flags"] = sorted(set(risks))
-        submissions.append(record)
-        draft_results.append({"draft": key, "status": "ready",
-                              "submission_id": record["submission_id"], "target_path": case["path"]})
+        ready(record, case["case"].get("title"), assessment)
 
     for case in changed_cases:
         if (case["path"], case["id"]) not in claimed:
@@ -723,6 +729,12 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
     # 未列入本次草稿的空改动也会随整个提交推送。
     for path in list(issues):
         no_increment(path)
+    # 只传案例键也不能把同一提交里夹带的复盘推到远端。
+    for path in changed_postmortems:
+        if path not in claimed:
+            add("error", "local-only", f"{path} 是本地复盘，请从待推送提交中移除", path=path)
+    if changed_postmortems:
+        submissions.clear()
     seen_duplicates = set()
     for assessed in sorted(compared_commits):
         possible = compare_new_cases(repo, assessed, base, head)
@@ -736,6 +748,7 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
                 f"有共同字面量 {item['token_overlap']}，需要复核", detail=item)
     return findings, {"base": base, "head": head, "submissions": submissions,
                       "draft_results": draft_results,
+                      "pr_preview": [] if any(f["severity"] == "error" for f in findings) else preview,
                       "changed_cases": [c["id"] for c in changed_cases]}
 
 
@@ -937,7 +950,7 @@ def main():
     ap.add_argument("--case-id", action="append", default=None,
                     help="最终 Case ID 与草稿建议不同时，给 <draft>=<case-id>")
     ap.add_argument("--postmortem", action="append", default=None,
-                    help="转正复盘路径不能按草稿键确定时，给 <draft>=<path>")
+                    help="检查旧提交里夹带的复盘，用 <draft>=<path> 指明路径")
     ap.add_argument("--record-submission", action="store_true",
                     help="整批通过后，把 base/head/内容指纹写回各草稿的 submission")
     ap.add_argument("--base", default=None,
@@ -978,7 +991,10 @@ def main():
         if args.record_submission:
             inbox = shared_inbox(root)
             by_key = {r["draft"]: r for r in ctx.get("submissions") or []}
+            local = {r["draft"] for r in ctx.get("draft_results", []) if r["status"] == "local_only"}
             for key in dict.fromkeys(args.draft_key):
+                if key in local:
+                    continue
                 record = by_key.get(key)
                 if not record:
                     if not any(f.get("draft") == key for f in blocking):
@@ -1040,12 +1056,17 @@ def main():
         "ok": not blocking,
         "advisory": args.advisory,
     }
+    if local_mode and not args.record_submission:
+        result["pr_preview"] = ctx.get("pr_preview") or []
     if args.json:
         print(dump_json(result))
     else:
         print(f"Groom 提交前复核：base {str(ctx.get('base'))[:12]} · head {str(ctx.get('head'))[:12]}")
         if not findings:
             print("  通过：没有过期评估或潜在并发撞车。")
+        for row in result["draft_results"]:
+            if row["status"] == "local_only":
+                print(f"  {row['draft']} {row['reason']}")
         for f in findings:
             label = {"error": "✗", "warning": "⚠", "info": "·"}.get(f["severity"], "·")
             prefix = f"{f['draft']}: " if f.get("draft") else ""

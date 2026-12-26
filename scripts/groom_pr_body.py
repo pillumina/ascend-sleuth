@@ -12,14 +12,13 @@ from pathlib import Path
 from _cli import main_entry
 from groom_common import dump_json, load_assessment, normalize_commit, repo_root, shared_inbox, short_sha
 from groom_recheck import GitReadError, review_diff
+from groom_decision import LOCAL_POSTMORTEMS
 
 NEW_PATTERN_CAP = 15
 COUNT_MODES = ("codepoints", "utf16", "utf8")
 ACTION_LABELS = {
     "new_pattern": "新增 Case",
     "variant": "修改变体",
-    "postmortem_only": "仅复盘",
-    "covered": "仅转正复盘",
 }
 RISK_LABELS = {
     "common-authority": "common 权威记录",
@@ -44,12 +43,14 @@ def text_length(text: str, mode: str = "codepoints") -> int:
 
 
 def plan_pr_batches(records: list[dict], new_cap: int = NEW_PATTERN_CAP) -> list[list[dict]]:
-    """纯新增按上限分批；变体与 covered 不和新增混在同一 PR。"""
+    """只为新增和更新案例分批。仅复盘的旧提交绑定也不生成新 PR。"""
     if not 1 <= new_cap <= NEW_PATTERN_CAP:
         raise ValueError(f"新增批次上限必须在 1..{NEW_PATTERN_CAP}")
     groups = {action: [] for action in ACTION_LABELS}
     for record in records:
         action = str(record.get("action") or record.get("decision") or "")
+        if action in LOCAL_POSTMORTEMS:
+            continue
         if action not in groups:
             raise ValueError(f"{record.get('draft') or '<未知草稿>'} 的动作不可提交：{action or '空'}")
         groups[action].append(record)
@@ -95,6 +96,8 @@ def render_pr_body(records: list[dict], target_ref: str, *, ambiguous: int = 0,
     """生成 verify_pr_body 要求的四节；正文不列逐稿 Case ID 或机器 marker。"""
     if not records:
         raise ValueError("没有可生成正文的提交记录")
+    if any((r.get("action") or r.get("decision")) in LOCAL_POSTMORTEMS for r in records):
+        raise ValueError("复盘仅保留在本地，不生成 PR 正文")
     action_summary = _action_summary(records)
     snapshots = _short_list((record.get("assessed_commit") for record in records))
     heads = _short_list((record.get("head_commit") or record.get("head") for record in records))
@@ -195,7 +198,10 @@ def main(argv=None):
         except Exception as exc:
             errors.append({"draft": key, "reason": f"评估读不出：{exc}"})
             continue
-        record = doc.get("submission") or {}
+        record = (doc or {}).get("submission") or {}
+        local_only = ((doc or {}).get("assessment") or {}).get("proposed_novelty") in LOCAL_POSTMORTEMS
+        if local_only and not record:
+            continue
         if not record or record.get("draft") != key or not record.get("submission_id"):
             errors.append({"draft": key, "reason": "缺 submission；先通过 groom_recheck 并写提交绑定"})
             continue
@@ -210,12 +216,16 @@ def main(argv=None):
         if (base, head) not in checked:
             try:
                 cases, postmortems, issues = review_diff(root, base, head, target=target)
-                paths = {c["path"] for c in cases} | set(postmortems)
+                paths = {c["path"] for c in cases}
                 reason = "、".join(f"{p} {msg}" for p, msg in issues.items())
+                if postmortems and not reason:
+                    reason = "提交含本地复盘，请移除复盘后重新复核"
             except GitReadError as exc:
                 paths, reason = set(), str(exc)
             checked[base, head] = paths, reason
         paths, reason = checked[base, head]
+        if local_only or (record.get("action") or record.get("decision")) in LOCAL_POSTMORTEMS:
+            reason = reason or "复盘仅保留在本地，不生成 PR 正文"
         if reason or record.get("target_path") not in paths:
             errors.append({"draft": key, "reason": reason or "目标文件没有变更，请重新复核"})
             continue

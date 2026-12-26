@@ -499,7 +499,7 @@
                     h('span', { className: 'scp-sed-main' },
                       h('span', { className: 'scp-sed-line' },
                         h('span', { className: 'scp-sed-title', title: draft.title || draft.key }, draft.title || draft.key),
-                        h('span', { className: 'scp-sed-age', 'data-over': draft.state !== 'skipped' && age !== null && age !== undefined && Number(age) > 14 ? 'true' : 'false' }, sedAgeText(draft))),
+                        h('span', { className: 'scp-sed-age', 'data-over': draft.state !== 'skipped' && draft.state !== 'local_only' && age !== null && age !== undefined && Number(age) > 14 ? 'true' : 'false' }, sedAgeText(draft))),
                       h('span', { className: 'scp-sed-meta' },
                         // 有进度行时不再显示旧阶段 chip（否则「已提 PR · 合入未确认」与「已合入」并排）。
                         runState
@@ -750,7 +750,7 @@
               onClick: () => setSedLedeOpenKey(sedLedeOpen ? '' : String(sedPick.key || '')),
             }, sedLedeOpen ? tr('lede.collapse') : tr('lede.expand')))
           }
-          if (sedPick.state !== 'skipped' && sedPick.ageDays !== null && sedPick.ageDays !== undefined && Number(sedPick.ageDays) > 14) {
+          if (sedPick.state !== 'skipped' && sedPick.state !== 'local_only' && sedPick.ageDays !== null && sedPick.ageDays !== undefined && Number(sedPick.ageDays) > 14) {
             head.push(h('div', { key: 'overdue', className: 'scp-sed-hint' },
               tr('sediment.overdue') + ' · ' + tr('sediment.batch.oldest', { n: sedPick.ageDays })))
           }

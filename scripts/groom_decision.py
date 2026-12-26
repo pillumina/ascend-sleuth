@@ -1,11 +1,13 @@
 """草稿的最终处理建议。Agent 判断证据含义，脚本校验依据是否齐全、动作能否执行。"""
 
 ACTIONS = ("skip", "variant", "new_pattern", "postmortem_only")
+# 旧 covered/duplicate 也只产复盘。已有 PR 的收尾仍按原提交绑定处理。
+LOCAL_POSTMORTEMS = ("postmortem_only", "covered", "duplicate")
 LABELS = {
     "skip": "本地跳过",
     "variant": "更新已有案例",
     "new_pattern": "新增案例",
-    "postmortem_only": "只写复盘",
+    "postmortem_only": "只写复盘，保留在本地",
 }
 # 每项只保存会影响处理的依据。不能从相似度、置信度或候选数量推断这些事实。
 REQUIRED = {
@@ -69,12 +71,14 @@ def assessment_for(final, authoritative=True):
         disposition = "deferred"
     elif action == "skip":
         disposition = "skipped"
+    elif action in LOCAL_POSTMORTEMS:
+        disposition = "local_only"
     else:
         disposition = "ready"
     return {
         "proposed_novelty": action,
         "candidate_case": final.get("candidate_case"),
-        "confidence": "high" if disposition in ("ready", "skipped") else "low",
+        "confidence": "high" if disposition in ("ready", "skipped", "local_only") else "low",
         "review_required": disposition == "question",
         "disposition": disposition,
         "rationale": final["reason"].strip(),

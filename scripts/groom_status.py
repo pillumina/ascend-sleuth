@@ -38,7 +38,7 @@ from groom_common import (
     find_drafts, is_ancestor, knowledge_changes, load_assessment, load_json, load_yaml,
     normalize_commit, now_iso, repo_root, run_git, sanitize_key, shared_inbox, short_sha,
 )
-from groom_decision import LABELS
+from groom_decision import LABELS, LOCAL_POSTMORTEMS
 from _cli import main_entry
 
 
@@ -63,8 +63,10 @@ def _action(group, pr_state=None, target_state=None):
         if pr_state == "merged":
             return "PR 已合入：走合入后收尾，不重复评估或创建 PR"
         return "PR 在途：等待审核/修改，跳过重复评估与提单"
+    if group == "local_only":
+        return "复盘留在本地 inbox，不推送、不提 PR"
     if group == "ready":
-        return "直接走 PR：准备实际差异并跑本地复核，PR 审核作为正式授权"
+        return "本地复核通过后列出清单，用户确认后才推送和提 PR"
     if group == "question":
         return "有一个现场问题会改变处理方式，查看 --decision-prompt"
     if group == "skipped":
@@ -132,6 +134,8 @@ def _group(doc, assessment, gate, stale_reasons, *, draft_error=None,
         return "deferred"
     if assessment.get("review_required") or disposition == "question":
         return "question"
+    if disposition == "local_only" or assessment.get("proposed_novelty") in LOCAL_POSTMORTEMS:
+        return "local_only"
     action = assessment_action(doc)
     allowed = bool((gate or {}).get("allowed", not blocked))
     if action and assessment.get("confidence") == "high" and allowed:
@@ -344,6 +348,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             if reason:
                 deferred_reasons.append(reason)
         age_days, high_risk = _draft_meta(d, cases)
+        if group == "local_only":
+            gate = {"allowed": False, "blocked_reason": "local-only"}
         effective_action = assessment_action(doc)
         # Copilot 旧字段保留在 JSON 中，但值从当前评估投影；sidecar 里的旧
         # human_decision 原样保留，不再决定新鲜度或提交资格。
@@ -374,7 +380,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "missing_evidence": a.get("missing_evidence") or "",
             "review_required": a.get("review_required"),
             "human_decision": compatible_decision,
-            "human_decision_valid": compatible_valid,
+            "human_decision_valid": compatible_valid and group != "local_only",
             "legacy_human_decision": human.get("decision"),
             "legacy_human_decision_valid": bool(doc.get("human_decision_valid", False)),
             "needs_reapproval": False,
@@ -477,11 +483,8 @@ def question_text(row, number=1):
     return "\n".join(lines)
 
 
-QUESTION_LIMIT = 3
-
-
-def question_round(rows, *, seen=(), limit=QUESTION_LIMIT):
-    """同一轮的用户文案和题号绑定。已展示项按版本排除，答复后列表缩短也不会跳题。"""
+def question_round(rows, *, seen=(), limit=None):
+    """一次返回全部现场问题。手动预览可限制条数或过滤已展示的版本。"""
     seen = set(seen)
     pending = _question_rows(rows)
     concrete = [r for r in pending if r.get("question")]
@@ -503,7 +506,7 @@ def question_round(rows, *, seen=(), limit=QUESTION_LIMIT):
             "needs_review": len(pending) - len(concrete)}
 
 
-def print_decision_prompts(rows, draft_key=None, *, seen=(), limit=QUESTION_LIMIT):
+def print_decision_prompts(rows, draft_key=None, *, seen=(), limit=None):
     """新评估优先展示待答问题。旧评估仍支持展开原有选项。"""
     if draft_key is not None:
         rows = [r for r in rows if r.get("draft") == draft_key]
@@ -513,7 +516,8 @@ def print_decision_prompts(rows, draft_key=None, *, seen=(), limit=QUESTION_LIMI
         print(batch["heading"])
     if draft_key is None:
         counts = []
-        for group, label in (("ready", "可准备提交"), ("skipped", "无增量"),
+        for group, label in (("ready", "可准备提交"), ("local_only", "仅本地复盘"),
+                             ("skipped", "无增量"),
                              ("deferred", "暂留"), ("in_flight", "已有 PR"),
                              ("stale", "待重新核对"), ("unassessed", "待评估")):
             n = sum(r.get("group") == group and not r.get("orphan") for r in rows)
@@ -532,8 +536,8 @@ def print_decision_prompts(rows, draft_key=None, *, seen=(), limit=QUESTION_LIMI
             subject = "第" + "、".join(eligible) + "题" if len(questions) > 1 else "也"
             hint += subject + "可回复「按建议」。"
         hint += "记不清可说「帮我回顾」或「暂时查不到」。"
-        if batch["remaining"]:
-            hint += "\n回复「下一组」再看其余问题，或说「先到这里」。未答的保留。"
+        if len(questions) > 1:
+            hint += "可以只答部分题目，未答的会保留。"
         print("\n" + hint)
         if batch["needs_review"]:
             print(f"另有 {batch['needs_review']} 份旧评估待核对。")
@@ -652,7 +656,7 @@ def main():
     ap.add_argument("--seen-assessment", action="append", default=[],
                     help="已展示的评估版本，可重复。只影响本轮提问，不修改状态")
     ap.add_argument("--question-limit", type=int, choices=range(1, 11),
-                    help="本轮现场问题数，默认 3，手动预览最多 10")
+                    help="默认展示全部问题。仅手动预览时可选前 1 到 10 题")
     ap.add_argument("--check-stale", action="store_true", help="有 stale/未评估则退出 2")
     args = ap.parse_args()
     if not args.decision_prompt and (args.draft_key or args.seen_assessment or args.question_limit):
@@ -762,12 +766,12 @@ def main():
             if not args.seen_assessment:
                 print(f"没有找到草稿 {'、'.join(sorted(missing))}", file=sys.stderr)
                 return 2
-            # 翻组时，已处理的选中草稿可能已出队。范围只会缩小，不回退到全队。
+            # 再次预览时，已处理的选中草稿可能已出队。范围只会缩小，不回退到全队。
             warning = f"原选中的 {len(missing)} 份草稿已不在当前队列，只展示剩余选中项。"
             warnings.append(warning)
             if not args.json:
                 print(warning, file=sys.stderr)
-    options = {"seen": args.seen_assessment, "limit": args.question_limit or QUESTION_LIMIT}
+    options = {"seen": args.seen_assessment, "limit": args.question_limit}
     if args.json:
         extra = {"question_round": question_round(rows, **options)} if args.decision_prompt else {}
         print(dump_json({"schema": "groom-status/v1", "generated_at": now_iso(),

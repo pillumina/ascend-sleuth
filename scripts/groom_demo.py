@@ -48,7 +48,7 @@ def respond(doc, reply):
 
 
 def batch_example():
-    """模拟一百份草稿，七份有现场问题。演示翻组时不做答复。"""
+    """模拟一百份草稿，七份有现场问题。"""
     rows = [{"group": group} for group, n in (("ready", 71), ("skipped", 18), ("deferred", 4))
             for _ in range(n)]
     examples = [
@@ -80,17 +80,19 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reply", choices=REPLIES, help="模拟一种已知答复")
     mode.add_argument("--interactive", action="store_true", help="在终端选择模拟答复")
-    mode.add_argument("--batch", nargs="?", type=int, const=1, choices=(1, 2, 3),
-                      help="预览模拟整理 100 份草稿时的第几组问题，默认第一组")
+    mode.add_argument("--batch", nargs="?", type=int, const=0, choices=(0, 1, 2, 3),
+                      help="默认预览 100 份模拟草稿的全部问题，指定 1 到 3 可查看原分组")
     args = parser.parse_args()
-    if args.batch:
+    if args.batch is not None:
         rows = batch_example()
+        # 兼容旧版显式指定组号的预览命令。
+        limit = 3 if args.batch else None
         seen = []
         for _ in range(args.batch - 1):
-            shown = question_round(rows, seen=seen)["questions"]
+            shown = question_round(rows, seen=seen, limit=limit)["questions"]
             seen.extend(q["assessment_id"] for q in shown)
-        print_decision_prompts(rows, seen=seen)
-        print(f"\n模拟整理 {len(rows)} 份草稿，第 {args.batch} 组。不会改动知识库。")
+        print_decision_prompts(rows, seen=seen, limit=limit)
+        print(f"\n模拟整理 {len(rows)} 份草稿。不会改动知识库。")
         return
     doc = example()
     rows = [{"group": group} for group in ("ready", "ready", "skipped", "deferred")]
@@ -113,7 +115,9 @@ def main():
     if reply:
         result = respond(doc, reply)
         print(f"\n你说「{REPLIES[reply][0]}」")
-        if result["disposition"] == "deferred":
+        if result["disposition"] == "local_only":
+            print("复盘留在本地，不推送、不提 PR。")
+        elif result["disposition"] == "deferred":
             print("这份先留着，等有新的复测材料再看。其余草稿照常处理。")
         else:
             print(LABELS[result["proposed_novelty"]] + "。"

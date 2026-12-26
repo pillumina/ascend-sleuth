@@ -157,14 +157,11 @@ class ConcurrentWorkflowTest(unittest.TestCase):
                           f"snap_head={snap_head} "
                           f"work={work_b2.read_text(encoding='utf-8')[:800]}")
 
-            # 高置信 covered 不再需要人另写授权；真实 record sidecar 直接驱动本地复核。
-            postmortem = b / "postmortems" / "2026-Q4"
-            postmortem.mkdir(parents=True, exist_ok=True)
-            (postmortem / "draft-b.md").write_text("# 已覆盖案例\n", encoding="utf-8")
-            commit_all(b, "covered postmortem")
+            # 旧 covered 不再启动新的复盘 PR，评估和原稿继续保留在本地。
             findings, ctx = check_local(["draft-b"], b, m1, "HEAD")
             self.assertEqual([f for f in findings if f["severity"] == "error"], [], findings)
-            self.assertEqual(ctx["submissions"][0]["action"], "covered")
+            self.assertEqual(ctx["submissions"], [])
+            self.assertEqual(ctx["draft_results"][0]["status"], "local_only")
 
             # 数据完整性：草稿原字节未改、人决定保留、历史有两轮评估
             self.assertEqual((b / "postmortems/inbox/draft-b.case.yaml").read_bytes(), before)

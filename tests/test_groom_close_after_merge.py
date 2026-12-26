@@ -216,7 +216,7 @@ class AfterMergeTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(self.trace_doc()["sedimented"]["state"], "knowledge")
 
-    def test_markdown_only_through_recheck_merge_cleanup_without_case_id(self):
+    def test_markdown_only_stays_local_and_previously_open_pr_can_still_close(self):
         key = "timeout"
         body = "# 连接超时\n\nsource_session: example-timeout\n\n切换网卡复测仍超时，未确认根因。\n"
         trace = self.repo / "traces" / "example-timeout.yaml"
@@ -226,6 +226,7 @@ class AfterMergeTest(unittest.TestCase):
         (self.inbox / "README.md").write_text("# 说明", encoding="utf-8")
         make_index(self.repo)
         base = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        git(self.repo, "update-ref", "refs/remotes/origin/main", base)
         meta = write_json(self.base / "meta.json", snapshot_meta(self.repo))
         work = self.base / "orders.json"
 
@@ -248,12 +249,35 @@ class AfterMergeTest(unittest.TestCase):
         write_json(results / f"{key}.result.json", result)
         ok("scripts/groom_record.py", "--snapshot", str(meta), "--work-orders", str(work),
            "--results-dir", str(results))
+        sidecar = assessment_path(self.inbox, key)
+        doc = yaml.safe_load(sidecar.read_text(encoding="utf-8"))
+        self.assertEqual(doc["assessment"]["disposition"], "local_only")
+        self.assertFalse(doc["promotion_gate"]["allowed"])
+        self.assertNotIn("submission", doc)
+        self.assertEqual(git(self.repo, "status", "--porcelain").stdout.strip(), "")
+        snapshot = json.loads(ok("scripts/groom_status.py", "--snapshot", str(meta), "--json"))
+        row = next(d for d in snapshot["drafts"] if d["draft"] == key)
+        self.assertEqual(row["group"], "local_only", row.get("stale_reasons"))
+        result = json.loads(ok("scripts/groom_recheck.py", "--draft-key", key, "--base", base,
+                               "--head", base, "--json"))
+        self.assertEqual(result["pr_preview"], [])
+        self.assertEqual(result["submissions"], [])
+        self.assertEqual(result["draft_results"][0]["status"], "local_only")
         pm = self.repo / "postmortems" / "2026-Q4" / f"{key}.md"
+        self.assertFalse(pm.exists())
+
+        # 模拟策略切换前已经提过 PR 的绑定，仍可按原文和提交核对收尾。
         pm.parent.mkdir(exist_ok=True)
         pm.write_text(body, encoding="utf-8")
-        self.head = self.merge = commit_all(self.repo, "postmortem only")
-        ok("scripts/groom_recheck.py", "--draft-key", key, "--base", base, "--head", self.head,
-           "--record-submission")
+        self.head = self.merge = commit_all(self.repo, "historical postmortem")
+        doc["assessment"]["disposition"] = doc["review_state"] = "ready"
+        doc["promotion_gate"] = {"allowed": True, "blocked_reason": None}
+        doc["submission"] = self.submission(
+            key=key, action="postmortem_only", case_id="", base_commit=base,
+            target_path=pm.relative_to(self.repo).as_posix(),
+            assessed_sha=doc["content_binding"]["sha256"], submitted_sha=sha256_full(body),
+            assessment_id=doc["assessment_id"])
+        sidecar.write_text(yaml.safe_dump(doc), encoding="utf-8")
         self.write_pr(key)
         git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
         draft = self.inbox / f"{key}.md"

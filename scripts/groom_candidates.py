@@ -33,7 +33,7 @@ from groom_common import (
     load_json, load_yaml, normalize_commit, now_iso, sanitize_key, shared_inbox, short_sha,
     source_changed, source_fingerprint, work_order_id,
 )
-from groom_decision import ACTIONS
+from groom_decision import ACTIONS, LOCAL_POSTMORTEMS
 import pr_status
 from _cli import main_entry
 
@@ -356,6 +356,10 @@ def _reuse_assessment(repo: Path, inbox: Path, meta: dict, draft: Draft, pr_entr
         group = (doc.get("assessment") or {}).get("disposition")
         if (doc.get("promotion_gate") or {}).get("blocked_reason") == "validation-failed":
             return None
+        assessment = doc.get("assessment") or {}
+        if (group in (None, "ready", "local_only") and not assessment.get("review_required")
+                and assessment.get("proposed_novelty") in LOCAL_POSTMORTEMS):
+            return "local_only", "复盘保留在本地，不提 PR"
         return group or "ready", reason
     return None
 
@@ -487,7 +491,7 @@ def main():
                 "conservative_rule": (
                     "综合所有候选输出一个 final_decision。更新须有本次同因证据、增量、操作前可区分的条件。"
                     "新增须独立证实根因并给出区分方法。不能证明同因不等于不同因。"
-                    "有可追溯新线索可仅复盘，已核实无增量才跳过。只有答案会改变处理时才提问。"
+                    "有可追溯新线索可仅在本地复盘，已核实无增量才跳过。只有答案会改变处理时才提问。"
                 ),
             },
         }

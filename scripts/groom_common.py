@@ -419,11 +419,11 @@ def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_s
 def assessment_action(doc: dict) -> str:
     """返回本次评估要执行的动作；旧 human_decision 不再充当提交授权。
 
-    duplicate 与 covered 都只转正复盘，不改 Case。其他非终态返回空串，由调用方
-    决定是提问还是押后，避免把 ambiguous 当成可提交动作。
+    本地复盘和待答项不返回可提交动作。旧版 duplicate 仍映射到 covered，
+    供已创建 PR 按原绑定收尾。
     """
     assessment = doc.get("assessment") if isinstance(doc, dict) else {}
-    if (assessment or {}).get("disposition") in ("question", "deferred", "skipped"):
+    if (assessment or {}).get("disposition") in ("question", "deferred", "skipped", "local_only"):
         return ""
     action = str((assessment or {}).get("proposed_novelty") or "")
     if action == "duplicate":

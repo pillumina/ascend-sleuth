@@ -1,6 +1,5 @@
 """Groom 合入前复核：stale assessment、并发 PR、marker 校验、post-merge。"""
 
-import hashlib
 import json
 import shutil
 import sys
@@ -286,6 +285,14 @@ class LocalSubmissionTest(unittest.TestCase):
         self.assertEqual(len(ctx["submissions"]), 1)
         submission = ctx["submissions"][0]
         self.assertEqual(submission["head_commit"], self.head)
+        proc = run_py(self.repo, "scripts/groom_recheck.py", "--draft-key", "draft-b",
+                      "--base", self.base, "--head", self.head, "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        item, = json.loads(proc.stdout)["pr_preview"]
+        self.assertEqual((item["action"], item["case_id"], item["title"]),
+                         ("new_pattern", "CASE-B", "本地提交绑定"))
+        self.assertNotIn("submission", yaml.safe_load(assessment_path(
+            self.repo / "postmortems/inbox", "draft-b").read_text(encoding="utf-8")))
         self.assertEqual(submission["submitted_content_sha256"], self.content_sha)
         self.assertEqual(len(submission["submission_id"]), 64)
 
@@ -323,6 +330,7 @@ class LocalSubmissionTest(unittest.TestCase):
     def test_mixed_batch_keeps_valid_item_result_and_failure_reason(self):
         findings, ctx = check_local(["draft-b", "draft-missing"], self.repo, self.base, self.head)
         self.assertIn("missing-assessment", [f["code"] for f in findings])
+        self.assertEqual(ctx["pr_preview"], [])
         states = {row["draft"]: row["status"] for row in ctx["draft_results"]}
         self.assertEqual(states["draft-b"], "ready")
         self.assertEqual(states["draft-missing"], "needs-rework")
@@ -359,7 +367,8 @@ class LocalSubmissionTest(unittest.TestCase):
         inbox = self.repo / "postmortems/inbox"
         path = assessment_path(inbox, "draft-b")
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        doc["assessment"].update(proposed_novelty="postmortem_only")
+        doc["assessment"].update(proposed_novelty="postmortem_only", rationale="根因仍未确认",
+                                 basis={"increment": "降低并发后连接恢复"})
         doc["provenance"]["compared_against_commit"] = base
         path.write_text(yaml.safe_dump(doc), encoding="utf-8")
         for target in (pm, inbox / pm.name):
@@ -388,12 +397,15 @@ class LocalSubmissionTest(unittest.TestCase):
         self.assertIn("content-mismatch", [f["code"] for f in findings])
         (inbox / pm.name).write_bytes(pm.read_bytes())
         findings, ctx = check_local(["draft-b"], self.repo, base, fixed)
-        self.assertFalse(findings)
-        doc["submission"] = ctx["submissions"][0]
+        self.assertIn("local-only", [f["code"] for f in findings])
+        self.assertEqual(ctx["pr_preview"], [])
+        self.assertEqual(ctx["submissions"], [])
+        doc["submission"]["head_commit"] = fixed
         path.write_text(yaml.safe_dump(doc), encoding="utf-8")
         result = run_py(self.repo, *cmd)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(json.loads(result.stdout)["batches"][0]["drafts"], ["draft-b"])
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["batches"], [])
+        self.assertIn("本地复盘", result.stdout)
 
         # 旧绑定里有增量，但目标已收录新证据，当前 PR 只多一个空行。
         pm.write_bytes(pm.read_bytes() + b"\n")
@@ -450,7 +462,7 @@ class LocalSubmissionTest(unittest.TestCase):
         self.assertIn("no-increment", [f["code"] for f in findings])
         self.assertFalse(ctx["submissions"])
 
-    def test_covered_binds_the_actual_postmortem_text(self):
+    def test_legacy_covered_cannot_start_a_new_postmortem_pr(self):
         git(self.repo, "reset", "--hard", "-q", self.base)
         path = assessment_path(self.repo / "postmortems/inbox", "draft-b")
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -461,13 +473,52 @@ class LocalSubmissionTest(unittest.TestCase):
         postmortem.write_text("# 覆盖复盘\n\n保留现场证据。\n", encoding="utf-8")
         self.head = commit_all(self.repo, "covered postmortem")
         findings, ctx = check_local(["draft-b"], self.repo, self.base, self.head)
-        self.assertEqual([f for f in findings if f["severity"] == "error"], [])
-        submission = ctx["submissions"][0]
-        self.assertEqual(submission["action"], "covered")
-        self.assertEqual(submission["case_id"], "CASE-A")
-        self.assertEqual(submission["target_path"], "postmortems/2026-Q4/draft-b.md")
-        expected = hashlib.sha256("# 覆盖复盘\n\n保留现场证据。\n".encode("utf-8")).hexdigest()
-        self.assertEqual(submission["submitted_content_sha256"], expected)
+        self.assertIn("local-only", [f["code"] for f in findings])
+        self.assertEqual(ctx["submissions"], [])
+        self.assertEqual(ctx["pr_preview"], [])
+
+    def test_only_case_in_mixed_batch_is_bound_and_an_unlisted_postmortem_blocks_push(self):
+        inbox = self.repo / "postmortems/inbox"
+        draft = write_draft(self.repo, "local", cid="TEMP", title="保留观察")
+        case = yaml.safe_load(draft.read_text(encoding="utf-8"))["cases"][0]
+        path = assessment_path(inbox, "local")
+        doc = yaml.safe_load(assessment_path(inbox, "draft-b").read_text(encoding="utf-8"))
+        doc.update(draft="local", draft_sha256=case_fingerprint(case))
+        doc["content_binding"]["sha256"] = canonical_content_sha(case)
+        doc["assessment"].update(proposed_novelty="postmortem_only", disposition="local_only")
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "local-only"}
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        findings, ctx = check_local(["local", "draft-b"], self.repo, self.base, self.head)
+        self.assertFalse(findings)
+        self.assertEqual([row["draft"] for row in ctx["pr_preview"]], ["draft-b"])
+        result = run_py(self.repo, "scripts/groom_recheck.py", "--draft-key", "local",
+                        "--draft-key", "draft-b", "--base", self.base, "--head", self.head,
+                        "--record-submission", "--json")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["recorded"], ["draft-b"])
+        self.assertNotIn("submission", yaml.safe_load(path.read_text(encoding="utf-8")))
+        plan = run_py(self.repo, "scripts/groom_pr_body.py", "--draft-key", "local",
+                      "--draft-key", "draft-b", "--target-ref", self.base, "--json")
+        self.assertEqual(plan.returncode, 0, plan.stdout + plan.stderr)
+        batch, = json.loads(plan.stdout)["batches"]
+        self.assertEqual(batch["drafts"], ["draft-b"])
+        pm = self.repo / "postmortems/2026-Q4/local.md"
+        pm.parent.mkdir()
+        pm.write_bytes(b"# New observations\nprivate data\n")
+        head = commit_all(self.repo, "unlisted postmortem")
+        findings, ctx = check_local(["draft-b"], self.repo, self.base, head)
+        self.assertIn("local-only", [f["code"] for f in findings])
+        self.assertEqual(ctx["submissions"], [])
+        self.assertEqual(ctx["pr_preview"], [])
+
+    def test_forced_inbox_addition_blocks_case_submission(self):
+        git(self.repo, "add", "-f", "postmortems/inbox/draft-b.case.yaml")
+        head = commit_all(self.repo, "accidental inbox addition")
+        result = run_py(self.repo, "scripts/groom_recheck.py", "--draft-key", "draft-b",
+                        "--base", self.base, "--head", head, "--record-submission", "--json")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("本地 inbox", result.stdout)
+        self.assertEqual(json.loads(result.stdout)["recorded"], [])
 
     def test_variant_must_modify_the_selected_existing_case(self):
         git(self.repo, "reset", "--hard", "-q", self.base)
@@ -487,6 +538,9 @@ class LocalSubmissionTest(unittest.TestCase):
         findings, ctx = check_local(["draft-b"], self.repo, self.base, self.head)
         self.assertEqual([f for f in findings if f["severity"] == "error"], [])
         self.assertEqual(ctx["submissions"][0]["action"], "variant")
+        item, = ctx["pr_preview"]
+        self.assertEqual((item["action"], item["case_id"], item["title"]),
+                         ("variant", "CASE-A", "已有案例变体"))
         self.assertEqual(ctx["submissions"][0]["case_id"], "CASE-A")
 
     def test_draft_edit_after_assessment_requires_single_item_reevaluation(self):

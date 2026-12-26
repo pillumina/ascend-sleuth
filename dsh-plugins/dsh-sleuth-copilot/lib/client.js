@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.31.2'
+    const PLUGIN_VERSION = '0.31.3'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -2963,10 +2963,10 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       return '用 /knowledge-groom 只处理 ' + row.sessionId + ' 的沉淀草稿'
         + '（来源 ' + traceSource(row) + '，用 python3 scripts/shared_dir.py inbox 定位共享草稿目录）。\n'
         + '先核对现场证据和已有知识，自行判断该新增案例、更新案例、仅写复盘或跳过，直接完成本地整理并说明依据。'
-        + '只有我能补充且会改变处理的现场事实才用 ask_user_question 问我。工具不可用时在回复首行标明【需要你回答】。'
-        + '证据不足时保留缺口，无增量就跳过。\n'
+        + '需要我补充且会改变处理的现场事实，用 ask_user_question 一次问完。工具不可用或容量不足时，在回复首行标明【需要你回答】并列全问题。'
+        + '证据不足时保留缺口，无增量就跳过。仅复盘时留在本地 inbox，不推送、不提 PR。\n'
         + '新增或更新案例前运行 python3 scripts/verify_case_draft.py --gate "<本条案例草稿路径>"，按校验结果处理。'
-        + '有改动时，推送或提 PR 前列出提交清单，等我明确同意。'
+        + '只有新增或更新案例才准备提交。推送或提 PR 前先在聊天回复里列出案例编号、标题、改动和判定依据，再单独用 ask_user_question 确认，等我明确同意。'
     }
 
     // 生成指令：只带界面知道的事实（单号、锚点、上次查证、环境缺口），流程指向 skill。
@@ -3381,7 +3381,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       if (state === 'decided') return 'pr'
       if (state === 'pr_closed') return 'groom'
       if (state === 'pr_open' || state === 'pr_merged') return 'check'
-      if (state === 'pr_closed' || state === 'orphan' || state === 'done' || state === 'deferred' || state === 'skipped' || state === 'rejected') return 'other'
+      if (state === 'pr_closed' || state === 'orphan' || state === 'done' || state === 'deferred' || state === 'skipped' || state === 'local_only' || state === 'rejected') return 'other'
       return 'groom'
     }
 
@@ -7821,7 +7821,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       const sedUndoRows = sedSorted.filter((draft) => draft && draft.undo && draft.undo.available)
       const sedDecided = Number(sedCounts.decided) || 0
       const sedOldest = Number(sedCounts.oldestDays) || sedDrafts.reduce((max, draft) => {
-        if (draft.state === 'skipped') return max
+        if (draft.state === 'skipped' || draft.state === 'local_only') return max
         const age = draft.ageDays === null || draft.ageDays === undefined ? -1 : Number(draft.ageDays)
         return age > max ? age : max
       }, 0)
@@ -8356,7 +8356,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                     h('span', { className: 'scp-sed-main' },
                       h('span', { className: 'scp-sed-line' },
                         h('span', { className: 'scp-sed-title', title: draft.title || draft.key }, draft.title || draft.key),
-                        h('span', { className: 'scp-sed-age', 'data-over': draft.state !== 'skipped' && age !== null && age !== undefined && Number(age) > 14 ? 'true' : 'false' }, sedAgeText(draft))),
+                        h('span', { className: 'scp-sed-age', 'data-over': draft.state !== 'skipped' && draft.state !== 'local_only' && age !== null && age !== undefined && Number(age) > 14 ? 'true' : 'false' }, sedAgeText(draft))),
                       h('span', { className: 'scp-sed-meta' },
                         // 有进度行时不再显示旧阶段 chip（否则「已提 PR · 合入未确认」与「已合入」并排）。
                         runState
@@ -8607,7 +8607,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               onClick: () => setSedLedeOpenKey(sedLedeOpen ? '' : String(sedPick.key || '')),
             }, sedLedeOpen ? tr('lede.collapse') : tr('lede.expand')))
           }
-          if (sedPick.state !== 'skipped' && sedPick.ageDays !== null && sedPick.ageDays !== undefined && Number(sedPick.ageDays) > 14) {
+          if (sedPick.state !== 'skipped' && sedPick.state !== 'local_only' && sedPick.ageDays !== null && sedPick.ageDays !== undefined && Number(sedPick.ageDays) > 14) {
             head.push(h('div', { key: 'overdue', className: 'scp-sed-hint' },
               tr('sediment.overdue') + ' · ' + tr('sediment.batch.oldest', { n: sedPick.ageDays })))
           }

@@ -44,6 +44,7 @@ STATE_META = {
     "pr_closed": ("PR 已关闭", "bad"),
     "deferred": ("已延后", "gray"),
     "skipped": ("无增量 · 已跳过", "gray"),
+    "local_only": ("仅复盘 · 本地保留", "gray"),
     "rejected": ("已否决", "gray"),
     "orphan": ("孤儿状态", "bad"),
     "done": ("已升格", "ok"),
@@ -409,7 +410,7 @@ def _pr_state(entry: dict) -> str:
 
 
 def _assessment_action(row: dict) -> str:
-    """当前评估要执行的动作；duplicate 与 covered 都只转正复盘。"""
+    """读取评估动作。旧 duplicate 与 covered 均按仅本地复盘处理，已开 PR 另行跟进。"""
     action = str(row.get("proposed_novelty") or "")
     if action == "duplicate":
         action = "covered"
@@ -434,6 +435,8 @@ def _classify(row: dict, pr_entry, done: bool) -> str:
         state = "unassessed"
     elif row.get("stale") or row.get("needs_reapproval"):
         state = "need_rerun"
+    elif group == "local_only":
+        state = "local_only"
     elif group == "ready":
         state = "decided"
     elif group == "question":
@@ -455,6 +458,8 @@ def _classify(row: dict, pr_entry, done: bool) -> str:
             state = "decided"
         else:
             state = "need_decision"
+    if state == "decided" and _assessment_action(row) in ("postmortem_only", "covered"):
+        state = "local_only"
     if pr_entry is not None:
         pr_state = _pr_state(pr_entry)
         if pr_state == "merged":
@@ -580,19 +585,29 @@ def _label_text(target_info: dict) -> str:
     return f"标签按目标配置加（{pairs}）"
 
 
+_PR_CONFIRM = (
+    "仅复盘的草稿留在本地 inbox，不加入提交清单。没有新增或更新案例就不询问提 PR。"
+    "案例复核通过且有改动时，先在聊天回复里列出本次提交清单，写明目标分支，逐条列出新增和更新的案例编号、标题及改动，"
+    "每条用一句话说明判定依据。再单独用 ask_user_question 问我是否按清单提 PR。"
+    "工具不可用时在清单后明确提问并等我回复。只有我明确同意这份清单后才能推送和提 PR，"
+    "回答现场问题不算同意。清单或目标有变化时重新确认。"
+)
+
+
 def _prompt_groom(inbox_rel: str, rows: list) -> str:
-    """批次 prompt：常规项直接推进，只请操作者补充关键事实。"""
+    """先收集现场事实，提交前另行确认清单。"""
     need = len([r for r in rows if r["state"] == "need_decision"])
     deferred = len([r for r in rows if r["state"] == "deferred"])
-    overdue = sum(r["state"] != "skipped" and r["ageDays"] > OVERDUE_DAYS for r in rows)
+    overdue = sum(r["state"] not in ("skipped", "local_only") and r["ageDays"] > OVERDUE_DAYS for r in rows)
     keys = [r["key"] for r in rows if r["state"] in ("unassessed", "need_decision", "need_rerun", "pr_closed")]
     return ("只整理 " + inbox_rel + " 里的以下草稿，其他草稿不动。\n"
             + json.dumps(keys, ensure_ascii=False) + "\n"
             + "待回答 " + str(need) + " 份；押后 " + str(deferred) + " 份；超过 "
             + str(OVERDUE_DAYS) + " 天 " + str(overdue) + " 份。\n"
             + "按 /knowledge-groom 执行。只问我能补充、会改变处理的现场事实。"
-            + "优先用 ask_user_question 提问，工具不可用时在回复首行标明【需要你回答】。"
-            + "每轮最多 3 个问题，先简述现场和建议。我说「下一组」再继续问，未答的保留，其他项继续。")
+            + "先简述现场和建议，用 ask_user_question 一次问完全部现场问题。"
+            + "工具不可用或容纳不下时，在回复首行标明【需要你回答】，一次列出全部问题。"
+            + "可以只答部分，未答的保留，其他项继续。\n" + _PR_CONFIRM)
 
 
 def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows: list) -> str:
@@ -602,31 +617,28 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
     inbox_rel = _inbox_rel(root, inbox)
     if target.get("remote"):
         head = (f"对 {inbox_rel} 里可提交的 {len(rows)} 份草稿，"
-                f"提到 {target['remote']}/{target.get('base') or 'main'}"
+                f"目标为 {target['remote']}/{target.get('base') or 'main'}"
                 f"（{_platform_name(adapters, str(target.get('platform') or '')) or '无适配器'}），"
-                f"按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节分批提 PR。")
+                f"按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节准备 PR。")
     else:
-        head = (f"对 {inbox_rel} 里可提交的 {len(rows)} 份草稿分批提 PR。"
-                f"本机还没有 PR 目标：先问我远端、base、平台，别猜；确认后按 /knowledge-groom 的"
-                f"「本地复核、提交绑定与 PR 正文」一节分批提 PR。")
+        head = (f"为 {inbox_rel} 里可提交的 {len(rows)} 份草稿准备 PR。"
+                "本机还没有 PR 目标，先问我远端、base、平台，再按 /knowledge-groom 复核。")
     lines = [head, ""]
     for index, row in enumerate(rows, 1):
         decision = row["decision"]
         if decision == "variant" and row["candidate"]:
             decision_text = f"variant_of {row['candidate']}；整篇替换已有 case"
-        elif decision == "postmortem_only":
-            decision_text = "只提交季度复盘，不修改案例"
-        elif decision == "covered" and row["candidate"]:
-            decision_text = f"covered_by {row['candidate']}"
         else:
             decision_text = decision
         landing = row["promotion"]["casePath"] or row["promotion"]["postmortemPath"] or "未落盘"
         lines.append(f"{index}. {row['key']} — {decision_text}；落点 {landing}")
     lines += [
         "",
-        "案例先落盘并过升格检查。仅复盘时先对照目标分支已有的季度复盘，核实新增的排查证据。"
+        "案例先落盘并过升格检查。"
         "剔除本轮空改动后再复核，整批无增量就不开 PR。"
-        "groom_recheck.py 不通过就停。PR 开完就停，不自行合入，也不要跑 close / cleanup。"
+        "groom_recheck.py 不通过就停。",
+        _PR_CONFIRM,
+        "PR 开完就停，不自行合入，也不要跑 close / cleanup。"
         + _label_text(target_info) + "。",
         "开完 PR 后用 `python3 scripts/pr_status.py --set` 写记录，不要手编 JSON；",
         f"记录文件：{_ledger_rel(root, inbox)}。",
@@ -814,13 +826,13 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
         return ""
     lines = []
     for row in rows:
-        if row.get("decision") != "postmortem_only":
-            lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
+        lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
     draft_args = " ".join("--draft-key " + _q(row["key"]) for row in rows)
     lines.append("python3 scripts/groom_recheck.py " + draft_args + " --base "
-                 + _q(base_ref) + " --head <待提交提交>")
+                 + _q(base_ref) + " --head <待提交提交> --json")
+    lines.append(_PR_CONFIRM)
     lines.append("成功推送后记录提交绑定并按批次生成 PR 正文：")
     lines.append("  python3 scripts/groom_recheck.py " + draft_args + " --base "
                  + _q(base_ref) + " --head <成功推送的提交> --record-submission")
@@ -1164,7 +1176,7 @@ def _counts(rows: list) -> dict:
                "need_rerun": "needRerun", "decided": "decided",
                "pr_open": "prOpen", "pr_merged": "prMerged"}
     for row in rows:
-        if row["state"] == "skipped":
+        if row["state"] in ("skipped", "local_only"):
             continue
         name = key_map.get(row["state"])
         if name:
@@ -1191,7 +1203,7 @@ def _attach_prompts(root: Path, rows: list, target_info: dict, adapters: list,
     单行的动作指令只有 `restore`（恢复草稿命令）逐行不同，它在行的 `restore` 字段里。
     """
     groom_rows = [r for r in rows if r["state"] in ("unassessed", "need_decision", "need_rerun", "pr_closed")]
-    decided = [r for r in rows if r["state"] == "decided"]
+    decided = [r for r in rows if r["state"] == "decided" and r["decision"] in ("new_pattern", "variant")]
     checking = [r for r in rows if r["state"] == "pr_open"]
     closing = [r for r in rows if r["state"] == "pr_merged"]
     restoring = [r for r in rows if r["next"]["kind"] == "restore"]

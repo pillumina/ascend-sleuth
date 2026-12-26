@@ -527,7 +527,7 @@
       const sedUndoRows = sedSorted.filter((draft) => draft && draft.undo && draft.undo.available)
       const sedDecided = Number(sedCounts.decided) || 0
       const sedOldest = Number(sedCounts.oldestDays) || sedDrafts.reduce((max, draft) => {
-        if (draft.state === 'skipped') return max
+        if (draft.state === 'skipped' || draft.state === 'local_only') return max
         const age = draft.ageDays === null || draft.ageDays === undefined ? -1 : Number(draft.ageDays)
         return age > max ? age : max
       }, 0)

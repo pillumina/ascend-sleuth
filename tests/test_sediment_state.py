@@ -241,8 +241,12 @@ class StateTest(SedimentCase):
         self.assertNotIn("prompt", row["next"])
         self.assertIn("knowledge-groom", payload["prompts"]["groom"])
         self.assertIn("会改变处理的现场事实", payload["prompts"]["groom"])
-        for wording in ("ask_user_question", "【需要你回答】", "最多 3 个问题", "下一组"):
-            self.assertIn(wording, payload["prompts"]["groom"])
+        prompt = payload["prompts"]["groom"]
+        for wording in ("ask_user_question", "【需要你回答】", "一次问完全部", "未答的保留",
+                        "提交清单", "回答现场问题不算同意"):
+            self.assertIn(wording, prompt)
+        self.assertNotIn("下一组", prompt)
+        self.assertNotIn("最多 3 个问题", prompt)
         self.assertNotIn("reject / defer", payload["prompts"]["groom"])
         self.assertIn("groom_status.py", payload["prompts"]["groomDetail"])
         self.assertNotIn("--decision-prompt", payload["prompts"]["groomDetail"])
@@ -303,16 +307,18 @@ class StateTest(SedimentCase):
         self.assertEqual(ss._assessment_action({"proposed_novelty": "postmortem_only"}),
                          "postmortem_only")
 
-    def test_postmortem_only_does_not_request_yaml_case_validation(self):
+    def test_postmortem_only_stays_local_even_with_legacy_ready_assessment(self):
         write_draft(self.repo)
         write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo),
                          decision="postmortem_only")
         write_ledger(self.repo, target=GITHUB_TARGET)
         payload = self.collect()
-        self.assertEqual(self.draft(payload)["state"], "decided")
-        self.assertIn("只提交季度复盘", payload["prompts"]["pr"])
-        self.assertNotIn("verify_case_draft.py", payload["prompts"]["prDetail"])
-        self.assertIn("groom_recheck.py", payload["prompts"]["prDetail"])
+        self.assertEqual(self.draft(payload)["state"], "local_only")
+        self.assertEqual(self.draft(payload)["next"]["kind"], "none")
+        self.assertEqual(payload["counts"]["decided"], 0)
+        self.assertEqual(payload["prompts"]["pr"], "")
+        self.assertEqual(payload["prompts"]["prDetail"], "")
+        self.assertEqual(ss._counts([{"state": "local_only", "ageDays": 22}])["overdue"], 0)
 
     def test_stale_assessment_needs_rerun(self):
         write_draft(self.repo)
@@ -363,6 +369,12 @@ class StateTest(SedimentCase):
         self.assertNotIn("--pr-marker", detail)
         self.assertNotIn("--pr-body-file", detail)
         self.assertIn("gh pr create", detail)
+        for text in (prompt, detail):
+            self.assertLess(text.index("groom_recheck.py"), text.index("聊天回复里列出本次提交清单"))
+            self.assertLess(text.index("提交清单"), text.index("ask_user_question"))
+            self.assertIn("明确同意这份清单后才能推送和提 PR", text)
+        self.assertLess(detail.index("ask_user_question"), detail.index("--record-submission"))
+        self.assertLess(detail.index("ask_user_question"), detail.index("gh pr create"))
         self.assertEqual(payload["prompts"]["groomDetail"], "")
         self.assertEqual(payload["primary"]["kind"], "pr")
         self.assertEqual(payload["counts"]["decided"], 1)

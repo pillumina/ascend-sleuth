@@ -3958,6 +3958,8 @@ function rowText(view, prNumber) {
     draft.includes('ask_user_question') && draft.includes('【需要你回答】'), draft)
   expect('单条升格：保留案例校验和发布授权', draft.includes('verify_case_draft.py --gate "<本条案例草稿路径>"') &&
     draft.includes('推送或提 PR 前') && draft.includes('明确同意'), draft)
+  expect('单条升格：仅本地复盘，提交案例先列清单再确认', draft.includes('仅复盘时留在本地 inbox，不推送、不提 PR') &&
+    draft.includes('一次问完') && draft.includes('列出案例编号、标题、改动和判定依据，再单独用 ask_user_question'), draft)
 }
 
 {

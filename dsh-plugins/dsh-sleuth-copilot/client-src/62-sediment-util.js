@@ -7,7 +7,7 @@
       if (state === 'decided') return 'pr'
       if (state === 'pr_closed') return 'groom'
       if (state === 'pr_open' || state === 'pr_merged') return 'check'
-      if (state === 'pr_closed' || state === 'orphan' || state === 'done' || state === 'deferred' || state === 'skipped' || state === 'rejected') return 'other'
+      if (state === 'pr_closed' || state === 'orphan' || state === 'done' || state === 'deferred' || state === 'skipped' || state === 'local_only' || state === 'rejected') return 'other'
       return 'groom'
     }
 
