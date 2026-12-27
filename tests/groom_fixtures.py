@@ -127,6 +127,20 @@ def write_json(path: Path, obj):
     return path
 
 
+def legacy_decision(path, decision, candidate=None, by="owner"):
+    """给旧记录兼容用例准备历史决定。"""
+    from groom_common import dump_yaml, load_yaml
+    doc = load_yaml(path)
+    if doc.get("human_decision"):
+        doc.setdefault("human_decision_history", []).append(doc["human_decision"])
+    doc["human_decision"] = {
+        "decision": decision, "candidate_case": candidate, "by": by,
+        "assessment_id": doc["assessment_id"], "content_sha256": doc["content_binding"]["sha256"],
+    }
+    doc["human_decision_valid"] = True
+    path.write_text(dump_yaml(doc), encoding="utf-8")
+
+
 def legacy_order(work: Path):
     """还原升级前已落盘的工作单，供旧比较结果和已覆盖流程的兼容测试使用。"""
     from groom_common import work_order_id

@@ -127,15 +127,11 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 ### 3.5 本地状态：评估、答疑与提交绑定
 
-在终端运行 `python3 scripts/groom_demo.py --interactive` 可以用连接超时的假设场景体验不同答复。演示只在内存里运行，不读写草稿。
-
 运行 `python3 scripts/groom_status.py --decision-prompt` 预览问题。加 `--json` 时，`question_round` 提供相同的题序、草稿键和评估版本。脚本只生成内容，由 agent 调用提问工具（DSH 中为 `ask_user_question`）。工具不可用时，agent 在回复第一行标出「【需要你回答】」和题数，用户在下一条消息中回复。没有待答问题就直接继续。
 
 脚本按风险和等待时间排序，一次列出全部现场问题。工具容量不足时，在同一条回复里列全问题，用户可按题号只答其中几题。收到答复后继续处理已答项和其他可处理项，未答项保留。
 
 用多个 `--draft-key` 限定范围。手动预览时可用 `--question-limit` 限制显示数量，或用 `--seen-assessment <id>` 排除已展示的评估版本，均不改草稿状态。首次指定不存在的草稿会报错，再次预览只保留原范围内仍在队列的草稿。旧评估缺少具体问题时由 agent 先核对。
-
-`python3 scripts/groom_demo.py --batch` 可以预览 100 份模拟草稿中的全部 7 个现场问题。
 
 - 回复「帮我回顾」时，agent 根据已有诊断记录和日志简述当时做过什么、验证到哪一步。回复「先到这里」时保留未答项，继续处理其他草稿。
 - 直接说明现场事实。agent 只更新受影响的判断，使用 `groom_answer.py --action` 写入相应依据。改过草稿需重评。
@@ -259,10 +255,7 @@ PR 关闭未合入、查询失败、状态未知、证据缺失或归属不唯�
 
 ### 5.1 已落地
 
-原型已在仓库内实现并测试；生产部署还依赖平台侧的必需检查与基线最新（见本节 5.2）。
-
-- 快照、候选、记录、答疑、状态、本地复核、正文生成、收尾、清理和自动收尾插件均已实现；测试覆盖评估与提交绑定、分批与正文长度、部分成功、幂等、关闭未合入、旧 marker 兼容、面板逐稿状态和并发 PR。
-- 验证命令：`python -m unittest discover -s tests -p "test_groom*.py"`，再跑 `python -m unittest tests.test_sediment_state`、`node dsh-plugins/dsh-sleuth-autoclose/test/host-smoke.mjs`、`node dsh-plugins/dsh-sleuth-panels/test/autoclose-failure-smoke.mjs`。
+Groom 在本地评估草稿、核对变更并生成 PR 正文。合入后，自动收尾插件按提交记录逐条核对草稿。
 
 ### 5.2 蓝图
 

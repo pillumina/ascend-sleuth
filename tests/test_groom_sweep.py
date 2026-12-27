@@ -22,7 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tests.groom_fixtures import (  # noqa: E402
     commit_all, git, init_repo, run_py, write_case, write_draft,
 )
-from groom_common import assessment_path, canonical_content_sha, compute_submission_id  # noqa: E402
+from groom_common import assessment_path, canonical_content_sha  # noqa: E402
+from groom_recheck import _local_record  # noqa: E402
 import groom_sweep  # noqa: E402
 import pr_status  # noqa: E402
 
@@ -71,28 +72,12 @@ class SweepTest(unittest.TestCase):
         self.write_sidecar()
 
     def write_sidecar(self):
-        base_commit = git(self.repo, "rev-parse", f"{self.merge}^").stdout.strip()
-        submission = {
-            "schema": "groom-submission/v1", "draft": KEY,
-            "action": "new_pattern", "decision": "new_pattern",
-            "case_id": "DRAFT-A", "submitted_case_id": "DRAFT-A",
-            "category": "interrupt", "candidate_case": "",
-            "assessment_id": AID, "assessed_commit": self.merge,
-            "assessed_content_sha256": self.case_sha,
-            "submitted_content_sha256": self.case_sha,
-            "target_path": CASE_REL, "base_commit": base_commit,
-            "head_commit": self.merge, "head": self.merge,
-            "validation": {"content_sha256": self.case_sha, "cosign": True},
-        }
-        submission["submission_id"] = compute_submission_id(submission)
-        self.submission = submission
         doc = {
             "assessment_id": AID,
             "content_binding": {"sha256": self.case_sha},
             "category": "interrupt",
             "draft_category": "interrupt",
             "assessment": {"proposed_novelty": "new_pattern", "candidate_case": ""},
-            "submission": submission,
             "human_decision": {"decision": "new_pattern", "assessment_id": AID,
                                "content_sha256": self.case_sha, "by": "owner",
                                "decided_at": "2026-11-01T10:00:00+08:00",
@@ -101,6 +86,10 @@ class SweepTest(unittest.TestCase):
             "draft_case_id": "DRAFT-A",
             "provenance": {"compared_against_commit": self.merge},
         }
+        base = git(self.repo, "rev-parse", f"{self.merge}^").stdout.strip()
+        self.submission = doc["submission"] = _local_record(
+            doc, KEY, {"id": "DRAFT-A"}, CASE_REL, self.case_sha, base, self.merge,
+            validation={"content_sha256": self.case_sha, "cosign": True})
         path = assessment_path(self.inbox, KEY)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")

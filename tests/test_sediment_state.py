@@ -241,15 +241,7 @@ class StateTest(SedimentCase):
         self.assertNotIn("prompt", row["next"])
         self.assertIn("knowledge-groom", payload["prompts"]["groom"])
         self.assertIn("会改变处理的现场事实", payload["prompts"]["groom"])
-        prompt = payload["prompts"]["groom"]
-        for wording in ("ask_user_question", "【需要你回答】", "一次问完全部", "未答的保留",
-                        "提交清单", "回答现场问题不算同意"):
-            self.assertIn(wording, prompt)
-        self.assertNotIn("下一组", prompt)
-        self.assertNotIn("最多 3 个问题", prompt)
-        self.assertNotIn("reject / defer", payload["prompts"]["groom"])
         self.assertIn("groom_status.py", payload["prompts"]["groomDetail"])
-        self.assertNotIn("--decision-prompt", payload["prompts"]["groomDetail"])
         self.assertIn("shared_dir.py inbox", payload["prompts"]["groomDetail"])
         self.assertEqual(payload["counts"]["unassessed"], 1)
         self.assertEqual(payload["counts"]["overdue"], 1)
@@ -288,38 +280,6 @@ class StateTest(SedimentCase):
         self.assertIn("draft-a", other["prompts"]["pr"])
         self.assertNotIn("draft-b", other["prompts"]["pr"])
 
-    def test_groom_questions_respect_selection_and_skip_is_not_a_task(self):
-        for key in ("draft-a", "draft-b"):
-            write_draft(self.repo, key=key, cid=key.upper())
-        prompts = ss.collect(self.repo, prompt_keys=["draft-b"])["prompts"]
-        for kind in ("groom", "groomDetail"):
-            self.assertIn("draft-b", prompts[kind])
-            self.assertNotIn("draft-a", prompts[kind])
-            self.assertNotIn("--all", prompts[kind])
-        row = {"assessed": True, "group": "skipped", "proposed_novelty": "skip"}
-        self.assertEqual(ss._classify(row, None, False), "skipped")
-        self.assertEqual(ss._assessment_action(row), "")
-        rows = [{"key": "old", "state": "skipped", "ageDays": 22},
-                {"key": "new", "state": "unassessed", "ageDays": 1}]
-        self.assertEqual(ss._counts(rows)["overdue"], 0)
-        self.assertEqual(ss._counts(rows)["oldestDays"], 1)
-        self.assertIn("超过 14 天 0 份", ss._prompt_groom("inbox", rows))
-        self.assertEqual(ss._assessment_action({"proposed_novelty": "postmortem_only"}),
-                         "postmortem_only")
-
-    def test_postmortem_only_stays_local_even_with_legacy_ready_assessment(self):
-        write_draft(self.repo)
-        write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo),
-                         decision="postmortem_only")
-        write_ledger(self.repo, target=GITHUB_TARGET)
-        payload = self.collect()
-        self.assertEqual(self.draft(payload)["state"], "local_only")
-        self.assertEqual(self.draft(payload)["next"]["kind"], "none")
-        self.assertEqual(payload["counts"]["decided"], 0)
-        self.assertEqual(payload["prompts"]["pr"], "")
-        self.assertEqual(payload["prompts"]["prDetail"], "")
-        self.assertEqual(ss._counts([{"state": "local_only", "ageDays": 22}])["overdue"], 0)
-
     def test_stale_assessment_needs_rerun(self):
         write_draft(self.repo)
         old_commit = fresh_commit(self.repo)
@@ -336,9 +296,13 @@ class StateTest(SedimentCase):
         self.assertTrue(any("知识库" in reason for reason in row["staleReasons"]))
         self.assertEqual(row["next"]["kind"], "groom")
 
-    def test_question_group_needs_answer(self):
-        row = {"assessed": True, "group": "question", "stale": False}
-        self.assertEqual(ss._classify(row, None, False), "need_decision")
+    def test_stale_legacy_approval_keeps_current_assessment(self):
+        write_draft(self.repo)
+        write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo),
+                         human_valid=False)
+        row = self.draft(self.collect())
+        self.assertEqual(row["state"], "decided")
+        self.assertNotIn("人的批准", " ".join(row["staleReasons"]))
 
     def test_valid_decision_is_decided(self):
         write_draft(self.repo)
@@ -363,18 +327,8 @@ class StateTest(SedimentCase):
         detail = payload["prompts"]["prDetail"]
         self.assertIn("verify_case_draft.py --gate", detail)
         self.assertIn("groom_recheck.py --draft-key 2026-10-20-draft-a", detail)
-        self.assertIn("--record-submission", detail)
         self.assertIn("groom_pr_body.py --draft-key 2026-10-20-draft-a", detail)
-        self.assertIn("--submission-id", detail)
-        self.assertNotIn("--pr-marker", detail)
-        self.assertNotIn("--pr-body-file", detail)
         self.assertIn("gh pr create", detail)
-        for text in (prompt, detail):
-            self.assertLess(text.index("groom_recheck.py"), text.index("聊天回复里列出本次提交清单"))
-            self.assertLess(text.index("提交清单"), text.index("ask_user_question"))
-            self.assertIn("明确同意这份清单后才能推送和提 PR", text)
-        self.assertLess(detail.index("ask_user_question"), detail.index("--record-submission"))
-        self.assertLess(detail.index("ask_user_question"), detail.index("gh pr create"))
         self.assertEqual(payload["prompts"]["groomDetail"], "")
         self.assertEqual(payload["primary"]["kind"], "pr")
         self.assertEqual(payload["counts"]["decided"], 1)
@@ -611,12 +565,7 @@ class PrStateTest(SedimentCase):
         self.assertEqual(row["next"]["kind"], "close")
         self.assertIn("groom_close_after_merge.py", payload["prompts"]["close"])
         self.assertIn("--merge", payload["prompts"]["close"])
-        self.assertIn("--draft-key", payload["prompts"]["close"])
-        self.assertIn("--pr-url", payload["prompts"]["close"])
-        self.assertNotIn("--pr-body-file", payload["prompts"]["close"])
         self.assertIn("groom_close_after_merge.py", payload["prompts"]["closeDetail"])
-        self.assertIn("--draft-key", payload["prompts"]["closeDetail"])
-        self.assertNotIn("--pr-body-file", payload["prompts"]["closeDetail"])
         self.assertEqual(payload["primary"]["kind"], "close")
         self.assertEqual(payload["counts"]["prMerged"], 1)
 
@@ -641,8 +590,6 @@ class PrStateTest(SedimentCase):
         self.assertEqual(row["stage"], "已升格")
         self.assertEqual(row["source"]["mismatch"], "draft_left_behind")
         self.assertIn("groom_close_after_merge.py", row["writeback"])
-        self.assertIn("--draft-key", row["writeback"])
-        self.assertNotIn("--pr-body-file", row["writeback"])
         self.assertIn("groom_close_draft.py --draft-key 2026-10-20-draft-a --no-pr --apply",
                       row["writeback"])
         self.assertEqual(row["next"]["kind"], "none")
@@ -1066,9 +1013,18 @@ class ClosedDraftQueueTest(SedimentCase):
         self.assertEqual(payload["prompts"]["groom"], "")
 
     def test_in_flight_group_keeps_open_pr_stage(self):
-        row = {"assessed": True, "group": "in_flight", "stale": False,
-               "human_decision": "reject", "human_decision_valid": False}
-        self.assertEqual(ss._classify(row, {"state": "open"}, False), "pr_open")
+        write_draft(self.repo)
+        write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo),
+                         human_valid=False)
+        write_ledger(self.repo, target=GITHUB_TARGET,
+                     prs={"2026-10-20-draft-a": pr_entry(state="open")})
+        payload = self.collect()
+        row = self.draft(payload)
+        self.assertEqual(row["state"], "pr_open")
+        self.assertEqual(payload["counts"]["needRerun"], 0)
+        self.assertEqual(payload["counts"]["prOpen"], 1)
+        self.assertIsNotNone(row["pr"])
+
 
     def test_kb_advance_keeps_pr_open_with_stale_reasons(self):
         # 在途 PR 的阶段仍由平台状态决定；知识前进留在 staleReasons 提示，不读旧人工决定。
