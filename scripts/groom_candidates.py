@@ -33,7 +33,7 @@ from groom_common import (
     load_json, load_yaml, normalize_commit, now_iso, sanitize_key, shared_inbox, short_sha,
     source_fingerprint, work_order_id,
 )
-from groom_decision import ACTIONS, LOCAL_POSTMORTEMS
+from groom_decision import ACTIONS, LOCAL_POSTMORTEMS, legacy_override_reason
 import pr_status
 from _cli import main_entry
 
@@ -342,6 +342,9 @@ def _reuse_assessment(repo: Path, inbox: Path, meta: dict, draft: Draft, pr_entr
         reason = "评估与当前内容和知识版本仍绑定，复用评估"
         if state == "closed":
             return "deferred", reason + "。PR 已关闭，先核对关闭原因，再决定是否重新关联"
+        conflict = legacy_override_reason(doc)
+        if conflict:
+            return "deferred", conflict
         group = (doc.get("assessment") or {}).get("disposition")
         if (doc.get("promotion_gate") or {}).get("blocked_reason") == "validation-failed":
             return None

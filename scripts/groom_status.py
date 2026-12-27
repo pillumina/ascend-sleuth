@@ -38,7 +38,7 @@ from groom_common import (
     find_drafts, is_ancestor, knowledge_changes, load_assessment, load_json, load_yaml,
     normalize_commit, now_iso, repo_root, run_git, sanitize_key, shared_inbox, short_sha,
 )
-from groom_decision import LABELS, LOCAL_POSTMORTEMS
+from groom_decision import LABELS, LOCAL_POSTMORTEMS, legacy_override_reason
 from _cli import main_entry
 
 
@@ -340,6 +340,10 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         gate = doc.get("promotion_gate") or {}
         group = _group(doc, a, gate, stale_reasons, draft_error=draft_error,
                        count_error=count_error, load_error=load_error, pr_state=pr_state)
+        conflict = legacy_override_reason(doc) if doc and not pr_state and not stale else ""
+        if conflict:
+            group = "deferred"
+            deferred_reasons.append(conflict)
         if pr_state == "closed" and group in ("ready", "question"):
             group = "deferred"
             deferred_reasons.append("PR 已关闭未合入，不自动重提")
@@ -348,7 +352,9 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             if reason:
                 deferred_reasons.append(reason)
         age_days, high_risk = _draft_meta(d, cases)
-        if group == "local_only":
+        if conflict:
+            gate = {"allowed": False, "blocked_reason": "legacy-decision-conflict"}
+        elif group == "local_only":
             gate = {"allowed": False, "blocked_reason": "local-only"}
         effective_action = assessment_action(doc)
         # Copilot 旧字段保留在 JSON 中，但值从当前评估投影；sidecar 里的旧
@@ -372,7 +378,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "candidate_title": (prov.get("candidate_titles") or {}).get(a.get("candidate_case")) or "",
             "confidence": a.get("confidence"),
             "rationale": a.get("rationale") or "",
-            "review_reasons": a.get("review_reasons") or [],
+            "review_reasons": [conflict] if conflict else a.get("review_reasons") or [],
             "question": a.get("question") or "",
             "ambiguous": bool(a.get("ambiguous")),
             "impact": a.get("impact") or "",
@@ -380,7 +386,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "missing_evidence": a.get("missing_evidence") or "",
             "review_required": a.get("review_required"),
             "human_decision": compatible_decision,
-            "human_decision_valid": compatible_valid and group != "local_only",
+            "human_decision_valid": compatible_valid and not conflict and group != "local_only",
             "legacy_human_decision": human.get("decision"),
             "legacy_human_decision_valid": bool(doc.get("human_decision_valid", False)),
             "needs_reapproval": False,

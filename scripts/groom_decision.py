@@ -1,6 +1,6 @@
 """草稿的最终处理建议。Agent 判断证据含义，脚本校验依据是否齐全、动作能否执行。"""
 
-from groom_common import LOCAL_POSTMORTEMS
+from groom_common import LOCAL_POSTMORTEMS, assessment_action
 
 ACTIONS = ("skip", "variant", "new_pattern", "postmortem_only")
 # 旧 covered/duplicate 也只产复盘。已有 PR 的收尾仍按原提交绑定处理。
@@ -17,6 +17,18 @@ REQUIRED = {
     "postmortem_only": ("increment",),
     "skip": (),
 }
+
+
+def legacy_override_reason(doc):
+    """旧工作单把人工改判另存。不能直接复用已被操作者更正的原建议。"""
+    assessment = doc.get("assessment") or {}
+    human = doc.get("human_decision") or {}
+    if "disposition" in assessment or not human or not doc.get("human_decision_valid"):
+        return ""
+    if (human.get("decision") != assessment_action(doc)
+            or (human.get("candidate_case") or "") != (assessment.get("candidate_case") or "")):
+        return "旧记录中操作者改过动作或目标，先核对改判依据，再只对这份草稿用 --refresh 重评"
+    return ""
 
 
 def decision_errors(final, candidates):
