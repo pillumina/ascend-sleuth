@@ -44,6 +44,8 @@ VALID_CONFIDENCE = ("high", "medium", "low")
 VALID_AXES = ("root_cause", "mechanism", "trigger", "symptoms", "fix", "environment", "verification")
 VALID_AXIS_VERDICTS = ("same", "different", "unknown")
 VALID_HUMAN_DECISIONS = ("new_pattern", "variant", "covered", "defer", "reject")
+LOCAL_POSTMORTEMS = ("postmortem_only", "covered", "duplicate")
+TERMINAL_ACTIONS = ("new_pattern", "variant", "postmortem_only", "covered")
 
 
 def now_iso() -> str:
@@ -184,6 +186,37 @@ def assessment_guard(inbox: Path) -> Path:
     return inbox / ".groom" / "assessments" / ".guard"
 
 
+def source_fingerprint(draft: Draft) -> str:
+    """核对原始文件中的来源注释与配套复盘，换行符差异不影响结果。"""
+    return stable_sha([p.read_text(encoding="utf-8") if p else None
+                       for p in (draft.case_path, draft.postmortem_path)])
+
+
+def source_changed(draft: Draft, doc: dict) -> bool:
+    expected = doc.get("source_sha256")
+    if expected is None:
+        return False
+    try:
+        return source_fingerprint(draft) != expected
+    except (OSError, UnicodeError):
+        return True
+
+
+def postmortem_matches(draft: Draft, text: str) -> bool:
+    """有复盘原文时须全文一致。只有 YAML 的草稿允许整理出新复盘。"""
+    path = draft.case_path if draft.layout == "markdown" else draft.postmortem_path
+    if not text.strip() or not path:
+        return bool(text.strip())
+    try:
+        return path.read_text(encoding="utf-8") == text.replace("\r\n", "\n").replace("\r", "\n")
+    except (OSError, UnicodeError):
+        return False
+
+
+def quarterly_postmortem(path: str) -> bool:
+    return bool(re.fullmatch(r"postmortems/[0-9]{4}-Q[1-4]/[^/]+[.]md", path))
+
+
 def load_assessment(inbox: Path, key: str) -> dict:
     path = assessment_path(inbox, key)
     if not path.exists():
@@ -193,11 +226,29 @@ def load_assessment(inbox: Path, key: str) -> dict:
 
 
 def write_assessment(inbox: Path, key: str, doc: dict) -> Path:
-    """写评估状态：目录级清理锁 + 单文件写锁 + 原子替换。
+    """兼容旧写入入口。持锁重读，避免重复记录工作单时抹掉已经推送的提交。"""
+    def replace(current):
+        saved = dict(doc)
+        if current.get("submission_history"):
+            saved["submission_history"] = current["submission_history"]
+        if current.get("submission"):
+            saved["submission"] = current["submission"]
+            sha = (current.get("content_binding") or {}).get("sha256")
+            if (not sha or sha != (doc.get("content_binding") or {}).get("sha256")
+                    or not current.get("assessment_id")
+                    or current["assessment_id"] != doc.get("assessment_id")):
+                rotate_submission(saved)
+        return saved
 
-    两把锁的返回值都要看：Windows 上 `log_lock` 争用 10 秒后会 yield False，照写就等于
-    「无锁写入」，清理的引用扫描会漏掉这份新评估。拿不到锁就抛错，让调用方非 0 退出——
-    宁可这次写失败，也不要写进去却没人知道。
+    update_assessment(inbox, key, replace)
+    return assessment_path(inbox, key)
+
+
+def update_assessment(inbox: Path, key: str, update):
+    """在两把写锁内重读并替换评估，返回 (新文档, 是否写入)。
+
+    重评、操作者答疑和提交绑定可能并发发生。调用方传入的 update 在锁内拿到最新
+    文档并返回替换文档；返回 None 表示无需写入。这样版本判断与写入之间没有锁外窗口。
     """
     path = assessment_path(inbox, key)
     with log_lock(assessment_guard(inbox)) as guarded:
@@ -206,8 +257,12 @@ def write_assessment(inbox: Path, key: str, doc: dict) -> Path:
         with log_lock(path) as locked:
             if not locked:
                 raise RuntimeError(f"assessment write lock unavailable: {path}")
-            atomic_write_text(path, dump_yaml(doc))
-    return path
+            current = load_assessment(inbox, key)
+            new_doc = update(current)
+            if new_doc is None:
+                return current, False
+            atomic_write_text(path, dump_yaml(new_doc))
+            return new_doc, True
 
 
 def case_id_of(case: dict) -> str:
@@ -302,6 +357,36 @@ def canonical_content_sha(case: dict) -> str:
     return sha256_full(json.dumps(canonical_case_content(case), ensure_ascii=False, sort_keys=True))
 
 
+def legacy_decision_matches(doc: dict) -> bool:
+    """旧评估的人工改判不能被原建议覆盖。更新后的评估由 disposition 标识。"""
+    assessment = doc.get("assessment") or {}
+    old = doc.get("human_decision") or {}
+    if "disposition" in assessment or not old:
+        return True
+    sha = (doc.get("content_binding") or {}).get("sha256")
+    return bool(
+        doc.get("human_decision_valid") is True
+        and doc.get("assessment_id") and old.get("assessment_id") == doc["assessment_id"]
+        and sha and old.get("content_sha256") == sha
+        and old.get("decision") == assessment_action(doc)
+        and (old.get("candidate_case") or "") == (assessment.get("candidate_case") or "")
+    )
+
+
+def compute_submission_id(record: dict) -> str:
+    """一次成功推送的身份；旧 PR 的结果不能越过这个绑定清理新评估。"""
+    return stable_sha({
+        "schema": "groom-submission-id/v1",
+        "draft": record.get("draft"),
+        "assessment_id": record.get("assessment_id"),
+        "action": record.get("action") or record.get("decision"),
+        "case_id": record.get("case_id") or record.get("submitted_case_id"),
+        "target_path": record.get("target_path"),
+        "head_commit": record.get("head_commit") or record.get("head"),
+        "submitted_content_sha256": record.get("submitted_content_sha256"),
+    })
+
+
 def stable_sha(obj) -> str:
     return sha256_full(json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
 
@@ -334,6 +419,33 @@ def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_s
         "results": sorted(result_hashes),
         "reviewers": sorted(reviewer_hashes),
     })
+
+
+def assessment_action(doc: dict) -> str:
+    """返回本次评估要执行的动作；旧 human_decision 不再充当提交授权。
+
+    本地复盘和待答项不返回可提交动作。旧版 duplicate 仍映射到 covered，
+    供已创建 PR 按原绑定收尾。
+    """
+    assessment = doc.get("assessment") if isinstance(doc, dict) else {}
+    if (assessment or {}).get("disposition") in ("question", "deferred", "skipped", "local_only"):
+        return ""
+    action = str((assessment or {}).get("proposed_novelty") or "")
+    if action == "duplicate":
+        action = "covered"
+    return action if action in TERMINAL_ACTIONS else ""
+
+
+def rotate_submission(doc: dict) -> None:
+    """评估变化时停用当前提交绑定，同时保留上一轮证据供对账。"""
+    current = doc.get("submission")
+    if not isinstance(current, dict) or not current:
+        return
+    history = doc.get("submission_history")
+    history = list(history) if isinstance(history, list) else []
+    history.append(current)
+    doc["submission_history"] = history[-20:]
+    doc.pop("submission", None)
 
 
 def normalize_commit(repo: Path, ref: str):

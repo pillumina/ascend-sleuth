@@ -144,7 +144,6 @@ class CloseDraftTest(unittest.TestCase):
     def test_new_pattern_uses_case_id_override(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         # 升格时把建议 id 改成了 CASE-NEW
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-NEW.yaml",
                    cid="CASE-NEW", title="HCCL timeout", symptoms=("HCCL timeout",),
@@ -159,8 +158,7 @@ class CloseDraftTest(unittest.TestCase):
 
     def test_defer_is_ignored(self):
         key = self.make_draft()
-        self.assess(key, "new_pattern")
-        self.decide(key, "defer")
+        self.assess(key, "ambiguous")
 
         p = self.close("--draft-key", key, "--apply")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -171,7 +169,6 @@ class CloseDraftTest(unittest.TestCase):
     def test_ambiguous_source_session_blocks_close(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
                    cid="DRAFT-A", title="HCCL timeout")
         # 头注释有两个不同来源：既不回写也不出队（出队等于放弃状态回写）
@@ -185,27 +182,25 @@ class CloseDraftTest(unittest.TestCase):
         self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
         self.assertTrue(path.exists())
 
-    def test_approval_stale_blocks_close(self):
+    def test_stale_binding_blocks_close(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
                    cid="DRAFT-A", title="HCCL timeout")
         sidecar = assessment_path(self.inbox, key)
         doc = yaml.safe_load(sidecar.read_text(encoding="utf-8"))
-        doc["human_decision_valid"] = False
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "binding-mismatch"}
         sidecar.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
         p = self.close("--draft-key", key, "--apply")
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("approval-stale", p.stdout)
+        self.assertIn("binding-mismatch", p.stdout)
         self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
         self.assertTrue((self.inbox / f"{key}.case.yaml").exists())
 
     def test_gate_blocked_blocks_close(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
                    cid="DRAFT-A", title="HCCL timeout")
         sidecar = assessment_path(self.inbox, key)
@@ -229,7 +224,6 @@ class CloseDraftTest(unittest.TestCase):
     def test_open_pr_blocks_close(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         ledger = pr_status.empty_ledger()
         ledger["prs"][key] = {"platform": "github", "repo": "owner/repo", "number": 7,
                               "url": "https://github.com/owner/repo/pull/7", "state": "open",
@@ -250,7 +244,6 @@ class CloseDraftTest(unittest.TestCase):
     def test_closed_pr_blocks_close(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         ledger = pr_status.empty_ledger()
         ledger["prs"][key] = {"platform": "github", "repo": "owner/repo", "number": 7,
                               "url": "https://github.com/owner/repo/pull/7", "state": "closed",
@@ -265,7 +258,6 @@ class CloseDraftTest(unittest.TestCase):
     def test_bad_ledger_entry_blocks_close(self):
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         ledger = pr_status.empty_ledger()
         ledger["prs"][key] = "broken"
         pr_status.save_ledger(self.repo, ledger)
@@ -279,7 +271,6 @@ class CloseDraftTest(unittest.TestCase):
         """旧旁路已废弃：合入前不收尾，参数保留但报错。"""
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
                    cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
                    root_cause="link failure", fix="restore link", tags=("hccl",))
@@ -299,7 +290,6 @@ class CloseDraftTest(unittest.TestCase):
         """无 PR 记录的本地沉淀部署要显式 --no-pr：默认拦下，不把漏登记当成没有 PR。"""
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
                    cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
                    root_cause="link failure", fix="restore link", tags=("hccl",))
@@ -314,7 +304,6 @@ class CloseDraftTest(unittest.TestCase):
         """记录是 merged 时本脚本默认拦下（要核对合入提交内容），显式跳过才收尾。"""
         key = self.make_draft()
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
                    cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
                    root_cause="link failure", fix="restore link", tags=("hccl",))
@@ -341,7 +330,6 @@ class CloseDraftTest(unittest.TestCase):
     def test_mixed_closed_and_active_keys_continue(self):
         key = self.make_draft("draft-a")
         self.assess(key, "new_pattern")
-        self.decide(key, "new_pattern")
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
                    cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
                    root_cause="link failure", fix="restore link", tags=("hccl",))

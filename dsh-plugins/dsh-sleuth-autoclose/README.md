@@ -8,8 +8,9 @@ ascend-sleuth 的自动收尾插件。装在 DSH profile 里，常驻运行：�
 
 ## 首次运行
 
-新装（没有 `autoclose-state.json`）第一轮只跑 dry-run，把「将处理 N 项」写进状态；面板
-「自动收尾」显示预览，点「确认并执行」后下一次才带 `--apply`。已经有 `lastRun` 的老状态
+新装（没有 `autoclose-state.json`）第一轮只跑 dry-run，把逐稿结果和「将处理 N 项」写进状态；面板
+「自动收尾」显示可执行、待核对与失败数量，以及每项 `status` / `reason` / `submission_id`，点
+「确认并执行」后下一次才带 `--apply`。预览不会移动草稿或清理评估。已经有 `lastRun` 的老状态
 按已确认迁移，不会升级后突然只出预览。
 
 ## 前置
@@ -84,7 +85,8 @@ plugin_manager remove_bundle(target: 'dsh-sleuth-autoclose')
 ## 行为
 
 - 每次运行调 `groom_sweep --repo <检出> --apply --fetch --source plugin --json`。
-- 失败时 `lastSummary` 取具体草稿的 `status`/`reason`（如「收尾失败：<draft>：…」），并写 `lastFailure`；面板「待本地处理」显示失败状态与原因。没有 `sweep-log` 的失败（记录文件锁、Python、shell）由面板用状态文件兜底。
+- `lastResultSummary` 分别统计 `completed` / `ready` / `pending` / `failed`，`lastResults` 保存逐稿 `draft` / `status` / `reason` / `merge` / `submission_id`。部分成功时摘要会同时显示已完成、待核对和失败数量，`lastFailure` 继续保留第一处失败供旧面板读取。
+- 新契约的 `results` 与 `draft_results` 都是逐稿列表；旧的按 PR 分组 payload 仍可读取，不会把同组多份草稿猜成各自成功。没有 `sweep-log` 的失败（记录文件锁、Python、shell）由面板用状态文件兜底。
 - shell 的权限档位取发现检出所用会话的档位（与面板的 `readPolicy(session)` 一致）：会话是完全权限就不走沙箱，工作区写档位下受沙箱限制；没有会话时退回部署默认。插件不硬编码 workspace-write。工作区写时写边界落在主检出上，部署默认根不覆盖检出时也能写 `.groom`。
 - 结果由 sweep 自己写 `.groom/sweep-log.jsonl`；插件另写运行状态
   `.groom/autoclose-state.json`，面板读这两份。

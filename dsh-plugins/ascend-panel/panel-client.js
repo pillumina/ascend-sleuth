@@ -5309,6 +5309,34 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         && plugin.firstRunConfirmed !== true)
       const preview = plugin && plugin.preview && typeof plugin.preview === 'object'
         ? plugin.preview : null
+      const resultRows = entry => {
+        if (!entry || typeof entry !== 'object') return []
+        if (Array.isArray(entry.draft_results)) return entry.draft_results.filter(Boolean)
+        return Array.isArray(entry.results) ? entry.results.filter(Boolean) : []
+      }
+      const resultSummary = entry => {
+        const computed = { completed: 0, ready: 0, pending: 0, failed: 0 }
+        for (const item of resultRows(entry)) {
+          const status = String(item && item.status || '')
+          if (status === 'closed' || status === 'already-done') computed.completed += 1
+          else if (status === 'ready') computed.ready += 1
+          else if (status === 'failed' || status === 'error' || status === 'cleanup-failed') computed.failed += 1
+          else computed.pending += 1
+        }
+        const supplied = entry && entry.summary && typeof entry.summary === 'object' ? entry.summary : {}
+        const out = {}
+        for (const key of Object.keys(computed)) {
+          const value = Number(supplied[key])
+          out[key] = Number.isFinite(value) && value >= 0 ? value : computed[key]
+        }
+        return out
+      }
+      const summaryText = summary => '已完成 ' + summary.completed + ' · 待执行 ' + summary.ready
+        + ' · 待核对 ' + summary.pending + ' · 失败 ' + summary.failed
+      const lastSummary = resultSummary(last)
+      const previewSummary = resultSummary(preview)
+      const previewPending = preview && Array.isArray(preview.results)
+        ? preview.results.filter(item => item && item.status !== 'ready') : []
       // 与上方 select 的选项文案对齐：整小时显示小时，其余显示分钟。
       const intervalText = minutes => {
         const value = Number(minutes)
@@ -5342,10 +5370,16 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         : [[currentMinutes, intervalText(currentMinutes) + '（当前）'], ...intervalOptions]
       // 待本地处理项的状态文案：失败原因由 host 从 sweep-log 或插件 lastFailure 带过来。
       const FAILURE_LABELS = {
+        closed: '已收尾',
+        'already-done': '已完成',
+        ready: '待执行',
         failed: '收尾失败',
         error: '收尾失败',
         'cleanup-failed': '清理未完成',
         'missing-evidence': '缺合入信息',
+        'waiting-review': '待核对',
+        'closed-unmerged': 'PR 关闭未合入',
+        'status-unknown': '平台状态未知',
         'git-suspected': '疑似合入，平台未确认',
         'identity-mismatch': '身份不一致',
         'skipped-not-merged': '同 PR 有未合入结论',
@@ -5353,6 +5387,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         'no-python': '未找到 Python',
         'shell-error': '运行失败',
       }
+      const statusLabel = status => FAILURE_LABELS[String(status || '')] || String(status || '未知状态')
       const statusText = item => {
         const status = String(item.lastStatus || '')
         const reason = String(item.lastReason || '').trim()
@@ -5367,7 +5402,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         const repo = (plugin && plugin.repo) || '<主检出>'
         const merge = item.mergeCommit || '<合入提交>'
         return 'python scripts/groom_close_after_merge.py --repo "' + repo + '" --merge '
-          + merge + ' --draft-key ' + item.draft + ' --apply'
+          + merge + ' --draft-key ' + item.draft
+          + (item.url ? ' --pr-url "' + String(item.url).replace(/"/g, '\\"') + '"' : '') + ' --apply'
       }
       const copyText = (text, key) => {
         try {
@@ -5483,18 +5519,19 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const rowStyle = { padding: '10px 0', borderTop: '1px solid var(--hair)' }
       const linkStyle = { color: 'var(--acc-blue)', textDecoration: 'underline', wordBreak: 'break-all' }
       const historyEntry = (entry, index) => {
-        const results = Array.isArray(entry && entry.results) ? entry.results : []
+        const results = resultRows(entry)
         return React.createElement('div', { key: 'history-' + index,
           style: { padding: '6px 0', borderTop: '1px solid var(--hair)', fontSize: 'var(--t-sm)', color: T.text2 } },
           React.createElement('div', { style: { color: T.text } },
             formatTime(entry && entry.at) + ' · ' + sourceLabel(entry && entry.source)
             + ' · ' + (entry && entry.ok ? '成功' : '失败')
             + (entry && entry.merged !== undefined ? ' · 合入 ' + entry.merged : '')),
+          React.createElement('div', null, summaryText(resultSummary(entry))),
           results.slice(0, 5).map((result, index) => {
             const drafts = Array.isArray(result && result.drafts) && result.drafts.length
               ? result.drafts : [result && result.draft]
             return React.createElement('div', { key: String(index) },
-              drafts.filter(Boolean).join('、') + ' · ' + String(result && result.status || '')
+              drafts.filter(Boolean).join('、') + ' · ' + statusLabel(result && result.status)
               + (result && result.reason ? '：' + String(result.reason).slice(0, 160) : ''))
           }),
           entry && entry.note ? React.createElement('div', null, String(entry.note)) : null)
@@ -5537,6 +5574,13 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                 + (preview.ready.length > 5 ? ' 等' : ''))
             : React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', color: T.text2 } },
                 '这次预览没有待处理项，确认后只启用自动收尾。'),
+          preview ? React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-sm)', color: T.text2 } },
+            '预览统计：' + summaryText(previewSummary)) : null,
+          previewPending.length ? React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-sm)', color: T.text2, lineHeight: 1.6 } },
+            '暂不能执行：' + previewPending.slice(0, 5).map(item =>
+              String(item.draft || '（未知草稿）') + '（' + statusLabel(item.status)
+              + (item.reason ? '：' + String(item.reason).slice(0, 120) : '') + '）').join('；')
+            + (previewPending.length > 5 ? '；其余 ' + (previewPending.length - 5) + ' 项' : '')) : null,
           React.createElement('div', { style: { marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
             React.createElement('button', { type: 'button', disabled: saving, onClick: confirmFirstRun,
               style: { ...btnGhost, border: '1px solid var(--acc-blue)', color: 'var(--acc-blue)', fontWeight: 600 } },
@@ -5666,6 +5710,9 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           plugin && plugin.lastSummary ? React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)',
             color: plugin.lastOk === false ? T.error : T.text2, lineHeight: 1.6 } },
             '最近一次结果：' + plugin.lastSummary) : null,
+          last && (last.summary || resultRows(last).length) ? React.createElement('div', {
+            style: { marginTop: 4, fontSize: 'var(--t-sm)', color: last.ok ? T.text2 : T.error, lineHeight: 1.6 } },
+            '本轮统计：' + summaryText(lastSummary)) : null,
           data.failures ? React.createElement('div', { style: { marginTop: 8, fontSize: 'var(--t-sm)', color: T.warn || '#b45309' } },
             '连续失败 ' + data.failures + '/3 次' + (plugin && plugin.paused ? '，自动任务已暂停' : '')) : null,
           plugin && plugin.paused ? React.createElement('div', { style: { marginTop: 8 } },
