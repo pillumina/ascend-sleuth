@@ -12,7 +12,7 @@
 #     与"读过它的哪一版知识"耦合，重跑 groom 就会改草稿字节（草稿一旦提交过 PR，
 #     字节变化意味着 PR diff 变化），而且人决定会与 agent 建议互相覆盖。
 #   - inbox 是 .gitignore 的本地队列（`postmortems/inbox/*`），sidecar 天然不进 git，
-#     符合"本地状态只在本机"的边界；PR 只带审阅摘要，逐稿评估与提交绑定留在本地。
+#     本地状态只在本机保存，不随草稿提交。
 
 import hashlib
 import json
@@ -43,6 +43,7 @@ VALID_CONFIDENCE = ("high", "medium", "low")
 VALID_AXES = ("root_cause", "mechanism", "trigger", "symptoms", "fix", "environment", "verification")
 VALID_AXIS_VERDICTS = ("same", "different", "unknown")
 VALID_HUMAN_DECISIONS = ("new_pattern", "variant", "covered", "defer", "reject")
+LOCAL_POSTMORTEMS = ("postmortem_only", "covered", "duplicate")
 TERMINAL_ACTIONS = ("new_pattern", "variant", "postmortem_only", "covered")
 
 
@@ -187,37 +188,6 @@ def read_postmortem(path: Path) -> dict:
     return {"title": title, "postmortem_text": text}
 
 
-def source_fingerprint(draft: Draft) -> str:
-    """核对原始文件中的来源注释与配套复盘，换行符差异不影响结果。"""
-    return stable_sha([p.read_text(encoding="utf-8") if p else None
-                       for p in (draft.case_path, draft.postmortem_path)])
-
-
-def source_changed(draft: Draft, doc: dict) -> bool:
-    expected = doc.get("source_sha256")
-    if expected is None:
-        return False
-    try:
-        return source_fingerprint(draft) != expected
-    except (OSError, UnicodeError):
-        return True
-
-
-def postmortem_matches(draft: Draft, text: str) -> bool:
-    """有复盘原文时须全文一致。只有 YAML 的草稿允许整理出新复盘。"""
-    path = draft.case_path if draft.layout == "markdown" else draft.postmortem_path
-    if not text.strip() or not path:
-        return bool(text.strip())
-    try:
-        return path.read_text(encoding="utf-8") == text.replace("\r\n", "\n").replace("\r", "\n")
-    except (OSError, UnicodeError):
-        return False
-
-
-def quarterly_postmortem(path: str) -> bool:
-    return bool(re.fullmatch(r"postmortems/[0-9]{4}-Q[1-4]/[^/]+[.]md", path))
-
-
 def draft_cases(draft: Draft) -> list:
     if draft.layout == "markdown":
         return [read_postmortem(draft.case_path)]
@@ -256,6 +226,37 @@ def assessment_guard(inbox: Path) -> Path:
     的引用判定。
     """
     return inbox / ".groom" / "assessments" / ".guard"
+
+
+def source_fingerprint(draft: Draft) -> str:
+    """核对原始文件中的来源注释与配套复盘，换行符差异不影响结果。"""
+    return stable_sha([p.read_text(encoding="utf-8") if p else None
+                       for p in (draft.case_path, draft.postmortem_path)])
+
+
+def source_changed(draft: Draft, doc: dict) -> bool:
+    expected = doc.get("source_sha256")
+    if expected is None:
+        return False
+    try:
+        return source_fingerprint(draft) != expected
+    except (OSError, UnicodeError):
+        return True
+
+
+def postmortem_matches(draft: Draft, text: str) -> bool:
+    """有复盘原文时须全文一致。只有 YAML 的草稿允许整理出新复盘。"""
+    path = draft.case_path if draft.layout == "markdown" else draft.postmortem_path
+    if not text.strip() or not path:
+        return bool(text.strip())
+    try:
+        return path.read_text(encoding="utf-8") == text.replace("\r\n", "\n").replace("\r", "\n")
+    except (OSError, UnicodeError):
+        return False
+
+
+def quarterly_postmortem(path: str) -> bool:
+    return bool(re.fullmatch(r"postmortems/[0-9]{4}-Q[1-4]/[^/]+[.]md", path))
 
 
 def load_assessment(inbox: Path, key: str) -> dict:
@@ -447,20 +448,6 @@ def assessment_action(doc: dict) -> str:
     if action == "duplicate":
         action = "covered"
     return action if action in TERMINAL_ACTIONS else ""
-
-
-def compute_submission_id(record: dict) -> str:
-    """一次成功推送的身份；旧 PR 的结果不能越过这个绑定清理新评估。"""
-    return stable_sha({
-        "schema": "groom-submission-id/v1",
-        "draft": record.get("draft"),
-        "assessment_id": record.get("assessment_id"),
-        "action": record.get("action") or record.get("decision"),
-        "case_id": record.get("case_id") or record.get("submitted_case_id"),
-        "target_path": record.get("target_path"),
-        "head_commit": record.get("head_commit") or record.get("head"),
-        "submitted_content_sha256": record.get("submitted_content_sha256"),
-    })
 
 
 def rotate_submission(doc: dict) -> None:

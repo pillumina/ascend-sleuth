@@ -1,8 +1,9 @@
 """草稿的最终处理建议。Agent 判断证据含义，脚本校验依据是否齐全、动作能否执行。"""
 
+from groom_common import LOCAL_POSTMORTEMS
+
 ACTIONS = ("skip", "variant", "new_pattern", "postmortem_only")
 # 旧 covered/duplicate 也只产复盘。已有 PR 的收尾仍按原提交绑定处理。
-LOCAL_POSTMORTEMS = ("postmortem_only", "covered", "duplicate")
 LABELS = {
     "skip": "本地跳过",
     "variant": "更新已有案例",

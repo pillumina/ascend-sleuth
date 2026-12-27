@@ -93,7 +93,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> \
 
 ## 失败与降级
 
-- `skip` 默认只记本地原因。操作者另有归档要求且无在途 PR 时才可走 `groom_close_draft.py --archive --reason`，不把来源 trace 改为已入库。
+- `skip` 只记录本地原因。保留草稿和原来的诊断状态，不执行归档或提交。
 - 子 agent 不可用 / 超时 / 返回非 JSON：重试一次；仍失败就押后并写明执行失败原因，
   不要把"没有结果"当成 `new_pattern`。
 - 没有子 agent 机制：主 agent 按比较 agent 的同一提示顺序执行，返回同一 schema；必须综合工作单内的候选形成最终判断。

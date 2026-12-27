@@ -564,6 +564,15 @@ def _ledger_rel(root: Path, inbox: Path) -> str:
     return _relpath(root, inbox / ".groom" / "pr-state.json")
 
 
+_PR_CONFIRM = (
+    "仅复盘的草稿留在本地 inbox，不加入提交清单。没有新增或更新案例就不询问提 PR。"
+    "案例复核通过且有改动时，先在聊天回复里列出本次提交清单，写明目标分支，逐条列出新增和更新的案例编号、标题及改动，"
+    "每条用一句话说明判定依据。再单独用 ask_user_question 问我是否按清单提 PR。"
+    "工具不可用时在清单后明确提问并等我回复。只有我明确同意这份清单后才能推送和提 PR，"
+    "回答现场问题不算同意。清单或目标有变化时重新确认。"
+)
+
+
 def _target_target(target_info: dict) -> dict:
     target = target_info.get("target") if isinstance(target_info, dict) else None
     return target if isinstance(target, dict) else {}
@@ -583,15 +592,6 @@ def _label_text(target_info: dict) -> str:
         return "目标没有配置标签就不加"
     pairs = "、".join(f"{key}={value}" for key, value in labels.items())
     return f"标签按目标配置加（{pairs}）"
-
-
-_PR_CONFIRM = (
-    "仅复盘的草稿留在本地 inbox，不加入提交清单。没有新增或更新案例就不询问提 PR。"
-    "案例复核通过且有改动时，先在聊天回复里列出本次提交清单，写明目标分支，逐条列出新增和更新的案例编号、标题及改动，"
-    "每条用一句话说明判定依据。再单独用 ask_user_question 问我是否按清单提 PR。"
-    "工具不可用时在清单后明确提问并等我回复。只有我明确同意这份清单后才能推送和提 PR，"
-    "回答现场问题不算同意。清单或目标有变化时重新确认。"
-)
 
 
 def _prompt_groom(inbox_rel: str, rows: list) -> str:
@@ -616,34 +616,33 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
     target = _target_target(target_info)
     inbox_rel = _inbox_rel(root, inbox)
     if target.get("remote"):
-        head = (f"对 {inbox_rel} 里可提交的 {len(rows)} 份草稿，"
-                f"目标为 {target['remote']}/{target.get('base') or 'main'}"
+        head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿，"
+                f"提到 {target['remote']}/{target.get('base') or 'main'}"
                 f"（{_platform_name(adapters, str(target.get('platform') or '')) or '无适配器'}），"
-                f"按 /knowledge-groom 的「本地复核、提交绑定与 PR 正文」一节准备 PR。")
+                f"按 /knowledge-groom 的「PR provenance 与合入前复核」一节提一个 PR。")
     else:
-        head = (f"为 {inbox_rel} 里可提交的 {len(rows)} 份草稿准备 PR。"
-                "本机还没有 PR 目标，先问我远端、base、平台，再按 /knowledge-groom 复核。")
+        head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿提一个 PR。"
+                f"本机还没有 PR 目标：先问我远端、base、平台，别猜；确认后按 /knowledge-groom 的"
+                f"「PR provenance 与合入前复核」一节提一个 PR。")
     lines = [head, ""]
     for index, row in enumerate(rows, 1):
         decision = row["decision"]
         if decision == "variant" and row["candidate"]:
             decision_text = f"variant_of {row['candidate']}；整篇替换已有 case"
+        elif decision == "covered" and row["candidate"]:
+            decision_text = f"covered_by {row['candidate']}"
         else:
             decision_text = decision
         landing = row["promotion"]["casePath"] or row["promotion"]["postmortemPath"] or "未落盘"
         lines.append(f"{index}. {row['key']} — {decision_text}；落点 {landing}")
     lines += [
         "",
-        "案例先落盘并过升格检查。"
-        "剔除本轮空改动后再复核，整批无增量就不开 PR。"
-        "groom_recheck.py 不通过就停。",
-        _PR_CONFIRM,
-        "PR 开完就停，不自行合入，也不要跑 close / cleanup。"
+        "边界：先落盘并过升格检查；groom_recheck.py 不通过就停；PR 开完就停，不自行合入，也不要跑 close / cleanup；"
         + _label_text(target_info) + "。",
         "开完 PR 后用 `python3 scripts/pr_status.py --set` 写记录，不要手编 JSON；",
         f"记录文件：{_ledger_rel(root, inbox)}。",
     ]
-    return "\n".join(lines)
+    return "\n".join([*lines, _PR_CONFIRM])
 
 
 def _prompt_check(root: Path, inbox: Path, adapters: list, rows: list) -> str:
@@ -677,18 +676,13 @@ def _prompt_close(rows: list) -> str:
         lines.append(f"- {row['key']}：{pr.get('url') or '（记录缺 URL）'}")
     lines += [
         "",
-        "对每份 PR 先取合入提交（GitHub）：",
+        "先取合入提交（GitHub）：",
         "  MERGE=$(gh pr view <n> --json mergeCommit --jq .mergeCommit.oid)",
-        "再按草稿键核对本地评估与实际合入内容，写 trace、出队并清理：",
+        "对每份 PR 的 body 跑一次（核对 marker、从合入提交读内容、写 trace、出队并清理）：",
+        "  python3 scripts/groom_close_after_merge.py --pr-body-file <该 PR 的 body 文件> "
+        '--merge "$MERGE" --apply',
+        "证据不足时保留待收尾并报告缺失项；不要手改 trace 或手删草稿。",
     ]
-    for row in rows:
-        pr = row["pr"] or {}
-        command = ("  python3 scripts/groom_close_after_merge.py --draft-key " + _q(row["key"])
-                   + ' --merge "$MERGE" --apply')
-        if pr.get("url"):
-            command += " --pr-url " + _q(str(pr["url"]))
-        lines.append(command)
-    lines.append("证据不足时保留待收尾并报告缺失项；不要手改 trace 或手删草稿。")
     return "\n".join(lines)
 
 
@@ -827,24 +821,17 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
     lines = []
     for row in rows:
         lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
+        final_id = row["promotion"]["caseId"] or "<final-id>"
+        lines.append("python3 scripts/groom_record.py --pr-marker --draft-key " + _q(row["key"])
+                     + " --submitted-case-id " + _q(final_id))
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
-    draft_args = " ".join("--draft-key " + _q(row["key"]) for row in rows)
-    lines.append("python3 scripts/groom_recheck.py " + draft_args + " --base "
-                 + _q(base_ref) + " --head <待提交提交> --json")
-    lines.append(_PR_CONFIRM)
-    lines.append("成功推送后记录提交绑定并按批次生成 PR 正文：")
-    lines.append("  python3 scripts/groom_recheck.py " + draft_args + " --base "
-                 + _q(base_ref) + " --head <成功推送的提交> --record-submission")
-    lines.append("  python3 scripts/groom_pr_body.py " + draft_args + " --target-ref "
-                 + _q(base_ref) + " --output-dir <正文目录> --json")
+    lines.append("python3 scripts/groom_recheck.py --pr-body-file <pr-body.md> --base "
+                 + _q(base_ref) + " --head <head>")
     lines.append("按目标平台创建 PR：")
     lines.append("  " + _create_hint(root, target_info, adapters))
-    lines.append("正文使用输出目录里的 batch-NN.md；创建后逐份登记 PR：")
-    for row in rows:
-        lines.append("  python3 scripts/pr_status.py --root . --set --draft " + _q(row["key"])
-                     + " --url <url> --head <成功推送的提交> --submission-id <提交绑定返回值> --base "
-                     + _q(base_ref))
+    lines.append("开完 PR 后写记录（每份一条，只给链接即可，平台/仓库/编号自动解析）：")
+    lines.append("  python3 scripts/pr_status.py --root . --set --draft <key> --url <url>")
     return "\n".join(lines)
 
 
@@ -880,15 +867,9 @@ def _close_detail(target_info: dict, rows: list) -> str:
         return ""
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
-    lines = []
-    for row in rows:
-        command = ("python3 scripts/groom_close_after_merge.py --draft-key " + _q(row["key"])
-                   + " --merge <合入提交> --apply")
-        pr = row["pr"] or {}
-        if pr.get("url"):
-            command += " --pr-url " + _q(str(pr["url"]))
-        lines.append(command)
-    lines += [
+    lines = [
+        "python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> "
+        "--merge <合入提交> --apply",
         "合入提交取法：GitHub 用 `gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`；"
         "其他平台按平台文档取。",
         f"合并前 base 的引用（没取到 merge 提交时用）：{base_ref}",
@@ -1207,14 +1188,24 @@ def _attach_prompts(root: Path, rows: list, target_info: dict, adapters: list,
     checking = [r for r in rows if r["state"] == "pr_open"]
     closing = [r for r in rows if r["state"] == "pr_merged"]
     restoring = [r for r in rows if r["next"]["kind"] == "restore"]
+    pr = _prompt_pr(root, inbox, target_info, adapters, decided)
+    pr_detail = _pr_detail(root, target_info, adapters, decided)
+    if "--pr-marker" in pr_detail:
+        # 旧版标记要有本次清单的确认记录，否则标记状态仍是 pending。
+        approval = ("按 /knowledge-groom 第 4 节末尾核对提交清单。仅在我明确确认后，"
+                    "先逐份运行 python3 scripts/groom_decide.py --draft-key <key> "
+                    "--decision <动作> --by <确认人> --note <确认范围>，"
+                    "更新案例时加 --candidate <case-id>，再生成各自的 PR 标记。")
+        pr += "\n" + approval
+        pr_detail = _PR_CONFIRM + "\n" + approval + "\n" + pr_detail
     return {
         "groom": _prompt_groom(_inbox_rel(root, inbox), rows) if groom_rows else "",
-        "pr": _prompt_pr(root, inbox, target_info, adapters, decided),
+        "pr": pr,
         "check": _prompt_check(root, inbox, adapters, checking),
         "close": _prompt_close(closing),
         "restore": "\n\n".join(r.get("restore") or "" for r in restoring).strip(),
         "groomDetail": _groom_detail(groom_rows) if groom_rows else "",
-        "prDetail": _pr_detail(root, target_info, adapters, decided),
+        "prDetail": pr_detail,
         "checkDetail": _check_detail(adapters, checking),
         "closeDetail": _close_detail(target_info, closing),
     }
