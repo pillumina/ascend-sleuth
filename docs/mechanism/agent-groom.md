@@ -35,7 +35,7 @@ python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --out <work
 python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-orders.json> --results-dir <results/>
 ```
 
-产物是 `postmortems/inbox/.groom/assessments/<key>.yaml` 一份本地评估状态。`groom_status.py` 把草稿分成 `ready`、`local_only`、`skipped`、`question`、`deferred`、`stale`、`in_flight`、`unassessed`。常规动作直接在本地复核，只有 `question` 项用 `groom_answer.py` 写回答复。准备提 PR 时先在对话里列出清单并征求同意。提交和合入后的核对步骤见第 3.6 和 3.7 节。
+产物是 `postmortems/inbox/.groom/assessments/<key>.yaml` 中的本地评估。用 `python3 scripts/groom_status.py` 查看本次判断和待核对项。准备提交时先展示案例清单并单独征得同意，提交和合入后的核对方法见第 3.6 和 3.7 节。
 
 三个概念贯穿全文：
 
