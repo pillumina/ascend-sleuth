@@ -1362,6 +1362,7 @@ def collect(root, only: str = "", prompt_keys=None) -> dict:
         "counts": counts,
         "target": target_info,
         "ledgerError": ledger_error,
+        "prNotices": prs.pr_notices(ledger) if hasattr(prs, "pr_notices") else [],
         "primary": _primary(prompt_records, prompts),
         "prompts": prompts,
         "drafts": records,

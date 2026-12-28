@@ -616,9 +616,19 @@ def main(argv=None) -> int:
     except Exception as exc:
         return _fail("E_TRACES_RESOLVE", "解析 traces 目录失败：" + str(exc))
 
+    notices = []
+    if not args.timeline:
+        try:
+            import pr_status
+            notices = pr_status.pr_notices(pr_status.load_ledger(root))
+        except Exception:
+            # 旧版脚本或损坏的 PR 记录不能挡住诊断与回报提醒。
+            pass
+
     if not traces.is_dir():
         return _ok({
             "tracesDir": str(traces),
+            "prNotices": notices,
             "generatedAt": _one_line(__import__("datetime").datetime.now().astimezone().replace(microsecond=0).isoformat()),
             "bound": None,
             "recent": [],
@@ -799,6 +809,7 @@ def main(argv=None) -> int:
     }
     return _ok({
         "tracesDir": str(traces),
+        "prNotices": notices,
         # 写入口的 scheme 校验用：词表与脚本同步后才能发现版本错配。
         "schemeVersion": projection.get("schemeVersion"),
         "generatedAt": _one_line(projection.get("generatedAt")),

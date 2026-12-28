@@ -233,6 +233,8 @@ const TRACES = realpathSync.native(join(SANDBOX, 'traces'))
 // 检测只认主检出里的 scripts/kb_sync.py：主检出判定按 `.git` 目录走，脚本内容被假 shell
 // 顶掉，所以这里只要目录形状。状态文件落在临时根的 .local/ 下，不碰真实主检出。
 const KB_SANDBOX = mkdtempSync(join(tmpdir(), 'scp-kb-'))
+// 「检出缺脚本」样例也要有自己的边界。临时目录在 worktree 内时，防止向上找到真实检出。
+mkdirSync(join(KB_SANDBOX, '.git'))
 const KB_REPO = join(KB_SANDBOX, 'repo')
 mkdirSync(join(KB_REPO, 'scripts'), { recursive: true })
 mkdirSync(join(KB_REPO, '.git'), { recursive: true })
@@ -896,11 +898,22 @@ if (hasGit) {
         // 不发起平台查询（冒烟不联网）。
         platform: 'github', repo: 'example/repo', number: 1,
         url: 'https://example.invalid/example/repo/pull/1', state: 'open',
+        attention: { changes_requested: true, failed_checks: ['build'] },
         source: 'ledger', created_at: '2026-08-01T00:00:00+00:00',
       },
     },
   }
   writeFileSync(ledgerPath, JSON.stringify(ledgerDoc, null, 2) + '\n', 'utf8')
+  const readNotices = async () => {
+    const response = await request(rw, {
+      type: 'client-request', rpcId: 'read-pr-notices', method: 'copilot-state',
+      payload: { sessionId: 'smoke-session', cwd: SANDBOX, refresh: true },
+    })
+    return response.envelope.result.value.prNotices
+  }
+  const notices = await readNotices()
+  expect('状态条读取本地 PR 提醒', notices && notices.length === 1 && notices[0].changesRequested
+    && notices[0].url === ledgerDoc.prs['demo-draft'].url && notices[0].failedChecks[0] === 'build')
   const ledgerSha = createHash('sha256').update(readFileSync(ledgerPath)).digest('hex')
   const listCallsBefore = rwShell.calls.length
   const listWithLedger = await prTarget(rw, { cwd: SANDBOX, action: 'list' }, 'pr-list-2')
@@ -915,6 +928,7 @@ if (hasGit) {
   }, 'pr-mark-1')
   const markOkValue = markOk.envelope.result.value
   expect('目标：mark 写记录 ok', markOkValue && markOkValue.ok === true && markOkValue.pr && markOkValue.pr.state === 'merged', JSON.stringify(markOkValue))
+  expect('标记合入后状态条清除提醒', (await readNotices()).length === 0)
   const markStale = await prTarget(rw, {
     cwd: SANDBOX, sessionId: 'smoke-session', action: 'mark',
     key: 'demo-draft', state: 'open', expectSha256: ledgerSha,
@@ -1558,9 +1572,12 @@ const roWrote = roWrite.envelope.result.value
 expect('只读：写入被拒 E_PERM', roWrote && roWrote.ok === false && roWrote.code === 'E_PERM', JSON.stringify(roWrote))
 
 // ── 非检出工作区 ────────────────────────────────────────────────────────────
+// resolveRepoRoot 最多向上查 12 层。即使 TMP 位于检出内，这个样例也不能读到外层仓库。
+const outsideCwd = join(KB_SANDBOX, ...Array(12).fill('d'))
+mkdirSync(outsideCwd, { recursive: true })
 const outsideState = await request(rw, {
   type: 'client-request', rpcId: 'state-outside', method: 'copilot-state',
-  payload: { sessionId: 'smoke-session', cwd: tmpdir() },
+  payload: { sessionId: 'smoke-session', cwd: outsideCwd },
 })
 expect('非检出：E_NO_ROOT', outsideState.envelope.result.value.ok === false && outsideState.envelope.result.value.code === 'E_NO_ROOT')
 

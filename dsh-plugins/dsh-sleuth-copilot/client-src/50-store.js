@@ -205,6 +205,10 @@
           sessionId: store.sessionId,
         })
         if (seq !== store.sedimentSeq) return
+        // 手动查 PR 或确认状态后，状态条随沉淀列表一起更新。
+        if (store.data && value && Array.isArray(value.prNotices)) {
+          store.data.prNotices = value.prNotices
+        }
         store.sediment = {
           phase: value && value.ok !== false ? 'ready' : 'error',
           data: value,

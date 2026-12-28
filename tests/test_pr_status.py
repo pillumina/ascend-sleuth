@@ -653,8 +653,11 @@ class PlatformTest(RepoCase):
         spec = adapter["spec"]["check"]
         fixtures = [
             ({"state": "open", "merged": False}, "open"),
+            ({"state": "opened"}, "open"),
+            ({"state": "merged"}, "merged"),
             ({"state": "closed", "merged": True}, "merged"),
             ({"state": "closed", "merged": False}, "closed"),
+            ({}, "unknown"),
         ]
         for response, expected in fixtures:
             mapped = {key: pr._json_path(response, path) for key, path in spec["map"].items()}
@@ -1224,6 +1227,148 @@ class CheckAllParallelTest(RepoCase):
         self.assertEqual(state["calls"], 1)
         self.assertEqual([item["draft"] for item in payload["checked"]],
                          ["draft-a", "draft-b"])
+
+
+class AttentionTest(RepoCase):
+    URL = "https://github.com/o/r/pull/1"
+
+    def setUp(self):
+        super().setUp()
+        seed_pr_records(self.repo, {
+            "a": {"url": self.URL, "head": "bound-a", "submission_id": "binding-a"},
+            "b": {"url": self.URL + "?diff=split#comment", "head": "bound-b"},
+        })
+        self._adapters = pr.load_adapters()
+        github = pr.find_adapter(self._adapters, "github")
+        github["requires"] = []
+        self.module = github["module"]
+        self.gh = mock.Mock()
+        self.module.subprocess = self.gh
+        patcher = mock.patch.object(pr, "load_adapters", return_value=[github])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def check(self, payload, *args):
+        self.gh.run.return_value = subprocess.CompletedProcess([], 0, json.dumps(payload), "")
+        code, result = run_cli("--root", str(self.repo), *(args or ("--check-all",)))
+        self.assertEqual(code, 0, result)
+        return result, pr.pr_notices(pr.load_ledger(self.repo))
+
+    def test_shared_pr_current_review_checks_and_conflicts(self):
+        payload = {
+            "state": "OPEN", "url": self.URL, "reviewDecision": "CHANGES_REQUESTED",
+            "mergeable": "CONFLICTING", "statusCheckRollup": [
+                {"name": "build", "status": "COMPLETED", "conclusion": "FAILURE"},
+                {"name": "build", "conclusion": "FAILURE"},
+                {"context": "lint", "state": "ERROR"},
+                {"name": "extra", "isRequired": False, "conclusion": "FAILURE"},
+                {"name": "old", "status": "IN_PROGRESS", "conclusion": "FAILURE"},
+                {"name": "skip", "conclusion": "SKIPPED"},
+                {"name": "cancel", "conclusion": "CANCELLED"},
+            ],
+        }
+        result, notices = self.check(payload)
+        self.assertTrue(result["ok"], result)
+        self.gh.run.assert_called_once()
+        cmd = self.gh.run.call_args.args[0]
+        self.assertEqual(cmd[:3], ["gh", "pr", "view"])
+        self.assertIn("statusCheckRollup", cmd[-1])
+        self.assertIn("latestReviews", cmd[-1])
+        self.assertEqual(notices, [
+            {"url": self.URL, "repo": "o/r", "number": 1, "changesRequested": True,
+             "conflicts": True, "failedChecks": ["build", "lint"], "stale": False}])
+        prs = result["ledger"]["prs"]
+        self.assertEqual(prs["a"]["attention"], prs["b"]["attention"])
+        self.assertEqual(prs["b"]["head"], "bound-b")
+        self.assertEqual(self.check(payload)[1], notices)
+        clean = dict(payload, reviewDecision="APPROVED", mergeable="MERGEABLE",
+                     latestReviews=[{"state": "CHANGES_REQUESTED"}], statusCheckRollup=[])
+        # 只查一份时不改另一份记录，也不能再显示另一份上一次的提醒。
+        self.assertEqual(self.check(clean, "--check", "--draft", "b")[1], [])
+        self.assertNotIn("attention", pr.load_ledger(self.repo)["prs"]["b"])
+        self.assertEqual(self.check({}, "--check", "--draft", "a")[1], [])
+        self.check(payload, "--check", "--draft", "b")
+        before = pr.load_ledger(self.repo)["prs"]["b"]
+        _, partial = self.check({}, "--check-all", "--only-draft", "a")
+        self.assertEqual(partial, [dict(notices[0], stale=True)])
+        self.assertEqual(pr.load_ledger(self.repo)["prs"]["b"], before)
+        self.assertEqual(self.check(clean, "--check", "--draft", "a")[1], [])
+        self.assertEqual(self.check({})[1], [])
+        self.assertEqual(self.check(clean)[1], [])
+
+    def test_latest_review_and_partial_or_offline_query(self):
+        payload = {"state": "OPEN", "reviewDecision": "",
+                   "latestReviews": [{"state": "CHANGES_REQUESTED"}],
+                   "mergeStateStatus": "DIRTY"}
+        self.assertTrue(self.check(payload)[1][0]["changesRequested"])
+        _, partial = self.check({"state": "OPEN", "latestReviews": [{"state": "DISMISSED"}],
+                                 "mergeable": "UNKNOWN", "statusCheckRollup": [None]})
+        self.assertFalse(partial[0]["changesRequested"])
+        self.assertTrue(partial[0]["conflicts"])
+        self.assertTrue(partial[0]["stale"])
+        self.gh.run.side_effect = [subprocess.CompletedProcess([], 1, "", "offline")]
+        result, notices = self.check({})
+        self.assertEqual(result["error"]["code"], "E_CHECK_PARTIAL")
+        self.assertEqual(result["ledger"]["prs"]["a"]["state"], "unknown")
+        self.assertEqual(notices, partial)
+        self.gh.run.side_effect = None
+        for state in ("REVIEW_REQUIRED", "APPROVED"):
+            _, notices = self.check({"state": "OPEN", "reviewDecision": state,
+                                     "mergeable": "MERGEABLE",
+                                     "statusCheckRollup": [{"state": "PENDING"}]})
+            self.assertEqual(notices, [])
+
+    def test_old_cli_falls_back_to_state_and_terminal_clears(self):
+        self.check({"state": "OPEN", "mergeStateStatus": "DIRTY"})
+        self.gh.run.side_effect = [
+            subprocess.CompletedProcess([], 1, "", "Unknown JSON field: latestReviews"),
+            subprocess.CompletedProcess([], 0, json.dumps({"state": "CLOSED", "url": self.URL,
+                                                          "mergedAt": "2026-12-21"}), ""),
+        ]
+        result, notices = self.check({})
+        self.assertEqual(self.gh.run.call_args.args[0][-1], "state,mergedAt,url")
+        self.assertEqual(notices, [])
+        for entry in result["ledger"]["prs"].values():
+            self.assertEqual(entry["state"], "merged")
+            self.assertNotIn("attention", entry)
+        self.assertEqual(self.check({})[0]["checked"], [])
+
+    def test_unrecognized_state_or_wrong_pr_does_not_create_notice(self):
+        for payload in ([], {"reviewDecision": "CHANGES_REQUESTED"},
+                        {"url": self.URL + "0", "state": "CLOSED"}):
+            result, notices = self.check(payload)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["ledger"]["prs"]["a"]["state"], "unknown")
+            self.assertEqual(notices, [])
+
+    def test_manual_mark_and_invalid_ledger_links(self):
+        self.check({"state": "OPEN", "reviewDecision": "CHANGES_REQUESTED"}, "--check", "--draft", "b")
+        _, marked = run_cli("--root", str(self.repo), "--mark", "--draft", "a",
+                            "--state", "open")
+        self.assertEqual(marked["pr"]["attention"], {"changes_requested": True, "stale": True})
+        _, marked = run_cli("--root", str(self.repo), "--mark", "--draft", "a",
+                            "--state", "closed")
+        self.assertNotIn("attention", marked["pr"])
+        self.assertEqual(pr.pr_notices(pr.load_ledger(self.repo)), [])
+        for url in ("javascript:alert(1)", self.URL + "0", "https://u:p@github.com/o/r/pull/1"):
+            seed_pr_records(self.repo, {"a": {"url": url, "attention": {"conflicts": True}}})
+            self.assertEqual(pr.pr_notices(pr.load_ledger(self.repo)), [])
+        url = "https://gitlab.com/group/sub/r/-/merge_requests/1"
+        seed_pr_records(self.repo, {"a": {"url": url, "repo": "group/sub/r",
+                                          "attention": {"conflicts": True}}})
+        self.assertEqual(pr.pr_notices(pr.load_ledger(self.repo))[0]["url"], url)
+
+    def test_gitlab_basic_state_and_explicit_conflict(self):
+        gitlab = pr.find_adapter(self._adapters, "gitlab")["module"]
+        gitlab.subprocess = self.gh
+        for fields, expected in [({"state": "opened"}, {}),
+                                 ({"state": "opened", "detailed_merge_status": "conflict"},
+                                  {"conflicts": True}),
+                                 ({"state": "closed", "detailed_merge_status": "conflict"}, {})]:
+            self.gh.run.return_value = subprocess.CompletedProcess([], 0, json.dumps(fields), "")
+            result = gitlab.check({"repo": "group/sub/r", "number": 2})
+            self.assertEqual(result["attention"], expected)
+            self.assertEqual(self.gh.run.call_args.args[0][-2:], ["--output", "json"])
 
 
 # ---------------------------------------------------------------- check-all 逐条进度

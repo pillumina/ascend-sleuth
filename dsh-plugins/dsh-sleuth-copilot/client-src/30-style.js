@@ -17,7 +17,7 @@
       '.scp-handle-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--scp-fw-medium);color:var(--scp-text);}',
       '.scp-handle-meta{flex:none;font-variant-numeric:tabular-nums;color:var(--scp-muted);}',
       '.scp-handle-pending{flex:none;color:var(--scp-warn);font-weight:var(--scp-fw-semi);}',
-      '.scp-handle-kb{flex:none;color:var(--scp-warn);font-weight:var(--scp-fw-semi);}',
+      '.scp-handle-kb,.scp-handle-pr{flex:none;color:var(--scp-warn);font-weight:var(--scp-fw-semi);}',
       '.scp-handle .scp-chevron{opacity:.65;}',
       '.scp-surface{display:flex;flex-direction:column;gap:6px;padding:6px 10px;border:1px solid var(--scp-border);border-radius:12px;background:color-mix(in srgb, var(--scp-surface) 76%, transparent);transition:border-color 180ms ease,background-color 180ms ease;}',
       '.scp-root[data-mode="bound"] .scp-surface,.scp-root[data-mode="recent"] .scp-surface{padding:7px 10px;}',
@@ -495,6 +495,9 @@ body[data-ds-dark-theme] .scp-pal .scp-cmd-backdrop,[data-theme="dark"] .scp-pal
 .scp-dock-sed-next{color:var(--scp-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
 .scp-dock-sed-open{flex:none;border:0;background:var(--scp-accent-soft);color:var(--scp-accent);font:inherit;font-size:var(--scp-fs-cap);font-weight:var(--scp-fw-semi);padding:2px 7px;border-radius:6px;cursor:pointer;}
 /* 知识库落后提示：一行内联提示，不占诊断状态的位置；琥珀是「欠账」色，沿用 warn 变量。 */
+.scp-pr-notices{max-height:8em;overflow:auto;font-size:var(--scp-fs-meta);line-height:1.6;}
+.scp-pr-notice{display:flex;align-items:baseline;gap:8px;padding:0 2px;color:var(--scp-warn);overflow-wrap:anywhere;}
+.scp-pr-notice a{flex:none;margin-left:auto;color:var(--scp-accent);text-decoration:underline;}
 .scp-kb-notice{display:flex;align-items:center;gap:6px;min-width:0;padding:0 2px;color:var(--scp-warn);font-size:var(--scp-fs-meta);line-height:1.6;}
 .scp-kb-notice-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--scp-warn);}
 .scp-kb-notice-main{flex:0 1 auto;min-width:0;display:flex;align-items:baseline;gap:6px;overflow:hidden;}

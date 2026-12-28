@@ -51,7 +51,7 @@ def check(pr):
         return {"state": "unknown", "detail": "缺 repo 或 number"}
     try:
         proc = subprocess.run(
-            ["glab", "mr", "view", number, "--repo", repo, "--json", "state"],
+            ["glab", "mr", "view", number, "--repo", repo, "--output", "json"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=TIMEOUT_S,
         )
@@ -68,7 +68,17 @@ def check(pr):
         payload = json.loads(proc.stdout or "{}")
     except ValueError as exc:
         return {"state": "unknown", "detail": f"glab 输出不是 JSON：{exc}"}
-    return {"state": _state_of(payload), "detail": ""}
+    state = _state_of(payload)
+    attention = {}
+    if state == "open":
+        status = payload.get("detailed_merge_status")
+        if status in ("conflict", "mergeable"):
+            attention["conflicts"] = status == "conflict"
+        if status == "requested_changes":
+            attention["changes_requested"] = True
+        elif status == "mergeable":
+            attention["changes_requested"] = False
+    return {"state": state, "detail": "", "attention": attention}
 
 
 def create_hint(target):
@@ -87,7 +97,7 @@ def check_hint(pr):
     pr = pr or {}
     repo = str(pr.get("repo") or "<owner/repo>")
     number = str(pr.get("number") or "<number>")
-    return f"glab mr view {number} --repo {repo} --json state"
+    return f"glab mr view {number} --repo {repo} --output json"
 
 
 def selftest():

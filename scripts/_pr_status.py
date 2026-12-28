@@ -24,6 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -872,7 +873,7 @@ def http_check(adapter: dict, pr: dict):
     return state, _redact_url(url), None
 
 
-def exec_check(adapter: dict, pr: dict):
+def exec_check(adapter: dict, pr: dict, *, attention=None):
     """执行 Python 适配器的一次查询 → (state, detail)。异常归一成 unknown，不抛给调用方。"""
     module = adapter.get("module")
     try:
@@ -882,7 +883,28 @@ def exec_check(adapter: dict, pr: dict):
         return "unknown", f"{type(exc).__name__}: {exc}"
     if not isinstance(result, dict):
         return "unknown", "适配器 check() 返回的不是对象"
+    if attention is not None and isinstance(result.get("attention"), dict):
+        attention.update(result["attention"])
     return _norm_state(result.get("state")), str(result.get("detail") or "")
+
+
+def _update_attention(entry: dict, update: dict) -> None:
+    """只保留仍需处理的问题。查不到的项目保留上次结果，标明本轮未确认。"""
+    previous = entry.pop("attention", None)
+    if entry.get("state") not in CHECKABLE:
+        return
+    values = {**previous, **update} if isinstance(previous, dict) else update
+    keys = ("changes_requested", "conflicts", "failed_checks")
+    current = {key: values[key] for key in keys if values.get(key)}
+    if current:
+        if current.keys() - update.keys():
+            current["stale"] = True
+        entry["attention"] = current
+
+
+def _checked_at() -> str:
+    # 同一秒内先查整批再手动查一份时，能区分同一 PR 的两次结果。
+    return datetime.now().astimezone().isoformat(timespec="microseconds")
 
 
 def _run_check(ledger: dict, key: str, adapters: list):
@@ -903,16 +925,23 @@ def _run_check(ledger: dict, key: str, adapters: list):
     if not profile["token_ready"]:
         return _unknown_entry(pr), {"code": "E_NO_AUTH",
                                     "message": profile["reason"] or "未配置 token"}, ""
+    attention = {}
     if adapter.get("kind") == "http":
         state, detail, error = http_check(adapter, pr)
     else:
-        state, detail = exec_check(adapter, pr)
+        state, detail = exec_check(adapter, pr, attention=attention)
         error = None
+    if state == "unknown" and not error:
+        error = {"code": "E_FETCH", "message": detail or "平台未返回可识别的 PR 状态"}
     entry = dict(pr)
     entry["platform"] = adapter.get("id") or str(pr.get("platform") or "")
     entry["state"] = state
     entry["source"] = "platform"
-    entry["checked_at"] = now_iso()
+    entry["checked_at"] = _checked_at()
+    _update_attention(entry, attention if state == "open" else {})
+    # 在审记录里的旧 SHA 不能冒充本次合入证据。收尾仍独立查平台的合入提交和实际 head。
+    if state == "merged" and pr.get("state") != "merged":
+        entry.pop("merge_commit", None)
     return entry, error, detail
 
 
@@ -921,7 +950,8 @@ def _unknown_entry(pr: dict) -> dict:
     entry = dict(pr)
     entry["state"] = "unknown"
     entry["source"] = "platform"
-    entry["checked_at"] = now_iso()
+    entry["checked_at"] = _checked_at()
+    _update_attention(entry, {})
     return entry
 
 
@@ -931,17 +961,90 @@ def _check_group_key(pr: dict, adapters: list) -> tuple:
     有 url 时按（适配器 id、repo、number、url）判定，适配器 id 由 URL 的 host 得到，
     记录里的 platform 字段不参与；没有 url 时退回（platform、repo、number），
     首项与有 url 的形式不同，两者不会分到一组。repo 去首尾空白并转小写、number 统一
-    转字符串、url 去掉尾部斜杠，避免同一 PR 因记录写法不同被拆成两组。界面按同一套归一
+    转字符串、url 去掉查询串、锚点与尾部斜杠，避免同一 PR 因记录写法不同被拆成两组。界面按同一套归一
     规则计「同 PR N 份」（`lib/client.js` 的 sedPrKey）；界面计全部草稿，脚本只查待合入的
     草稿，终态与待查混合时两边份数可能不同。
     """
-    url = str(pr.get("url") or "").strip().rstrip("/")
+    url = _pr_link(pr)
     repo = str(pr.get("repo") or "").strip().lower()
     number = "" if pr.get("number") is None else str(pr.get("number")).strip()
     if url:
         adapter = adapter_for_url(adapters, url)
         return ("url", (adapter or {}).get("id") or "", repo, number, url)
     return ("no-url", str(pr.get("platform") or "").strip(), repo, number)
+
+
+def _pr_link(pr: dict) -> str:
+    return re.split(r"[?#]", str(pr.get("url") or "").strip(), 1)[0].rstrip("/")
+
+
+def _notice_key(pr: dict):
+    """提醒只链接到与登记仓库、编号相符的 PR 或 MR 页面。"""
+    match = re.fullmatch(r"https?://([\w.-]+(?::\d+)?)/([\w./-]+?)/"
+                         r"(?:pulls?|(?:-/)?merge_requests)/(\d+)", _pr_link(pr))
+    if not match:
+        return None
+    host, repo, number = match.groups()
+    if (repo.lower() != str(pr.get("repo") or "").strip().lower()
+            or number != str(pr.get("number") or "").strip()
+            or any(part in ("", ".", "..") for part in repo.split("/"))):
+        return None
+    return host.lower(), repo.lower(), number
+
+
+def _latest_prs(ledger: dict) -> dict:
+    """同一个 PR 优先认合入或关闭，其余按查证时间取最新一份。"""
+    latest = {}
+    for pr in ledger.get("prs", {}).values():
+        if not isinstance(pr, dict):
+            continue
+        key = _notice_key(pr)
+        if not key:
+            continue
+        old = latest.get(key)
+        if old and old.get("state") in ("merged", "closed"):
+            continue
+        if (old and pr.get("state") in CHECKABLE
+                and str(old.get("checked_at") or "") >= str(pr.get("checked_at") or "")):
+            continue
+        latest[key] = pr
+    return latest
+
+
+def _check_snapshot(ledger: dict) -> dict:
+    """只在查询快照中共享最新提醒。单查遇到离线时也不能恢复另一份草稿已经清掉的提醒。"""
+    latest = _latest_prs(ledger)
+    prs = {}
+    for draft, pr in ledger["prs"].items():
+        if not isinstance(pr, dict):
+            continue
+        entry = dict(pr)
+        current = latest.get(_notice_key(pr))
+        if current is not None and current is not pr:
+            entry.pop("attention", None)
+            if current.get("attention"):
+                entry["attention"] = current["attention"]
+        prs[draft] = entry
+    return {"prs": prs}
+
+
+def pr_notices(ledger: dict) -> list:
+    """从 PR 记录生成只读提醒。"""
+    notices = []
+    for pr in _latest_prs(ledger).values():
+        attention = pr.get("attention")
+        if pr.get("state") not in CHECKABLE or not isinstance(attention, dict):
+            continue
+        checks = attention.get("failed_checks")
+        checks = [name for name in checks if isinstance(name, str)] if isinstance(checks, list) else []
+        review = attention.get("changes_requested") is True
+        conflicts = attention.get("conflicts") is True
+        if review or conflicts or checks:
+            notices.append({"url": _pr_link(pr), "repo": pr["repo"], "number": pr["number"],
+                            "changesRequested": review, "conflicts": conflicts,
+                            "failedChecks": checks, "stale": bool(attention.get("stale"))
+                            or pr["state"] == "unknown"})
+    return notices
 
 
 def _spread_group_result(pr: dict, result) -> tuple:
@@ -955,7 +1058,10 @@ def _spread_group_result(pr: dict, result) -> tuple:
     if entry is None:
         return None, error, detail
     merged = dict(pr)
-    for field in ("state", "checked_at", "source", "platform"):
+    merged.pop("attention", None)
+    if entry.get("state") == "merged" and pr.get("state") != "merged":
+        merged.pop("merge_commit", None)
+    for field in ("state", "checked_at", "source", "platform", "attention"):
         if field in entry:
             merged[field] = entry[field]
     return merged, error, detail
@@ -1340,6 +1446,8 @@ def cmd_set(root, args) -> int:
     attempts = list(previous.get("attempts") or []) if isinstance(previous.get("attempts"), list) else []
     if changed_attempt:
         attempts.append({k: v for k, v in previous.items() if k != "attempts"})
+    if changed_attempt or entry.get("state") not in CHECKABLE:
+        entry.pop("attention", None)
     if attempts:
         entry["attempts"] = attempts[-20:]
     data["prs"][values["draft"]] = entry
@@ -1363,11 +1471,11 @@ def cmd_mark(root, args) -> int:
         return _arg_fail(f"--mark 的 --state 只能是 {'/'.join(STATES)}")
     before = ledger_sha256(root)
     data = load_ledger(root)
-    pr = data["prs"].get(draft)
-    if not isinstance(pr, dict):
+    entry = _check_snapshot(data)["prs"].get(draft)
+    if not isinstance(entry, dict):
         return _fail("E_NOT_FOUND", f"PR 记录里没有这份草稿的条目：{draft}")
-    entry = dict(pr)
-    entry.update({"state": state, "source": "manual", "checked_at": now_iso()})
+    entry.update({"state": state, "source": "manual", "checked_at": _checked_at()})
+    _update_attention(entry, {})
     data["prs"][draft] = entry
     try:
         digest = save_ledger(root, data,
@@ -1400,14 +1508,14 @@ def cmd_check(root, args) -> int:
     if not draft:
         return _arg_fail("--check 需要 --draft")
     adapters = load_adapters()
-    data = load_ledger(root)
     before = ledger_sha256(root)
+    data = load_ledger(root)
     expected = getattr(args, "expect_sha256", None)
     if expected is not None and expected != before:
         # 面板拿的是旧队列时，查询与写回都建立在过期快照上。查询前按 CAS 拒绝；
         # 写回仍用函数内 read-before CAS 兜底。
         return _fail("E_CAS", str(CasConflict(expected, before or "")))
-    entry, error, detail = _run_check(data, draft, adapters)
+    entry, error, detail = _run_check(_check_snapshot(data), draft, adapters)
     if entry is None:
         return _fail(error["code"], error["message"])
     data["prs"][draft] = entry
@@ -1472,11 +1580,10 @@ def _row_line(draft: str, result) -> dict:
 def cmd_check_all(root, args) -> int:
     json_lines = bool(getattr(args, "json_lines", False))
     adapters = load_adapters()
-    data = load_ledger(root)
     before = ledger_sha256(root)
+    data = load_ledger(root)
     # 查询走只读快照：worker 只返回结果，不改记录；写回统一在主线程按草稿键顺序做。
-    snapshot = {"prs": {key: dict(value) if isinstance(value, dict) else value
-                        for key, value in (data.get("prs") or {}).items()}}
+    snapshot = _check_snapshot(data)
     drafts = [draft for draft in sorted(snapshot["prs"].keys())
               if isinstance(snapshot["prs"].get(draft), dict)
               and str(snapshot["prs"][draft].get("state") or "") in CHECKABLE]

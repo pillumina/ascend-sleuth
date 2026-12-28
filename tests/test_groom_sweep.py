@@ -151,6 +151,63 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(self.trace_state(), "knowledge")
         self.assertFalse((self.inbox / f"{KEY}.case.yaml").exists())
 
+    def platform_sweep(self, state, **extra):
+        # 在临时仓库里替换平台适配器，沿用真实的查询、登记和收尾子进程。
+        adapter = self.repo / "scripts" / "platforms" / "github.py"
+        adapter.write_text(
+            'import json\nfrom pathlib import Path\n'
+            'ID = NAME = "github"\nHOSTS = ["github.com"]\n'
+            'def check(pr):\n'
+            '    return json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))\n'
+            'def fetch(pr):\n'
+            '    return dict(check(pr), ok=True, url=pr["url"])\n', encoding="utf-8")
+        adapter.with_suffix(".json").write_text(
+            json.dumps(dict(extra, state=state)), encoding="utf-8")
+        git(self.repo, "config", "protocol.https.allow", "never")
+        proc = run_py(self.repo, "scripts/groom_sweep.py", "--apply", "--fetch", "--json")
+        result = json.loads(proc.stdout)
+        self.assertTrue(result["checked"]["ok"], result)
+        return result, pr_status.load_ledger(self.repo)
+
+    def test_platform_merge_after_manual_edit_is_recorded_before_archive(self):
+        self.write_ledger(state="open", body="", merge_commit="")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        result, ledger = self.platform_sweep("open", attention={"changes_requested": True})
+        self.assertEqual(len(pr_status.pr_notices(ledger)), 1)
+        self.assertEqual(result["results"], [])
+        result, ledger = self.platform_sweep("merged", merge_commit=self.merge,
+                                             head="f" * 40, base="main")
+        self.assertEqual(ledger["prs"][KEY]["state"], "merged")
+        self.assertEqual(ledger["prs"][KEY]["head"], self.merge)
+        self.assertNotIn("attention", ledger["prs"][KEY])
+        self.assertEqual(pr_status.pr_notices(ledger), [])
+        self.assertEqual(result["summary"]["failed"], 1, result)
+        self.assertIn("head", result["results"][0]["reason"])
+        self.assertTrue((self.inbox / f"{KEY}.case.yaml").is_file())
+        self.assertEqual(self.trace_state(), "submitted")
+
+    def test_platform_close_without_merge_keeps_draft_and_stops_checking(self):
+        self.write_ledger(state="open", attention={"conflicts": True})
+        for state in ("closed", "open"):
+            result, ledger = self.platform_sweep(state, head="e" * 40)
+            self.assertEqual(ledger["prs"][KEY]["state"], "closed")
+            self.assertNotIn("attention", ledger["prs"][KEY])
+            self.assertEqual(result["results"], [])
+            self.assertTrue((self.inbox / f"{KEY}.case.yaml").is_file())
+            self.assertEqual(self.trace_state(), "submitted")
+        self.assertEqual(result["checked"]["checked"], [])
+
+    def test_platform_merge_with_matching_evidence_archives(self):
+        self.write_ledger(state="open", body="", merge_commit="", attention={"conflicts": True})
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        result, ledger = self.platform_sweep("merged", merge_commit=self.merge,
+                                             head=self.merge, base="main")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["summary"]["completed"], 1)
+        self.assertEqual(ledger["prs"][KEY]["state"], "merged")
+        self.assertEqual(pr_status.pr_notices(ledger), [])
+        self.assertEqual(self.trace_state(), "knowledge")
+
     def test_sweep_reports_missing_evidence(self):
         self.write_ledger(body="", merge_commit="")
         p = self.sweep("--apply", "--allow-git-only")

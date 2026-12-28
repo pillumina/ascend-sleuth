@@ -526,6 +526,12 @@ window.__ModuleLoader__.load({
       'sediment.prSource.platform': '平台查询',
       'sediment.prSource.manual': '手动确认',
       'sediment.prSource.ledger': 'PR 记录',
+      'pr.notice': 'PR 需处理 {n}',
+      'pr.review': '审核者要求修改',
+      'pr.failed': '检查失败',
+      'pr.conflicts': '存在合并冲突',
+      'pr.stale': '部分状态未能更新',
+      'pr.open': '打开原 PR ↗',
       'sediment.detail.lastChecked': '上次查证',
       'sediment.detail.closedDraft': '草稿不在 inbox；这条记录来自收尾日志（close-log）或 PR 记录。',
       'sediment.detail.prBroken': 'PR 记录里这份草稿的条目不是对象，先修记录再撤销。',
@@ -1205,6 +1211,12 @@ window.__ModuleLoader__.load({
       'sediment.prSource.platform': 'platform check',
       'sediment.prSource.manual': 'manual',
       'sediment.prSource.ledger': 'ledger',
+      'pr.notice': 'PRs needing attention ({n})',
+      'pr.review': 'Changes requested',
+      'pr.failed': 'Checks failed',
+      'pr.conflicts': 'Merge conflicts',
+      'pr.stale': 'Some results may be outdated',
+      'pr.open': 'Open original PR ↗',
       'sediment.detail.lastChecked': 'last checked',
       'sediment.detail.closedDraft': 'Draft is not in the inbox; this row comes from close-log or the PR ledger.',
       'sediment.detail.prBroken': 'The ledger entry for this draft is not an object; fix the ledger before undoing.',
@@ -1512,7 +1524,7 @@ window.__ModuleLoader__.load({
       '.scp-handle-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--scp-fw-medium);color:var(--scp-text);}',
       '.scp-handle-meta{flex:none;font-variant-numeric:tabular-nums;color:var(--scp-muted);}',
       '.scp-handle-pending{flex:none;color:var(--scp-warn);font-weight:var(--scp-fw-semi);}',
-      '.scp-handle-kb{flex:none;color:var(--scp-warn);font-weight:var(--scp-fw-semi);}',
+      '.scp-handle-kb,.scp-handle-pr{flex:none;color:var(--scp-warn);font-weight:var(--scp-fw-semi);}',
       '.scp-handle .scp-chevron{opacity:.65;}',
       '.scp-surface{display:flex;flex-direction:column;gap:6px;padding:6px 10px;border:1px solid var(--scp-border);border-radius:12px;background:color-mix(in srgb, var(--scp-surface) 76%, transparent);transition:border-color 180ms ease,background-color 180ms ease;}',
       '.scp-root[data-mode="bound"] .scp-surface,.scp-root[data-mode="recent"] .scp-surface{padding:7px 10px;}',
@@ -1990,6 +2002,9 @@ body[data-ds-dark-theme] .scp-pal .scp-cmd-backdrop,[data-theme="dark"] .scp-pal
 .scp-dock-sed-next{color:var(--scp-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
 .scp-dock-sed-open{flex:none;border:0;background:var(--scp-accent-soft);color:var(--scp-accent);font:inherit;font-size:var(--scp-fs-cap);font-weight:var(--scp-fw-semi);padding:2px 7px;border-radius:6px;cursor:pointer;}
 /* 知识库落后提示：一行内联提示，不占诊断状态的位置；琥珀是「欠账」色，沿用 warn 变量。 */
+.scp-pr-notices{max-height:8em;overflow:auto;font-size:var(--scp-fs-meta);line-height:1.6;}
+.scp-pr-notice{display:flex;align-items:baseline;gap:8px;padding:0 2px;color:var(--scp-warn);overflow-wrap:anywhere;}
+.scp-pr-notice a{flex:none;margin-left:auto;color:var(--scp-accent);text-decoration:underline;}
 .scp-kb-notice{display:flex;align-items:center;gap:6px;min-width:0;padding:0 2px;color:var(--scp-warn);font-size:var(--scp-fs-meta);line-height:1.6;}
 .scp-kb-notice-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--scp-warn);}
 .scp-kb-notice-main{flex:0 1 auto;min-width:0;display:flex;align-items:baseline;gap:6px;overflow:hidden;}
@@ -2347,6 +2362,10 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           sessionId: store.sessionId,
         })
         if (seq !== store.sedimentSeq) return
+        // 手动查 PR 或确认状态后，状态条随沉淀列表一起更新。
+        if (store.data && value && Array.isArray(value.prNotices)) {
+          store.data.prNotices = value.prNotices
+        }
         store.sediment = {
           phase: value && value.ok !== false ? 'ready' : 'error',
           data: value,
@@ -4836,6 +4855,10 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         const collapsed = s.prefs.dockCollapsed
         const keepOpen = !!s.prefs.dockKeepOpen
         const data = s.data
+        const prNotices = data && data.ok !== false && Array.isArray(data.prNotices)
+          ? data.prNotices.filter((pr) => pr && /^https?:\/\/[^/\s]+\/[^\s]+$/i.test(pr.url))
+          : []
+        const prTag = prNotices.length ? tr('pr.notice', { n: prNotices.length }) : ''
         // 知识库落后提示：host 只在一轮检查有结果时带下来，字段缺失按「没有提示」处理。
         const kbNotice = data && data.ok !== false && data.kbNotice && typeof data.kbNotice === 'object'
           ? data.kbNotice
@@ -5013,7 +5036,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               type: 'button',
               className: 'scp-handle',
               'data-idle': idle ? 'true' : 'false',
-              'aria-label': tr('action.expand') + '：' + title + (meta ? '，' + meta : '') + (kbTag ? '，' + (kbTagLabel || kbTag) : '') + (pending ? '，' + tr('chip.feedback') : ''),
+              'aria-label': tr('action.expand') + '：' + title + (meta ? '，' + meta : '') + (kbTag ? '，' + (kbTagLabel || kbTag) : '') + (prTag ? '，' + prTag : '') + (pending ? '，' + tr('chip.feedback') : ''),
               title,
               onClick: toggleCollapsed,
             },
@@ -5021,6 +5044,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               h('span', { className: 'scp-handle-title' }, title),
               meta ? h('span', { className: 'scp-handle-meta' }, meta) : null,
               kbTag ? h('span', { className: 'scp-handle-kb' }, kbTag) : null,
+              prTag ? h('span', { className: 'scp-handle-pr' }, prTag) : null,
               pending ? h('span', { className: 'scp-handle-pending' }, tr('chip.feedback')) : null,
               IconChevron({ open: false })))
         }
@@ -5088,6 +5112,27 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             // RPC 抛错是连不上后台，和「落盘失败」不是一回事，分开说。
             flash(tr('kb.laterUnavailable'))
           })
+        }
+
+        function renderPrNotices() {
+          if (!prTag) return null
+          return h('div', { className: 'scp-pr-notices', role: 'group', 'aria-label': prTag },
+            prNotices.map((pr) => {
+              const reasons = []
+              if (pr.changesRequested) reasons.push(tr('pr.review'))
+              if (pr.conflicts) reasons.push(tr('pr.conflicts'))
+              if (Array.isArray(pr.failedChecks) && pr.failedChecks.length) {
+                reasons.push([tr('pr.failed'), ...pr.failedChecks].filter(Boolean).join(' · '))
+              }
+              if (pr.stale || s.stale) reasons.push(tr('pr.stale'))
+              const label = pr.repo + ' #' + pr.number
+              return h('div', { className: 'scp-pr-notice', key: pr.url },
+                h('span', null, [label, ...reasons].join(' · ')),
+                h('a', {
+                  href: pr.url, target: '_blank', rel: 'noopener noreferrer',
+                  'aria-label': tr('pr.open') + ' ' + label,
+                }, tr('pr.open')))
+            }))
         }
 
         function renderKbNotice() {
@@ -5215,6 +5260,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                 }, tr('action.start')),
                 renderKeepOpen(),
                 renderCollapse()),
+              renderPrNotices(),
               renderKbNotice(),
               renderKbError(),
               collapsed ? null : h('div', { className: 'scp-foot' },
@@ -5487,6 +5533,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               }, IconMore()),
               renderKeepOpen(),
               renderCollapse()),
+            renderPrNotices(),
             renderKbNotice(),
             renderKbError(),
             collapsed ? null : h('div', { className: 'scp-foot' },
@@ -5848,13 +5895,13 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       // 同一 PR 常覆盖多份草稿（一批决定提一个 PR）。查合入按 PR 合并查询后，
       // 列表行与详情要能看出「这几行是同一个 PR」，否则读者会以为每行各查一次。
       // 键与 `scripts/pr_status.py` 的 `_check_group_key` 同一套归一：repo 转小写、
-      // number 转字符串、url 去尾斜杠；脚本按该键并组查一次，界面按该键计份数。
+      // number 转字符串、url 去查询串、锚点与尾斜杠。脚本按该键查一次，界面按该键计份数。
       const sedPrKey = (draft) => {
         const pr = draft && draft.pr
         if (!pr) return ''
         const repo = String(pr.repo || '').trim().toLowerCase()
         const number = pr.number === null || pr.number === undefined ? '' : String(pr.number).trim()
-        const url = String(pr.url || '').trim().replace(/\/+$/, '')
+        const url = String(pr.url || '').trim().split(/[?#]/)[0].replace(/\/+$/, '')
         if (url) return 'url|' + url + '|' + repo + '|' + number
         const platform = String(pr.platform || '').trim()
         return 'no-url|' + platform + '|' + repo + '|' + number

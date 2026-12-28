@@ -18,6 +18,7 @@ from tests.groom_fixtures import (  # noqa: E402
 )
 from groom_status import print_decision_prompts, status_rows  # noqa: E402
 import groom_common  # noqa: E402
+import pr_status  # noqa: E402
 from groom_common import (  # noqa: E402
     assessment_path, canonical_content_sha, case_fingerprint, work_order_id,
 )
@@ -116,6 +117,15 @@ class StatusTest(unittest.TestCase):
         self.assertIn("没有待回答", p.stdout)
         self.assertNotIn("groom_decide", p.stdout)
         self.assertNotIn("已记录", p.stdout)
+
+    def test_closed_pr_does_not_return_to_ready(self):
+        ledger = pr_status.empty_ledger()
+        ledger["prs"]["draft-a"] = {"state": "closed", "url": "https://github.com/o/r/pull/7"}
+        pr_status.save_ledger(self.repo, ledger)
+        rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
+        row = next(r for r in rows if r["draft"] == "draft-a")
+        self.assertEqual(row["group"], "deferred", row)
+        self.assertIn("PR 已关闭未合入，不自动重提", row["deferred_reasons"])
 
     def test_decision_prompt_does_not_offer_invalid_decision(self):
         rows = [{"draft": "draft-x", "group": "question", "proposed_novelty": "ambiguous",

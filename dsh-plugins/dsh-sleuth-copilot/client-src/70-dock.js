@@ -337,6 +337,10 @@
         const collapsed = s.prefs.dockCollapsed
         const keepOpen = !!s.prefs.dockKeepOpen
         const data = s.data
+        const prNotices = data && data.ok !== false && Array.isArray(data.prNotices)
+          ? data.prNotices.filter((pr) => pr && /^https?:\/\/[^/\s]+\/[^\s]+$/i.test(pr.url))
+          : []
+        const prTag = prNotices.length ? tr('pr.notice', { n: prNotices.length }) : ''
         // 知识库落后提示：host 只在一轮检查有结果时带下来，字段缺失按「没有提示」处理。
         const kbNotice = data && data.ok !== false && data.kbNotice && typeof data.kbNotice === 'object'
           ? data.kbNotice
@@ -514,7 +518,7 @@
               type: 'button',
               className: 'scp-handle',
               'data-idle': idle ? 'true' : 'false',
-              'aria-label': tr('action.expand') + '：' + title + (meta ? '，' + meta : '') + (kbTag ? '，' + (kbTagLabel || kbTag) : '') + (pending ? '，' + tr('chip.feedback') : ''),
+              'aria-label': tr('action.expand') + '：' + title + (meta ? '，' + meta : '') + (kbTag ? '，' + (kbTagLabel || kbTag) : '') + (prTag ? '，' + prTag : '') + (pending ? '，' + tr('chip.feedback') : ''),
               title,
               onClick: toggleCollapsed,
             },
@@ -522,6 +526,7 @@
               h('span', { className: 'scp-handle-title' }, title),
               meta ? h('span', { className: 'scp-handle-meta' }, meta) : null,
               kbTag ? h('span', { className: 'scp-handle-kb' }, kbTag) : null,
+              prTag ? h('span', { className: 'scp-handle-pr' }, prTag) : null,
               pending ? h('span', { className: 'scp-handle-pending' }, tr('chip.feedback')) : null,
               IconChevron({ open: false })))
         }
@@ -589,6 +594,27 @@
             // RPC 抛错是连不上后台，和「落盘失败」不是一回事，分开说。
             flash(tr('kb.laterUnavailable'))
           })
+        }
+
+        function renderPrNotices() {
+          if (!prTag) return null
+          return h('div', { className: 'scp-pr-notices', role: 'group', 'aria-label': prTag },
+            prNotices.map((pr) => {
+              const reasons = []
+              if (pr.changesRequested) reasons.push(tr('pr.review'))
+              if (pr.conflicts) reasons.push(tr('pr.conflicts'))
+              if (Array.isArray(pr.failedChecks) && pr.failedChecks.length) {
+                reasons.push([tr('pr.failed'), ...pr.failedChecks].filter(Boolean).join(' · '))
+              }
+              if (pr.stale || s.stale) reasons.push(tr('pr.stale'))
+              const label = pr.repo + ' #' + pr.number
+              return h('div', { className: 'scp-pr-notice', key: pr.url },
+                h('span', null, [label, ...reasons].join(' · ')),
+                h('a', {
+                  href: pr.url, target: '_blank', rel: 'noopener noreferrer',
+                  'aria-label': tr('pr.open') + ' ' + label,
+                }, tr('pr.open')))
+            }))
         }
 
         function renderKbNotice() {
@@ -716,6 +742,7 @@
                 }, tr('action.start')),
                 renderKeepOpen(),
                 renderCollapse()),
+              renderPrNotices(),
               renderKbNotice(),
               renderKbError(),
               collapsed ? null : h('div', { className: 'scp-foot' },
@@ -988,6 +1015,7 @@
               }, IconMore()),
               renderKeepOpen(),
               renderCollapse()),
+            renderPrNotices(),
             renderKbNotice(),
             renderKbError(),
             collapsed ? null : h('div', { className: 'scp-foot' },

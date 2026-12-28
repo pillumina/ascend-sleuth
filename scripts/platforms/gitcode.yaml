@@ -25,6 +25,8 @@ check:
   map: {state: "$.state", merged: "$.merged"}
   normalize:
     - {when: {merged: true}, state: merged}
+    - {when: {state: merged}, state: merged}
     - {when: {state: closed}, state: closed}
-    - {state: open}
+    - {when: {state: open}, state: open}
+    - {when: {state: opened}, state: open}
 create_hint: "curl -X POST https://api.gitcode.com/api/v5/repos/{owner}/{repo}/pulls -H \"Authorization: Bearer $GITCODE_TOKEN\" -d @pr.json"

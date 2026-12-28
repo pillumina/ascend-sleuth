@@ -789,8 +789,10 @@ def _plan_submission(content: Path, root: Path, inbox: Path, key: str,
         result["reason"] = f"提交头解析失败：{head_why}"
         return result
     entry_head, _ = _rev(root, entry.get("head"))
-    platform_head, _ = _rev(root, getattr(args, "pr_head", None))
-    if entry_head != head or (platform_head and platform_head != head):
+    pr_head = getattr(args, "pr_head", None)
+    platform_head, _ = _rev(root, pr_head)
+    # 手动追加的提交可能已随远端分支删除，本地解析不到也不能当作没有平台证据。
+    if entry_head != head or (pr_head and platform_head != head):
         result["code"] = "head-mismatch"
         result["reason"] = "PR 当前 head 与 submission.head_commit 不一致"
         return result

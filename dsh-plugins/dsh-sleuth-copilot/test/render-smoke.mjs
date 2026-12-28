@@ -972,6 +972,7 @@ async function mount(mode, options) {
     : { ready: true, reason: '' }
   // 知识库落后提示由 host 附加在 copilot-state 的响应里；不给就是「没有提示」。
   if (opts.kbNotice !== undefined) payload.kbNotice = opts.kbNotice
+  if (opts.prNotices !== undefined) payload.prNotices = opts.prNotices
   // 连败上屏同样由 host 附加；不给就是「没有失败」。
   if (opts.kbError !== undefined) payload.kbError = opts.kbError
 
@@ -3141,11 +3142,13 @@ if (process.env.SCP_HTML_OUT) {
   })
   const closedQueue = Object.assign({}, SEDIMENT, {
     drafts: [closedDraft],
+    prNotices: [{ ...closedDraft.pr, repo: 'pillumina/ascend-sleuth', conflicts: true }],
     counts: { total: 1, unassessed: 0, needDecision: 0, needRerun: 0, decided: 0, prOpen: 1, prMerged: 0, overdue: 0, oldestDays: 0 },
     primary: { kind: 'check', label: '查合入状态', prompt: '查合入状态的指令' },
     history: [],
   })
   const t = await mount('recent', { sediment: closedQueue, prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} } })
+  expect('手动查合入前显示冲突', byClass(t.view(), 'scp-pr-notice').length === 1)
   click(findToolbar(t.view()))
   let view = await t.settle()
   view = await t.settle()
@@ -3160,6 +3163,7 @@ if (process.env.SCP_HTML_OUT) {
   expect('已出队行：显示 PR 地址', view.text.includes('github.com/pillumina/ascend-sleuth/pull/429'))
   expect('已出队行：落点写合入后落库', view.text.includes('合入后落库'), view.text.slice(-300))
   expect('已出队行：评估状态文件已清理', view.text.includes('评估状态文件已清理'), view.text.slice(-300))
+  closedQueue.prNotices = []
   const before = t.rpcCalls.length
   click(findNode(view, (node) => node.type === 'button'
     && String((node.props && node.props.className) || '').includes('scp-btn--primary')
@@ -3171,6 +3175,7 @@ if (process.env.SCP_HTML_OUT) {
   expect('已出队行：查合入不弹指令层', byClass(t.view(), 'scp-modal').length === 0)
   view = await t.settle()
   expect('已出队行：批量查合入成功给提示', view.text.includes('查合入完成：1 条已更新'), view.text.slice(-200))
+  expect('手动查合入后状态条同步清除提醒', byClass(view, 'scp-pr-notice').length === 0)
 }
 
 // 查合入逐条进度的公共夹具：两份已提 PR、待确认合入的草稿。
@@ -4150,6 +4155,30 @@ function rowText(view, prNumber) {
 const KB_NOTICE = {
   rev: '9f8e7d1', behind: 3, panel: 1, knowledge: 2, reference: 1,
   checkedAt: '2026-11-09T13:40:00+08:00',
+}
+
+{
+  const pr = { url: 'https://github.com/o/r/pull/7', number: 7, repo: 'o/r',
+    changesRequested: true, conflicts: true, failedChecks: ['unit-tests'] }
+  const t = await mount('recent', {
+    prNotices: [pr, { ...pr, url: 'javascript:alert(1)' }],
+    kbNotice: KB_NOTICE, prefs: { dockCollapsed: true, paletteFilter: 'all' },
+  })
+  const handle = byClass(t.view(), 'scp-handle')[0]
+  expect('PR 提醒和待回报、知识库更新共存', handle.props['aria-label'].includes('PR 需处理 1')
+    && handle.props['aria-label'].includes('待回报') && handle.props['aria-label'].includes('知识库落后'))
+  click(handle)
+  const view = await t.settle()
+  expect('PR 提醒列出原因和检查名', byClass(view, 'scp-pr-notice').length === 1
+    && ['o/r #7', '审核者要求修改', '检查失败', 'unit-tests', '存在合并冲突', '打开原 PR'].every((s) => view.text.includes(s)))
+  const link = findNode(view, (node) => node.type === 'a' && node.props.href === pr.url)
+  expect('原 PR 链接可以直接打开', link && link.props.target === '_blank' && link.props.rel === 'noopener noreferrer')
+  expect('原 PR 只给链接', !findButton(view, '打开原 PR') && !view.nodes.some((node) => node.props && node.props.href === 'javascript:alert(1)'))
+  expect('PR 提醒不改变回报入口与计数', !!findButton(view, '回报结果') && view.text.includes('1 单待回报'))
+  const empty = await mount('empty', { prNotices: [{ ...pr, stale: true }] })
+  expect('没有诊断也提示上次查到的 PR 问题', empty.view().text.includes('部分状态未能更新'))
+  const clean = await mount('recent', { prNotices: [] })
+  expect('没有问题时不显示 PR 提醒', !byClass(clean.view(), 'scp-pr-notice').length)
 }
 
 {
