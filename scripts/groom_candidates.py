@@ -50,7 +50,14 @@ DETAIL_FIELDS = {
 }
 
 
-def agent_view(order, details=None):
+# 只用于排除根因、机制均明显不同的候选。其余字段在同一份单里按需一次补齐。
+BRIEF_FIELDS = {
+    "id", "namespace", "title", "root_cause", "cause", "mechanism", "failure_mechanism",
+    "trigger", "compat", "platforms", "environment", "scope", "fix", "fix_type", "severity",
+}
+
+
+def agent_view(order, details=None, *, brief=False):
     """展示单份工作单的判重字段，或一次补齐指定候选的其余字段。只读传入的 JSON。"""
     if not isinstance(order, dict):
         raise ValueError("请提供单份工作单")
@@ -64,19 +71,24 @@ def agent_view(order, details=None):
     if not isinstance(order.get("candidates"), list) or order.get("work_order_id") != work_order_id(order):
         raise ValueError("工作单内容已变化，请重建工作单")
     candidates = order["candidates"]
+    detail_fields = (set().union(*(c.keys() for c in candidates)) - BRIEF_FIELDS
+                     if brief else DETAIL_FIELDS)
+    meta = {"work_order_id": order["work_order_id"]}
+    if brief:
+        meta["mode"] = "brief"
     if details is not None:
         want = set(details)
         if not want or not want.issubset({c["id"] for c in candidates}):
             raise ValueError("请指定本单中的候选 id")
-        return {"work_order_id": order["work_order_id"], "details": [
-            {k: v for k, v in c.items() if k == "id" or k in DETAIL_FIELDS}
+        return {**meta, "details": [
+            {k: v for k, v in c.items() if k == "id" or k in detail_fields}
             for c in candidates if c["id"] in want]}
+    if not brief:
+        meta["detail_fields"] = {c["id"]: sorted(detail_fields.intersection(c)) for c in candidates}
     return {
-        "work_order_id": order["work_order_id"],
-        "draft": order["draft"],
+        **meta, "draft": order["draft"],
         "snapshot": {"commit": order["snapshot"]["commit"]},
-        "candidates": [{k: v for k, v in c.items() if k not in DETAIL_FIELDS} for c in candidates],
-        "detail_fields": {c["id"]: sorted(DETAIL_FIELDS.intersection(c)) for c in candidates},
+        "candidates": [{k: v for k, v in c.items() if k not in detail_fields} for c in candidates],
     }
 
 # 中文按二元字组、英文按词；只用于"标题/症状"的弱重叠，不用于判重。
@@ -277,6 +289,7 @@ def main():
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--snapshot", help="groom_snapshot.py --json 的 meta 文件")
     mode.add_argument("--view", help="只读单份工作单，输出首轮判重字段")
+    ap.add_argument("--brief", action="store_true", help="仅与 --view 合用，先读主因和处置，补读时也带此参数")
     ap.add_argument("--details", nargs="+", metavar="ID", help="与 --view 合用，补读这些候选的其余字段")
     ap.add_argument("--draft", action="append", default=None, help="指定草稿 case 文件（可重复）")
     ap.add_argument("--all", action="store_true", help="处理共享 inbox 里的全部草稿")
@@ -294,14 +307,14 @@ def main():
                 or args.top is not None or args.min_candidates is not None):
             ap.error("--view 只读，不能与生成工作单的参数混用")
         try:
-            view = agent_view(load_json(Path(args.view)), args.details)
+            view = agent_view(load_json(Path(args.view)), args.details, brief=args.brief)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             print(f"无法读取工作单：{exc}", file=sys.stderr)
             return 2
         print(json.dumps(view, ensure_ascii=False, separators=(",", ":")))
         return 0
-    if args.details is not None:
-        ap.error("--details 需要 --view")
+    if args.details is not None or args.brief:
+        ap.error("--brief 和 --details 需要 --view")
 
     meta = load_json(Path(args.snapshot))
     if not meta.get("ok"):

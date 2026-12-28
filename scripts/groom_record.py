@@ -73,6 +73,8 @@ def apply_evidence_guard(comparisons):
             cls, why = "ambiguous", "variant 但根因与机制都明确不同——不自动判为同一主题的变体"
         elif cls == "new_pattern" and root == mech == fix == "same":
             cls, why = "ambiguous", "根因、机制和修复均相同，请解释新增案例的依据"
+        elif cls == "new_pattern" and not (root == mech == "different") and len(ev) <= 2:
+            cls, why = "ambiguous", "摘要未同时排除相同根因和机制，请补读候选详情"
         else:
             why = None
         if cls != before:
@@ -548,7 +550,8 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     # 因果判断针对草稿本身，独立于去重建议。缺证据仍能决定归档、暂缓或拒绝。
     review = doc.get("causal_review") if binding_ok and not errors else None
     texts = binding.get("source_texts") or {}
-    issues = review_issues(review, binding.get("draft_case") or {}, texts)
+    quote_issues = []
+    issues = review_issues(review, binding.get("draft_case") or {}, texts, quote_issues=quote_issues)
     for second in review_docs:
         question = second.get("source_question", "")
         if not isinstance(question, str):
@@ -569,10 +572,11 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     assessment["causal_review"] = review
     assessment["source_hashes"] = source_hashes(texts)
     assessment["causal_issues"] = issues
+    assessment["quote_issues"] = quote_issues
     questions = source_questions(assessment)
-    if issues or questions:
+    if issues or quote_issues or questions:
         assessment["review_required"] = True
-        assessment["review_reasons"] = issues + questions + assessment["review_reasons"]
+        assessment["review_reasons"] = issues + quote_issues + questions + assessment["review_reasons"]
 
     result_hashes = [doc.get("_sha256")] if doc and doc.get("_sha256") else []
     reviewer_hashes = [r.get("_sha256") for r in review_docs if r.get("_sha256")]
@@ -606,6 +610,8 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         gate_reason = "deferred"
     elif issues and (not human or human.get("decision") in PROMOTING):
         gate_reason = "causal-review-required"
+    elif quote_issues and (not human or human.get("decision") in PROMOTING):
+        gate_reason = "quote-mismatch"
     elif assessment["proposed_novelty"] in MERGE_CLASSES + ("variant",) and not human:
         gate_reason = "pending-human-review"
     elif assessment["review_required"] and not human:
@@ -707,7 +713,7 @@ def print_report(doc, path):
     print(f"  理由: {a.get('rationale')}")
     for limit in source_limits(a.get("causal_review")):
         print(f"  材料局限（提示）: {limit}")
-    if not a.get("causal_issues") and a.get("causal_review"):
+    if not a.get("causal_issues") and not a.get("quote_issues") and a.get("causal_review"):
         review = a["causal_review"]
         print(f"  来源核对: {review['coverage']['checked']}")
         print(f"  处置: {EFFECTS[review['fix_effect']['status']]}（{review['fix_effect']['reason']}）")
@@ -722,6 +728,8 @@ def print_report(doc, path):
     print(f"  状态文件: {path}")
     if a.get("causal_issues"):
         print("  补全证据后重跑 groom。当前只能暂缓、拒绝或只归档复盘。")
+    elif a.get("quote_issues"):
+        print("  请修正审核结果中的条目编号或引文后重新记录。")
     elif a.get("proposed_novelty") in MERGE_CLASSES:
         print("  可做: 复核候选 case / 附证据 / 保留为独立 variant / 延后")
     elif a.get("proposed_novelty") == "variant":
@@ -746,7 +754,7 @@ def pr_marker(doc, submitted_case_id=None, target_ref=None):
     )
     review = a.get("causal_review")
     causal_ok = (isinstance(review, dict) and review.get("schema") == REVIEW_SCHEMA
-                 and a.get("causal_issues") == [])
+                 and a.get("causal_issues") == [] and not a.get("quote_issues"))
     if source_questions(a) and not (human_valid and human.get("decision") in PROMOTING):
         causal_ok = False
     if human.get("decision") in PROMOTING and not causal_ok:

@@ -261,7 +261,9 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             causal_issues = ["缺少逐段证据，请重跑 groom"]
         if source_changed:
             causal_issues = [*causal_issues, "审核时的来源已变化或不可读，请重跑 groom"]
-        blocked = bool(causal_issues and human.get("decision") in (None, "pending", *PROMOTING))
+        quote_issues = a.get("quote_issues") or []
+        problems = causal_issues + quote_issues
+        blocked = bool(problems and human.get("decision") in (None, "pending", *PROMOTING))
         if blocked and not source_changed and human.get("decision") in PROMOTING and doc.get("human_decision_valid"):
             stale_reasons.append("旧批准缺少通过的因果审核，请重跑 groom")
         stale = bool(stale_reasons)
@@ -272,7 +274,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         next_action = _action(a, human, stale, doc.get("human_decision_valid", True),
                               target["state"] if not (draft_error or load_error) else None)
         if blocked and (not stale or needs_reapproval):
-            next_action = "补证后重跑 groom：" + "；".join(causal_issues)
+            action = "补证后重跑 groom：" if causal_issues else "修正审核引文后重新记录："
+            next_action = action + "；".join(problems)
         rows.append({
             "draft": d.key,
             "case_id": case_id,
@@ -298,11 +301,12 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "target_warnings": target["warnings"],
             "stale": stale,
             "stale_reasons": stale_reasons,
-            "gate": ({"allowed": False, "blocked_reason": "causal-review-required"}
+            "gate": ({"allowed": False, "blocked_reason": "causal-review-required" if causal_issues else "quote-mismatch"}
                      if blocked and (doc.get("promotion_gate") or {}).get("allowed")
                      else doc.get("promotion_gate") or {}),
-            "fix_effect": ("效果待核对" if causal_issues or stale and not needs_reapproval else _effect_label(effect)),
+            "fix_effect": ("效果待核对" if problems or stale and not needs_reapproval else _effect_label(effect)),
             "causal_issues": causal_issues,
+            "quote_issues": quote_issues,
             "source_limits": source_limits(review),
             "next_action": next_action,
             "assessment_file": str((inbox / ".groom" / "assessments")) if doc else None,
@@ -397,11 +401,15 @@ def print_decision_prompts(rows):
             print("因果审核未通过，暂不能新增或替换案例。")
             options = ["补充证据后重跑 groom", "covered（仅归档，需给出覆盖它的案例编号）",
                        "defer（暂缓）", "reject（拒绝）"]
+        elif r.get("quote_issues"):
+            print("审核引文未定位，暂不能新增或替换案例。")
+            options = ["修正审核引文后重新记录", "covered（仅归档，需给出覆盖它的案例编号）",
+                       "defer（暂缓）", "reject（拒绝）"]
         elif can_agree:
             options.append(f"同意建议：{agree}" + (f"（{candidate}）" if candidate != "—" else ""))
         else:
             options.append(f"先重跑/补证据（当前建议 {novelty} 不是可直接执行的决定）")
-        if not r.get("causal_issues"):
+        if not r.get("causal_issues") and not r.get("quote_issues"):
             options += [
                 "改判 new_pattern",
                 "改判 variant（请给候选 Case ID）",

@@ -132,6 +132,35 @@ class CandidateTest(unittest.TestCase):
         write_json(self.out, order)
         self.assertEqual(run_py(self.repo, *cmd).returncode, 2)
 
+    def test_brief_view_keeps_all_ids_and_can_recover_every_field_once(self):
+        self.assertEqual(self._run().returncode, 0)
+        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
+        ids = [c["id"] for c in order["candidates"]]
+        cmd = ("scripts/groom_candidates.py", "--view", str(self.out))
+        base = run_py(self.repo, *cmd)
+        first = run_py(self.repo, *cmd, "--brief")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertLess(len(first.stdout), len(base.stdout))
+        view = json.loads(first.stdout)
+        self.assertEqual(view["draft"], order["draft"])
+        self.assertEqual([c["id"] for c in view["candidates"]], ids)
+        for c, original in zip(view["candidates"], order["candidates"]):
+            self.assertNotIn("diagnosis", c)
+            self.assertNotIn("symptoms", c)
+            for field in ("root_cause", "fix", "namespace", "title"):
+                self.assertEqual(c[field], original[field])
+        p = run_py(self.repo, *cmd, "--brief", "--details", *reversed(ids))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        details = json.loads(p.stdout)
+        self.assertEqual(view["mode"], details["mode"])
+        self.assertEqual(view["work_order_id"], details["work_order_id"])
+        self.assertEqual(details["work_order_id"], order["work_order_id"])
+        for first, extra, full in zip(view["candidates"], details["details"], order["candidates"]):
+            self.assertEqual(first.keys() & extra.keys(), {"id"})
+            self.assertEqual({**first, **extra}, full)
+        self.assertEqual(run_py(self.repo, *cmd, "--brief", "--details", "INVALID").returncode, 2)
+        self.assertEqual(self._run("--brief").returncode, 2)
+
     def test_cross_namespace_common_is_available(self):
         p = self._run("--top", "4")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

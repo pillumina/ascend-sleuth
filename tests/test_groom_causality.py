@@ -49,6 +49,69 @@ class CausalReviewTest(unittest.TestCase):
             review = {**self.review, "links": self.review["links"] + [link]}
             self.assertTrue(review_issues(review, self.case, self.texts), key)
 
+    def test_claim_refs_stay_within_one_field_in_order(self):
+        self.case["symptoms"] = ["通信超时", "本地端口掉线", "重试失败"]
+        for link in self.review["links"]:
+            del link["claim"]
+            link["claim_ref"] = [1]
+        symptom = self.review["links"][0]
+        for ref in ([1], [2, 3], [1, 2, 3]):
+            symptom["claim_ref"] = ref
+            self.assertFalse(review_issues(self.review, self.case, self.texts))
+        for ref in ([], 1, [True], [0], [-1], [1.0], [4], [2, 1], [1, 1], [1, 3], ["1"]):
+            symptom["claim_ref"] = ref
+            mismatches = []
+            self.assertFalse(review_issues(self.review, self.case, self.texts, quote_issues=mismatches))
+            self.assertEqual(len(mismatches), 1, ref)
+        symptom.update(claim_ref=[1], claim="另一说法")
+        self.assertTrue(review_issues(self.review, self.case, self.texts))
+        del symptom["claim"]
+        self.case["symptoms"] = [{"text": "通信超时"}]
+        self.assertTrue(review_issues(self.review, self.case, self.texts))
+
+    def test_legacy_claim_allows_whitespace_but_not_lost_negation_or_other_sources(self):
+        self.case["symptoms"] = ["rank 3 发生\n  通信超时", "重试未恢复", "后续停机"]
+        link = self.review["links"][0]
+        for claim in ("发生 通信超时", "通信超时\n重试未恢复", "通信超时  重试未恢复 后续停机"):
+            link["claim"] = claim
+            self.assertFalse(review_issues(self.review, self.case, self.texts), claim)
+        for claim in ("rank 2 发生", "通信超时 重试恢复", "通信超时 后续停机", "通信超时 交换机端口掉线"):
+            link["claim"] = claim
+            self.assertTrue(review_issues(self.review, self.case, self.texts), claim)
+        link.update(claim="通信超时", quote="同一端口  掉线")
+        mismatches = []
+        self.assertFalse(review_issues(self.review, self.case, self.texts, quote_issues=mismatches))
+        self.assertIn("来源引文", mismatches[0])
+
+    def test_claim_refs_do_not_allow_repeating_a_multiline_claim_as_reason(self):
+        self.case["root_cause"] = "端口\n掉线\n"
+        link = self.review["links"][1]
+        del link["claim"]
+        link.update(claim_ref=[1], reason="端口 掉线")
+        self.assertIn("只复述", " ".join(review_issues(self.review, self.case, self.texts)))
+
+    def test_nested_entries_only_break_their_own_text_run(self):
+        self.case["symptoms"] = ["a", "b", {"detail": "middle"}, "c", "d"]
+        for claim in ("a b", "middle", "c d", "b c", "b middle", "middle c"):
+            self.review["links"][0]["claim"] = claim
+            issues = review_issues(self.review, self.case, self.texts)
+            self.assertEqual(bool(issues), claim not in ("a b", "middle", "c d"), claim)
+
+    def test_brief_new_pattern_requires_two_differences(self):
+        order = {"candidates": [{"id": "A"}]}
+        for root, mech in (("different", "different"), ("same", "same"), ("unknown", "unknown"),
+                           ("same", "different"), ("different", "unknown"), ("different", None)):
+            evidence = {"root_cause": root}
+            if mech:
+                evidence["mechanism"] = mech
+            doc = {"comparisons": [{"candidate_case": "A", "classification": "new_pattern",
+                                    "confidence": "high", "rationale": "比较两项", "evidence": evidence}]}
+            self.assertFalse(validate_primary(order, doc))
+            a = aggregate(order, doc, [], {"authoritative": True})
+            separate = root == mech == "different"
+            self.assertEqual(a["review_required"], not separate)
+            self.assertEqual(a["proposed_novelty"], "new_pattern" if separate else "ambiguous")
+
     def test_repeating_timeout_as_cause_is_not_evidence(self):
         self.case.update(root_cause="磁盘已满", fix="清理磁盘",
                          verification={"detail": "HCCL timeout"})

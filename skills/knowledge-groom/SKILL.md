@@ -123,12 +123,11 @@ python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --out <work
 每张工作单保留完整草稿、来源指纹和入选案例全文（默认 6 条，最多 8 条）。批量文件按 `draft_key` 提取单份完整工作单给子 agent，记录阶段仍用原始完整文件。
 
 ```bash
-python3 scripts/groom_candidates.py --view <单份工作单.json>
-python3 scripts/groom_candidates.py --view <单份工作单.json> --details <候选ID> [其他候选ID ...]
+python3 scripts/groom_candidates.py --view <单份工作单.json> --brief
+python3 scripts/groom_candidates.py --view <单份工作单.json> --brief --details <候选ID> [其他候选ID ...]
 ```
 
-第一条只读命令返回完整草稿、全部候选的判重字段及待补读字段名。只有根因与机制都明确不同、足以判为独立新模式时才能省去补读。其余候选一次用第二条命令取回全部剩余字段，读完诊断步骤和适用限制，核对两次 `work_order_id` 一致。命令不可用就读完整工作单。
-
+第一条命令返回完整草稿和所有候选的根因、适用条件、处置等摘要。逐个核对根因与机制，两者都明确不同且足以排除同一模式时只写这两项证据。对可能影响最终判重的候选，一次用第二条命令补齐剩余字段，核对现象、完整诊断步骤、适用限制和验证记录。两次输出均须有 `mode: brief` 和相同的 `work_order_id`。命令不可用就读完整单稿工作单。
 候选不足时用同分类/全库最高分补位，池大小与省略数写在工作单里。**不要把整个 knowledge/ 塞给子 agent。**
 
 ### 2. 子 agent 比对（有界、只读、逐条覆盖）
@@ -170,7 +169,9 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
   两个候选同时被高置信度判重复 → `ambiguous`（不自动选一个）；复核 agent `challenge` /
   `false_merge_risk` → `ambiguous`。证据轴与分类自相矛盾时按证据降级。
 - `coverage.source_limits` 记录不影响主张的材料局限，如未附原始日志。只提示，不拦截。原文和草稿都保留根因推测时用 `source_uncertain`，在 `pending-human-review` 下说明疑点，让人明确决定能否采信。
-- `causal-review-required` 阻止无依据的断言、矛盾和改变结论的遗漏。只有给定来源中已出现的关键事实才能写进 `coverage.omissions`。必要证据不可读也须补证。`quote-mismatch` 表示引文无法定位，先核对原句。补证或改稿后重新生成工作单、评估和批准。不能凭结单或改判来新增或替换案例。仍可暂缓、拒绝或选 `covered` 只归档复盘。
+- 用 `claim_ref` 按草稿字段定位主张。单个字符串用 `[1]`，列表按从 1 开始的连续编号引用。也可用 `claim` 摘录该字段原文，不能同时填两者。来源引文须逐字匹配。
+- `quote_issues` 单列定位错误。只有这类错误时，`quote-mismatch` 提示原比较 agent 核对条目编号或引文，修正后重新记录，无需重做判重。
+- `causal_issues` 记录无依据的断言、矛盾、必要证据不可读和关键遗漏。`coverage.omissions` 只列原文明确写出且会改变结论的遗漏。`causal-review-required` 要求补证或改稿后重新评估。两类问题都阻止新增和替换，仍能暂缓、拒绝或选 `covered` 只归档复盘。
 - 根因与措施有依据但效果未实测时，在 `fix` 注明「效果未验证」。仍须满足原有结单、双签和安全要求。仅有恢复结果不能确认根因。停机保护和待调查时核对实际处置边界，不要求试跑修复。
 - **人机分家**：`human_decision` 只由 `groom_decide.py` 写；重跑 agent 不会覆盖人已确认的决定。
 - 状态落在 `postmortems/inbox/.groom/assessments/<key>.yaml`（inbox 是 .gitignore 的本地队列，

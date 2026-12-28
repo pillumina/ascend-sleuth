@@ -125,6 +125,55 @@ class RecordTest(unittest.TestCase):
             self.assertEqual(p.returncode, 3 if decision in ("variant", "new_pattern") else 0,
                              p.stdout + p.stderr)
 
+    def test_quote_failure_has_its_own_gate_and_can_be_corrected_without_changing_the_draft(self):
+        result = self.result()
+        review = result["causal_review"]
+        review["links"][0]["claim"] = "改写后的现象"
+        original = self.draft.read_bytes()
+        self.write_result(result)
+        p = self.run_record("--report")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("quote-mismatch", p.stdout)
+        self.assertNotIn("补全证据后重跑", p.stdout)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "quote-mismatch")
+        self.assertEqual(doc["assessment"]["causal_issues"], [])
+        self.assertEqual(len(doc["assessment"]["quote_issues"]), 1)
+        self.assertIn("causal_review: unverified", pr_marker(doc))
+        prompt = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta), "--decision-prompt")
+        self.assertIn("修正审核引文", prompt.stdout)
+        self.assertNotIn("同意建议：new_pattern", prompt.stdout)
+        approve = ("scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
+        p = run_py(self.repo, *approve)
+        self.assertEqual(p.returncode, 3)
+        self.assertIn("修正审核引文", p.stderr)
+        gate = ("scripts/verify_case_draft.py", "--gate", str(self.draft))
+        self.assertEqual(run_py(self.repo, *gate).returncode, 1)
+        for link in review["links"]:
+            del link["claim"]
+            link["claim_ref"] = [1, 2] if link["field"] == "symptoms" else [1]
+        self.write_result(result)
+        self.assertEqual(self.run_record().returncode, 0)
+        fixed = self.load_sidecar()
+        self.assertNotEqual(doc["assessment_id"], fixed["assessment_id"])
+        self.assertEqual(fixed["assessment"]["quote_issues"], [])
+        self.assertTrue(fixed["promotion_gate"]["allowed"])
+        self.assertEqual(run_py(self.repo, *approve).returncode, 0)
+        self.assertEqual(run_py(self.repo, *gate).returncode, 0)
+        self.assertEqual(self.draft.read_bytes(), original)
+
+    def test_bad_effect_quote_is_separate_from_real_omission(self):
+        result = self.result()
+        review = result["causal_review"]
+        review["fix_effect"]["quote"] = "原文没有这条引文"
+        review["coverage"]["omissions"] = ["未保留重试限制"]
+        self.write_result(result)
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+        self.assertEqual(doc["assessment"]["causal_issues"], ["草稿遗漏：未保留重试限制"])
+        self.assertIn("修复效果", doc["assessment"]["quote_issues"][0])
+
     def test_excerpt_limit_visible_without_blocking_or_leaking_into_marker(self):
         result = self.result()
         limit = "只有脱敏复盘，未附原始 docx"

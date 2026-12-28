@@ -53,7 +53,8 @@ class StatusTest(unittest.TestCase):
         key = self.order["draft"]["draft_key"]
         comparisons = [{
             "candidate_case": c["id"], "classification": "new_pattern", "confidence": "high",
-            "evidence": {"root_cause": "different"}, "rationale": "different", "review_required": False,
+            "evidence": {"root_cause": "different", "mechanism": "different"},
+            "rationale": "different", "review_required": False,
         } for c in self.order["candidates"]]
         write_json(self.results / f"{key}.result.json", {
             "draft_key": key, "agent": {"id": "status-test"}, "comparisons": comparisons,
