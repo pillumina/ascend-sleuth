@@ -27,7 +27,9 @@ import re
 import sys
 from pathlib import Path
 
-from groom_causality import PROMOTING, promotion_issue, review_issues, source_hashes, source_texts
+from groom_causality import (
+    EFFECTS, PROMOTING, REVIEW_SCHEMA, promotion_issue, review_issues, source_hashes, source_texts,
+)
 from groom_common import (
     SCHEMA_WORK_ORDER, find_drafts, json_case, stable_sha,
     SCHEMA_ASSESSMENT, VALID_AXIS_VERDICTS, VALID_AXES, VALID_CLASSIFICATIONS,
@@ -463,7 +465,7 @@ def validate_binding(order, meta, result, snapshot_root: Path):
         errors.append("请重建含完整案例的工作单")
     texts = {}
     try:
-        texts = source_texts(draft_path)
+        texts = source_texts(draft_path, draft_case)
     except (ValueError, OSError) as exc:
         errors.append(f"来源无法读取：{exc}")
     if draft.get("source_hashes") != source_hashes(texts):
@@ -546,6 +548,12 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     review = doc.get("causal_review") if binding_ok and not errors else None
     texts = binding.get("source_texts") or {}
     issues = review_issues(review, binding.get("draft_case") or {}, texts)
+    for second in review_docs:
+        gaps = second.get("causal_issues")
+        if not isinstance(gaps, list):
+            issues.append("复核未明确列出因果问题，请复核后填 causal_issues，无问题时填空数组")
+        else:
+            issues.extend(f"复核：{gap}" for gap in gaps)
     assessment["causal_review"] = review
     assessment["source_hashes"] = source_hashes(texts)
     assessment["causal_issues"] = issues
@@ -684,6 +692,10 @@ def print_report(doc, path):
           + f" · confidence={a.get('confidence')}"
           + (" · REVIEW REQUIRED" if a.get("review_required") else ""))
     print(f"  理由: {a.get('rationale')}")
+    if not a.get("causal_issues") and a.get("causal_review"):
+        review = a["causal_review"]
+        print(f"  来源核对: {review['coverage']['checked']}")
+        print(f"  处置: {EFFECTS[review['fix_effect']['status']]}（{review['fix_effect']['reason']}）")
     if a.get("review_reasons"):
         print(f"  待核: {'；'.join(a['review_reasons'])}")
     print(f"  人决定: {human.get('decision') or '未决定'}"
@@ -717,7 +729,9 @@ def pr_marker(doc, submitted_case_id=None, target_ref=None):
         and human.get("assessment_id") == doc.get("assessment_id")
         and human.get("content_sha256") == binding.get("sha256")
     )
-    causal_ok = bool(a.get("causal_review") and a.get("causal_issues") == [])
+    review = a.get("causal_review")
+    causal_ok = (isinstance(review, dict) and review.get("schema") == REVIEW_SCHEMA
+                 and a.get("causal_issues") == [])
     if human.get("decision") in PROMOTING and not causal_ok:
         human_valid = False
     decision = human.get("decision") if human_valid else "pending"
@@ -737,6 +751,7 @@ def pr_marker(doc, submitted_case_id=None, target_ref=None):
         f"proposed_novelty: {a.get('proposed_novelty')}\n"
         f"candidate_case: {candidate or ''}\n"
         f"human_decision: {decision}\n"
+        f"causal_schema: {REVIEW_SCHEMA}\n"
         f"causal_review: {'supported' if causal_ok else 'unverified'}\n"
         f"human_decision_assessment_id: {human.get('assessment_id') if human_valid else ''}\n"
         f"human_decision_content_sha256: {human.get('content_sha256') if human_valid else ''}\n"

@@ -231,6 +231,8 @@ def move_draft(draft, done_dir: Path, apply: bool) -> list[str]:
     sources = [draft.case_path]
     if draft.postmortem_path and draft.postmortem_path.exists():
         sources.append(draft.postmortem_path)
+    if draft.sources_path and draft.sources_path.exists():
+        sources.append(draft.sources_path)
     moved = []
     for src in sources:
         dst = target / src.name

@@ -104,8 +104,8 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
         result = self.result()
-        result["causal_review"]["evidence_cause"] = {
-            "verdict": "insufficient", "reason": "超时记录没有磁盘写满的证据"}
+        result["causal_review"]["links"][1].update(
+            verdict="insufficient", reason="超时记录没有磁盘写满的证据")
         self.write_result(result)
         self.assertEqual(self.run_record().returncode, 0)
         sidecar = self.load_sidecar()
@@ -133,7 +133,7 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
         result = self.result()
-        result["causal_review"]["source_quote"] = "端口掉线"
+        result["causal_review"] = causal_review(self.order, source.name, "端口掉线")
         self.write_result(result)
         self.assertEqual(self.run_record().returncode, 0)
         gate = ("scripts/verify_case_draft.py", "--gate", str(self.draft))
@@ -145,6 +145,12 @@ class RecordTest(unittest.TestCase):
         self.assertIn("causal_review: supported", p.stdout)
         self.assertNotIn("端口掉线", p.stdout)
         source.write_text("端口掉线是误报", encoding="utf-8")
+        status = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta), "--json")
+        row = json.loads(status.stdout)["drafts"][0]
+        self.assertTrue(row["stale"])
+        self.assertFalse(row["human_decision_valid"])
+        self.assertFalse(row["gate"]["allowed"])
+        self.assertEqual(row["fix_effect"], "效果待核对")
         for cmd in (gate, approve, marker):
             p = run_py(self.repo, *cmd)
             self.assertNotEqual(p.returncode, 0)
@@ -161,6 +167,59 @@ class RecordTest(unittest.TestCase):
         p = run_py(self.repo, "scripts/verify_case_draft.py", "--gate", str(self.draft))
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertIn("缺少有效的单案例因果审核", p.stdout)
+
+    def test_local_map_and_pointer_survive_gate_and_recheck_source_edits(self):
+        pointer = self.draft.with_name("draft-a.md")
+        pointer.write_text("# 原文见：https://example.org/issues/42", encoding="utf-8")
+        src = self.draft.with_name("draft-a.sources.yaml")
+        data = ("evidence_map:\n  port:\n    origin: 'issue #42 comment 6'\n"
+                "    claim: link failure\n    quote: HCCL timeout after link down, restore link resolved it\n")
+        src.write_text(data, encoding="utf-8")
+        p = run_py(self.repo, "scripts/verify_case_draft.py", str(self.draft.parent))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(self.draft), "--out", str(self.work))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        result = self.result()
+        result["causal_review"] = causal_review(self.order, "map:port", "HCCL timeout after link down")
+        result["causal_review"]["links"][2]["quote"] = "restore link resolved it"
+        result["causal_review"]["fix_effect"]["quote"] = "restore link resolved it"
+        self.write_result(result)
+        self.assertEqual(self.run_record("--report").returncode, 0)
+        self.assertEqual(self.load_sidecar()["assessment"]["causal_issues"], [])
+        approve = ("scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
+        self.assertEqual(run_py(self.repo, *approve).returncode, 0)
+        marker = ("scripts/groom_record.py", "--pr-marker", "--draft-key", self.key)
+        p = run_py(self.repo, *marker)
+        self.assertEqual(p.returncode, 0)
+        self.assertNotIn("restore link resolved it", p.stdout)
+        self.assertNotIn("comment 6", p.stdout)
+        self.assertIn("causal_schema: groom-causal/v2", p.stdout)
+        src.write_text(data.replace("comment 6", "comment 7"), encoding="utf-8")
+        self.assertEqual(run_py(self.repo, *marker).returncode, 3)
+        self.assertEqual(run_py(self.repo, *approve).returncode, 3)
+        self.assertEqual(self.run_record().returncode, 2)
+
+    def test_reviewer_gaps_and_missing_causal_response_block_promotion(self):
+        result = self.result()
+        self.write_result(result)
+        second = {k: result[k] for k in ("draft_key", "work_order_id", "snapshot_commit", "draft_sha256")}
+        second.update(verdict="insufficient", issues=["无法确认中间环节"])
+        for gaps in (None, ["没有退出记录"]):
+            if gaps is not None:
+                second["causal_issues"] = gaps
+            write_json(self.results / f"{self.key}.review.json", second)
+            self.assertEqual(self.run_record().returncode, 0)
+            doc = self.load_sidecar()
+            self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+            self.assertTrue(doc["assessment"]["causal_issues"])
+            p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                       "--decision", "new_pattern")
+            self.assertEqual(p.returncode, 3)
+            p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta), "--decision-prompt")
+            self.assertIn("效果待核对", p.stdout)
+            self.assertNotIn("效果已验证", p.stdout)
 
     def test_fenced_agent_json_is_accepted(self):
         data = self.result()
@@ -399,6 +458,7 @@ class RecordTest(unittest.TestCase):
             "draft_sha256": self.order["draft"]["case_sha256"],
             "agent": {"id": "reviewer-1"},
             "verdict": "challenge", "false_merge_risk": True,
+            "causal_issues": [],
             "issues": ["症状相同但根因不同：一个是链路，一个是端口"],
             "rationale": "证据不足",
         })

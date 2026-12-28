@@ -36,7 +36,7 @@ import _yaml  # noqa: E402
 
 SCHEMA_ASSESSMENT = "groom-assessment/v1"
 SCHEMA_SNAPSHOT = "groom-snapshot/v1"
-SCHEMA_WORK_ORDER = "groom-work-order/v2"
+SCHEMA_WORK_ORDER = "groom-work-order/v3"
 SCHEMA_RESULT = "groom-result/v1"
 
 VALID_CLASSIFICATIONS = ("duplicate", "covered", "variant", "new_pattern", "ambiguous")
@@ -145,7 +145,7 @@ def find_drafts(inbox: Path) -> list:
     """扫描 inbox，返回可消费草稿。
 
     两种形态：
-      - flat：`<case-id>.case.yaml`（现有 to-postmortem 的落点）+ 可选同名 `.md`；
+      - flat：`<case-id>.case.yaml` + 可选同名 `.md` 和本地 `.sources.yaml`；
       - directory：`<uuid>/case.yaml`（V2 预留形态）+ 可选 `postmortem.md` / `sources.yaml`。
     刻意不读 `<uuid>/sources.yaml` 当作草稿：它是来源说明，不承载 case 内容。
     """
@@ -157,8 +157,10 @@ def find_drafts(inbox: Path) -> list:
             continue
         stem = path.name[: -len(".case.yaml")]
         md = inbox / f"{stem}.md"
+        sources = inbox / f"{stem}.sources.yaml"
         drafts.append(Draft(key=stem, case_path=path, layout="flat",
-                            postmortem_path=md if md.exists() else None))
+                            postmortem_path=md if md.exists() else None,
+                            sources_path=sources if sources.exists() else None))
     for child in sorted(inbox.iterdir()):
         if not child.is_dir() or child.name.startswith(".") or child.name.startswith("_"):
             continue

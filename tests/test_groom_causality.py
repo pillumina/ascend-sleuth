@@ -1,4 +1,4 @@
-"""因果审核逐项独立于判重，对照两处原文，不能仅凭总评通过。"""
+"""逐段追查草稿与来源，单独记录缺口和修复效果。"""
 
 import sys
 import tempfile
@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from groom_causality import LINKS, review_issues, source_texts  # noqa: E402
+from groom_causality import review_issues, source_hashes, source_texts  # noqa: E402
 from groom_common import json_case  # noqa: E402
 from groom_record import _matches_case, aggregate, apply_evidence_guard, validate_primary  # noqa: E402
 from tests.groom_fixtures import causal_review  # noqa: E402
@@ -17,33 +17,133 @@ from tests.groom_fixtures import causal_review  # noqa: E402
 class CausalReviewTest(unittest.TestCase):
     def setUp(self):
         self.case = {
+            "symptoms": ["HCCL timeout"],
             "root_cause": "交换机端口掉线", "fix": "恢复链路",
             "diagnosis": [{"check": "核对故障端口与链路中断时间"}],
             "verification": {"detail": "恢复链路后通信恢复"},
         }
-        self.review = causal_review({"draft": self.case})
+        self.review = causal_review({"draft": self.case}, "incident.md", "同一端口掉线")
         self.review["case_quote"] = "故障端口与链路中断时间"
-        self.review["source_quote"] = "同一端口掉线"
-        self.texts = {"incident.md": "超时前观测到同一端口掉线"}
+        self.review["fix_effect"]["quote"] = "链路恢复后通信正常"
+        self.texts = {"incident.md": "超时前观测到同一端口掉线，链路恢复后通信正常"}
 
     def test_every_link_required_even_when_summary_claims_success(self):
         self.assertFalse(review_issues(self.review, self.case, self.texts))
-        for key in LINKS:
+        for index, original in enumerate(self.review["links"]):
             for item in (None, {}, {"verdict": "supported", "reason": "  "},
                          {"verdict": "contradicted", "reason": "另一个端口"},
                          {"verdict": "insufficient", "reason": "没有中间观测"},
                          {"verdict": "maybe", "reason": "疑似"}):
-                with self.subTest(key=key, item=item):
-                    review = {**self.review, "verdict": "supported", key: item}
+                with self.subTest(index=index, item=item):
+                    links = list(self.review["links"])
+                    links[index] = {**original, **item} if item else item
+                    review = {**self.review, "verdict": "supported", "links": links}
                     self.assertTrue(review_issues(review, self.case, self.texts))
 
     def test_quotes_cannot_switch_sources_or_claim_missing_observations(self):
-        for field, quote in (("case_quote", "同一端口掉线"), ("case_quote", "交换机端口掉线"),
-                             ("source_quote", "恢复链路后通信恢复"), ("source_quote", ""),
-                             ("case_quote", True)):
-            with self.subTest(field=field, quote=quote):
-                review = {**self.review, field: quote}
-                self.assertTrue(review_issues(review, self.case, self.texts))
+        for quote in ("同一端口掉线", "交换机端口掉线", True):
+            self.assertTrue(review_issues({**self.review, "case_quote": quote}, self.case, self.texts))
+        for key, value in (("quote", "恢复链路后通信恢复"), ("quote", ""), ("source", "../incident.md"),
+                           ("claim", "磁盘已满"), ("reason", "同一端口掉线")):
+            link = {**self.review["links"][1], key: value}
+            review = {**self.review, "links": self.review["links"] + [link]}
+            self.assertTrue(review_issues(review, self.case, self.texts), key)
+
+    def test_repeating_timeout_as_cause_is_not_evidence(self):
+        self.case.update(root_cause="磁盘已满", fix="清理磁盘",
+                         verification={"detail": "HCCL timeout"})
+        review = causal_review({"draft": self.case})
+        self.assertIn("只引用了现象", " ".join(review_issues(review, self.case, {})))
+        review["links"][1]["quote"] = "timeout"
+        self.assertIn("只引用了现象", " ".join(review_issues(review, self.case, {})))
+        old = {key: {"verdict": "supported", "reason": "HCCL timeout"}
+               for key in ("symptom_evidence", "evidence_cause", "cause_symptom", "cause_fix", "source_fidelity")}
+        old.update(source_quote="HCCL timeout", case_quote="HCCL timeout")
+        self.assertTrue(review_issues(old, self.case, {}))
+
+    def test_coverage_and_fix_effect_are_independent(self):
+        coverage = self.review["coverage"]
+        coverage.update(scope="focused", checked="超时前后、版本与恢复步骤")
+        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        for changes in ({"scope": "incomplete"}, {"omissions": ["未提到同时重启"]},
+                        {"omissions": None}, {"checked": ""}):
+            review = {**self.review, "coverage": {**coverage, **changes}}
+            self.assertTrue(review_issues(review, self.case, self.texts))
+        for effect in (None, {"status": "verified"}, {"status": "verified", "reason": "恢复"},
+                       {"status": "contradicted", "reason": "仍在超时"},
+                       {"status": "not_applicable", "reason": "忽略"}):
+            self.assertTrue(review_issues({**self.review, "fix_effect": effect}, self.case, self.texts))
+        self.review["fix_effect"] = {"status": "unverified", "reason": "还没有复测"}
+        self.assertTrue(review_issues(self.review, self.case, self.texts))
+        self.case["fix"] += "（效果未验证）"
+        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        verified = {"status": "verified", "reason": "已恢复", "source": "incident.md", "quote": "通信正常"}
+        self.assertTrue(review_issues({**self.review, "fix_effect": verified}, self.case, self.texts))
+        self.case.update(severity="data-loss-risk", fix="停机保留现场")
+        self.review["links"][-1]["claim"] = "停机保留现场"
+        self.review["fix_effect"] = {"status": "not_applicable", "reason": "仅停机保护"}
+        self.assertFalse(review_issues(self.review, self.case, self.texts))
+
+    def test_pointer_does_not_hide_detail_or_count_as_evidence(self):
+        detail = causal_review({"draft": self.case})
+        pointer = {"incident.md": "# 原文见：https://example.org/issues/42\n"}
+        self.assertFalse(review_issues(detail, self.case, pointer))
+        self.assertTrue(review_issues(detail, self.case, self.texts))
+        for value in ("https://example.org/issues/42", "issue #42", "resolved", "report.md:200"):
+            self.case["verification"]["detail"] = value
+            self.assertTrue(review_issues(causal_review({"draft": self.case}), self.case, pointer), value)
+
+    def test_trace_pointers_neither_hide_detail_nor_prove_a_claim(self):
+        texts = {"trace:1": {"inline": ["issue #42"], "quotes": [{"quote": "report.md:200"}]}}
+        detail = causal_review({"draft": self.case})
+        self.assertFalse(review_issues(detail, self.case, texts))
+        for other in ([], ["同一端口掉线"]):
+            texts["trace:1"]["inline"] = ["issue #42", *other]
+            for quote in ("42", "200"):
+                review = causal_review({"draft": self.case}, "trace:1", quote)
+                self.assertTrue(review_issues(review, self.case, texts), quote)
+        valid = causal_review({"draft": self.case}, "trace:1", "同一端口掉线")
+        self.assertFalse(review_issues(valid, self.case, texts))
+        hashes = source_hashes(texts)
+        texts["trace:1"]["inline"][0] = "issue #43"
+        self.assertNotEqual(hashes, source_hashes(texts))
+
+    def test_map_restricts_quote_to_named_excerpt(self):
+        texts = {"incident.sources.yaml": (
+            "evidence_map:\n  port:\n    origin: log:42\n    claim: 端口异常\n"
+            "    quote: 同一端口掉线，链路恢复后通信正常\n")}
+        review = causal_review({"draft": self.case}, "map:port", "同一端口掉线")
+        self.assertFalse(review_issues(review, self.case, texts))
+        for quote in ("log:42", "端口异常", "掉线的是别的端口"):
+            review["links"][1]["quote"] = quote
+            self.assertTrue(review_issues(review, self.case, texts), quote)
+        self.assertTrue(review_issues(review, self.case, {"incident.sources.yaml": "malformed: ["}))
+
+    def test_trace_accepts_only_user_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "traces").mkdir()
+            path = root / "postmortems" / "inbox" / "sample.case.yaml"
+            path.parent.mkdir(parents=True)
+            trace = root / "traces" / "session.yaml"
+            body = ("trace:\n- role: agent\n  reason: guess\n- role: user\n"
+                    "  evidence:\n    inline: timeout\n"
+                    "    quotes: [{file: rank3, line: 120, quote: link-down}, "
+                    "{file: rank1, line: 6, quote: reset}]\n")
+            trace.write_text(body, encoding="utf-8")
+            case = {**self.case, "source_session": "session"}
+            texts = source_texts(path, case)
+            self.assertEqual(list(texts), ["trace:2"])
+            review = causal_review({"draft": case}, "trace:2", "link-down")
+            self.assertFalse(review_issues(review, case, texts))
+            for quote in ("guess", "rank3", "link-down\nreset", "timeout\nlink-down"):
+                review["links"][1]["quote"] = quote
+                self.assertTrue(review_issues(review, case, texts), quote)
+            for changed in (body.replace("rank3", "rank2"), body.replace("120", "121")):
+                trace.write_text(changed, encoding="utf-8")
+                self.assertNotEqual(source_hashes(texts), source_hashes(source_texts(path, case)))
+            with self.assertRaises(ValueError):
+                source_texts(path, {"source_session": "../external"})
 
     def test_commands_and_recovery_steps_are_not_observation_quotes(self):
         for key in ("command_template", "rollback", "fix_on_mismatch"):
@@ -64,7 +164,8 @@ class CausalReviewTest(unittest.TestCase):
             for name, content in texts.items():
                 (root / name).write_text(content, encoding="utf-8")
             self.assertEqual(source_texts(root / "case.yaml"), texts)
-            self.assertFalse(review_issues(self.review, self.case, texts))
+            review = causal_review({"draft": self.case}, "sources.yaml", "同一端口掉线")
+            self.assertFalse(review_issues(review, self.case, texts))
 
     def test_no_candidates_preserves_causal_review_but_needs_human(self):
         order = {"candidates": []}

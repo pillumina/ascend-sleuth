@@ -116,6 +116,8 @@ class CloseDraftTest(unittest.TestCase):
     # ── 用例 ──────────────────────────────────────────────────────────────
     def test_covered_writes_archived_and_moves_draft(self):
         key = self.make_draft()
+        source = self.inbox / f"{key}.sources.yaml"
+        source.write_text("origin: evidence", encoding="utf-8")
         self.assess(key, "covered", candidate="CASE-A")
         self.decide(key, "covered", candidate="CASE-A")
         # postmortem 转正到季度目录（covered 唯一落盘的知识）
@@ -129,6 +131,8 @@ class CloseDraftTest(unittest.TestCase):
         self.assertEqual(doc["sedimented"]["case_id"], "CASE-A")
         self.assertFalse((self.inbox / f"{key}.case.yaml").exists())
         self.assertTrue((self.inbox / ".done" / key).is_dir())
+        self.assertTrue((self.inbox / ".done" / key / source.name).is_file())
+        self.assertFalse(source.exists())
         log = (self.inbox / ".groom" / "close-log.jsonl").read_text(encoding="utf-8").strip()
         self.assertEqual(json.loads(log.splitlines()[-1])["state"], "archived")
 

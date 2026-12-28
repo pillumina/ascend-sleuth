@@ -422,7 +422,15 @@ def collect_targets(root: Path, args):
         if not p.is_absolute():
             p = (Path.cwd() / p).resolve()
         if p.is_dir():
-            paths.extend(sorted(p.rglob("*.yaml")))
+            # 从目录扫描草稿时排除配套的来源记录。正式库和显式点名的文件照常检查。
+            for entry in sorted(p.rglob("*.yaml")):
+                if not entry.is_relative_to(root / "knowledge"):
+                    if entry.name == "sources.yaml" and entry.with_name("case.yaml").is_file():
+                        continue
+                    if entry.name.endswith(".sources.yaml") and entry.with_name(
+                            entry.name.removesuffix(".sources.yaml") + ".case.yaml").is_file():
+                        continue
+                paths.append(entry)
         else:
             paths.append(p)
     # 非默认域的条目按域声明校验（scripts/check_signature_entry.py），不走软件 case 的

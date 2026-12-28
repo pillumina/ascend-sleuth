@@ -112,7 +112,19 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
    - 这个确认本身就是质量检查：人在 `mindspeed-llm` 和 `common` 间选，本质在自问「这问题是框架特有的还是通用的」
    - **批量模式**（多个文件/目录输入时）：命名空间确认改为一次批量——agent 按检测到的框架分组报告（如「12 个 mindspeed-llm、5 个 verl、3 个 common」），人一次确认或调整。语义校验仍逐个跑，失败的标 `needs-structurer-review`。批量模式不逐个 30 秒确认，改成抽审。
 3. **输出结构化 YAML 草稿 + postmortem.md**：
-   - **postmortem 策略**：源是混乱对话/手工笔记 → 写完整 postmortem.md（提炼+结构化）；**源已经是结构化文档**（调查报告/issue/wiki）→ postmortem.md 只写指针（`# 原文见：<source-url/path>`），不重写。YAML case 草稿两种情况都照常产出。
+   - **复盘与依据**。混乱对话或手工笔记要整理成完整复盘。调查报告、issue、wiki 已经结构化时，复盘可只写 `# 原文见：<source-url/path>`。两种来源都要产出 YAML 草稿，保留原文对根因、适用条件和修复效果的限定。
+   - 提炼时把关键结论指回证据。来源是诊断会话时，优先复用 `source_session` 对应的用户原文（`evidence.inline` 或 `evidence.quotes`）。已有复盘或验证记录能直接定位依据时不另抄。根因与观测之间缺少依据时写明缺哪一环，交人补证，不重新诊断。
+   - 如果原文只留了指针，或关键条件难以从长材料里定位，在本地同名 `<case-id>.sources.yaml` 里按下例保留必要的脱敏摘录。每项用不同的键。目录形态用 `sources.yaml`。原始材料里若有反例、联合操作、版本限制或后续更正，也保留对应位置。不能用自己的结论代替原文。
+
+     ```yaml
+     evidence_map:
+       write_error:
+         claim: 保存检查点时写入失败
+         origin: rank3.log:120
+         quote: "checkpoint write failed: ENOSPC"
+     ```
+
+   - `origin` 记录原文件行号、会话事件或上游评论位置。上例只能证明写入失败。若要归因通信超时，还需已有材料说明该事件怎样影响了参与通信的进程。处置有依据但未经实测时在 `fix` 注明「效果未验证」。高危案例保留停机保护要求，不补修复。
    - 标 `investigation_quality: high | medium | low`——**人的调查质量判断**（五天详查 vs 随手记录），不是来源验证
    - 标 `verification: {source: <档>, detail: <引用>}`——**这一档决定草稿能不能升格**：自诊断的问题（带 `source_session`）**默认要等来源 trace 结单**才会被 groom 升格（命中单看 `feedback.outcome: resolved`，无命中单看 `status: resolved`）；没结单就该如实标 `investigation`，并知道它会被升格条件拦下（除非补强外部证据并走 owner 双签）。别为了让草稿过关而抬高档位——档位是外部证据强度，不是主观评价——**来源验证状态**（与 `investigation_quality` 区分：quality=内容判断质量，verification=外部证据强度）。**档位按「来源形态」分，不按 issue 分**——issue 只是外部来源之一，官方案例文档与本地收尾同样是来源：
      - `upstream-fix-merged`：来源是上游 issue 且关联 fix PR 已合入（references 含 `pull/<n>` 或确认 merged）——内容被外部验证（根因+修复代码合入），最强档；
@@ -121,7 +133,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
      - `investigation`：本地深度排查/源码分析定位（`source_ref` 佐证），无上游确认；
      - `engineer-report`：工程师现场回报验证过（最强现场证据，rare）。
      `detail` 记 issue/PR 号、文档路径或来源路径。无明确外部验证 → 不填 verification（如实：仅调查级）
-   - **产出报告里写一行升格条件预判**（别让草稿静默积压）：来源 session 未结单且 `verification: investigation` → 明说「本单过不了 groom 的升格条件；出路三条：等结单 / 补强外部证据 / owner 双签」；已结单 → 写「可过」；强证据档但未结单 → 写「可过，但需 owner 双签」。groom 的升格条件见 `/knowledge-groom`（自诊断来源默认须结单）。
+   - 产出报告分别说明证据缺口和来源结单状态。已结单仍须核对因果关系。自诊断来源未结单时说明需等结单，已有强外部证据时可交 owner 双签。
    - **来源是上游 issue / PR 时，标 `upstream: [{repo, issue|pr, url}]`**（case 内字段，非注释）——它是外部对照自动查证（`python3 scripts/verify_upstream_outcomes.py`）的唯一分母：有锚点的 case 才靠上游状态自动确认「内容对不对」，没有锚点的客户侧现网问题只能等现场回报。`issue` 与 `pr` 二选一，`url` 写原址让人点开；**只写这条 case 的来源那个**，正文里顺带提到的同族 issue 不算锚点（写多个会让查证对上错的那一个）。它判断不了「现场是否解决」，那只有现场能给。
    - 标 `novelty: new_pattern | variant | covered`（**pre-triage，对比现有 case 判定**）：用**命中 (namespace × category) 的读侧视图** `knowledge/_index/<ns>__<category>.list`（一行一条 case；category 未定或该视图不存在，回退 `<ns>.list`；已知 namespace 时不读全库总表）按 symptoms/tags 定位候选，再全量读候选 case 本体比对 root_cause/fix——无重叠 → `new_pattern`；同主题不同形态 → `variant`（注明 `variant_of:<case-id>`）；已有 case 覆盖 → `covered`（注明 `covered_by:<case-id>`）。**给出证据**（如"同算子×同网络，增量=升级修复"），groom 复核该标签而非重判
    - 标 `category: interrupt | precision | performance` **三选一，无 other**（按症状判断——interrupt 是 hang/crash/OOM/启动失败、precision 是 NaN/数值发散/输出错误/乱码、performance 是吞吐/延迟）。分不进去 → 由人确认归入最接近的分类，不设 other
@@ -150,6 +162,7 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
 
 - `postmortems/inbox/<case-id>.md`（postmortem 或指针）
 - `postmortems/inbox/<case-id>.case.yaml`（YAML 草稿）
+- `postmortems/inbox/<case-id>.sources.yaml`（按需保留的本地出处与摘录，随草稿收尾或撤销，不转正、不进 git）
 - 草稿 case YAML 顶层加 `created_at: <ISO-8601 带时区>`。它只给沉淀队列算年龄、提醒超过 2 周；升格写进 `knowledge/` 时删掉，它不是 case schema 字段。
 - inbox 是**待审队列**（见 `postmortems/inbox/README.md`）：在 `/knowledge-groom` 例行维护里批处理三分类（new_pattern / variant_of / covered_by）后人审。审完：postmortem 转正 `../YYYY-QN/`（covered 也转正——Tier 3 语料（postmortem 层），不是丢弃）、new 的草稿升格 `knowledge/<ns>/`
 

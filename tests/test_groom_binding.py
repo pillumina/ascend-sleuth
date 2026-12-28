@@ -111,7 +111,7 @@ class BindingTest(unittest.TestCase):
             ]
         else:
             lines += ["human_decision_assessment_id:", "human_decision_content_sha256:"]
-        lines += ["causal_review: supported", "review_required: false", "-->", ""]
+        lines += ["causal_schema: groom-causal/v2", "causal_review: supported", "review_required: false", "-->", ""]
         return "\n".join(lines)
 
     # ---------------------------------------------------------------- P1-1

@@ -111,6 +111,8 @@ def write_assessment(repo: Path, key: str, commit: str, decision: str = "new_pat
         provenance["target_ref"] = target_ref
     sidecar = {
         "assessment": {
+            "causal_review": {"schema": "groom-causal/v2"},
+            "causal_issues": [],
             "proposed_novelty": proposed or decision,
             "candidate_case": candidate,
             "confidence": "high",
@@ -320,7 +322,7 @@ class StateTest(SedimentCase):
         prompt = payload["prompts"]["pr"]
         self.assertIn("origin/main（GitHub）", prompt)
         self.assertIn("new_pattern", prompt)
-        self.assertIn("先落盘并过升格检查", prompt)
+        self.assertIn("新增和替换案例要过升格检查", prompt)
         self.assertIn("不要跑 close / cleanup", prompt)
         self.assertIn("postmortems/inbox/.groom/pr-state.json", prompt)
         detail = payload["prompts"]["prDetail"]
@@ -331,6 +333,27 @@ class StateTest(SedimentCase):
         self.assertEqual(payload["prompts"]["groomDetail"], "")
         self.assertEqual(payload["primary"]["kind"], "pr")
         self.assertEqual(payload["counts"]["decided"], 1)
+
+    def test_covered_only_archives_without_case_promotion(self):
+        write_draft(self.repo)
+        path = write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo),
+                                decision="covered", candidate="CASE-A")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"]["causal_issues"] = ["缺少观测"]
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        detail = self.collect()["prompts"]["prDetail"]
+        self.assertNotIn("verify_case_draft.py --gate", detail)
+        self.assertIn("groom_record.py --pr-marker", detail)
+
+    def test_legacy_approval_requires_new_review(self):
+        write_draft(self.repo)
+        path = write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo))
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"]["causal_review"] = {"source_quote": "old"}
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        row = self.draft(self.collect())
+        self.assertEqual(row["state"], "need_rerun")
+        self.assertFalse(row["decisionValid"])
 
     def test_undo_prompt_for_inbox_draft(self):
         # 草稿还在 inbox、没有 PR：右列给「撤销沉淀」指令，带决定提示与 .undone 去向。

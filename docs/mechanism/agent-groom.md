@@ -95,17 +95,21 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 分类限定为 `duplicate`、`covered`、`variant`、`new_pattern`、`ambiguous`。提示词要求逐条覆盖工作单里的每个候选；漏一条会让整份评估被记录阶段判为无效。没有子 agent 机制的 harness 按同一提示顺序执行、返回同一 schema；不允许退回「按本地旧索引直接判」。
 
-比较 agent 先读草稿和随附来源，填写 `causal_review`，再看候选。它要核对观测与现象是否相符，证据是否支持根因，根因能否解释现象，修复是否针对根因，以及整理时是否漏掉关键条件。比如只有通信超时记录时，要把磁盘写满判为证据不足，并具体说明缺哪条观测。
+比较 agent 沿着草稿的结论追查已有证据，一次阅读同时检查遗漏，不再独立诊断。例如，日志同时出现写入失败和通信超时，仍要核对写入失败是否影响了同一通信组。原件只有两条报错时，应指出中间缺哪段证据。候选能解释机制，不能证明这次发生过什么。
 
-平铺草稿使用同名复盘，目录草稿使用 `postmortem.md` 和 `sources.yaml`。没有随附文件时，审核人依据 `verification.detail` 中的具体记录判断。只有链接、结单状态或推断时，需要补证。工作单只记录随附文件名和内容指纹，原文留在本机。
+短复盘与结构化报告读全文。长材料先读证据上下文、适用条件、处置过程和后续反馈，有矛盾再扩大范围。记录核过的段落和限制。关键部分不可读时不能确认完整性。每份草稿仍用一个比较 agent，沿用判重的按需复核。
 
 ### 3.4 校验、聚合与证据绑定
 
-`groom_causality.py` 核对五项判断都有依据且为 `supported`，检查来源引文和案例引文能否在各自原文中找到。引文存在不保证推理正确，因果关系仍由审核人判断。某项不通过时，`groom_status.py --decision-prompt` 列出缺口，仍允许暂缓、拒绝或只归档复盘。新增和替换案例都要先补证再重评。
+`to-postmortem` 优先保留可回查的原文位置。本地平铺草稿可随附同名 `.md` 和 `.sources.yaml`，目录草稿可随附 `postmortem.md` 和 `sources.yaml`。来源记录中的 `evidence_map` 按结论保存出处和必要的脱敏摘录，随草稿归档或撤销。自诊断草稿还能按 `source_session` 核对用户粘贴的原文和日志引文。没有随附正文时可核对 `verification.detail` 里的具体观测。
 
-`groom_decide.py`、`verify_case_draft.py --gate` 和生成 PR 标记时都会复查当前草稿和随附材料。工作单、草稿或来源改变后，旧结论不能用于新内容。合入前复核要求新增和替换案例的标记含 `causal_review: supported`。已合入的旧 PR 可按原标记收尾。
+只留指针的旧草稿可回查明确引用的原件或评论，补录摘录后重建工作单。脚本核对本地记录，无法保证远端原件后来没有修订，也不自动打开审核结果里给出的路径。来源的变化以本机文件和已保存的用户证据为准。
 
-工作单使用 `groom-work-order/v2`。记录阶段对照本地草稿与快照中的案例逐字段检查，遗漏步骤和多出原文没有的证据都会使本次评估失效。没有候选时仍保留单案例审核，判重结果留给人确认。
+`groom_causality.py` 按 `groom-causal/v2` 逐段核对 `links` 的草稿字段、原句、来源和引文。审核人说明每段如何支持现象、根因及处置，另在 `coverage` 记录核对范围与遗漏，在 `fix_effect` 区分效果已验证、未验证和仅保护或待调查。脚本能发现引文对不上，判断因果是否成立仍靠审核人。只给出五个肯定结论和两处引文的旧记录不能授权入库。
+
+存在缺口、反证或遗漏时，仍允许暂缓、拒绝或只归档复盘。仅确认恢复不能证明根因。根因和措施有依据但效果尚未实测时，草稿的 `fix` 须注明「效果未验证」。原有的结单、双签和高危限制仍生效。
+
+工作单使用 `groom-work-order/v3`，按草稿、来源指纹与候选全文核对版本。没有候选时保留审核结果，由人决定是否新增。`groom_decide.py`、`verify_case_draft.py --gate` 和 PR 标记生成都会重读草稿及来源。新增和替换案例的标记须包含 `causal_schema: groom-causal/v2` 与 `causal_review: supported`。引文和本地路径不进入标记。已合入的旧 PR 仍可按原标记收尾。
 
 `groom_record.py` 先校验：候选必须来自工作单、逐条覆盖、枚举合法、理由非空。任一不满足，整份草稿记为 `ambiguous` 并进人工复核。校验通过后按保守规则聚合：
 
@@ -240,7 +244,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 原型已在仓库内实现并测试；生产部署还依赖平台侧的必需检查与基线最新（见本节 5.2）。
 
 - 快照、候选、记录、决定、状态、合入前复核、收尾、清理八个脚本；确定性测试覆盖快照与离线、索引重建、候选有界、记录校验与聚合、幂等、损坏恢复、人决定保留、过期检测、并发 PR、两个独立 inbox、端到端「A 先合入、B 过期再重跑」、收尾的证据前置与出队。
-- 验证命令：`python3 -m unittest tests.test_groom_snapshot tests.test_groom_candidates tests.test_groom_record tests.test_groom_status tests.test_groom_recheck tests.test_groom_workflow tests.test_groom_binding tests.test_groom_close_draft`。
+- 验证命令：`python3 -m unittest tests.test_groom_causality tests.test_groom_snapshot tests.test_groom_candidates tests.test_groom_record tests.test_groom_status tests.test_groom_recheck tests.test_groom_workflow tests.test_groom_binding tests.test_groom_close_draft`。
 
 ### 5.2 蓝图
 
@@ -260,6 +264,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 |---|---|
 | `scripts/groom_snapshot.py` | 列出远端名、建快照、抓取、worktree、索引校验 |
 | `scripts/groom_candidates.py` | 候选打分与有界工作单 |
+| `scripts/groom_causality.py` | 来源摘录、每条结论的引文、遗漏与修复效果检查 |
 | `scripts/groom_record.py` | 证据一致性校验、保守聚合、来源标记 |
 | `scripts/groom_decide.py` | 写人决定 |
 | `scripts/groom_status.py` | 状态与新鲜度 |

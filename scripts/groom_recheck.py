@@ -49,6 +49,7 @@ import sys
 from pathlib import Path
 
 from _lexical import tokens_of
+from groom_causality import REVIEW_SCHEMA
 from groom_common import (
     canonical_content_sha, dump_json, is_ancestor, normalize_commit,
     now_iso, repo_root, run_git,
@@ -380,7 +381,8 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
                 case=case["id"])
         # 已合入的旧 PR 仍可按当时的批准收尾。新提交必须有单案例审核结论。
         if (not post_merge and marker.get("human_decision") in ("new_pattern", "variant")
-                and marker.get("causal_review") != "supported"):
+                and (marker.get("causal_review") != "supported"
+                     or marker.get("causal_schema") != REVIEW_SCHEMA)):
             add("error", "causal-review-required",
                 f"{case['id']} 缺少通过的单案例因果审核，请重跑 groom 并更新标记。", case=case["id"])
         covered_ids.add(id(marker))

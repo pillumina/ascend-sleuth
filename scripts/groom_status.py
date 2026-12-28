@@ -31,7 +31,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from groom_causality import PROMOTING, source_hashes, source_texts
+from groom_causality import EFFECTS, PROMOTING, REVIEW_SCHEMA, source_hashes, source_texts
 from groom_common import (
     case_fingerprint, draft_cases, dump_json, find_drafts, is_ancestor, knowledge_changes,
     load_assessment, load_json, normalize_commit, now_iso, repo_root, run_git,
@@ -48,6 +48,13 @@ _TARGET_ACTIONS = {
     "target_behind": "目标落后于评估基准：先更新目标 ref（fetch），或改用 --target <评估所用 ref>",
     "not_comparable": "确认基准：评估 commit 与目标不在同一历史线，改用 --target 或对目标重跑",
 }
+
+
+def _effect_label(effect):
+    if not isinstance(effect, dict):
+        return ""
+    label = EFFECTS.get(str(effect.get("status")), "效果待核对")
+    return f"{label}（{effect.get('reason') or '缺少依据'}）"
 
 
 def _action(a, human, stale, human_valid=True, target_state=None):
@@ -182,6 +189,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         prov = doc.get("provenance") or {}
         assessed = prov.get("compared_against_commit")
         stale_reasons = []
+        source_changed = False
         # 没有评估时这些字段留空：调用方看 target_state / target_source 为 None。
         target = {"commit": target_commit,
                   "short": short_sha(target_commit) if target_commit else None,
@@ -234,9 +242,11 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
                 stale_reasons.append("草稿内容在评估后被改过")
             if "source_hashes" in a:
                 try:
-                    if a["source_hashes"] != source_hashes(source_texts(d.case_path)):
+                    if a["source_hashes"] != source_hashes(source_texts(d.case_path, cases[0] if cases else {})):
+                        source_changed = True
                         stale_reasons.append("复盘或来源材料已变化，请重跑 groom")
                 except (OSError, ValueError) as exc:
+                    source_changed = True
                     stale_reasons.append(f"来源无法读取：{exc}")
             if prov.get("snapshot_authoritative") is False:
                 stale_reasons.append("评估用的是非权威快照")
@@ -244,12 +254,21 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
                 stale_reasons.append("评估没有 assessment_id（旧格式或绑定失败）")
             if human and not doc.get("human_decision_valid", False):
                 stale_reasons.append("人的批准没有绑定到当前评估/内容，需要重新确认")
+        review = a.get("causal_review")
+        current_review = isinstance(review, dict) and review.get("schema") == REVIEW_SCHEMA
+        causal_issues = a.get("causal_issues") or []
+        if a and not current_review and not causal_issues:
+            causal_issues = ["缺少逐段证据，请重跑 groom"]
+        if source_changed:
+            causal_issues = [*causal_issues, "审核时的来源已变化或不可读，请重跑 groom"]
+        blocked = bool(causal_issues and human.get("decision") in (None, "pending", *PROMOTING))
+        if blocked and not source_changed and human.get("decision") in PROMOTING and doc.get("human_decision_valid"):
+            stale_reasons.append("旧批准缺少通过的因果审核，请重跑 groom")
         stale = bool(stale_reasons)
-        human_valid = bool(doc.get("human_decision_valid", False))
+        human_valid = bool(doc.get("human_decision_valid", False)) and not blocked
         needs_reapproval = bool(human) and not human_valid and bool(stale_reasons) and all(
             "人的批准" in reason for reason in stale_reasons)
-        causal_issues = a.get("causal_issues", ["缺少单案例因果审核，请重跑 groom"] if a else [])
-        blocked = bool(causal_issues and human.get("decision") in (None, "pending", *PROMOTING))
+        effect = review.get("fix_effect") if current_review else None
         next_action = _action(a, human, stale, doc.get("human_decision_valid", True),
                               target["state"] if not (draft_error or load_error) else None)
         if blocked and (not stale or needs_reapproval):
@@ -279,7 +298,10 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "target_warnings": target["warnings"],
             "stale": stale,
             "stale_reasons": stale_reasons,
-            "gate": doc.get("promotion_gate") or {},
+            "gate": ({"allowed": False, "blocked_reason": "causal-review-required"}
+                     if blocked and (doc.get("promotion_gate") or {}).get("allowed")
+                     else doc.get("promotion_gate") or {}),
+            "fix_effect": ("效果待核对" if causal_issues or stale and not needs_reapproval else _effect_label(effect)),
             "causal_issues": causal_issues,
             "next_action": next_action,
             "assessment_file": str((inbox / ".groom" / "assessments")) if doc else None,
@@ -354,6 +376,8 @@ def print_decision_prompts(rows):
             print(f"状态：评估已更新，旧批准失效（原决定 {r.get('human_decision') or '—'}），请重新确认。")
         if r.get("rationale"):
             print(f"理由：{r['rationale']}")
+        if r.get("fix_effect"):
+            print(f"处置：{r['fix_effect']}")
         for reason in r.get("review_reasons") or []:
             print(f"待核：{reason}")
         # agent 判 duplicate（精确重复）时，人决定层的等价动作是 covered：human_decision 枚举里

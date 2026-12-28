@@ -601,7 +601,7 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
         lines.append(f"{index}. {row['key']} — {decision_text}；落点 {landing}")
     lines += [
         "",
-        "边界：先落盘并过升格检查；groom_recheck.py 不通过就停；PR 开完就停，不自行合入，也不要跑 close / cleanup；"
+        "先落盘。新增和替换案例要过升格检查，covered 只归档复盘。groom_recheck.py 不通过就停。PR 开完就停，不自行合入，也不要跑 close / cleanup。"
         + _label_text(target_info) + "。",
         "开完 PR 后用 `python3 scripts/pr_status.py --set` 写记录，不要手编 JSON；",
         f"记录文件：{_ledger_rel(root, inbox)}。",
@@ -783,7 +783,8 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
         return ""
     lines = []
     for row in rows:
-        lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
+        if row["decision"] != "covered":
+            lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
         final_id = row["promotion"]["caseId"] or "<final-id>"
         lines.append("python3 scripts/groom_record.py --pr-marker --draft-key " + _q(row["key"])
                      + " --submitted-case-id " + _q(final_id))

@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 from _lexical import tokens_of
-from groom_causality import LINKS, PROMOTING, promotion_issue, source_hashes, source_texts
+from groom_causality import PROMOTING, REQUIRED_FIELDS, REVIEW_SCHEMA, promotion_issue, source_hashes, source_texts
 from groom_common import (
     SCHEMA_WORK_ORDER, Draft, canonical_content_sha, case_fingerprint, draft_cases,
     draft_text_of, dump_json, find_drafts, json_case, load_assessment, load_json, load_yaml, now_iso,
@@ -171,7 +171,7 @@ def draft_payload(draft: Draft, case: dict):
         "case_file": str(draft.case_path),
         "case_id": case.get("id"),
         "case_sha256": case_fingerprint(case),
-        "source_hashes": source_hashes(source_texts(draft.case_path)),
+        "source_hashes": source_hashes(source_texts(draft.case_path, case)),
     }
 
 
@@ -348,7 +348,7 @@ def main():
             "pool_size": pool_size,
             "omitted_candidates": omitted,
             "instructions": {
-                "causal_review_first": LINKS,
+                "causal_review_first": {"schema": REVIEW_SCHEMA, "required_fields": REQUIRED_FIELDS},
                 "compare_each_candidate": True,
                 "must_cover_all_candidates": True,
                 "classifications": ["duplicate", "covered", "variant", "new_pattern", "ambiguous"],
@@ -363,7 +363,7 @@ def main():
         orders.append(order)
 
     doc = {
-        "schema": "groom-work-orders/v2",
+        "schema": "groom-work-orders/v3",
         "run_id": run_id,
         "created_at": now_iso(),
         "snapshot": {

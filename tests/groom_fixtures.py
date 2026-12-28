@@ -33,16 +33,24 @@ CASE_TMPL = """cases:
 """
 
 
-def causal_review(order):
-    """模拟已有来源记录、五项都获支持的比较结果。"""
-    detail = order["draft"]["verification"]["detail"]
+def causal_review(order, source="verification.detail", quote=None):
+    """构造一份审核记录，用于测试程序校验，不代表模型判断。"""
+    draft = order["draft"]
+    detail = draft["verification"]["detail"]
+    ref = {"source": source, "quote": quote or detail}
+    symptoms = draft["symptoms"]
     return {
-        "source_quote": detail, "case_quote": detail,
-        "symptom_evidence": {"verdict": "supported", "reason": "已核对现场观测"},
-        "evidence_cause": {"verdict": "supported", "reason": detail},
-        "cause_symptom": {"verdict": "supported", "reason": order["draft"]["root_cause"]},
-        "cause_fix": {"verdict": "supported", "reason": order["draft"]["fix"]},
-        "source_fidelity": {"verdict": "supported", "reason": "现场记录已保留"},
+        "schema": "groom-causal/v2", "case_quote": detail,
+        "links": [
+            {**ref, "field": field, "claim": claim, "verdict": "supported", "reason": reason}
+            for field, claim, reason in (
+                ("symptoms", symptoms[0] if isinstance(symptoms, list) else symptoms, "现场记录来自同一故障"),
+                ("root_cause", draft["root_cause"], "现场观测与失败顺序一致"),
+                ("fix", draft["fix"], "处置消除了触发条件"),
+            )
+        ],
+        "coverage": {"scope": "full", "checked": "故障条件和恢复步骤", "omissions": []},
+        "fix_effect": {**ref, "status": "verified", "reason": "现场回报处置后恢复"},
     }
 
 

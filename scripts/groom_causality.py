@@ -1,39 +1,21 @@
-"""单个案例的因果审核。Agent 判断因果关系，脚本核对引文和逐项结论。"""
+"""核对草稿中的主张和来源引文。证据能否推出结论由审核人判断。"""
 
+import re
+from functools import lru_cache
 from pathlib import Path
 
-from groom_common import case_fingerprint, sha256_full
+import yaml
+
+from exec_log_path import resolve_traces
+from groom_common import case_fingerprint, json_case, load_yaml, sha256_full, stable_sha
 
 
 PROMOTING = ("new_pattern", "variant")
-LINKS = {
-    "symptom_evidence": "现象与观测",
-    "evidence_cause": "证据能否支持根因",
-    "cause_symptom": "根因能否解释现象",
-    "cause_fix": "修复是否针对根因",
-    "source_fidelity": "来源中的关键条件和证据是否保留",
-}
-
-
-def source_texts(path: Path) -> dict:
-    """只读本草稿的同名复盘或同目录来源。不按 agent 给出的路径打开文件。"""
-    if path.name == "case.yaml":
-        paths = [path.with_name("postmortem.md"), path.with_name("sources.yaml")]
-    elif path.name.endswith(".case.yaml"):
-        paths = [path.with_name(path.name[:-len(".case.yaml")] + ".md")]
-    else:
-        paths = []
-    texts = {}
-    for p in paths:
-        if p.is_symlink():
-            raise ValueError(f"来源文件不能是符号链接：{p.name}")
-        if p.exists():
-            texts[p.name] = p.read_text(encoding="utf-8-sig")
-    return texts
-
-
-def source_hashes(texts):
-    return {name: sha256_full(text) for name, text in texts.items()}
+REVIEW_SCHEMA = "groom-causal/v2"
+REQUIRED_FIELDS = {"symptoms": "现象", "root_cause": "根因", "fix": "处置"}
+EFFECTS = {"verified": "效果已验证", "unverified": "效果未验证", "not_applicable": "仅保护或待调查"}
+# 批量生成和面板刷新时只解析一次同一仓库的共享目录，证据文件仍逐次重读。
+_trace_root = lru_cache(maxsize=16)(resolve_traces)
 
 
 def _text(value):
@@ -48,28 +30,193 @@ def _strings(value):
             yield from _strings(part)
 
 
+def _trace_evidence(inbox, case):
+    """仅取本单用户提供的原文。摘要、agent 的解释和后续队列状态不能充当观测。"""
+    sid = _text(case.get("source_session"))
+    if not sid or inbox.name != "inbox" or inbox.parent.name != "postmortems":
+        return {}
+    if not re.fullmatch(r"[\w.-]+", sid) or sid in (".", ".."):
+        raise ValueError("source_session 必须是单个会话名")
+    path = _trace_root(inbox.parent.parent.resolve()) / f"{sid}.yaml"
+    if path.is_symlink():
+        raise ValueError("来源记录不能是符号链接")
+    if not path.is_file():
+        return {}
+    try:
+        doc = load_yaml(path)
+    except yaml.YAMLError as exc:
+        raise ValueError("来源记录无法解析") from exc
+    events = doc.get("trace") if isinstance(doc, dict) else None
+    texts = {}
+    for i, event in enumerate(events if isinstance(events, list) else [], 1):
+        if not isinstance(event, dict) or event.get("role") != "user":
+            continue
+        ev = event.get("evidence")
+        if not isinstance(ev, dict):
+            continue
+        inline = list(_strings(ev.get("inline")))
+        quotes = ev.get("quotes")
+        originals = []
+        for q in quotes if isinstance(quotes, list) else []:
+            if isinstance(q, dict) and _text(q.get("quote")):
+                originals.append({k: q.get(k) for k in ("file", "line", "quote")})
+        if inline or originals:
+            # 文件、行号和次序参与版本比较。不能拼接不同文件或事件构成一条引文。
+            texts[f"trace:{i}"] = {"inline": inline, "quotes": originals}
+    return texts
+
+
+def source_texts(path: Path, case=None) -> dict:
+    """来源限于同名材料、目录内固定文件和共享队列对应的 trace。永不打开结果里的路径。"""
+    if path.name == "case.yaml":
+        paths = [path.with_name("postmortem.md"), path.with_name("sources.yaml")]
+        inbox = path.parent.parent
+    elif path.name.endswith(".case.yaml"):
+        stem = path.name.removesuffix(".case.yaml")
+        paths = [path.with_name(stem + suffix) for suffix in (".md", ".sources.yaml")]
+        inbox = path.parent
+    else:
+        return {}
+    texts = _trace_evidence(inbox, case or {})
+    for p in paths:
+        if p.is_symlink():
+            raise ValueError(f"来源文件不能是符号链接：{p.name}")
+        if p.exists():
+            texts[p.name] = p.read_text(encoding="utf-8-sig")
+    return texts
+
+
+def source_hashes(texts):
+    return {name: sha256_full(value) if isinstance(value, str) else stable_sha(json_case(value))
+            for name, value in texts.items()}
+
+
+def _pointer(text):
+    """只识别整段为定位符或结单词的情形，编号后带具体观测时仍由审核人判断。"""
+    return not text.strip() or bool(re.fullmatch(
+        r"(?:#*\s*原文见\s*[:：]\s*[^\n]+|#*\s*https?://\S+"
+        r"|(?:issue|pr|pull request|工单)\s*#?\d+|(?:[\w.-]+/[\w.-]+)?#\d+"
+        r"|(?:status\s*[:：]\s*)?(?:resolved|closed|merged|已结单|已解决|已合入)"
+        r"|\S+\.(?:md|txt|log|yaml|json|pdf)(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)?)",
+        text.strip(), re.IGNORECASE))
+
+
+def _sources(texts, detail, issues):
+    # 整份随附文件参与版本检查。带 evidence_map 的来源只允许引用摘录，不能引定位信息。
+    sources = {}
+    for name, text in texts.items():
+        if name.startswith("trace:"):
+            fragments = text["inline"] + [q["quote"] for q in text["quotes"]]
+            evidence = [s for s in fragments if not _pointer(s)]
+            if evidence:
+                sources[name] = evidence
+            continue
+        if _pointer(text):
+            continue
+        if name == "sources.yaml" or name.endswith(".sources.yaml"):
+            try:
+                doc = yaml.safe_load(text)
+            except yaml.YAMLError:
+                issues.append(f"{name} 无法解析，请核对来源记录")
+                continue
+            if isinstance(doc, dict) and "evidence_map" in doc:
+                entries = doc["evidence_map"]
+                if not isinstance(entries, dict) or not entries:
+                    issues.append(f"{name} 的 evidence_map 缺少记录")
+                    continue
+                for key, entry in entries.items():
+                    if not (isinstance(key, str) and key.strip() and isinstance(entry, dict)
+                            and _text(entry.get("origin")) and _text(entry.get("claim"))
+                            and _text(entry.get("quote")) and not _pointer(entry["quote"])):
+                        issues.append(f"{name} 的 {key} 缺少结论、出处或原文")
+                        continue
+                    sources[f"map:{key}"] = [entry["quote"]]
+                continue
+        sources[name] = [text]
+    if not sources:
+        sources["verification.detail"] = [s for s in _strings(detail) if not _pointer(s)]
+    return sources
+
+
+def _check_quote(item, sources, label, issues):
+    source = _text(item.get("source"))
+    quote = _text(item.get("quote"))
+    if not quote or _pointer(quote) or not any(quote in s for s in sources.get(source, [])):
+        issues.append(f"{label}：来源引文缺失或与指定原文不符")
+
+
 def review_issues(review, case, texts):
-    """只认逐项支持和可定位的原文。结单、相似案例和顶层 pass 均不能补足证据。"""
+    """按草稿的实际主张逐段检查。诊断判据与来源分开，修复针对性与效果分开。"""
     if not isinstance(review, dict) or not review:
         return ["缺少单案例因果审核，请重跑 groom"]
+    if review.get("schema") != REVIEW_SCHEMA:
+        return ["缺少逐段证据，请用新版工作单重跑 groom"]
     issues = []
-    for key, label in LINKS.items():
-        link = review.get(key)
-        if not isinstance(link, dict) or not _text(link.get("reason")):
-            issues.append(f"{label}：缺少判断或依据")
-        elif link.get("verdict") != "supported":
-            issues.append(f"{label}：{link['reason']}")
-
     verification = case.get("verification")
     detail = verification.get("detail") if isinstance(verification, dict) else None
-    source = _text(review.get("source_quote"))
+    sources = _sources(texts, detail, issues)
     evidence = _text(review.get("case_quote"))
-    if not source or not any(source in s for s in _strings(texts or detail)):
-        issues.append("来源引文缺失或与原文不符，请核对复盘或验证记录")
     checks = [step.get(field) for step in case.get("diagnosis") or [] if isinstance(step, dict)
               for field in ("check", "expected", "evidence")]
     if not evidence or not any(evidence in s for s in _strings([detail, checks])):
         issues.append("案例引文缺失或不在诊断判据、验证记录中，请补全证据")
+
+    links = review.get("links")
+    seen = set()
+    observations = {s.strip() for s in _strings(case.get("symptoms"))}
+    cause_quotes = set()
+    for i, link in enumerate(links if isinstance(links, list) else [], 1):
+        if not isinstance(link, dict):
+            issues.append(f"第 {i} 项缺少结论和出处")
+            continue
+        field, claim = _text(link.get("field")), _text(link.get("claim"))
+        label = f"第 {i} 项（{REQUIRED_FIELDS.get(field, field)}）"
+        if not claim or not any(claim in s for s in _strings(case.get(field))):
+            issues.append(f"{label}：结论不在草稿对应字段中")
+        seen.add(field)
+        reason = _text(link.get("reason"))
+        if link.get("verdict") != "supported":
+            issues.append(f"{label}：{reason or '缺证据或有矛盾'}")
+            continue
+        _check_quote(link, sources, label, issues)
+        if field == "root_cause":
+            cause_quotes.add(_text(link.get("quote")))
+        if not reason or reason in (claim, _text(link.get("quote"))):
+            issues.append(f"{label}：请说明引文如何支持结论，不能只复述原句")
+    for field, label in REQUIRED_FIELDS.items():
+        if field not in seen:
+            issues.append(f"缺少{label}的证据核对")
+    if cause_quotes and all(any(q in symptom for symptom in observations) for q in cause_quotes):
+        issues.append("根因只引用了现象片段，请补上联系现象与根因的证据")
+
+    coverage = review.get("coverage")
+    if not isinstance(coverage, dict) or not _text(coverage.get("checked")):
+        issues.append("缺少核对范围与关键条件")
+    else:
+        if coverage.get("scope") not in ("full", "focused"):
+            issues.append(f"无法确认材料完整性：{coverage['checked']}")
+        missing = coverage.get("omissions")
+        if not isinstance(missing, list):
+            issues.append("缺少来源与草稿的遗漏对照")
+        elif missing:
+            issues.extend(f"草稿遗漏：{_text(item) or '请说明缺失的条件或步骤'}" for item in missing)
+
+    effect = review.get("fix_effect")
+    unverified = any("效果未验证" in s for s in _strings(case.get("fix")))
+    if not isinstance(effect, dict) or not _text(effect.get("reason")):
+        issues.append("缺少修复效果的独立判断")
+    elif effect.get("status") == "verified":
+        if unverified:
+            issues.append("草稿注明效果未验证，与审核结果矛盾，请核实后重新评估")
+        _check_quote(effect, sources, "修复效果", issues)
+    elif effect.get("status") == "unverified":
+        if not unverified:
+            issues.append("请在草稿 fix 中注明「效果未验证」并重跑 groom")
+    elif effect.get("status") == "not_applicable":
+        if case.get("severity") != "data-loss-risk" and case.get("fix_type") != "pending-investigation":
+            issues.append("只有停机保护或待调查的案例可免核修复效果")
+    else:
+        issues.append(f"修复效果不明或与原文矛盾：{effect['reason']}")
     return issues
 
 
@@ -81,10 +228,10 @@ def promotion_issue(doc, path: Path, case: dict):
     if doc.get("draft_sha256") != case_fingerprint(case):
         return "草稿已变化，请重跑 groom"
     try:
-        texts = source_texts(path)
+        texts = source_texts(path, case)
     except (ValueError, OSError) as exc:
         return f"来源无法读取，请检查后重跑 groom（{exc}）"
     if a.get("source_hashes") != source_hashes(texts):
         return "复盘或来源材料已变化，请重跑 groom"
     issues = review_issues(a["causal_review"], case, texts)
-    return "；".join(issues) or None
+    return "；".join(issues or a.get("causal_issues") or []) or None
