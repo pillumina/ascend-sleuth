@@ -159,7 +159,7 @@ def main():
                   f"旧评估不能批准新内容", file=sys.stderr)
             return 3
     if args.decision in PROMOTING:
-        issue = (promotion_issue(doc, draft.case_path, cases[0]) if draft and cases
+        issue = (promotion_issue(doc, draft.case_path, cases[0], deciding=True) if draft and cases
                  else "找不到可审核的草稿")
         if issue:
             print(f"不能新增或替换案例：{issue}。请补证后重跑 groom，或暂缓、拒绝。", file=sys.stderr)

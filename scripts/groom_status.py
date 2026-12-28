@@ -31,7 +31,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from groom_causality import EFFECTS, PROMOTING, REVIEW_SCHEMA, source_hashes, source_texts
+from groom_causality import EFFECTS, PROMOTING, REVIEW_SCHEMA, source_hashes, source_limits, source_texts
 from groom_common import (
     case_fingerprint, draft_cases, dump_json, find_drafts, is_ancestor, knowledge_changes,
     load_assessment, load_json, normalize_commit, now_iso, repo_root, run_git,
@@ -303,6 +303,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
                      else doc.get("promotion_gate") or {}),
             "fix_effect": ("效果待核对" if causal_issues or stale and not needs_reapproval else _effect_label(effect)),
             "causal_issues": causal_issues,
+            "source_limits": source_limits(review),
             "next_action": next_action,
             "assessment_file": str((inbox / ".groom" / "assessments")) if doc else None,
         })
@@ -378,6 +379,8 @@ def print_decision_prompts(rows):
             print(f"理由：{r['rationale']}")
         if r.get("fix_effect"):
             print(f"处置：{r['fix_effect']}")
+        for limit in r.get("source_limits") or []:
+            print(f"材料局限（提示）：{limit}")
         for reason in r.get("review_reasons") or []:
             print(f"待核：{reason}")
         # agent 判 duplicate（精确重复）时，人决定层的等价动作是 covered：human_decision 枚举里

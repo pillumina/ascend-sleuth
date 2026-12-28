@@ -704,6 +704,7 @@ window.__ModuleLoader__.load({
       'sediment.detail.rationale': '依据',
       'sediment.detail.assessed': '评估版本',
       'sediment.detail.review': '复核项',
+      'sediment.detail.sourceLimits': '材料局限（仅提示）',
       'sediment.detail.candidate': '候选',
       'sediment.detail.noDecision': '还没有人决定',
       'sediment.detail.noPr': '未记录',
@@ -1378,6 +1379,7 @@ window.__ModuleLoader__.load({
       'sediment.detail.rationale': 'Why',
       'sediment.detail.assessed': 'Assessed at',
       'sediment.detail.review': 'Review flags',
+      'sediment.detail.sourceLimits': 'Source limitations (advisory)',
       'sediment.detail.candidate': 'Candidate',
       'sediment.detail.noDecision': 'No decision yet',
       'sediment.detail.noPr': 'Not recorded',
@@ -8451,6 +8453,10 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           if (sedPick.rationale) {
             assessmentRows.push(h('div', { key: 'rationale', className: 'scp-sed-kv-row' },
               h('dt', {}, tr('sediment.detail.rationale')), h('dd', {}, sedPick.rationale)))
+          }
+          if (sedPick.sourceLimits && sedPick.sourceLimits.length) {
+            assessmentRows.push(h('div', { key: 'sourceLimits', className: 'scp-sed-kv-row' },
+              h('dt', {}, tr('sediment.detail.sourceLimits')), h('dd', {}, sedPick.sourceLimits.join('；'))))
           }
           if (sedPick.reviewReasons && sedPick.reviewReasons.length) {
             assessmentRows.push(h('div', { key: 'review', className: 'scp-sed-kv-row' },

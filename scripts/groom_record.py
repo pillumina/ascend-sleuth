@@ -28,7 +28,8 @@ import sys
 from pathlib import Path
 
 from groom_causality import (
-    EFFECTS, PROMOTING, REVIEW_SCHEMA, promotion_issue, review_issues, source_hashes, source_texts,
+    EFFECTS, PROMOTING, REVIEW_SCHEMA, promotion_issue, review_issues, source_hashes,
+    source_limits, source_questions, source_texts,
 )
 from groom_common import (
     SCHEMA_WORK_ORDER, find_drafts, json_case, stable_sha,
@@ -355,9 +356,9 @@ def aggregate(order, doc, review_docs, meta):
         elif verdict in ("insufficient", "insufficient_evidence"):
             proposed, candidate, confidence = "ambiguous", None, "low"
             reasons.append("复核 agent 认为证据不足")
-        issues = review.get("issues") or []
-        if issues:
-            reasons.extend(f"复核：{i}" for i in issues)
+        issues = review.get("issues")
+        if isinstance(issues, list):
+            reasons.extend(f"复核：{i}" for i in issues if isinstance(i, str) and i.strip())
 
     authoritative = bool(meta.get("authoritative"))
     if not authoritative:
@@ -549,17 +550,29 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     texts = binding.get("source_texts") or {}
     issues = review_issues(review, binding.get("draft_case") or {}, texts)
     for second in review_docs:
+        question = second.get("source_question", "")
+        if not isinstance(question, str):
+            issues.append("复核的 source_question 须用短句说明根因疑点，无疑点填空字符串")
+        elif question.strip():
+            assessment.setdefault("reviewer_questions", []).append(question.strip())
         gaps = second.get("causal_issues")
         if not isinstance(gaps, list):
             issues.append("复核未明确列出因果问题，请复核后填 causal_issues，无问题时填空数组")
-        else:
+        elif gaps:
             issues.extend(f"复核：{gap}" for gap in gaps)
+        elif str(second.get("verdict") or "").strip().lower() in ("insufficient", "insufficient_evidence"):
+            doubts = second.get("issues")
+            candidate_doubt = isinstance(doubts, list) and any(isinstance(s, str) and s.strip() for s in doubts)
+            if not candidate_doubt and not (isinstance(question, str) and question.strip()):
+                reason = second.get("rationale") or "未说明缺哪项证据"
+                issues.append(f"复核证据不足：{reason}。请在 causal_issues 或 issues 中注明具体缺口")
     assessment["causal_review"] = review
     assessment["source_hashes"] = source_hashes(texts)
     assessment["causal_issues"] = issues
-    if issues:
+    questions = source_questions(assessment)
+    if issues or questions:
         assessment["review_required"] = True
-        assessment["review_reasons"] = issues + assessment["review_reasons"]
+        assessment["review_reasons"] = issues + questions + assessment["review_reasons"]
 
     result_hashes = [doc.get("_sha256")] if doc and doc.get("_sha256") else []
     reviewer_hashes = [r.get("_sha256") for r in review_docs if r.get("_sha256")]
@@ -692,6 +705,8 @@ def print_report(doc, path):
           + f" · confidence={a.get('confidence')}"
           + (" · REVIEW REQUIRED" if a.get("review_required") else ""))
     print(f"  理由: {a.get('rationale')}")
+    for limit in source_limits(a.get("causal_review")):
+        print(f"  材料局限（提示）: {limit}")
     if not a.get("causal_issues") and a.get("causal_review"):
         review = a["causal_review"]
         print(f"  来源核对: {review['coverage']['checked']}")
@@ -732,6 +747,8 @@ def pr_marker(doc, submitted_case_id=None, target_ref=None):
     review = a.get("causal_review")
     causal_ok = (isinstance(review, dict) and review.get("schema") == REVIEW_SCHEMA
                  and a.get("causal_issues") == [])
+    if source_questions(a) and not (human_valid and human.get("decision") in PROMOTING):
+        causal_ok = False
     if human.get("decision") in PROMOTING and not causal_ok:
         human_valid = False
     decision = human.get("decision") if human_valid else "pending"

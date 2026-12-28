@@ -196,6 +196,7 @@
       'sediment.detail.rationale': 'Why',
       'sediment.detail.assessed': 'Assessed at',
       'sediment.detail.review': 'Review flags',
+      'sediment.detail.sourceLimits': 'Source limitations (advisory)',
       'sediment.detail.candidate': 'Candidate',
       'sediment.detail.noDecision': 'No decision yet',
       'sediment.detail.noPr': 'Not recorded',

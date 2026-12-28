@@ -345,6 +345,17 @@ class StateTest(SedimentCase):
         self.assertNotIn("verify_case_draft.py --gate", detail)
         self.assertIn("groom_record.py --pr-marker", detail)
 
+    def test_material_limit_is_advisory_on_panel(self):
+        write_draft(self.repo)
+        path = write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo))
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"]["causal_review"]["coverage"] = {"source_limits": ["未附原始日志"]}
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        row = self.draft(self.collect())
+        self.assertTrue(row["decisionValid"])
+        self.assertEqual(row["sourceLimits"], ["未附原始日志"])
+        self.assertNotIn("未附原始日志", row["reviewReasons"])
+
     def test_legacy_approval_requires_new_review(self):
         write_draft(self.repo)
         path = write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo))

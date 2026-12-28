@@ -84,6 +84,53 @@ class CandidateTest(unittest.TestCase):
         candidate = next(c for c in order["candidates"] if c["id"] == "CASE-LINK")
         for field, value in case.items():
             self.assertEqual(candidate[field], value, field)
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--view", str(self.out))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        view = json.loads(p.stdout)
+        first = next(c for c in view["candidates"] if c["id"] == "CASE-LINK")
+        self.assertEqual(first["root_cause"], case["root_cause"])
+        self.assertEqual(first["fix"], case["fix"])
+        self.assertEqual(first["symptoms"], case["symptoms"])
+        self.assertNotIn("diagnosis", first)
+        self.assertIn("diagnosis", view["detail_fields"]["CASE-LINK"])
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--view", str(self.out),
+                   "--details", "CASE-LINK")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        details = json.loads(p.stdout)["details"]
+        self.assertEqual(len(details), 1)
+        self.assertEqual({**first, **details[0]}, candidate)
+
+    def test_agent_view_preserves_binding_and_rejects_mixed_inputs(self):
+        self.assertEqual(self._run().returncode, 0)
+        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
+        ids = [c["id"] for c in order["candidates"]]
+        self.assertGreater(len(ids), 1)
+        write_json(self.out, order)
+        original = self.out.read_bytes()
+        cmd = ("scripts/groom_candidates.py", "--view", str(self.out))
+        p = run_py(self.repo, *cmd)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        view = json.loads(p.stdout)
+        self.assertEqual(view["work_order_id"], order["work_order_id"])
+        self.assertEqual(view["draft"], order["draft"])
+        self.assertEqual(view["snapshot"]["commit"], order["snapshot"]["commit"])
+        self.assertEqual([c["id"] for c in view["candidates"]], ids)
+        self.assertLess(len(p.stdout), len(json.dumps(order, ensure_ascii=False, separators=(",", ":"))))
+        p = run_py(self.repo, *cmd, "--details", *ids)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        details = json.loads(p.stdout)
+        self.assertEqual(details["work_order_id"], view["work_order_id"])
+        joined = [{**c, **d} for c, d in zip(view["candidates"], details["details"])]
+        self.assertEqual(joined, order["candidates"])
+        self.assertEqual(run_py(self.repo, *cmd, "--details", "NOT-IN-ORDER").returncode, 2)
+        for option in ("--top", "--min-candidates"):
+            self.assertEqual(run_py(self.repo, *cmd, option, "1").returncode, 2)
+        self.assertEqual(self.out.read_bytes(), original)
+        write_json(self.out, {"orders": [order, order]})
+        self.assertEqual(run_py(self.repo, *cmd).returncode, 2)
+        order["candidates"][0]["diagnosis"] = []
+        write_json(self.out, order)
+        self.assertEqual(run_py(self.repo, *cmd).returncode, 2)
 
     def test_cross_namespace_common_is_available(self):
         p = self._run("--top", "4")

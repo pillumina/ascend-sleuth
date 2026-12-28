@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from groom_causality import review_issues, source_hashes, source_texts  # noqa: E402
+from groom_causality import review_issues, source_hashes, source_questions, source_texts  # noqa: E402
 from groom_common import json_case  # noqa: E402
 from groom_record import _matches_case, aggregate, apply_evidence_guard, validate_primary  # noqa: E402
 from tests.groom_fixtures import causal_review  # noqa: E402
@@ -92,6 +92,32 @@ class CausalReviewTest(unittest.TestCase):
         for value in ("https://example.org/issues/42", "issue #42", "resolved", "report.md:200"):
             self.case["verification"]["detail"] = value
             self.assertTrue(review_issues(causal_review({"draft": self.case}), self.case, pointer), value)
+
+    def test_source_limits_are_advisory_only_and_do_not_cancel_gaps(self):
+        coverage = self.review["coverage"]
+        coverage.update(source_limits=["仅有脱敏节选，未附原始日志", "没有版本号"])
+        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        self.assertFalse(source_questions({"causal_review": self.review}))
+        for changes in ({"omissions": ["原文明确说告警复发，草稿遗漏"]},
+                        {"scope": "incomplete"}, {"source_limits": "未附原件"}):
+            review = {**self.review, "coverage": {**coverage, **changes}}
+            self.assertTrue(review_issues(review, self.case, self.texts))
+        for verdict in ("contradicted", "insufficient"):
+            self.review["links"][1]["verdict"] = verdict
+            self.assertTrue(review_issues(self.review, self.case, self.texts))
+
+    def test_uncertainty_requires_a_grounded_root_cause_and_reason(self):
+        cause = self.review["links"][1]
+        cause.update(verdict="source_uncertain", reason="端口掉线与超时的关系只属推测")
+        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        self.assertIn("只属推测", source_questions({"causal_review": self.review})[0])
+        for changes in ({"reason": ""}, {"quote": ""}, {"quote": "没有这段话"},
+                        {"field": "fix", "claim": "恢复链路"}):
+            links = self.review["links"] + [{**cause, **changes}]
+            issues = review_issues({**self.review, "links": links}, self.case, self.texts)
+            self.assertTrue(issues, changes)
+            if "quote" in changes:
+                self.assertIn("quote-mismatch", issues[0])
 
     def test_trace_pointers_neither_hide_detail_nor_prove_a_claim(self):
         texts = {"trace:1": {"inline": ["issue #42"], "quotes": [{"quote": "report.md:200"}]}}

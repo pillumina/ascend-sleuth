@@ -607,6 +607,10 @@
             assessmentRows.push(h('div', { key: 'rationale', className: 'scp-sed-kv-row' },
               h('dt', {}, tr('sediment.detail.rationale')), h('dd', {}, sedPick.rationale)))
           }
+          if (sedPick.sourceLimits && sedPick.sourceLimits.length) {
+            assessmentRows.push(h('div', { key: 'sourceLimits', className: 'scp-sed-kv-row' },
+              h('dt', {}, tr('sediment.detail.sourceLimits')), h('dd', {}, sedPick.sourceLimits.join('；'))))
+          }
           if (sedPick.reviewReasons && sedPick.reviewReasons.length) {
             assessmentRows.push(h('div', { key: 'review', className: 'scp-sed-kv-row' },
               h('dt', {}, tr('sediment.detail.review')), h('dd', {}, sedPick.reviewReasons.join('；'))))

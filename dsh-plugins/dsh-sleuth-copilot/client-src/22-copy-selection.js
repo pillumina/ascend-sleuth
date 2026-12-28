@@ -96,6 +96,7 @@
       'sediment.detail.rationale': '依据',
       'sediment.detail.assessed': '评估版本',
       'sediment.detail.review': '复核项',
+      'sediment.detail.sourceLimits': '材料局限（仅提示）',
       'sediment.detail.candidate': '候选',
       'sediment.detail.noDecision': '还没有人决定',
       'sediment.detail.noPr': '未记录',

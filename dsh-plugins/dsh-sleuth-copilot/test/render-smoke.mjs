@@ -850,6 +850,7 @@ const SEDIMENT = {
       state: 'need_decision', stage: '待决定', stageTone: 'warn', ageDays: 16, ageSource: 'created_at',
       createdAt: '2026-10-28T09:00:00+08:00', assessedShort: '4823d40',
       novelty: 'new_pattern', confidence: 'high', candidate: '', rationale: '6 个候选的 quickly_check 都与证据不符。', reviewReasons: [],
+      sourceLimits: ['复盘未附原始日志'],
       stale: false, staleReasons: [], decision: '', decisionValid: false, decisionBy: '', decisionAt: '',
       source: { sessionId: ID, mismatch: 'none', sedimented: 'submitted' },
       promotion: { caseId: '', casePath: '', postmortemPath: '' }, pr: null,
@@ -2789,6 +2790,9 @@ if (process.env.SCP_HTML_OUT) {
   expect('沉淀队列：按下一步分组', view.text.includes('待继续 groom') && view.text.includes('待提 PR'))
   expect('沉淀队列：显示年龄', view.text.includes('16 天'))
 
+  click(byClass(view, 'scp-sed-row')[0])
+  view = await t.settle()
+  expect('沉淀详情：材料局限独立展示', view.text.includes('材料局限（仅提示）') && view.text.includes('复盘未附原始日志'))
   const rows = byClass(view, 'scp-sed-row')
   click(rows[1])
   view = await t.settle()

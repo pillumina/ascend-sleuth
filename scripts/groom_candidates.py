@@ -16,11 +16,12 @@
 # 用法：
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --all
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --draft <draft.case.yaml> --out work.json
-#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --offline   # 允许非权威快照
+#   python3 scripts/groom_candidates.py --view <单份工作单.json> [--details CASE-A CASE-B]
 #
 # 退出码：0 = 生成了工作单（可含 0 份草稿）；2 = 快照/索引不可用或参数不满足。
 
 import argparse
+import json
 import math
 import re
 import sys
@@ -39,6 +40,44 @@ from _cli import main_entry
 DEFAULT_TOP = 6
 HARD_TOP = 8
 DEFAULT_MIN = 3
+
+# 仅改变比较 agent 的阅读顺序。草稿、候选和指纹始终保留在原工作单中。
+# 新增字段默认首轮可见，避免把未知的适用条件隐去。
+DETAIL_FIELDS = {
+    "diagnosis", "quickly_check", "references", "upstream", "evidence_commands",
+    "actions", "validation_record", "sample_log", "rollback", "confirm_with",
+    "file", "content_sha256", "retrieval",
+}
+
+
+def agent_view(order, details=None):
+    """展示单份工作单的判重字段，或一次补齐指定候选的其余字段。只读传入的 JSON。"""
+    if not isinstance(order, dict):
+        raise ValueError("请提供单份工作单")
+    if "orders" in order:
+        orders = order["orders"]
+        if not isinstance(orders, list) or len(orders) != 1:
+            raise ValueError("请按 draft_key 提取单份完整工作单")
+        order = orders[0]
+    if not isinstance(order, dict) or order.get("schema") != SCHEMA_WORK_ORDER:
+        raise ValueError("请重新生成单份完整工作单")
+    if not isinstance(order.get("candidates"), list) or order.get("work_order_id") != work_order_id(order):
+        raise ValueError("工作单内容已变化，请重建工作单")
+    candidates = order["candidates"]
+    if details is not None:
+        want = set(details)
+        if not want or not want.issubset({c["id"] for c in candidates}):
+            raise ValueError("请指定本单中的候选 id")
+        return {"work_order_id": order["work_order_id"], "details": [
+            {k: v for k, v in c.items() if k == "id" or k in DETAIL_FIELDS}
+            for c in candidates if c["id"] in want]}
+    return {
+        "work_order_id": order["work_order_id"],
+        "draft": order["draft"],
+        "snapshot": {"commit": order["snapshot"]["commit"]},
+        "candidates": [{k: v for k, v in c.items() if k not in DETAIL_FIELDS} for c in candidates],
+        "detail_fields": {c["id"]: sorted(DETAIL_FIELDS.intersection(c)) for c in candidates},
+    }
 
 # 中文按二元字组、英文按词；只用于"标题/症状"的弱重叠，不用于判重。
 _CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -235,17 +274,34 @@ snapshot_path_root = Path(".")
 def main():
     global snapshot_path_root
     ap = argparse.ArgumentParser(description="生成 Groom 子 agent 工作单（候选有界）")
-    ap.add_argument("--snapshot", required=True, help="groom_snapshot.py --json 的 meta 文件")
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--snapshot", help="groom_snapshot.py --json 的 meta 文件")
+    mode.add_argument("--view", help="只读单份工作单，输出首轮判重字段")
+    ap.add_argument("--details", nargs="+", metavar="ID", help="与 --view 合用，补读这些候选的其余字段")
     ap.add_argument("--draft", action="append", default=None, help="指定草稿 case 文件（可重复）")
     ap.add_argument("--all", action="store_true", help="处理共享 inbox 里的全部草稿")
-    ap.add_argument("--top", type=int, default=DEFAULT_TOP, help=f"每份草稿候选上限（默认 {DEFAULT_TOP}，硬上限 {HARD_TOP}）")
-    ap.add_argument("--min-candidates", type=int, default=DEFAULT_MIN,
+    ap.add_argument("--top", type=int, help=f"每份草稿候选上限（默认 {DEFAULT_TOP}，硬上限 {HARD_TOP}）")
+    ap.add_argument("--min-candidates", type=int,
                     help="候选不足时用同分类/全库最高分补到至少 N 条（默认 3）")
     ap.add_argument("--out", default=None, help="工作单输出路径（默认共享 inbox 的 .groom/runs/）")
     ap.add_argument("--run-id", default=None, help="本次运行 id（默认按 commit + 时间生成）")
     ap.add_argument("--skip-open-pr", action="store_true",
                     help="跳过已登记 PR 且评估仍有效的草稿（避免重复比较；PR 关闭或评估失效时照常处理）")
     args = ap.parse_args()
+
+    if args.view is not None:
+        if (args.out or args.draft or args.all or args.skip_open_pr or args.run_id
+                or args.top is not None or args.min_candidates is not None):
+            ap.error("--view 只读，不能与生成工作单的参数混用")
+        try:
+            view = agent_view(load_json(Path(args.view)), args.details)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            print(f"无法读取工作单：{exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(view, ensure_ascii=False, separators=(",", ":")))
+        return 0
+    if args.details is not None:
+        ap.error("--details 需要 --view")
 
     meta = load_json(Path(args.snapshot))
     if not meta.get("ok"):
@@ -255,8 +311,9 @@ def main():
         print("注意：快照非权威（离线或索引不可用）——记录阶段会把评估标为不可升格。", file=sys.stderr)
     snapshot = Path(meta["worktree"])
     snapshot_path_root = snapshot
-    top = max(1, min(args.top, HARD_TOP))
-    min_candidates = max(0, min(args.min_candidates, top))
+    top = max(1, min(DEFAULT_TOP if args.top is None else args.top, HARD_TOP))
+    minimum = DEFAULT_MIN if args.min_candidates is None else args.min_candidates
+    min_candidates = max(0, min(minimum, top))
 
     inbox = shared_inbox(Path(meta["repo"]))
     if args.draft:

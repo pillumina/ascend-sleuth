@@ -142,7 +142,24 @@ def _check_quote(item, sources, label, issues):
     source = _text(item.get("source"))
     quote = _text(item.get("quote"))
     if not quote or _pointer(quote) or not any(quote in s for s in sources.get(source, [])):
-        issues.append(f"{label}：来源引文缺失或与指定原文不符")
+        issues.append(f"quote-mismatch：{label}的来源引文缺失或与指定原文不符")
+
+
+def source_limits(review):
+    """只在本地向审核人展示材料边界，不据此改变入库决定。"""
+    coverage = review.get("coverage") if isinstance(review, dict) else None
+    limits = coverage.get("source_limits") if isinstance(coverage, dict) else None
+    return [_text(s) for s in limits if _text(s)] if isinstance(limits, list) else []
+
+
+def source_questions(assessment):
+    """原文自身只提出推测，草稿保留了限定。逐项交人判断能否采信。"""
+    review = assessment.get("causal_review")
+    links = review.get("links") if isinstance(review, dict) else None
+    reasons = [_text(link.get("reason")) for link in (links if isinstance(links, list) else [])
+               if isinstance(link, dict) and link.get("verdict") == "source_uncertain"]
+    reasons.extend(assessment.get("reviewer_questions") or [])
+    return [f"请判断原文的根因推测能否采信：{reason}" for reason in dict.fromkeys(reasons)]
 
 
 def review_issues(review, case, texts):
@@ -159,7 +176,7 @@ def review_issues(review, case, texts):
     checks = [step.get(field) for step in case.get("diagnosis") or [] if isinstance(step, dict)
               for field in ("check", "expected", "evidence")]
     if not evidence or not any(evidence in s for s in _strings([detail, checks])):
-        issues.append("案例引文缺失或不在诊断判据、验证记录中，请补全证据")
+        issues.append("quote-mismatch：案例引文缺失或不在诊断判据、验证记录中，请补全证据")
 
     links = review.get("links")
     seen = set()
@@ -172,10 +189,12 @@ def review_issues(review, case, texts):
         field, claim = _text(link.get("field")), _text(link.get("claim"))
         label = f"第 {i} 项（{REQUIRED_FIELDS.get(field, field)}）"
         if not claim or not any(claim in s for s in _strings(case.get(field))):
-            issues.append(f"{label}：结论不在草稿对应字段中")
+            issues.append(f"quote-mismatch：{label}的结论不在草稿对应字段中")
         seen.add(field)
         reason = _text(link.get("reason"))
-        if link.get("verdict") != "supported":
+        # 只有原文中的根因推测可交人裁定。无引文、草稿自行推断、反证仍须改稿或补证。
+        verdict = link.get("verdict")
+        if verdict != "supported" and not (field == "root_cause" and verdict == "source_uncertain"):
             issues.append(f"{label}：{reason or '缺证据或有矛盾'}")
             continue
         _check_quote(link, sources, label, issues)
@@ -193,8 +212,11 @@ def review_issues(review, case, texts):
     if not isinstance(coverage, dict) or not _text(coverage.get("checked")):
         issues.append("缺少核对范围与关键条件")
     else:
+        limits = coverage.get("source_limits", [])
+        if not isinstance(limits, list) or any(not _text(s) for s in limits):
+            issues.append("source_limits 请用短句列表记录材料局限，没有则填 []")
         if coverage.get("scope") not in ("full", "focused"):
-            issues.append(f"无法确认材料完整性：{coverage['checked']}")
+            issues.append(f"必要证据未能核对：{coverage['checked']}")
         missing = coverage.get("omissions")
         if not isinstance(missing, list):
             issues.append("缺少来源与草稿的遗漏对照")
@@ -220,7 +242,7 @@ def review_issues(review, case, texts):
     return issues
 
 
-def promotion_issue(doc, path: Path, case: dict):
+def promotion_issue(doc, path: Path, case: dict, *, deciding=False):
     """批准、升格和生成 PR 标记时重读材料，旧决定不能沿用到新内容。"""
     a = doc.get("assessment") or {}
     if not doc.get("assessment_id") or not a.get("causal_review"):
@@ -234,4 +256,14 @@ def promotion_issue(doc, path: Path, case: dict):
     if a.get("source_hashes") != source_hashes(texts):
         return "复盘或来源材料已变化，请重跑 groom"
     issues = review_issues(a["causal_review"], case, texts)
-    return "；".join(issues or a.get("causal_issues") or []) or None
+    if issues or a.get("causal_issues"):
+        return "；".join(issues or a["causal_issues"])
+    questions = source_questions(a)
+    if questions and not deciding:
+        human = doc.get("human_decision") or {}
+        if not (doc.get("human_decision_valid") and human.get("decision") in PROMOTING
+                and human.get("assessment_id") == doc["assessment_id"]
+                and human.get("content_sha256")
+                and human.get("content_sha256") == (doc.get("content_binding") or {}).get("sha256")):
+            return "；".join(questions)
+    return None

@@ -125,6 +125,49 @@ class RecordTest(unittest.TestCase):
             self.assertEqual(p.returncode, 3 if decision in ("variant", "new_pattern") else 0,
                              p.stdout + p.stderr)
 
+    def test_excerpt_limit_visible_without_blocking_or_leaking_into_marker(self):
+        result = self.result()
+        limit = "只有脱敏复盘，未附原始 docx"
+        result["causal_review"]["coverage"]["source_limits"] = [limit]
+        self.write_result(result)
+        p = self.run_record("--report")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn(limit, p.stdout)
+        doc = self.load_sidecar()
+        self.assertTrue(doc["promotion_gate"]["allowed"])
+        self.assertFalse(doc["assessment"]["review_required"])
+        p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta), "--decision-prompt")
+        self.assertIn(limit, p.stdout)
+        self.assertNotIn("补证后重跑", p.stdout)
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        p = run_py(self.repo, "scripts/groom_record.py", "--pr-marker", "--draft-key", self.key)
+        self.assertIn("causal_review: supported", p.stdout)
+        self.assertNotIn(limit, p.stdout)
+
+    def test_source_uncertainty_needs_bound_human_decision(self):
+        result = self.result()
+        result["causal_review"]["links"][1].update(
+            verdict="source_uncertain", reason="复盘只提出链路故障的可能性")
+        self.write_result(result)
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertEqual(doc["assessment"]["causal_issues"], [])
+        self.assertIn("可能性", doc["assessment"]["review_reasons"][0])
+        self.assertIn("causal_review: unverified", pr_marker(doc))
+        gate = ("scripts/verify_case_draft.py", "--gate", str(self.draft))
+        self.assertEqual(run_py(self.repo, *gate).returncode, 1)
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(run_py(self.repo, *gate).returncode, 0)
+        self.assertIn("causal_review: supported", pr_marker(self.load_sidecar()))
+        result["causal_review"]["links"][1]["reason"] = "复盘只有推测，未追溯端口"
+        self.write_result(result)
+        self.assertEqual(self.run_record().returncode, 0)
+        self.assertEqual(run_py(self.repo, *gate).returncode, 1)
+        self.assertIn("causal_review: unverified", pr_marker(self.load_sidecar()))
+
     def test_source_change_invalidates_work_order_approval_and_marker(self):
         source = self.draft.with_name("draft-a.md")
         source.write_text("端口掉线后出现 HCCL timeout", encoding="utf-8")
@@ -200,6 +243,48 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(run_py(self.repo, *marker).returncode, 3)
         self.assertEqual(run_py(self.repo, *approve).returncode, 3)
         self.assertEqual(self.run_record().returncode, 2)
+
+    def test_reviewer_can_raise_uncertainty_even_if_primary_supports_all_links(self):
+        result = self.result()
+        self.write_result(result)
+        second = {k: result[k] for k in ("draft_key", "work_order_id", "snapshot_commit", "draft_sha256")}
+        question = "链路中断是否影响了同一通信组仍属推测"
+        second.update(verdict="confirm", issues=[], causal_issues=[], source_question=question)
+        write_json(self.results / f"{self.key}.review.json", second)
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertIn(question, doc["assessment"]["review_reasons"][0])
+        self.assertIn("causal_review: unverified", pr_marker(doc))
+        gate = ("scripts/verify_case_draft.py", "--gate", str(self.draft))
+        self.assertEqual(run_py(self.repo, *gate).returncode, 1)
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(run_py(self.repo, *gate).returncode, 0)
+        self.assertIn("causal_review: supported", pr_marker(self.load_sidecar()))
+
+    def test_reviewer_must_distinguish_unreadable_evidence_from_candidate_doubt(self):
+        result = self.result()
+        self.write_result(result)
+        second = {k: result[k] for k in ("draft_key", "work_order_id", "snapshot_commit", "draft_sha256")}
+        reason = "支撑根因的必要段落无法核对"
+        second.update(verdict="insufficient", issues=[], causal_issues=[], rationale=reason)
+        approve = ("scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
+        for gaps, doubts, question in (([], [], ""), ([], [" "], " "), ([reason], [], "")):
+            second.update(causal_issues=gaps, issues=doubts, source_question=question)
+            write_json(self.results / f"{self.key}.review.json", second)
+            self.assertEqual(self.run_record().returncode, 0)
+            doc = self.load_sidecar()
+            self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+            self.assertIn(reason, doc["assessment"]["causal_issues"][0])
+            self.assertEqual(run_py(self.repo, *approve).returncode, 3)
+        second.update(issues=["候选环境无法比较"], causal_issues=[], rationale="仅判重不确定")
+        write_json(self.results / f"{self.key}.review.json", second)
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertEqual(doc["assessment"]["causal_issues"], [])
+        self.assertEqual(run_py(self.repo, *approve).returncode, 0)
 
     def test_reviewer_gaps_and_missing_causal_response_block_promotion(self):
         result = self.result()
