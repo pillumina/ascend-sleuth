@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:c38f855c02e6)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:4407c018e51b)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:e332ffe412b8)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -134,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:c38f855c02e6) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:4407c018e51b) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -1054,12 +1054,25 @@ return {
           : NaN)
       return {
         // 状态文件缺失时不能当成「开」：插件没加载时界面看着开、实际没有定时器。
+        weekly: file.enabled === true && file.weekly && file.weekly.id ? file.weekly : null,
         enabled: typeof file.enabled === 'boolean'
           ? file.enabled : status.enabled === true,
         intervalMinutes: Math.max(1, Math.min(10080,
           Number.isFinite(fileValue) ? fileValue
             : (Number.isFinite(statusMinutes) ? statusMinutes : 1440))),
       }
+    }
+
+    async function weeklyTarget(root, sessionId) {
+      const svc = ctx.get('agentDefaultModel')
+      const model = svc && svc.currentSelection && svc.currentSelection()
+      if (!model || !model.provider || !model.model || !ctx.get('agents')?.create) {
+        return { ok: false, message: '请检查 DSH 版本和默认模型设置' }
+      }
+      const result = await runTraceScript(sessionId,
+        [root + '/scripts/sediment_publish.py', '--target', '--json', '--repo', root], false)
+      if (!result.ok || !result.target) return { ok: false, message: result.message || '无法读取提交目标' }
+      return { ok: true, scope: { target: result.target, provider: model.provider, model: model.model } }
     }
 
     async function saveAutoCloseConfig(cwd, args, sessionId) {
@@ -1071,6 +1084,24 @@ return {
       }
       const root = caps.writeRoot || cwd
       const raw = await readRawAutoCloseConfig(root)
+      if (args.weekly === true) {
+        const shown = await weeklyTarget(root, sessionId)
+        if (!shown.ok || JSON.stringify(args.scope) !== JSON.stringify(shown.scope)) {
+          return { ok: false, error: shown.message || '提交目标、账号或模型已变化，请刷新后重新开启' }
+        }
+        raw.weekly = { ...shown.scope, id: String(Date.now()) }
+        raw.enabled = true
+      }
+      if (args.weekly === false || typeof args.enabled === 'boolean') {
+        delete raw.weekly
+        raw.enabled = false
+      }
+      if (typeof args.weekly === 'boolean' || raw.weekly) {
+        delete raw.runNow
+        delete raw.resume
+        delete raw.confirmFirstRun
+        raw.requestId = String(Date.now())
+      }
       // 只改传入的字段：文件里没有的开关保持缺失，插件继续用 profile 配置。
       if (typeof args.enabled === 'boolean') raw.enabled = args.enabled
       if (args.resume === true) raw.resume = true
@@ -1187,6 +1218,7 @@ return {
         const st = JSON.parse(await fs.readText(stateTarget))
         pluginState = st
         out.plugin = {
+          weekly: st.weekly || null,
           enabled: st.enabled !== false,
           paused: st.paused === true,
           lastRun: String(st.lastRun || ''),
@@ -3455,6 +3487,7 @@ return {
       const sessionId = args && args.sessionId ? String(args.sessionId) : null
       const caps = await writeCaps(sessionId)
       const cwd = caps.writeRoot || await resolveRepoCwd(sessionId)
+      if (args && args.action === 'target') return weeklyTarget(cwd, sessionId)
       if (args && args.action === 'save') {
         try {
           return await saveAutoCloseConfig(cwd, args, sessionId)

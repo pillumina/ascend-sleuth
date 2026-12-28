@@ -5179,14 +5179,14 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
     // «cls:…»，tab 按钮的下一行就是标签文字。
     const tabLabels = (page.text.match(/«cls:sleu-console-tab»\n([^\n]+)/g) || [])
       .map(s => s.split('\n')[1].trim())
-    expect('子页顺序 知识库 / 指标 / 自演进 / 自动收尾',
-      tabLabels.join(' / ') === '知识库 / 指标 / 自演进 / 自动收尾', tabLabels.join(' / ') || '没取到 tab')
+    expect('子页顺序 知识库 / 指标 / 自演进 / 自动沉淀',
+      tabLabels.join(' / ') === '知识库 / 指标 / 自演进 / 自动沉淀', tabLabels.join(' / ') || '没取到 tab')
     expect('默认落在第一个 tab「知识库」子页（渲染出知识库首屏）',
       page.text.includes('同步源'), page.text.slice(0, 160))
     const evo = await renderAsync(consoleSrc, { sessionId: 'sess-1', view: 'evolve' }, pageHost, { views })
     expect('切到「自演进」子页渲染看板', evo.text.includes('自演进 · 体检'), evo.text.slice(0, 160))
     const ac = await renderAsync(consoleSrc, { sessionId: 'sess-1', view: 'autoclose' }, pageHost, { views })
-    expect('切到「自动收尾」子页', ac.text.includes('自动收尾'), ac.text.slice(0, 160))
+    expect('切到「自动沉淀」子页', ac.text.includes('自动沉淀') && ac.text.includes('每周一次'), ac.text.slice(0, 160))
     expect('自动收尾失败项有状态文案', /FAILURE_LABELS/.test(ascSrc) && /statusText\(item\)/.test(ascSrc))
     expect('自动收尾有首跑确认/立即运行/删除清单/数据来源',
       /confirmFirstRun/.test(ascSrc) && /runNowPlugin/.test(ascSrc)

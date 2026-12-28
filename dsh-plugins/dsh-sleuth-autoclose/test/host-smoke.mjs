@@ -581,6 +581,7 @@ function cleanupTimers() {
   assert.equal(calls.length, 0, '卸载后不能再触发 sweep')
 }
 
+await import('./weekly-smoke.mjs')
 console.log('dsh-sleuth-autoclose host-smoke: ok')
 // 测试创建的 24 小时 timer 在部分分支不会自然到期；断言全过后直接退出。
 process.exit(0)

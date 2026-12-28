@@ -1,7 +1,7 @@
-# ascend-sleuth 自动收尾（独立插件包）
+# ascend-sleuth 自动沉淀与收尾（独立插件包）
 #
 # 形态：profile 级常驻插件，apply(ctx) 里挂一个定时器，按间隔跑
-# `scripts/groom_sweep.py`。不注册 tab、不改 Copilot、不碰其他面板。
+# `scripts/groom_sweep.py`。只有在面板单独授予发布权限才会每周整理并提 PR。
 #
 # 安装即用：`repo` 留空时按会话检出 / 插件所在检出 / 进程 cwd 自动发现；
 # `python` 留空时探测 python3 / python / py -3。面板里的「查询间隔」写到

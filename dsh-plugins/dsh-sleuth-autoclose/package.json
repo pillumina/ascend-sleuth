@@ -2,7 +2,7 @@
   "name": "dsh-sleuth-autoclose",
   "version": "0.2.4",
   "private": true,
-  "description": "ascend-sleuth 自动收尾：定时查 PR 合入并触发 groom_sweep",
+  "description": "ascend-sleuth 自动沉淀与 PR 收尾",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -20,7 +20,7 @@
     }
   },
   "meta": {
-    "title": "ascend-sleuth 自动收尾",
-    "description": "常驻定时器：按间隔跑 groom_sweep，查合入、收尾并清理；开关在面板里，默认关。"
+    "title": "ascend-sleuth 自动沉淀",
+    "description": "按授权每周整理闭环记录并提 PR，保留原自动收尾功能。默认关闭。"
   }
 }

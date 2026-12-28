@@ -7,6 +7,7 @@ import path from 'node:path'
 import { apply } from '../lib/index.js'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'autoclose-failure-'))
+fs.mkdirSync(path.join(root, '.git'))
 const inbox = path.join(root, 'postmortems', 'inbox')
 const groom = path.join(inbox, '.groom')
 const done = path.join(inbox, '.done')
@@ -86,6 +87,8 @@ const fsSvc = {
 }
 
 let route = null
+let login = 'alice'
+let saves = 0
 const webCtx = {
   effect: (fn) => { fn(); return () => {} },
   get: () => undefined,
@@ -93,6 +96,18 @@ const webCtx = {
 }
 const ctx = {
   get(name) {
+    if (name === 'agents') return { create() { throw new Error('设置页不运行模型') } }
+    if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'test', model: 'demo' }) }
+    if (name === 'shell') return {
+      resolve: request => request,
+      run: async ({ command }) => {
+        if (command.includes('--version')) return { exitCode: 0, stdout: { text: 'Python 3.12' } }
+        assert.match(command, /sediment_publish\.py.*--target/)
+        saves++
+        return { exitCode: 0, stdout: { text: JSON.stringify({ ok: true,
+          target: { repo: 'team/kb', login, base: 'main' } }) } }
+      },
+    }
     if (name === 'fs') return fsSvc
     if (name === 'sessions') return { list: () => [SESSION], get: () => SESSION }
     return undefined
@@ -160,6 +175,27 @@ try {
   assert.equal((data.cleanupEntries || []).length, 2)
   assert.equal((data.manualErrors || [])[0].draft, 'E2E-FAIL')
   assert.equal((data.manualErrors || [])[0].reason, 'manual boom')
+  const configure = async args => {
+    const { result } = await rpc('ascend-autoclose-config', { sessionId: 'test', ...args })
+    return result.value || result
+  }
+  const old = await configure({ action: 'save', enabled: true, confirmFirstRun: true })
+  assert.equal(old.ok, true, old.error)
+  assert.equal(old.weekly, null)
+  const { scope } = await configure({ action: 'target' })
+  assert.equal(scope.target.login, 'alice')
+  login = 'bob'
+  assert.equal((await configure({ action: 'save', weekly: true, scope })).ok, false)
+  login = 'alice'
+  const enabled = await configure({ action: 'save', weekly: true, scope })
+  assert.equal(enabled.ok, true, enabled.error)
+  assert.equal(enabled.weekly.target.login, 'alice')
+  assert.equal(enabled.weekly.model, 'demo')
+  assert.ok(enabled.weekly.id)
+  const off = await configure({ action: 'save', weekly: false })
+  assert.equal(off.enabled, false)
+  assert.equal(off.weekly, null)
+  assert.equal(saves, 3)
   console.log('dsh-sleuth-panels autoclose-failure-smoke: ok')
 } finally {
   fs.rmSync(root, { recursive: true, force: true })

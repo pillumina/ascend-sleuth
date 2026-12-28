@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:62cafc70236e)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:e2b29f0ce771)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:1605da12d89b)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:9c7f47c807fe)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:2c06815e7c8d)
 //   dsh-plugins/sleuth-console/settings-client.js  (sha256:cdcb5dd40750)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:62cafc70236e) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:e2b29f0ce771) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -5307,12 +5307,12 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     }
 
 
-    // 自动收尾 tab：只读记录与 sweep-log，展示待收尾项与最近运行。
-    // 定时器与开关在独立插件 dsh-sleuth-autoclose 里，这里不改它的状态。
+    // 自动沉淀与旧版自动收尾共用一个调度器，授权范围分开。
     function AutoCloseView(props) {
       const sessionId = props && props.sessionId
       const [state, setState] = React.useState({ loading: true, data: null })
       const [config, setConfig] = React.useState(null)
+      const [target, setTarget] = React.useState(null)
       const [configError, setConfigError] = React.useState('')
       const [configNote, setConfigNote] = React.useState('')
       const [saving, setSaving] = React.useState(false)
@@ -5322,6 +5322,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       React.useEffect(() => {
         let alive = true
         let pollDispose = null
+        let queried = false
         const schedule = () => {
           // 动态客户端包没有全局定时器；轮询走注入的 timer 服务，缺席就只保留手动刷新。
           if (!alive || !timer || typeof timer.timeout !== 'function') return
@@ -5336,6 +5337,12 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
               if (!alive) return
               setState({ loading: false, data: r })
               if (r && r.config) setConfig(r.config)
+              if (!(r && r.config && r.config.weekly) && !queried) {
+                queried = true
+                host.call('ascend-autoclose-config', { action: 'target', sessionId: sessionId || null })
+                  .then(value => { if (alive) setTarget(value || {}) })
+                  .catch(() => { if (alive) setTarget({ message: '无法获取提交目标' }) })
+              }
               setRefreshing(false)
               schedule()
             })
@@ -5355,7 +5362,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const base = { fontFamily: 'var(--font-sans)', fontSize: 'var(--t-base)', color: T.text }
       if (state.loading) {
         return React.createElement('div', { className: 'sleu', style: { ...base, padding: 20 } },
-          React.createElement('div', { style: { fontSize: 'var(--t-2xl)', fontWeight: 700, marginBottom: 12 } }, '自动收尾'),
+          React.createElement('div', { style: { fontSize: 'var(--t-2xl)', fontWeight: 700, marginBottom: 12 } }, '自动沉淀'),
           [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 40, marginBottom: 8 } })))
       }
       const data = state.data || {}
@@ -5368,7 +5375,11 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const last = data.last || null
       const note = data.error ? data.error : null
       const plugin = data.plugin || null
-      const cfg = config || data.config || { enabled: true, intervalMinutes: 1440 }
+      const cfg = config || data.config || { enabled: false, intervalMinutes: 1440 }
+      const weekly = !!cfg.weekly
+      const scope = cfg.weekly || (target && target.scope)
+      const dest = scope && scope.target
+      const latest = plugin && plugin.weekly
       const counts = data.counts && typeof data.counts === 'object' ? data.counts : {}
       const mergedCount = Number.isFinite(Number(counts.merged)) ? Number(counts.merged) : merged.length
       const pendingCount = Number.isFinite(Number(counts.pending)) ? Number(counts.pending) : pending.length
@@ -5499,7 +5510,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           .then(r => {
             setSaving(false)
             if (r && r.ok) {
-              setConfig({ enabled: r.enabled, intervalMinutes: r.intervalMinutes })
+              setConfig(r)
+              setTarget(null)
               setConfigNote('已保存，最多 30 秒生效')
               setRefreshToken(token => token + 1)
             } else {
@@ -5613,21 +5625,44 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       return React.createElement('div', { className: 'sleu',
         style: { ...base, padding: '24px 20px 40px', maxWidth: 1180, margin: '0 auto' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' } },
-          React.createElement('span', { style: { fontSize: 'var(--t-2xl)', fontWeight: 700 } }, '自动收尾'),
+          React.createElement('span', { style: { fontSize: 'var(--t-2xl)', fontWeight: 700 } }, '自动沉淀'),
           React.createElement('span', { style: { color: T.text2, fontSize: 'var(--t-sm)' } },
             '定时检查合入，确认后才出队草稿'),
-          React.createElement('button', { type: 'button', onClick: () => setRefreshToken(token => token + 1),
+          React.createElement('button', { type: 'button', onClick: () => { setTarget(null); setRefreshToken(token => token + 1) },
             disabled: refreshing, style: { ...btnGhost, marginLeft: 'auto',
               border: '2px solid var(--acc-blue)', color: 'var(--acc-blue)',
               fontWeight: 600, background: T.bg2 } },
           refreshing ? '刷新中…' : '刷新'),
           React.createElement('button', { type: 'button', onClick: runNowPlugin, disabled: saving,
             style: { ...btnGhost, border: '1px solid var(--acc-blue)',
-              color: 'var(--acc-blue)', fontWeight: 600 } }, '立即运行一次')),
+              color: 'var(--acc-blue)', fontWeight: 600 } }, weekly ? '仅运行一次收尾' : '立即运行一次')),
         React.createElement('div', { style: { marginTop: 12, padding: '12px 14px', border: '1px solid ' + T.border,
           borderRadius: 'var(--r-sm)', background: T.bg2, fontSize: 'var(--t-sm)', lineHeight: 1.6, color: T.text2 } },
-          '插件按下面的间隔检查已合入的 PR；合入和本地评估核对通过后，把草稿移入已收尾区，并删除评估与快照。',
-          '这个页面只读运行结果；自动收尾开关和收尾间隔改的是插件配置，最多 30 秒生效。'),
+          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+            React.createElement('span', { style: { fontSize: 'var(--t-lg)', fontWeight: 700, color: T.text } },
+              '每周一次 · ' + (weekly ? '已开启' : '已关闭')),
+            React.createElement('button', {
+              type: 'button', role: 'switch', 'aria-checked': weekly, 'aria-label': '自动沉淀',
+              disabled: saving || (!weekly && !dest),
+              onClick: () => saveConfig(weekly ? { weekly: false } : { weekly: true, scope }),
+              style: { ...btnGhost, marginLeft: 'auto', color: 'var(--acc-blue)', fontWeight: 600 },
+            }, weekly ? '关闭自动沉淀' : '开启并授权提 PR')),
+          dest ? React.createElement('div', { style: { marginTop: 8, overflowWrap: 'anywhere' } },
+            '提交目标　' + dest.repo + ' → ' + dest.base + '　账号　' + dest.login,
+            React.createElement('div', null, '专用分支　kb/' + dest.login + '/sediment-*　模型服务　'
+              + scope.provider + ' / ' + scope.model))
+            : React.createElement('div', null, target ? target.message || '请检查插件版本和知识库设置' : '正在读取提交目标…'),
+          React.createElement('div', { style: { marginTop: 8 } },
+            '开启后，DSH 会把本机已闭环的诊断材料（含历史记录）交给上面的模型整理。'
+            + '通过检查后，允许自动推送本批案例文件并新建 PR。仅复盘留在本地。不会自动合入或修改已有 PR。'),
+          React.createElement('div', null,
+            'DSH 关闭期间不运行，重启后补跑。合入并核对通过后归档草稿，清理评估与快照。'
+            + '关闭开关会停止后续发布，手动提 PR 仍需确认。'),
+          latest ? React.createElement('div', { style: { marginTop: 8, color: latest.ok === false ? T.error : T.text } },
+            '上次执行　' + new Date(latest.at).toLocaleString() + '　' + latest.summary,
+            latest.url ? '　' + latest.url : '') : null,
+          configNote ? React.createElement('div', null, configNote) : null,
+          configError ? React.createElement('div', { style: { color: T.error } }, configError) : null),
         React.createElement('details', { style: { marginTop: 8, fontSize: 'var(--t-sm)', color: T.text2 } },
           React.createElement('summary', { style: { cursor: 'pointer' } }, '技术说明'),
           React.createElement('div', { style: { marginTop: 4, lineHeight: 1.6 } },
@@ -5636,7 +5671,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         note ? React.createElement('div', { style: { marginTop: 10, padding: '10px 12px',
           border: '1px solid ' + T.error, borderRadius: 'var(--r-sm)', color: T.error, fontSize: 'var(--t-sm)' } },
           note + '（点右上角「刷新」重试）') : null,
-        firstRunPending ? React.createElement('div', { style: { ...card, marginTop: 12,
+        !weekly && firstRunPending ? React.createElement('div', { style: { ...card, marginTop: 12,
           borderColor: 'var(--acc-blue)' } },
           React.createElement('div', { style: { fontSize: 'var(--t-lg)', fontWeight: 700 } }, '首次运行尚未执行'),
           React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-sm)', color: T.text2, lineHeight: 1.6 } },
@@ -5661,16 +5696,17 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
             '确认并执行'),
             React.createElement('span', { style: { fontSize: 'var(--t-sm)', color: T.text2 } },
               '确认后最多 30 秒开始；不会先删除再给你看。'))) : null,
-        React.createElement('div', { style: card },
-          React.createElement('div', { style: { fontSize: 'var(--t-lg)', fontWeight: 700 } }, '自动收尾'),
+        !weekly ? React.createElement('details', { style: card },
+          React.createElement('summary', { style: { cursor: 'pointer', fontWeight: 600 } },
+            '仅自动收尾 · ' + (cfg.enabled ? '已开启，不会自动发布' : '已关闭')),
           React.createElement('div', { style: { marginTop: 2, fontSize: 'var(--t-sm)', color: T.text2 } },
             '自动收尾与收尾间隔改的是插件配置；1 分钟用于测试，其余按小时。关闭只停下一轮，不撤销已完成的删除。'),
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' } },
             React.createElement('span', { style: { color: T.text2 } }, '自动收尾'),
             React.createElement('button', {
               type: 'button',
-              role: 'switch',
-              'aria-checked': cfg.enabled,
+              'aria-label': '仅自动收尾',
+              'aria-pressed': cfg.enabled,
               disabled: saving,
               onClick: () => saveConfig({ enabled: !cfg.enabled }),
               style: { position: 'relative', width: 44, height: 24, borderRadius: 999,
@@ -5691,9 +5727,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
               onChange: event => saveConfig({ intervalMinutes: Number(event.target.value) }),
               style: { ...btnGhost, padding: '4px 8px' },
             }, intervalMenu.map(([value, label]) => React.createElement('option', { key: value, value }, label))),
-            saving ? React.createElement('span', { style: { color: T.text2 } }, '保存中…')
-              : (configNote ? React.createElement('span', { style: { color: T.text2 } }, configNote) : null),
-            configError ? React.createElement('span', { style: { color: T.error } }, configError) : null)),
+            saving ? React.createElement('span', { style: { color: T.text2 } }, '保存中…') : null)) : null,
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))',
           gap: 12, marginTop: 14 } },
           React.createElement('div', { style: statCard },
@@ -7170,7 +7204,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:9c7f47c807fe) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:2c06815e7c8d) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7200,7 +7234,7 @@ return {
       { id: 'knowledge', label: '知识库' },
       { id: 'metrics', label: '指标' },
       { id: 'evolve', label: '自演进' },
-      { id: 'autoclose', label: '自动收尾' },
+      { id: 'autoclose', label: '自动沉淀' },
     ]
 
     const styleHost = typeof styles !== 'undefined' && styles !== null ? styles : ctx.get('styles')
@@ -9360,7 +9394,7 @@ return {
           React.createElement('div', { className: 'sleu-console-head' },
             React.createElement('div', null,
               React.createElement('div', { className: 'sleu-console-title' }, PANEL_LABEL),
-              React.createElement('div', { className: 'sleu-console-sub' }, '知识库同步 · 全库读数与判据判决 · 自演进 · 自动收尾'),
+              React.createElement('div', { className: 'sleu-console-sub' }, '知识库同步 · 全库读数与判据判决 · 自演进 · 自动沉淀'),
             ),
           ),
           React.createElement('div', { className: 'sleu-console-tabs', role: 'tablist' },

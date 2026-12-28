@@ -1,7 +1,7 @@
 // dsh-sleuth-autoclose —— profile 级常驻插件：定时跑 groom_sweep。
 //
 // 边界：
-//   - 只调 `scripts/groom_sweep.py`，不自己判断合入、不写 trace、不改知识。
+//   - 原授权只调 groom_sweep。另有面板明确授权时，才按周整理并调用受限发布脚本。
 //   - 不注册 tab、不 import Copilot、不改任何其他面板；面板读的是 sweep-log 与状态文件。
 //   - DSH 关闭时不跑；手动收尾（Copilot 指令、groom 开场）不受本插件影响。
 //   - 连续失败 MAX_FAILURES 次自动暂停，恢复需 `resume` 或显式 `resume: true`（避免每天刷同一错误）。
@@ -11,8 +11,7 @@
 // 安装即用：
 //   - `repo` 不填时按「当前会话的检出 → 插件自身所在检出 → 进程 cwd」顺序自动发现；
 //   - `python` 不填时依次探测 python3 / python / py -3；
-//   - 默认关（cordis.patch.yml 的 enabled: false），开关在面板「自动收尾」页；间隔 24 小时，
-//     打开后启动时跑一次。
+//   - 面板「自动沉淀」默认关闭。旧版仅收尾按原间隔运行，周任务只在到期时补跑。
 //   - 卸载由 ctx.effect 的清理函数停掉两个定时器；进程不退出也不影响宿主。
 
 import { execFile } from 'node:child_process'
@@ -20,6 +19,7 @@ import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { weeklyRun } from './weekly.js'
 
 const MAX_FAILURES = 3
 const STATE_FILE = 'autoclose-state.json'
@@ -109,6 +109,8 @@ export function apply(ctx, config = {}) {
   let inboxSource = ''
   let statePath = ''
   let configPath = ''
+  let weekly = null
+  let controller = null
   const timeoutMs = Math.max(60_000, Number(config.timeoutMs) || 600_000)
   let enabled = config.enabled !== false
   const configuredMinutes = clampMinutes(config.intervalMinutes)
@@ -138,6 +140,7 @@ export function apply(ctx, config = {}) {
     firstRunConfirmed: false,
     firstRunPending: false,
     preview: null,
+    weekly: null,
   }
 
   // 配了 repo 时先放一个同步回退值，让 loadConfig/loadState 在启动微任务之前也能读到；
@@ -358,18 +361,27 @@ export function apply(ctx, config = {}) {
 
   async function loadConfig() {
     if (!configPath) return false
+    const old = weekly
     try {
       const doc = JSON.parse(await readFile(configPath, 'utf8'))
-      if (!doc || typeof doc !== 'object') return false
+      if (!doc || typeof doc !== 'object') throw new Error('配置不可读')
+      weekly = null
+      if (doc.enabled === true && doc.weekly?.id && doc.weekly.target && doc.weekly.provider && doc.weekly.model) {
+        weekly = doc.weekly
+        if (state.weekly?.id !== weekly.id && old?.id !== weekly.id) {
+          state.paused = false
+          state.failures = 0
+        }
+      }
       // 只覆盖文件里明确写出的字段：面板只改间隔时，不能把开关一并改成默认开。
       const nextEnabled = typeof doc.enabled === 'boolean' ? doc.enabled : enabled
       const fileMinutes = clampMinutes(doc.intervalMinutes)
       const fileHours = Number(doc.intervalHours)
-      const nextMinutes = fileMinutes
+      const nextMinutes = weekly ? 10080 : fileMinutes
         || (Number.isFinite(fileHours) && fileHours > 0
           ? Math.max(1, Math.min(10080, Math.round(fileHours * 60)))
           : intervalMinutes)
-      const changed = nextEnabled !== enabled || nextMinutes !== intervalMinutes
+      const changed = nextEnabled !== enabled || nextMinutes !== intervalMinutes || weekly?.id !== old?.id
       enabled = nextEnabled
       intervalMinutes = nextMinutes
       state.enabled = enabled
@@ -378,18 +390,21 @@ export function apply(ctx, config = {}) {
       // 面板的「恢复」写 resume: true；「立即运行一次」写 runNow: true；
       // 首跑确认写 confirmFirstRun: true。都是读过就删的一次性钥匙。
       const consumed = []
-      if (doc.resume === true) {
+      // 周任务不从定时器回写配置，以免覆盖刚刚撤销的授权。
+      const request = !weekly || (doc.requestId && doc.requestId !== state.requestId)
+      if (weekly && request) state.requestId = doc.requestId
+      if (request && doc.resume === true) {
         resumeRequestFlag = true
         state.paused = false
         state.failures = 0
         state.needsRun = true
         consumed.push('resume')
       }
-      if (doc.runNow === true) {
+      if (request && doc.runNow === true) {
         runNowFlag = true
         consumed.push('runNow')
       }
-      if (doc.confirmFirstRun === true) {
+      if (!weekly && doc.confirmFirstRun === true) {
         firstRunConfirmFlag = true
         state.firstRunConfirmed = true
         state.firstRunPending = false
@@ -397,14 +412,15 @@ export function apply(ctx, config = {}) {
         state.needsRun = true
         consumed.push('confirmFirstRun')
       }
-      if (consumed.length) {
+      if (!weekly && consumed.length) {
         try {
           // 面板可能刚在这中间保存过设置：重读一遍，只删本插件消费掉的钥匙，
           // 不把面板写下的字段覆盖回旧值。
           const fresh = JSON.parse(await readFile(configPath, 'utf8'))
           if (fresh && typeof fresh === 'object') {
             for (const key of consumed) delete fresh[key]
-            await writeJsonAtomic(configPath, fresh)
+            // 周任务的开关可能在读取后被关闭，不能把旧授权写回。
+            if (!fresh.weekly) await writeJsonAtomic(configPath, fresh)
           }
         } catch {
           // 写不回去就只在内存里生效；下一轮再读到会再执行一次，幂等。
@@ -413,7 +429,13 @@ export function apply(ctx, config = {}) {
       return changed || resumeRequestFlag || runNowFlag || firstRunConfirmFlag
     } catch {
       // 没有配置文件：沿用插件配置。
-      return false
+      if (old) {
+        weekly = null
+        state.enabled = enabled = false
+      }
+      return !!old
+    } finally {
+      if (old && old.id !== weekly?.id) controller?.abort()
     }
   }
 
@@ -423,6 +445,8 @@ export function apply(ctx, config = {}) {
       const doc = JSON.parse(await readFile(statePath, 'utf8'))
       if (!doc || typeof doc !== 'object') return
       state.lastRun = String(doc.lastRun || '')
+      state.weekly = doc.weekly || null
+      state.requestId = doc.requestId
       state.lastOk = doc.lastOk === true ? true : (doc.lastOk === false ? false : null)
       state.lastSummary = String(doc.lastSummary || '')
       state.lastFailure = doc.lastFailure && typeof doc.lastFailure === 'object'
@@ -646,10 +670,19 @@ export function apply(ctx, config = {}) {
       state.lastRun = new Date().toISOString()
       let payload = {}
       // 首次安装先 dry-run：只出计划，用户确认后下一次才带 --apply。
-      const preview = state.firstRunConfirmed !== true
+      const grant = weekly
+      if (grant && !options.force) state.weekly = { id: grant.id, at: state.lastRun, summary: '正在同步 PR' }
+      const preview = !grant && state.firstRunConfirmed !== true
       try {
+        if (grant) {
+          const current = JSON.parse(await readFile(configPath, 'utf8'))
+          if (current.enabled !== true || current.weekly?.id !== grant.id) {
+            return { ok: false, skipped: true, reason: 'disabled' }
+          }
+        }
         const script = `${repo.replace(/[\\/]+$/, '')}/scripts/groom_sweep.py`
-        const command = `${commandOf(pythonInfo)} "${script}" --repo "${repo}" --fetch --source plugin --json`
+        const command = (grant ? `${commandOf(pythonInfo)} scripts/groom_sweep.py --repo .`
+          : `${commandOf(pythonInfo)} "${script}" --repo "${repo}"`) + ' --fetch --source plugin --json'
           + (preview ? '' : ' --apply')
         const result = await runShell(command)
         const text = String(result?.stdout?.text || '')
@@ -706,8 +739,8 @@ export function apply(ctx, config = {}) {
         } else {
           state.firstRunPending = false
           state.preview = null
-          state.firstRunConfirmed = true
-          state.lastOk = payload.ok === true
+          if (!grant) state.firstRunConfirmed = true
+          state.lastOk = payload.ok === true && result.exitCode === 0
           if (state.lastOk) {
             state.lastSummary = summarize(payload)
             state.lastFailure = null
@@ -715,6 +748,28 @@ export function apply(ctx, config = {}) {
             const failure = failureOf(payload, result, text)
             state.lastFailure = failure
             state.lastSummary = failureResultSummary(payload, failure)
+          }
+          if (grant && !options.force && !disposed) {
+            state.weekly = { id: grant.id, at: state.lastRun, summary: '正在整理' }
+            await saveState()
+            controller = new AbortController()
+            const timeout = setTimeout(() => controller.abort(), timeoutMs)
+            try {
+              if (!state.lastOk) throw new Error('PR 同步或收尾未完成，本轮暂停发布')
+              const outcome = await weeklyRun(ctx, mainRoot || repo, inboxPath, grant,
+                pythonInfo, controller.signal)
+              Object.assign(state.weekly, { summary: outcome.summary, url: outcome.url || '', ok: true })
+            } catch (error) {
+              state.lastOk = false
+              state.weekly.ok = false
+              state.weekly.summary = controller.signal.aborted
+                ? '已停止或运行超时' : String(error?.message || error).slice(0, 180)
+              state.lastFailure ||= { status: 'weekly', reason: state.weekly.summary, at: state.lastRun }
+            } finally {
+              clearTimeout(timeout)
+              controller = null
+            }
+            state.lastSummary += ' · ' + state.weekly.summary
           }
           state.failures = state.lastOk
             ? (keepPausedCount ? state.failures : 0)
@@ -728,6 +783,7 @@ export function apply(ctx, config = {}) {
           reason: String(error?.message || error).slice(0, 300), merge: '', at: state.lastRun,
         }
         state.lastSummary = `运行失败：${state.lastFailure.reason}`
+        if (grant && !options.force) Object.assign(state.weekly, { ok: false, summary: state.lastSummary })
         state.failures += 1
         state.needsRun = false
       }
@@ -757,6 +813,12 @@ export function apply(ctx, config = {}) {
     return intervalMinutes * 60_000
   }
 
+  function lastScheduled() {
+    if (!weekly) return Date.parse(state.lastRun || '')
+    return weekly.id === state.weekly?.id && typeof state.weekly.ok === 'boolean'
+      ? Date.parse(state.weekly.at) : NaN
+  }
+
   let timer = null
   let timerKind = ''
   let disposed = false
@@ -781,7 +843,7 @@ export function apply(ctx, config = {}) {
       return
     }
     const token = ++scheduleToken
-    const last = Date.parse(state.lastRun || '')
+    const last = lastScheduled()
     const due = Number.isFinite(last) ? last + intervalMsValue() : Date.now()
     const delay = Math.max(0, due - Date.now())
     state.nextRun = new Date(Date.now() + delay).toISOString()
@@ -843,6 +905,7 @@ export function apply(ctx, config = {}) {
 
   ctx.effect(() => () => {
     disposed = true
+    controller?.abort()
     clearInterval(configTimer)
     clearTimer()
   }, 'dsh-sleuth-autoclose: sweep timer')
@@ -851,8 +914,8 @@ export function apply(ctx, config = {}) {
   queueMicrotask(async () => {
     if (disposed) return
     await resolveRuntime()
-    await loadConfig()
     await loadState()
+    await loadConfig()
     if (disposed) return
     state.enabled = enabled
     state.repo = repo
@@ -883,10 +946,10 @@ export function apply(ctx, config = {}) {
       await saveState()
       return
     }
-    const last = Date.parse(state.lastRun || '')
+    const last = lastScheduled()
     const due = !Number.isFinite(last) || Date.now() >= last + intervalMsValue()
     // runOnStart 是安装/启动补跑；checkOnStart:false 只给测试关掉「到期补跑」。
-    if (config.runOnStart === true || state.needsRun || startupRunNow
+    if ((!weekly && config.runOnStart === true) || state.needsRun || startupRunNow
         || (config.checkOnStart !== false && due)) await sweep({ force: startupRunNow })
     scheduleNext()
     await saveState()
