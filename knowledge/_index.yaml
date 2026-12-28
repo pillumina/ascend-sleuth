@@ -567,7 +567,7 @@ namespaces:
       - reciprocal()
       - to()
       file: knowledge/common/precision/COMMON-FSDP-OFFLOAD-SYNC-NAN.yaml
-      hash: 6f176b4bb55b
+      hash: 388886ac4e61
     - id: COMMON-RMSNORM-WEIGHT-SCALE
       title: Gemma 加载权重后重复训练 Loss 差异偏大、grad_norm 异常偏大：加载的 RMSNorm 权重数值异常放大（数值每经一层 RMSNorm 放大约百倍，深层尤甚），随机初始化时正常
       category: precision
@@ -2926,7 +2926,7 @@ namespaces:
       - serving.py
       - v0.23.0rc1
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-12211.yaml
-      hash: 94d61232c432
+      hash: 5c64394c01ca
     - id: VLLM-ASC-12226
       title: camem sleep/wake 是字节级 memcpy（恢复后权重已是 forward READY 方向），NPUWorker.wake_up 又对 MoE w13/w2 transpose(1,2)
         一次构成双重转置，纯推理 wake_up 后 K 维错位（3072 vs 2048）→ npu_grouped_ma…
@@ -3062,7 +3062,7 @@ namespaces:
       - VLLM_USE_V2_MODEL_RUNNER
       - aclnnInplacePartialRotaryMul
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-12640.yaml
-      hash: efb5448e78a4
+      hash: c061608e2f65
     - id: VLLM-ASC-12685
       title: 非量化模型被自动路由进 AscendFp8Config：fp8_config.py get_quant_method 硬编码 ds_linear scheme，MiniMax-M2.7
         启动即 AttributeError 'o_groups'
@@ -3632,7 +3632,7 @@ namespaces:
       - patch_balance_schedule.py
       - pool_scheduler.py
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-15087.yaml
-      hash: 8b17cfe07c69
+      hash: 170fc5b4dc7c
     - id: VLLM-ASC-16446
       title: DP>1 + FlashComm1(SP) + multistream_overlap_shared_expert 三者同时开启时 vllm serve 拉起期挂死：507034
         vector core execution timed out（任一因素去掉即起得来）——SP 通信与共享专家侧流次序无保证
@@ -3661,7 +3661,7 @@ namespaces:
       - model_runner_v1.py
       - synchronize_input_prep()
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-16446.yaml
-      hash: 2d27d6140356
+      hash: 19810dc78946
     - id: VLLM-ASC-16447
       title: DSV4-Flash + DSpark 投机解码（num_spec=7）decode 约 8 小时后 IndexCheck_int64_high_performance_0 越界（507035
         → EngineDead）——triton 输入展开内核缺 valid_count==0 的下界守卫，写出约 1.06e9 的…
@@ -4145,7 +4145,7 @@ namespaces:
       - v0.18.0
       - v0.18.0rc1
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-8201.yaml
-      hash: 228ef979bf31
+      hash: 556214561fa6
     - id: VLLM-ASC-8213
       title: 'MiniMax-M2.7（bf16，fp8 checkpoint 自动反量化加载）在 vllm-ascend 0.17/0.18 镜像（A3）启动失败：ApiServer 初始化
         tokenizer 抛 ValueError: Tokenizer class TokenizersBackend does not exi…'
@@ -4289,7 +4289,7 @@ namespaces:
       - VLLM_NIXL_ABORT_REQUEST_TIMEOUT
       - v0.18
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-8808.yaml
-      hash: 045710667f42
+      hash: 16f6e7ca4092
     - id: VLLM-ASC-8867
       title: 910C 双机 1P1D DSV4-Flash w8a8（decode TP1 DP16，16 个 api server）+ load_balance_proxy_server_example.py
         长稳压测：数小时后部分 decode engine 不再收到请求（进程存活、日志无异常）——请求取消时 asyncio.…
@@ -4417,7 +4417,7 @@ namespaces:
       - v0.19.1rc1
       - worker.py
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9024.yaml
-      hash: e602c0b09f7c
+      hash: fe1364aed44f
     - id: VLLM-ASC-9056
       title: vLLM v0.20.1 + vllm-ascend main@4d51588（GLM-5-w4a8，DP2 TP8 + MTP）拉起即崩：上游 Scheduler.__init__
         新增 hash_block_size 参数，balance scheduling patch 的 BalanceScheduler.__…
@@ -4600,7 +4600,7 @@ namespaces:
       - HCCL_OP_EXPANSION_MODE
       - aclnnHcPreInvRms
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9418.yaml
-      hash: cb07d6799666
+      hash: 710936cf2289
     - id: VLLM-ASC-9482
       title: '--async-scheduling + MTP（spec decode）崩溃：model runner 的 _copy_valid_sampled_token_count（PR
         #8766 重写）把 current_stream 声明进 with torch.npu.stream() 内、多流未同步 → valid_…'
@@ -4752,7 +4752,7 @@ namespaces:
       - block_table.py
       - error code:507015
       file: knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9769.yaml
-      hash: c5fe04cf4eda
+      hash: 6fe4946a2569
     - id: VLLM-ASC-9887
       title: GLM-5.1-w8a8 PD 分离 decode（多 DP+EP+MTP+FusedMC2）运行期崩溃 error code 507034：num_batch_tokens(272)
         超 MC2 容量(~104) 致不同 DP 走不同 MoE 分发分支——规避 num_batch_tokens=max_num_seq…
@@ -4882,7 +4882,7 @@ namespaces:
       - v0.23
       - v0.23.0rc1
       file: knowledge/inference/vllm-ascend/performance/VLLM-ASC-10876.yaml
-      hash: eb2bbae39d9e
+      hash: 3568c834245b
     - id: VLLM-ASC-10970
       title: 'DSV4-Flash PD 分离 P 节点加 VLLM_PREFIX_CACHE_RETENTION_INTERVAL 后 prefix cache 命中归 0：hybrid
         cache 管理器 use_eagle 未传播给 eagle 组 sibling manager（写读 block 差一）；修复=PR #111…'
@@ -5160,7 +5160,7 @@ namespaces:
       - '11824'
       - override_envs_for_invariance()
       file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-11824.yaml
-      hash: 0267e08574e1
+      hash: 76d7ba508b00
     - id: VLLM-ASC-12030
       title: vllm-ascend 0.20 + GLM-5.1 w8a8 910C PD 分离：特定请求（function-calling）流式响应经常出现单词最后 1 个字符重复，非流式正常——GLM5
         流式 tool-call 解析器 glm4_moe_tool_parser.py 解析缺陷，0.23.0 已修复
@@ -5282,7 +5282,7 @@ namespaces:
       - '5.1'
       - '5.2'
       file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-13070.yaml
-      hash: 767912a07ef6
+      hash: eea145804e3f
     - id: VLLM-ASC-13646
       title: Qwen3-235B-A22B-Instruct-2507 + xgrammar 结构化输出：json_schema 里 array<string> 没有 maxItems 时模型持续扩写数组直到
         max_tokens；同一权重在 Transformers+CPU / torch_npu 上同样复现、其他模型同 sch…
@@ -5386,7 +5386,7 @@ namespaces:
       - 9.1.0
       - '904960'
       file: knowledge/inference/vllm-ascend/precision/VLLM-ASC-14273.yaml
-      hash: f5123e1799e2
+      hash: 2bba4ea18625
     - id: VLLM-ASC-14363
       title: DeepSeek V4 adapter 构造 routed FusedMoE 时漏传 swiglu_limit（config=10.0）→ routed expert 以默认 None
         运行、无 SwiGLU clamp → 敏感前缀处 next-token logit/ranking 漂移 → 异常中文/特殊 tok…
@@ -6756,7 +6756,7 @@ namespaces:
       - '65536'
       - ASCEND_LAUNCH_BLOCKING
       file: knowledge/training/mindspeed-llm/precision/MSLLM-FA-MASK-GRADNAN.yaml
-      hash: 331bec944ff7
+      hash: ac2b3b537236
   training/verl:
     interrupt:
     - id: VERL-5074
