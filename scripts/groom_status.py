@@ -186,7 +186,7 @@ def _target_for_row(root: Path, assessed_ref, target_commit, *, target_ref, expl
 
 
 def status_rows(root: Path, target_commit: str, inbox: Path, *,
-                target_ref=None, configured_target_ref=None):
+                target_ref=None, configured_target_ref=None, drafts=None):
     """每份草稿的状态；`target_ref` 是显式基准，`configured_target_ref` 只用于发现目标不一致。
 
     每份有评估的 row 带 target_commit / target_short / target_ref / target_state /
@@ -223,7 +223,10 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
     configured_commit = (
         resolve_commit(root, configured_target_ref) if configured_target_ref else None)
     rows = []
-    drafts = find_drafts(inbox)
+    # 自动整理只核对指定草稿，避免把其他草稿或不在选中范围内的评估当成孤立记录。
+    scan_all = drafts is None
+    if scan_all:
+        drafts = find_drafts(inbox)
     known = {d.key for d in drafts}
     try:
         from pr_status import load_ledger
@@ -409,7 +412,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "assessment_file": str((inbox / ".groom" / "assessments")) if doc else None,
         })
     assess_dir = inbox / ".groom" / "assessments"
-    if assess_dir.is_dir():
+    if scan_all and assess_dir.is_dir():
         known_files = {sanitize_key(k) for k in known}
         for path in sorted(assess_dir.glob("*.yaml")):
             if path.stem not in known_files:

@@ -629,6 +629,8 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
             "index_state": (meta.get("index") or {}).get("state"),
             "knowledge_worktree": meta.get("worktree"),
             "work_order_id": binding.get("work_order_id"),
+            # 自动批次显式指定来源。普通工作单的运行编号随时间变，不纳入幂等比较。
+            **({"run_id": order["run_id"]} if order.get("run_id") == "sediment-auto/v1" else {}),
             "binding_ok": binding_ok,
             "binding_errors": list(binding.get("errors") or []),
             "candidates": [str(c.get("id")) for c in order.get("candidates") or []],
