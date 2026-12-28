@@ -158,7 +158,7 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] --b
 
 仅复盘时，先对照已有记录，写清新增的实验、结果和适用限制。`local_only` 保留 `postmortems/inbox/` 中的原稿和 `.groom/assessments/` 中的本地评估，不复制到季度目录，不分配案例编号，不进入 PR，也不标记为已入库。没有新信息的草稿仍按 `skip` 处理。旧 `covered` 和 `duplicate` 不再新开 PR。此前已开的 PR 继续按原提交绑定收尾。
 
-提交前和生成 PR 正文时都检查实际差异。复盘只改空行、行尾空白、来源会话或隐藏注释，整篇重复已有复盘，或案例只改 YAML 排版和注释，都会被拦下。生成正文时要能在本地解析目标分支，若本批涉及的文件在目标分支上已变化，先对当前目标重新复核。
+新增每批最多 15 份，更新单独成批。每批独立准备变更，推送前和推送后都检查实际差异。复盘只改空行、行尾空白、来源会话或隐藏注释，整篇重复已有复盘，或案例只改 YAML 排版和注释，都会被拦下。
 
 复核报 `no-increment` 时，先从本次提交移除这些改动，再复核其余项。若漏写了新证据，补齐后重试。确认草稿本身也无增量时才重评为 `skip`。整批无增量就不开 PR。
 
@@ -166,9 +166,9 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] --b
 
 有可提交的改动时，展示清单后单独用 `ask_user`（DSH 用 `ask_user_question`）询问是否按清单推送并提 PR。工具不可用时在清单后标出「【需要你确认】」并等回复。没有明确同意就保留本地结果。目标、范围或内容有变化时重新复核并确认。现场答复不能代替提交确认。
 
-成功推送后用实际 head 加 `--record-submission`，把评估、目标、提交和内容绑定写入 sidecar。随后运行 `groom_pr_body.py`，它按提交绑定分批并生成 PR 正文：纯新增每批最多 15 份，`variant` 与新增分开；正文保留模板四节、动作计数、风险与双签、潜在重复、待回答和暂留数量、评估快照及目标分支，不列全量 Case ID，不在正文或 commit message 写机器标记。
+推送后先拉取目标分支的最新状态，再用本批提交执行 `groom_recheck.py --record-submission`。若目标分支也改了本批文件，先同步并重新复核。记录成功后，agent 按实际差异和风险填写仓库的 PR 模板，用 `verify_pr_body.py` 校验。正文和提交信息都不写逐稿机器标记。
 
-默认按动作和草稿数量分批，正文长度不影响批次。输出目录中的 `batch-NN.md` 用于创建 PR，`plan.json` 保存批次与提交绑定；创建成功后用 `pr_status.py --set --head <提交> --submission-id <绑定 id> --base <目标>` 登记草稿与 PR 的关系。旧在途 PR 的 `groom-assessment` 标记只保留兼容读取，不再作为新流程的传递格式。
+创建成功后用 `pr_status.py --set --head <提交> --submission-id <绑定 id> --base <目标>` 登记草稿与 PR 的关系。旧在途 PR 的 `groom-assessment` 标记只保留兼容读取。
 
 成功推送后，本机在评估文件里保存以下核对信息。答疑或重评改变评估版本时，原提交记录只留作历史。
 
@@ -248,7 +248,7 @@ PR 关闭未合入、查询失败、状态未知、证据缺失或归属不唯�
 
 ### 5.1 已落地
 
-Groom 在本地评估草稿、核对变更并生成 PR 正文。合入后，自动收尾插件按提交记录逐条核对草稿。
+Groom 在本地评估草稿、核对变更并保存提交记录。合入后，自动收尾插件按提交记录逐条核对草稿。
 
 ### 5.2 蓝图
 
@@ -272,7 +272,6 @@ Groom 在本地评估草稿、核对变更并生成 PR 正文。合入后，自�
 | `scripts/groom_decide.py` | 写人决定 |
 | `scripts/groom_status.py` | 状态与新鲜度 |
 | `scripts/groom_recheck.py` | 本地差异复核与提交绑定 |
-| `scripts/groom_pr_body.py` | 分批并生成精简 PR 正文 |
 | `scripts/groom_close_after_merge.py` | PR 合入后的统一收尾：核对证据、回写记录、草稿出队，再调清理 |
 | `scripts/groom_close_draft.py` | 单步收尾：记录回写加草稿出队（无 PR 的本地沉淀部署） |
 | `scripts/groom_sweep.py` | 后台轮次：查合入、取证、调收尾入口，写 sweep-log |

@@ -377,10 +377,10 @@ def _case_values(case: dict) -> dict:
 
 
 def review_diff(repo: Path, base: str, head: str, *, target=None):
-    """初次复核和从旧提交绑定生成 PR 正文时，都检查整个提交范围。"""
+    """检查整个提交范围内的案例和复盘是否有实际增量。"""
     cases = _changed_cases(repo, base, head)
     postmortems = _postmortem_changes(repo, base, head)
-    # 生成正文前若目标前进，只要求重查实际涉及的路径，其他提交不影响本批。
+    # 目标分支前进时，只检查本批改动的路径。
     if target and target != base and (cases or postmortems):
         paths = [c["path"] for c in cases] + list(postmortems)
         diff = run_git(["--literal-pathspecs", "diff", "--quiet", base, target, "--", *paths],
@@ -573,7 +573,14 @@ def check_local(keys, repo: Path, base_ref: str, head_ref: str,
             f"取不到 base={base_ref!r} / head={head_ref!r} 的 commit；先 fetch 或修正引用。")
         return findings, {"base": base, "head": head, "draft_results": draft_results,
                           "submissions": []}
-    changed_cases, changed_postmortems, issues = review_diff(repo, base, head)
+    fork = run_git(["merge-base", base, head], cwd=repo, check=False)
+    if fork.returncode:
+        raise GitReadError("找不到目标分支与待提交版本的共同祖先，请先同步目标分支")
+    changed_cases, changed_postmortems, issues = review_diff(repo, fork.stdout.strip(), head, target=base)
+    new_count = sum(c["is_new"] for c in changed_cases)
+    if new_count > 15 or 0 < new_count < len(changed_cases):
+        add("error", "split-required", "请拆分提交，新增每批最多 15 份，更新单独成批")
+        return findings, {"base": base, "head": head, "draft_results": [], "submissions": []}
 
     def no_increment(path, key=None):
         if path not in issues:

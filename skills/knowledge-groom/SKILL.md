@@ -214,7 +214,7 @@ python3 scripts/groom_decide.py --draft-key <key> --decision <choice> \
 
 ### 5. 本地复核、提交绑定与 PR 正文
 
-提交前直接按草稿键复核本地评估、最新目标分支与实际差异，不需要先生成正文标记：
+只为新增和更新案例提 PR。新增每批最多 15 份，更新（`variant`）单独成批。每批从目标分支准备独立的变更，只传本批草稿键，逐批复核。
 
 ```bash
 python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
@@ -223,7 +223,7 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
 
 `groom_recheck.py` 是确定性检查，直接执行。它逐条核对快照祖先关系、相关知识变化、动作与内容一致性、潜在重复并返回过期原因；失败项不影响其他项。`--base` 省略时读主检出 `.local/settings.json` 的 `target`，没有配置目标时退回 `origin/main` 并说明。
 
-本地复核只传拟新增或更新的案例。若提交里夹带了复盘，先从本次提交中移除，保留本地原稿，再复核其余项。只有本地复盘时无需询问是否提 PR。
+若提交里夹带了复盘，先从本次提交中移除，保留本地原稿，再复核其余项。只有本地复盘时无需询问是否提 PR。
 
 复核报 `no-increment` 时，先移除本轮产生的空改动。若草稿里有新证据但漏写了，补齐后再复核。若已有记录完整覆盖，只对该草稿用 `--refresh` 重评为 `skip`。不要靠补空行、换文件名或改注释凑提交。批量处理时只推送重新复核通过的差异，整批没有增量就报告跳过原因，不推送、不开 PR。
 
@@ -233,21 +233,18 @@ python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
 
 只有用户明确同意当前清单后才推送并提 PR。确认目标、回答现场问题或接受判定建议都不能代替这次确认。拒绝、取消或未回复时保留本地结果。调整范围、目标或内容后重新复核、展示并确认。确认仅适用于清单里的变更，PR 仍须审核。
 
-成功推送后，用实际提交头写入提交绑定，再生成精简正文。生成前确认本地能解析 `--target-ref`。若目标分支上的待提交文件已变化，先对最新目标重新复核。只使用本次命令成功后 `plan.json` 列出的正文。
+推送成功后先 fetch 目标分支，再用本批实际推送的提交复核并保存记录。若目标分支也改了本批文件，先同步并重新复核。复核或记录失败时不开 PR。
 
 ```bash
 python3 scripts/groom_recheck.py --draft-key <key> [--draft-key <另一份>] \
-  --base <目标远端>/<目标分支> --head <成功推送的提交> --record-submission
-python3 scripts/groom_pr_body.py --draft-key <key> [--draft-key <另一份>] \
-  --target-ref <目标远端>/<目标分支> \
-  --pending-questions <待回答数> --deferred <暂留数> --output-dir <正文目录> --json
+  --base <目标远端>/<目标分支> --head <成功推送的提交> --record-submission --json
 ```
 
-待回答数按本次范围内仍有具体问题的 `question` 草稿统计，包含已展示但尚未回答的题目。不要按 `ambiguous` 标记计数。暂留数取 `deferred` 组。
+按本批实际差异填写 `.github/PULL_REQUEST_TEMPLATE/` 下的模板。常规入库用 `knowledge_intake.md`，修改高风险知识字段或新建公共权威记录用 `knowledge_modification.md`，新建框架命名空间等结构变更用 `structure.md`。核对 `risk_flags`，按规定标注高风险和双签要求。
 
-只为新增和更新案例提 PR。纯新增每批最多 15 份，`variant` 与新增分批。正文只有模板要求的四节，保留动作计数、风险与双签、潜在重复、待回答与暂留数量、评估快照和目标分支，不列逐稿 Case ID，也不在正文或 commit message 写机器标记。正文不限字数，保留完整的风险与复核信息。输出目录里的 `batch-NN.md` 用于逐批创建 PR，`plan.json` 记录批次与提交绑定。
+正文和提交信息都不写逐稿机器标记。创建前把正文通过标准输入传给 `python3 scripts/verify_pr_body.py` 校验。
 
-每批创建 PR 后逐份登记同一个链接：
+每批创建 PR 后，用各草稿自己的 `submission_id` 登记同一个链接。
 
 ```bash
 python3 scripts/pr_status.py --root . --set --draft <key> --url <url> \

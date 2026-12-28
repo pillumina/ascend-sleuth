@@ -607,7 +607,7 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
         lines.append(f"{index}. {row['key']} — {decision_text}；落点 {landing}")
     lines += [
         "",
-        "案例先落盘并过升格检查。"
+        "案例先落盘并过升格检查。新增每批最多 15 份，更新单独成批。"
         "剔除本轮空改动后再复核，整批无增量就不开 PR。"
         "groom_recheck.py 不通过就停。",
         "PR 开完就停，不自行合入，也不要跑 close / cleanup。"
@@ -800,20 +800,25 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
         lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
-    draft_args = " ".join("--draft-key " + _q(row["key"]) for row in rows)
+    new_count = sum(row["decision"] == "new_pattern" for row in rows)
+    if new_count > 15 or 0 < new_count < len(rows):
+        lines.append("新增每批最多 15 份，更新单独成批。逐批准备变更，以下命令只用本批草稿。")
+        draft_args = "--draft-key <本批草稿键> [--draft-key <本批另一份>]"
+        keys = ["<本批草稿键>"]
+    else:
+        keys = [_q(row["key"]) for row in rows]
+        draft_args = " ".join("--draft-key " + key for key in keys)
     lines.append("python3 scripts/groom_recheck.py " + draft_args + " --base "
                  + _q(base_ref) + " --head <待提交提交> --json")
     lines.append(_PR_CONFIRM)
-    lines.append("成功推送后记录提交绑定并按批次生成 PR 正文：")
+    lines.append("成功推送后先 fetch 目标分支，再复核并保存提交记录。失败时不开 PR。")
     lines.append("  python3 scripts/groom_recheck.py " + draft_args + " --base "
-                 + _q(base_ref) + " --head <成功推送的提交> --record-submission")
-    lines.append("  python3 scripts/groom_pr_body.py " + draft_args + " --target-ref "
-                 + _q(base_ref) + " --output-dir <正文目录> --json")
-    lines.append("按目标平台创建 PR：")
+                 + _q(base_ref) + " --head <成功推送的提交> --record-submission --json")
+    lines.append("按本批差异和风险填写仓库 PR 模板，把正文通过标准输入传给 python3 scripts/verify_pr_body.py，校验通过后创建 PR。")
     lines.append("  " + _create_hint(root, target_info, adapters))
-    lines.append("正文使用输出目录里的 batch-NN.md；创建后逐份登记 PR：")
-    for row in rows:
-        lines.append("  python3 scripts/pr_status.py --root . --set --draft " + _q(row["key"])
+    lines.append("创建后按各自的 submission_id 逐份登记本批草稿。")
+    for key in keys:
+        lines.append("  python3 scripts/pr_status.py --root . --set --draft " + key
                      + " --url <url> --head <成功推送的提交> --submission-id <提交绑定返回值> --base "
                      + _q(base_ref))
     return "\n".join(lines)
