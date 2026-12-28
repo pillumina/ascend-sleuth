@@ -314,6 +314,19 @@ def ready(root):
     return entries
 
 
+def pending_case_ids(inbox, ledger):
+    """同一个案例可能从不同诊断起草。已有提交仍在审核时，保留后来的草稿。"""
+    pending = set()
+    for key, entry in ledger.items():
+        if entry.get("state") not in ("open", "unknown"):
+            continue
+        submission = load_assessment(inbox, key).get("submission") or {}
+        cid = submission.get("submitted_case_id") or submission.get("case_id")
+        if cid:
+            pending.add(cid)
+    return pending
+
+
 def register(root, target, attempt, url):
     keys = list(attempt["items"])
     # 补录不能用旧 PR 覆盖已经重评或改为手动提交的草稿。
@@ -383,8 +396,10 @@ def publish(root, grant_id):
             git(root, "merge-base", "--is-ancestor", parent, base)
             drafts = {d.key: d for d in find_drafts(inbox)}
             batch, files, skipped = {}, {}, []
+            waiting = 0
             action = None
             ledger = prs.load_ledger(root)["prs"]
+            pending = pending_case_ids(inbox, ledger)
             for key, item in items.items():
                 if key in ledger or key not in drafts:
                     continue
@@ -398,7 +413,9 @@ def publish(root, grant_id):
                 kind, path, content = change
                 if action and kind != action:
                     continue
-                require(path not in files, "多份草稿指向同一案例，请手动核对")
+                if path in files or Path(path).stem in pending:
+                    waiting += 1
+                    continue
                 action = kind
                 files[path], batch[key] = content, item
                 if len(batch) == 15:
@@ -407,6 +424,8 @@ def publish(root, grant_id):
             if not batch:
                 if skipped:
                     raise Blocked(skipped[0])
+                if waiting:
+                    return {"summary": f"{waiting} 份草稿涉及在审案例，保留待复核"}
                 return {"summary": "没有可提交的增量"}
             stamp = attempt.get("timestamp", int(time.time()))
             head = make_commit(root, parent, files, target, stamp)
@@ -418,8 +437,10 @@ def publish(root, grant_id):
                 body, risks, assessments = review(root, base, head, keys)
                 require(assessments == attempt.get("assessments", assessments), "评估已改变，停止发布")
                 current = ready(root)
+                latest = prs.load_ledger(root)["prs"]
                 require(all(current.get(k) == v for k, v in batch.items())
-                        and not set(keys).intersection(prs.load_ledger(root)["prs"]),
+                        and not set(keys).intersection(latest)
+                        and not pending_case_ids(inbox, latest).intersection(Path(p).stem for p in files),
                         "草稿已改变或已登记 PR")
                 return body, risks, assessments
 

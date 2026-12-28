@@ -15,13 +15,15 @@ const weekly = { id: '17', target: { root: repo, repo: 'team/test', login: 'alic
 const enable = () => writeFile(config, JSON.stringify({ enabled: true, weekly, intervalMinutes: 1 }))
 const calls = []
 const cleanup = []
-const record = { session_id: 'local', fingerprint: 'abc' }
+const record = { session_id: 'local', fingerprint: 'abc', draft_key: 'auto-' + 'b'.repeat(24) }
 let agentMode = 'ok'
+let sweepResult
 const ctx = {
   get(name) {
     if (name === 'agentDefaultModel') return { currentSelection: () => weekly }
     if (name === 'shell') return { async run(spec) {
       calls.push(spec.command)
+      if (sweepResult) return sweepResult
       return { exitCode: 0, stdout: { text: '{"ok":true,"results":[]}' } }
     } }
     if (name === 'agents') return { async create(spec) {
@@ -43,15 +45,19 @@ const ctx = {
             await assert.rejects(tool.execute({ action: 'write', path: '../x.md', text: 'oops' }))
             await assert.rejects(tool.execute({ action: 'read', path: config }))
             await assert.rejects(tool.execute({ action: 'push' }))
+            await assert.rejects(tool.execute({ action: 'write', path: 'manual.md', text: 'oops' }))
+            await assert.rejects(tool.execute({ action: 'auto', args: ['--record', 'foreign', 'abc'] }))
+            const path = record.draft_key + '.case.yaml'
             if (agentMode === 'ok') {
-              const path = 'demo.case.yaml'
-              const text = 'cases: []'
+              const text = '# sediment-auto/v1 abc\ncases: []'
               await tool.execute({ action: 'write', path, text })
               assert.equal(await tool.execute({ action: 'read', path: join(inbox, path) }), text)
               assert.equal(await tool.execute({ action: 'candidates', path }), 'orders')
               assert.match(await tool.execute({ action: 'record', path, text: '{}' }), /recorded/)
             } else {
-              await assert.rejects(tool.execute({ action: 'write', path: 'demo.md', text: 'overlap' }))
+              // 中断后的自动草稿可以原样重评，不能新建同名手稿或覆盖已有内容。
+              assert.equal(await tool.execute({ action: 'candidates', path }), 'orders')
+              await assert.rejects(tool.execute({ action: 'write', path: record.draft_key + '.md', text: 'overlap' }))
             }
             if (agentMode === 'revoke') await writeFile(config, '{"enabled":false}')
           },
@@ -71,7 +77,9 @@ async function stub(scan, ready) {
   await writeFile(join(scripts, 'groom_snapshot.py'),
     "console.log(JSON.stringify({ok:true,authoritative:true,worktree:process.cwd()}))")
   await writeFile(join(scripts, 'groom_candidates.py'),
-    "require('node:fs').writeFileSync(process.argv[process.argv.indexOf('--out')+1], 'orders')")
+    "const pos = process.argv.indexOf('--run-id');"
+    + "if(pos<0||process.argv[pos+1]!=='sediment-auto/v1')process.exit(2);"
+    + "require('node:fs').writeFileSync(process.argv[process.argv.indexOf('--out')+1], 'orders')")
   await writeFile(join(scripts, 'groom_record.py'), "console.log('recorded')")
   const prelude = "const args = process.argv.slice(2);const fs = require('node:fs');"
     + "if(!args.includes('--json')||!args.includes('--repo')) process.exit(2);"
@@ -114,6 +122,24 @@ try {
   assert.match(calls.at(-2), /整理本地/)
   assert.equal(calls.at(-1), 'disposed')
   assert.equal(await readFile(log, 'utf8'), 'SRPS')
+  // 本人修改过 PR，已合入但不能归档旧稿。周任务仍能发布其他就绪案例。
+  sweepResult = { exitCode: 2, stdout: { text: JSON.stringify({
+    ok: false, applied: true, checked: { ok: true }, summary: { failed: 1 },
+    results: [{ draft: 'edited', status: 'head-mismatch', reason: 'PR head 已变化' }],
+  }) } }
+  await stub([], [item])
+  const partial = await restarted.sweep()
+  assert.equal(partial.resultSummary.failed, 1)
+  assert.equal(partial.failures, 0)
+  assert.equal(restarted.state.weekly.ok, true)
+  assert.equal(await readFile(log, 'utf8'), 'SRP')
+  sweepResult = { exitCode: 0, stdout: { text: JSON.stringify({
+    ok: true, applied: true, checked: { ok: false }, results: [],
+  }) } }
+  await stub([], [item])
+  assert.equal((await restarted.sweep()).ok, false)
+  assert.equal(await readFile(log, 'utf8'), '')
+  sweepResult = undefined
   for (agentMode of ['error', 'revoke']) {
     await stub([record], [item])
     assert.equal((await restarted.sweep()).ok, false)

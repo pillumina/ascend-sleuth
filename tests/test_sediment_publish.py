@@ -174,6 +174,15 @@ class WeeklyTest(unittest.TestCase):
         self.assertIn("kb/high-risk", self.labels)
         self.assertIn("## 双签", self.body)
 
+    def test_different_trace_waits_for_review_of_same_case(self):
+        self.draft("OLD", action="variant", sig="changed")
+        groom.write_assessment(self.inbox, "other", {"submission": {"submitted_case_id": "OLD"}})
+        ledger = {"prs": {"other": {"state": "open"}}}
+        with patch.object(pub.prs, "load_ledger", return_value=ledger):
+            self.assertIn("在审", self.publish()["summary"])
+            self.assertFalse(self.calls)
+        self.assertEqual(pub.pending_case_ids(self.inbox, {"other": {"state": "closed"}}), set())
+
     def test_no_increment(self):
         self.draft("OLD", action="variant")
         self.assertIn("没有", self.publish()["summary"])

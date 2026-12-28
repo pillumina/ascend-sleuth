@@ -755,7 +755,14 @@ export function apply(ctx, config = {}) {
             controller = new AbortController()
             const timeout = setTimeout(() => controller.abort(), timeoutMs)
             try {
-              if (!state.lastOk) throw new Error('PR 同步或收尾未完成，本轮暂停发布')
+              // 平台已确认状态时，个别旧稿无法归档只影响该稿。保留失败详情，
+              // 继续扫描其他诊断，避免旧稿每周都让整个任务暂停。
+              const archiveOnly = payload.applied === true && payload.checked?.ok === true
+                && result.exitCode === 2 && payload.ok === false && resultSummary.failed > 0
+                && items.some(item => item.draft)
+              if ((!state.lastOk && !archiveOnly) || payload.checked?.ok === false) {
+                throw new Error('PR 状态未能同步，本轮暂停发布')
+              }
               const outcome = await weeklyRun(ctx, mainRoot || repo, inboxPath, grant,
                 pythonInfo, controller.signal)
               Object.assign(state.weekly, { summary: outcome.summary, url: outcome.url || '', ok: true })
@@ -771,7 +778,8 @@ export function apply(ctx, config = {}) {
             }
             state.lastSummary += ' · ' + state.weekly.summary
           }
-          state.failures = state.lastOk
+          const organized = grant && !options.force && state.weekly?.ok === true
+          state.failures = state.lastOk || organized
             ? (keepPausedCount ? state.failures : 0)
             : state.failures + 1
           state.needsRun = false
