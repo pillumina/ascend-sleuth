@@ -83,7 +83,7 @@ cases:
         expected: "workaround 可跑但慢（wanlongze 实测）；#9456 修复（维护者声明 solved，issue closed completed）"
       - step: 5
         check: "注意/限制：issue 内对拒绝 token 回滚同步（correct_spec_decode_token_counts 仅 is_ngram_gpu 同步）致 KV/RoPE 失步的推断未获官方逐级确认；fix PR 语义（valid_sampled_tokens_count 多流脏读写 + DSV4 positions_cpu）与 mamba 路径的直接对应待上游复核"
-        note: "诚实标注：以维护者指定 fix PR 为准，机制链未完全闭环"
+        note: "修复以维护者指定的 PR 为准。代码改动如何影响这条执行路径，仍有环节未得到确认。"
 
     severity: service-affecting
     fix_side_effects: [requires-restart]

@@ -131,7 +131,7 @@ def run_plugin_step(no_plugins: bool) -> dict:
     status = result.get("status") or {}
 
     if state == "no-node":
-        print("DSH 插件：本机没有 Node，跳过（面板安装脚本要用它）", flush=True)
+        print("未找到 Node.js，已跳过 DSH 插件安装。需要面板时，请先安装 Node.js 再重试。", flush=True)
         outcome["next_steps"] += [
             "DSH 插件未装：本机没有 Node（面板安装脚本要用它）；装好后重跑 python3 scripts/install.py",
             "或在 DSH 会话里调用 /preload-panel 按现状装",
@@ -249,7 +249,7 @@ def summarize(
     if plugin_findings:
         findings.extend(plugin_findings)
     if doctor_rc == 2:
-        findings.append("体检有阻断项：按上面每项的「修：」处理后重跑")
+        findings.append("有依赖问题导致部分流程无法运行。请按上方「修：」的提示逐项处理，每次修复后重新体检。")
     elif doctor_rc == 3:
         findings.append("体检判定这里不是 ascend-sleuth 检出（退出码 3）")
     elif doctor_rc not in (None, 0):
@@ -331,13 +331,13 @@ def run_update(no_update: bool) -> bool:
         print("更新：按 --no-update 跳过")
         return False
     if decision == UPDATE_NOT_GIT:
-        print("更新：这里不是 git 检出，跳过（没有 .git 就没有知识库同步与沉淀的出口）")
+        print("已跳过更新。当前目录不是 Git 工作区，无法同步知识库或提交新案例。")
         return False
     if decision == UPDATE_DIRTY:
-        print("更新：工作区有未提交的改动，只提示不拉；提交或 stash 后重跑即可更新")
+        print("已跳过更新，工作区有未提交的改动。提交改动或用 git stash 暂存后，再运行安装命令。")
         return False
     if decision == UPDATE_NO_UPSTREAM:
-        print("更新：当前分支没有上游分支，跳过")
+        print("已跳过更新。当前分支没有设置上游分支，无法确定从哪里拉取。")
         return False
 
     print("更新：git pull --ff-only")

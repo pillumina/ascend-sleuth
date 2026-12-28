@@ -39,7 +39,7 @@ content:
       name: 按 dtype 取容差
       action: >-
         用内置的 dtype 自适应容差，不要手填：float64 `atol 1e-9 / rtol 1e-7`；float32 `1e-4 / 1e-3`；
-        float16 `1e-3 / 1e-3`；bfloat16 `5e-3 / 5e-3`。取的是保守值，归约类（matmul 等）的正常累加差异由 rtol 兜底。
+        float16 `1e-3 / 1e-3`；bfloat16 `5e-3 / 5e-3`。这些容差取值较保守。matmul 等含归约的运算在累加时可能产生正常的数值差异，比较时用 rtol 允许相应的相对误差。
       check: "每个待验算子的 dtype 与对应容差"
       when_to_use: 验证前
     - step: 3

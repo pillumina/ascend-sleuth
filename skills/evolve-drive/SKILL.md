@@ -113,9 +113,9 @@ python3 scripts/evolve.py experiment arms apply --state "$STATE" --kind evaluate
 python3 scripts/evolve.py experiment arms result --state "$STATE"
 ```
 
-`next` 通常返回 `{arm, loop, action}`，按 `action.actor` 分派；实验终止时返回 `{"kind": "stop"}`，先判 `kind` 再取 `action`。多组按顺序执行，每组有独立的目标执行预算；一组结束后在 `eval_role` 上复评一次，得到可横向比较的读数。顺序链把前一组的最优快照作文本 seed 交给下一组。
+`next` 通常返回 `{arm, loop, action}`，按 `action.actor` 分派；实验终止时返回 `{"kind": "stop"}`，先判 `kind` 再取 `action`。多组按顺序执行，每组有独立的目标执行预算；一组结束后在 `eval_role` 上复评一次，用同一批样本比较各组表现。顺序链把前一组的最优快照作文本 seed 交给下一组。
 
-`primary_arm` 在运行前声明，不在测试集上选。组间均分差只作读数；合入前把主组候选生成提案，走 `experiment flow` 或 pilot 的配对门出 `Conclusion`。多组都在同一测试集上比较会累积假接受，不能用 `result` 的均分替代配对结论。
+`primary_arm` 在运行前声明，不在测试集上选。各组平均分的差异只供参考。合入前把主组候选生成提案，走 `experiment flow` 或 pilot 的配对门出 `Conclusion`。多组都在同一测试集上比较会累积假接受，不能用 `result` 的均分替代配对结论。
 
 ## 旧命令组
 
@@ -123,6 +123,8 @@ python3 scripts/evolve.py experiment arms result --state "$STATE"
 
 ## 收尾
 
-搜索循环的产物是候选文本或快照，不是合入。合入走正常知识 PR；审计循环的收缩队列只输出建议。报告给出状态路径、决策记录路径、每组读数与停止原因，供下一轮或评审复核。
+先说明哪项改动值得继续验证，哪些比较还不足以做决定。搜索只产生候选文本或快照，合入仍走知识 PR。审计只列出建议删除的内容和理由。
+
+报告按实际差异称呼各组，例如「沿用原提示」「补充版本检查」。只改了搜索参数时写出不同的参数值，顺序执行时说明后一次沿用了什么。不要在标题、图表或正文展示 `T1` 这类编号或内部 `arm` 名。条件不明时注明缺项，不能猜。分数按原单位报告。除非评分规则明确按答对题数计分，否则不能把分差换算成多答对几题。逐组给出复评样本数、得分、停止原因及可比范围，区分预先选定的主组和探索性的比较。附上状态文件与决策记录的路径供复核。
 
 断点续跑：状态全在 `$STATE`（单搜索循环另有动作文件），新会话直接从取动作继续。

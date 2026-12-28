@@ -108,7 +108,7 @@ python3 scripts/evolve.py sample status --id <id> --json
      --repo <repo> --labels <labels> --limit <n> --dry-run
    ```
 
-   给用户看候选编号/标题/跳过原因；参数不对回到第 1 步。
+   先按标题说明哪些问题值得评测，附上原 issue 编号便于核对。把跳过原因按类别汇总。参数不对就回到第 1 步。
 
 3. **正式导入**：去掉 `--dry-run`。默认 state 写当前检出的 `ingest-state.json` 的 `<source_id>/evaluation` 命名空间；样本库仍锚主检出。
 4. **补答案**：逐条
@@ -122,6 +122,8 @@ python3 scripts/evolve.py sample status --id <id> --json
 5. **复核**：`sample check --id <id>`，再 `sample review --id <id> --approve|--reject`。ingest 不自动 active。
 6. **入池**：通过后是 active/field evaluation；需要 test 时 `sample draw-test`；需要 core 时 `sample promote --id <id> --to core`。
 7. **停点**：达到 field/test 目标就停；候选拒绝、body 空、重复来源如实计数，不补假样本。
+
+汇报进度时分开说找到了多少问题、有多少能用于评测、还有哪些缺答案。例如「找到了 6 条，其中 4 条已有可核对的答案。另 2 条只描述了现象，暂时不能用来评判回答对错。」按实际审核结果报告新增、拒绝、跳过数与原因。预览时说明尚未写入。
 
 ## 分支与失败
 

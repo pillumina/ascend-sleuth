@@ -29,7 +29,7 @@ content:
   flow:
     - step: 1
       name: 认清异步语义（报错接口 ≠ 出错接口）
-      action: Runtime 异步接口在 Host 侧下发任务后立即返回，返回值只反映 Host 侧参数校验与下发是否成功，无法报告 Device 侧执行错误；Device 侧错误会延迟到后续某个 Runtime 接口调用时返回。因此看到某个接口报错时，不要直接认定是它出错。
+      action: Host 调用 Runtime 异步接口时，任务一下发，接口就返回。即使返回成功，也只能确认 Host 通过了参数校验并成功下发任务。Device 执行任务时发生的错误，可能到下一次或更晚的 Runtime 调用才返回。排查时要回看此前下发的任务，不能只查报错的接口。
       check: 报错接口之后是否还有 aclrtSynchronize* 或其他同步类调用（错误可能由它们透出）
       when_to_use: 异常接口返回值与日志内容对不上、或失败现象偶发
     - step: 2
@@ -49,7 +49,7 @@ content:
       when_to_use: 需要首错 / 需要更多现场信息
     - step: 5
       name: 长任务序列用分段或标记把失败任务夹出来
-      action: 单条 Stream 上排了很多任务时，把长序列切成若干小段、每段后做一次同步检查；或在关键任务之间插入 Event（aclrtRecordEvent 标记边界，用 aclrtSynchronizeEvent 判进度）；或在关键任务之间插入 Host 回调函数记录执行进度——三者都能把"哪个任务失败"从不可判变成可判。
+      action: 同一条 Stream 排了很多任务时，可以分段执行，每段结束后同步一次，找出从哪一段开始报错。也可以在关键任务之间用 aclrtRecordEvent 插入 Event，再用 aclrtSynchronizeEvent 检查执行进度。另一种办法是在关键任务之间插入 Host 回调，记录执行到了哪里。用这些记录缩小范围，定位失败的任务。
       check: 分段同步 / aclrtRecordEvent + aclrtSynchronizeEvent / Host 回调打点
       when_to_use: 遇错即停已开启但仍不知是哪个任务失败
     - step: 6

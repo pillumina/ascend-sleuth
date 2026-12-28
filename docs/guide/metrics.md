@@ -1,8 +1,8 @@
 # ascend-sleuth Metrics
 
-本文是 metrics 机制的文档化解释（人读理解用），不是数据存储。中心仓自己的指标数据在 [`metrics/timeline.yaml`](../../metrics/timeline.yaml)（生成物；源是 `metrics/timeline.d/<期号>.yaml`，一期一个文件）；跨部署的现场读数在 [`metrics/field.yaml`](../../metrics/field.yaml)（生成物；源是 `metrics/field.d/<部署>-<时间>.yaml`）。机制文档只在机制变化时更新（指标定义、口径、流程），不随每期数据变动。
+要看中心仓每期的数据，查 [`metrics/timeline.yaml`](../../metrics/timeline.yaml)。它由 `metrics/timeline.d/<期号>.yaml` 汇总生成，每期一个源文件。要比较各部署现场的结果，查 [`metrics/field.yaml`](../../metrics/field.yaml)，来源是 `metrics/field.d/<部署>-<时间>.yaml`。
 
-读者是跑知识整理收尾、校准闸门、或要引用指标口径的人。只看面板趋势的人不必读。
+下面说明指标怎么算、何时更新，以及整理知识和调整检查条件时怎样使用。只有指标定义、统计范围或处理流程变化时才更新本文。
 
 ### 装完面板之后：指标为什么还是空的（记录不会自己长出来）
 

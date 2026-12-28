@@ -1,10 +1,10 @@
 # Windows 环境：让 agent 发现 skills
 
-本文是在 Windows 上让 agent 发现 skills 的操作指南：先判你现在处于哪种状态，再选一条修法。读者是在 Windows 上用本仓的工程师。Linux 与 macOS 上 clone 后即可用，不必读。
+在 Windows 上克隆仓库后，如果 agent 找不到 `/diagnose` 等技能，先检查目录链接，再按检查结果选择修复方法。Linux 和 macOS 通常克隆后即可使用。
 
 ## 1 做完得到什么
 
-`python3 scripts\enable_agent_skills.py --check` 以 0 退出，且每条输出都是 `[<agent>] ✅ 正常`，agent 能发现 skills。修法 ① 修完 `git status` 干净，pull / rebase / reset 无任何特例。
+运行 `python3 scripts\enable_agent_skills.py --check`。退出码为 0 且每项都显示 `[<agent>] ✅ 正常`，说明 agent 能找到技能。修法 ① 还会保持 `git status` 干净，后续可以照常使用 pull、rebase 和 reset。
 
 ## 2 前置条件
 

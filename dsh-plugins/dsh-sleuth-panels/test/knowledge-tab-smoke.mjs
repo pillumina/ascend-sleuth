@@ -524,7 +524,7 @@ section('[知识库 · 客户端] 归属仓解析不到')
   })
   const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const text = textOf(tree)
-  check(text.indexOf('归属仓解析不到，未自动合并') >= 0, '解析不到给一句原因', text.slice(0, 240))
+  check(text.indexOf('无法确定归属仓，已跳过自动合并') >= 0, '解析不到给一句原因', text.slice(0, 240))
   check(text.indexOf('改回 origin（默认），或把该远端补回来。') >= 0, '解析不到给可执行的下一步')
   check(!!findButton(tree, '改回 origin'), '解析不到给「改回 origin」按钮')
   check(text.indexOf('归属仓：gitcode（git@gitcode.com:org/repo.git）') >= 0
@@ -539,7 +539,7 @@ section('[知识库 · 客户端] 归属仓解析不到')
 section('[知识库 · 客户端] 默认 origin 不存在：不误报解析不到')
 {
   // 单远端检出（同步源叫 gitcode，没有 origin）：默认 origin 解析不到但未显式配置，
-  // 后端按设计放行合并；面板不能报「归属仓解析不到，未自动合并」。
+  // 后端按设计放行合并；面板不能报「无法确定归属仓，已跳过自动合并」。
   const payload = showPayload()
   payload.sync.data.remote = 'gitcode'
   payload.sync.data.same_repo = null
@@ -556,7 +556,7 @@ section('[知识库 · 客户端] 默认 origin 不存在：不误报解析不�
   const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
   const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const text = textOf(tree)
-  check(text.indexOf('归属仓解析不到') < 0, '默认 origin 解析不到不报身份异常', text.slice(0, 260))
+  check(text.indexOf('无法确定归属仓') < 0, '默认 origin 解析不到不报身份异常', text.slice(0, 260))
   check(!findButton(tree, '改回 origin'), '默认 origin 解析不到不给「改回 origin」')
   check(text.indexOf('解析不到') < 0, '页脚不标「解析不到」', text.slice(-260))
   check(text.indexOf('归属仓：origin（地址未知） · 默认') >= 0,
@@ -1413,7 +1413,7 @@ section('[知识库 · 客户端] 失败态：超时 / 非检出 / 脚本缺失'
   for (const item of [
     { code: 'E_TIMEOUT', want: '请求超时' },
     { code: 'E_NOT_GIT', want: '当前目录不是 git 检出' },
-    { code: 'E_NO_SCRIPT', want: '本机检出里没有同步脚本' },
+    { code: 'E_NO_SCRIPT', want: '当前工作目录中找不到同步脚本 scripts/kb_sync.py' },
   ]) {
     const payload = showPayload()
     payload.sync = { ok: false, code: item.code, message: '原值不该直接上屏', detail: 'raw detail' }
@@ -1728,7 +1728,7 @@ section('[知识库 · 客户端] 后台检查失败：与同步失败分开说�
   const { runtime, main } = await bootClient({ 'ascend-kb-sync-show': () => payload })
   const tree = await runtime.render(main.component, { view: 'knowledge', sessionId: 's1' })
   const text = textOf(tree)
-  check(text.indexOf('上次后台检查失败：拿不到 git 凭据') >= 0, '后台检查失败不冒充「同步失败」', text.slice(0, 260))
+  check(text.indexOf('上次后台检查失败：Git 认证失败') >= 0, '后台检查失败不冒充「同步失败」', text.slice(0, 260))
   check(text.indexOf('Host key verification failed.') >= 0, '失败 banner 带 ssh 自己的原因行', text.slice(0, 420))
   check(text.indexOf('python3 scripts/kb_sync.py --merge --force') >= 0,
     '拿不到凭据时给终端核对命令', text.slice(0, 520))

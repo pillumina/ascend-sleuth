@@ -1617,7 +1617,7 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   expect('复核：没有 other_way 回报时不出动作', !findButton(menu, '复核回报'), menu.text.slice(-400))
   click(findButton(menu, '产出 / 修订定位报告'))
   expect('报告指令：带模板、读者标准与自检', t.lastDraft().includes('report-template.md')
-    && t.lastDraft().includes('读者不重读 trace') && t.lastDraft().includes('report_lint.py'), t.lastDraft())
+    && t.lastDraft().includes('读者不重读 trace') && t.lastDraft().includes('正文和图表不用实验组号') && t.lastDraft().includes('report_lint.py'), t.lastDraft())
 }
 
 {
@@ -3125,7 +3125,7 @@ if (process.env.SCP_HTML_OUT) {
   const call = t.rpcCalls.slice(before).filter((item) => item.endpoint === 'copilot-pr-target').pop()
   view = await t.settle()
   expect('查合入失败：批次条走 check-all', call && call.args && call.args.action === 'check-all', JSON.stringify(call && call.args))
-  expect('查合入失败：给出原因', view.text.includes('查合入没有全部成功') && view.text.includes('没配 token'), view.text.slice(-300))
+  expect('查合入失败：给出原因', view.text.includes('部分 PR 已标为「未确认」') && view.text.includes('没配 token'), view.text.slice(-300))
   expect('查合入失败：未映射码不给裸枚举', view.text.includes('平台适配器不可用') && !view.text.includes('E_PLATFORM'), view.text.slice(-300))
 }
 
@@ -3477,7 +3477,7 @@ function rowText(view, prNumber) {
   click(findButton(view, '查全部合入状态'))
   view = await t.settle()
   expect('批次查合入写失败：给整批指令', view.text.includes('python3 scripts/pr_status.py --root . --check-all'), view.text.slice(-500))
-  expect('批次查合入写失败：不当部分失败提示', !view.text.includes('查合入没有全部成功'), view.text.slice(-400))
+  expect('批次查合入写失败：不当部分失败提示', !view.text.includes('部分 PR 已标为「未确认」'), view.text.slice(-400))
   expect('批次查合入写失败：带已查到的状态', view.text.includes('平台已经查到：' + batchDraft.key + ' 已合入'), view.text.slice(-500))
 }
 
@@ -3941,7 +3941,7 @@ function rowText(view, prNumber) {
   const t = await mount('recent')
   click(findToolbar(t.view()))
   const view = await t.settle()
-  expect('报告：没有报告时显示原句', view.text.includes('这单还没有人读报告。'), view.text.slice(-600))
+  expect('报告：没有报告时显示原句', view.text.includes('这次诊断还没有定位报告。'), view.text.slice(-600))
 }
 
 {

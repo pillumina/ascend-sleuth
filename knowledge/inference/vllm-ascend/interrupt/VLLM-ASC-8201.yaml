@@ -73,7 +73,7 @@ cases:
         expected: "MiniMax 场景保留 usage accounting 且不再全局覆写（main）；非 MiniMax 场景直接升级/回退即可"
       - step: 5
         check: "忽略项：与 VLLM-ASC-7823 区分——7823 是 import 期 _replace_block 找不到目标块崩溃（源码改写 patch），本条是覆写仍在但作用到非 MiniMax 场景（pydantic 冲突）；同为 patch_minimax_usage_accounting 全局副作用家族"
-        note: "升级前核实目标版本该文件是否仍含覆写行（0.18.0 正式版仍含，勿以 0.18.0 作为本条修复版本）"
+        note: "升级前先查目标版本的文件里是否还有这行覆写代码。0.18.0 正式版仍保留这一行，不能把 0.18.0 当作修复版本。"
 
     severity: service-affecting
     fix_side_effects: [requires-restart]

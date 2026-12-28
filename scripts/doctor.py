@@ -482,7 +482,7 @@ def check_evolution(root: Path):
     except Exception as e:
         return {"id": "evolution", "label": "演进角色", "kind": "policy", "state": DEGRADE,
                 "detail": f"读不出声明（{e.__class__.__name__}）",
-                "fix": "确认 scripts/evolve_mode.py 在（缺文件时收尾读不到部署角色）"}
+                "fix": "检查仓库中是否有 scripts/evolve_mode.py。缺少该文件时，流程结束前无法读取部署角色"}
     try:
         role, source = read_role(root)
     except ModeError as e:
@@ -629,7 +629,7 @@ def check_kb_sync(root: Path):
 
     if not snap.get("ok") and snap.get("reason") == "not-a-repo":
         return {"id": "kb-sync", "label": "知识库同步", "kind": "data", "state": DEGRADE,
-                "detail": f"{root} 不是 git 检出，无法算落后",
+                "detail": f"{root} 不是 Git 工作区，无法比较本地和远端的版本",
                 "fix": "python3 scripts/kb_sync.py --show"}
 
     behind = snap.get("behind")
@@ -638,7 +638,7 @@ def check_kb_sync(root: Path):
     identity_name = identity_remote if snap.get("identity_explicit") \
         else f"{identity_remote}（默认）"
     if behind == "unknown":
-        detail = f"本机没有 {remote_ref} ref，算不出落后"
+        detail = f"本地找不到 {remote_ref}，无法判断知识库落后多少个提交"
         degraded = True
     elif isinstance(behind, int) and behind > 0:
         detail = f"落后 {remote_ref} {behind} 个提交"
@@ -976,7 +976,7 @@ def render(rep) -> str:
             if impact:
                 lines.append("         影响：" + "、".join(impact))
             else:
-                lines.append("         影响：没有已列能力直接依赖它，只降级上面点名的脚本")
+                lines.append("         影响：只影响上面列出的脚本，所列功能均不直接依赖它")
             if c.get("note"):
                 lines.append(f"         后果：{c['note']}")
             if c.get("fix"):
@@ -996,7 +996,7 @@ def render(rep) -> str:
         lines.append(lead + "验内容门禁跑 python3 scripts/rehearse_evolve_loop.py（逐条复跑 CI 命令）；"
                      "日常提交前按 .github/workflows/kb-checks.yml 的 run: 逐条跑。")
     lines += ["", f"体检用的解释器：{rep['python']}",
-              "（换解释器就换一份结论；点面板报缺依赖时，先确认它用的是不是这一个）"]
+              "（如果终端能导入包，面板却提示缺少依赖，请先核对两边使用的 Python 路径）"]
     return "\n".join(lines)
 
 

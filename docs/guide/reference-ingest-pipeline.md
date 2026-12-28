@@ -1,10 +1,10 @@
 # 文档语料 → reference 的导入管道
 
-本文是把上游文档仓批量吸收成 reference 词条的操作指南。读者是做先验知识批量导入的维护者。零散来源（一次粘贴、单个 URL）的沉淀不必读，那条路径见 [to-reference](../../skills/to-reference/SKILL.md)。
+要从上游文档仓库批量整理词条，先选定主题，筛出有关文件，再逐条核对结论与原文。只有一段文字或一个网址时，直接用 [to-reference](../../skills/to-reference/SKILL.md)。
 
 ## 1 做完得到什么
 
-把上游文档仓里的昇腾知识（分级故障诊断手册、错误码参考、FAQ、调优指南）批量吸收成 `references/` 词条，与 [issue-ingest-pipeline.md](issue-ingest-pipeline.md)（issue → case）并列。管道读 `reference-ingest-state.json` 记录，产出 `status: active` 的 reference 词条。
+故障诊断手册、错误码参考、FAQ 和调优指南中的知识会整理到 `references/`。工具从 `reference-ingest-state.json` 读取导入进度。新词条以 `status: active` 提交，PR 合入后才可供诊断使用。要从已解决的问题整理案例，见 [issue-ingest-pipeline.md](issue-ingest-pipeline.md)。
 
 ## 2 前置条件
 

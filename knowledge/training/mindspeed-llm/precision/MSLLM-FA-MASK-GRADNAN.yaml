@@ -53,7 +53,7 @@ cases:
       - step: 3
         check: "dump 反向数据是否呈逐层放大（FA / RMSNorm 反向沿层放大）？"
         expected: "是——反向逐层放大，最后一组 VPP 最明显"
-        note: "放大趋势是定位到 FA 的判据；只看到 NaN 不足以定 FA"
+        note: "仅凭 NaN 还不能确定是 FA 出错。还要检查反向计算时误差是否逐层放大。"
       - step: 4
         check: "FA 反向 api 对应的前向算子入参是否合规（pre_tockens / sparsemode）？"
         expected: "sparsemode=0 且 pre_tockens=65536（默认值），小于实际序列长度 131072"

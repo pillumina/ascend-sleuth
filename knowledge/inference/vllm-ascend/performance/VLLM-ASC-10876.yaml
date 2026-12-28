@@ -73,7 +73,7 @@ cases:
       - step: 3
         check: "根因验证：dsa_cp_forward_prefill（AscendDSACPImpl._forward，vllm_ascend/attention/context_parallel/dsa_cp.py）调用的 triton rms kernel 是否把 TOTAL_BATCH 标成 tl.constexpr"
         expected: "是——vllm_ascend/ops/triton/rms_norm.py 中 TOTAL_BATCH 为 tl.constexpr，batch shape 一变即整 kernel 重编译（单次 ~4s 级）"
-        note: "同 fix PR #11211 关联 #11209（triton_q_rms 长跑偶现 ~3s 卡顿）——同根因不同表象，可作佐证"
+        note: "修复 PR #11211 还关联了 #11209。后者在长时间运行 triton_q_rms 时偶发约 3 秒的卡顿。两个问题的表现不同，但根因相同，可以相互印证。"
       - step: 4
         check: "修复：升级到含 PR #11211 的版本（>=v0.23.0rc1）；旧版『padding 到 chunk』workaround 不再需要"
         expected: "v0.23.0rc1 实测不可复现（issue 收尾评论）"

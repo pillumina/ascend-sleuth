@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
   id: "dsh-sleuth-canvas",
   factory(require) {
     const React = require('react')
-    const SC = { React, h: React.createElement, version: "0.2.2" }
+    const SC = { React, h: React.createElement, version: "0.2.3" }
 
 // ─── client-src/05-util.js ───
 ;(function (SC) {
@@ -3548,7 +3548,7 @@ SC.model = (function () {
     else title = '还没写结论'
     const body = event
       ? U.firstSentence(text(event.output) || text(event.reason) || text(event.content), 150)
-      : U.firstSentence(text(detail.lastAction) || '这份 trace 还没写结论事件', 120)
+      : U.firstSentence(text(detail.lastAction) || '这次排查还没有记录结论', 120)
     const badges = []
     const verdict = (event && event.verdict) || {}
     if (text(verdict.confidence)) badges.push(badge('置信 ' + text(verdict.confidence), 'neutral'))
@@ -3959,7 +3959,7 @@ SC.CanvasPage = (function () {
         {
           icon: SC.h(Mark, { size: 42 }),
           title: '还没有诊断记录',
-          text: warnings.length ? warnings[0] : 'traces/ 目录里没有 YAML。先跑一次诊断，再回来看这张画布。',
+          text: warnings.length ? warnings[0] : 'traces/ 目录里还没有诊断记录。运行 /diagnose 后，回到这里查看排查过程。',
         },
         repo && repo.detected
           ? SC.h('div', { className: 'sc-state-path' }, SC.h('code', null, repo.path))
@@ -4137,7 +4137,7 @@ SC.CanvasPage = (function () {
       const host = SC.host
       if (!host || typeof host.call !== 'function') {
         setPhase('error')
-        setListError(new Error('host RPC 未装配：拿不到 list / detail 数据'))
+        setListError(new Error('未连接到宿主服务，无法读取诊断列表和详情'))
         setRefreshing(false)
         return
       }
@@ -4182,7 +4182,7 @@ SC.CanvasPage = (function () {
       const host = SC.host
       if (!host || typeof host.call !== 'function') {
         setDetailPhase('error')
-        setDetailError(new Error('host RPC 未装配：拿不到 detail 数据'))
+        setDetailError(new Error('未连接到宿主服务，无法读取诊断详情'))
         return undefined
       }
       host.call('detail', { sessionId: sessionIdRef.current, file: activeFile }).then(function (data) {
@@ -4507,7 +4507,7 @@ SC.CanvasPage = (function () {
     function openConversation() {
       const target = stats && stats.harnessSession ? String(stats.harnessSession) : ''
       if (!target) {
-        showNotice('这条 trace 没有 harness_session，挂不到 DSH 会话上')
+        showNotice('诊断记录缺少 harness_session，无法打开对应的 DSH 会话')
         return
       }
       const opener = SC.openSession
@@ -5165,7 +5165,7 @@ SC.CanvasPage = (function () {
             icon: SC.h(Mark, { size: 36 }),
             title: noSessions ? '还没有诊断记录' : noEvents ? '这次诊断没有事件记录' : '正在读取 trace…',
             text: noSessions
-              ? (warnings.length ? warnings[0] : 'traces/ 目录里没有 YAML。先跑一次诊断，再回来看这张画布。')
+              ? (warnings.length ? warnings[0] : 'traces/ 目录里还没有诊断记录。运行 /diagnose 后，回到这里查看排查过程。')
               : noEvents
                 ? 'trace 文件里没有可渲染的事件。刷新一下，或换一单诊断。'
                 : '稍等，正在解析 trace。',
@@ -6573,7 +6573,7 @@ html[data-mode="dark"] .sc-root{
   // 页面把错误变成一条可见提示，不做静默失败。
   function makeSessionOpener(ctx) {
     return function openSession(id) {
-      if (!id) return Promise.reject(new Error('这条 trace 没有 harness_session，找不到对应的 DSH 会话'))
+      if (!id) return Promise.reject(new Error('诊断记录缺少 harness_session，无法打开对应的 DSH 会话'))
       let sessions = null
       try { sessions = ctx.get('sessions') } catch (error) { sessions = null }
       if (!sessions || typeof sessions.open !== 'function') {
@@ -6592,7 +6592,7 @@ html[data-mode="dark"] .sc-root{
     return {
       call(endpoint, payload) {
         if (!connection || !connection.rpc || typeof connection.rpc.call !== 'function') {
-          return Promise.reject(new Error('connection 服务不可用：拿不到 DSH 的 RPC 通道'))
+          return Promise.reject(new Error('无法连接到 DSH，请检查 connection 服务'))
         }
         return connection.rpc
           .call(CHANNEL, String(endpoint), payload === undefined ? {} : payload)
