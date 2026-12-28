@@ -1,6 +1,6 @@
 {
   "name": "dsh-sleuth-autoclose",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "description": "ascend-sleuth 自动沉淀与 PR 收尾",
   "type": "module",
