@@ -153,7 +153,9 @@ def save_ledger(root, data: dict, expect_sha=None) -> str:
             if not locked:
                 raise LedgerError(f"记录写锁不可用：{path}")
             actual = file_sha256(path)
-            if expect_sha is not None and actual != expect_sha:
+            if expect_sha == "" and actual is not None:
+                raise CasConflict(expect_sha, actual)
+            if expect_sha not in (None, "") and actual != expect_sha:
                 raise CasConflict(expect_sha, actual or "")
             atomic_write_text(path, text)
             written = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -198,7 +200,8 @@ def forget_pr(root, key: str, expect_sha=None) -> dict:
             f"这份草稿的 PR 是 {state}，不能删记录：只有已关闭（closed）的 PR 才不再拦撤销。"
             "PR 仍是外部事实，先在平台上处理它；状态还没确认就先跑 --check 确认。")
     del data["prs"][key]
-    digest = save_ledger(root, data, expect_sha=before if expect_sha is None else expect_sha)
+    digest = save_ledger(
+        root, data, expect_sha=(before or "") if expect_sha is None else expect_sha)
     return {"draft": key, "pr": pr, "sha256": digest}
 
 
@@ -1167,6 +1170,7 @@ def cmd_set_target(root, args) -> int:
         "url": url, "note": str(args.note or ""), "labels": labels,
         "source": "user", "chosen_at": now_iso(),
     }
+    before = ledger_sha256(root)
     data = load_ledger(root)
     data["target"] = target
     # 先取文件指纹、再读 settings 内容：记录写完后才写 settings，这一段窗口里别的写者
@@ -1175,7 +1179,9 @@ def cmd_set_target(root, args) -> int:
     settings_sha = _settings_sha_or_none(root)
     settings, _source, _problem = kb_sync.load_settings(Path(root))
     try:
-        digest = save_ledger(root, data, expect_sha=args.expect_sha256)
+        digest = save_ledger(root, data,
+                             expect_sha=(args.expect_sha256 if args.expect_sha256 is not None
+                                         else before or ""))
     except CasConflict as exc:
         return _fail("E_CAS", str(exc))
     except LedgerError as exc:
@@ -1272,17 +1278,75 @@ def cmd_set(root, args) -> int:
     values, problem = _validate_pr_args(args)
     if problem:
         return _arg_fail(problem)
-    entry = {
-        "platform": values["platform"], "repo": values["repo"], "number": values["number"],
-        "url": values["url"], "state": values["state"], "source": "ledger",
-        "created_at": now_iso(),
-    }
+    before = ledger_sha256(root)
+    data = load_ledger(root)
+    previous = data["prs"].get(values["draft"])
+    previous = dict(previous) if isinstance(previous, dict) else {}
+    same_pr = previous.get("url") == values["url"]
+    if (previous and not same_pr
+            and str(previous.get("state") or "unknown") in ("open", "unknown")
+            and not args.replace_open):
+        return _fail("E_PR_OPEN", "这份草稿仍关联开放或状态未知的 PR；"
+                       "先查清或关闭原 PR，或显式加 --replace-open")
+    now = now_iso()
+    # 同一 PR 的补录只补本地绑定，不能把平台已确认的 merged/closed、merge_commit、
+    # checked_at 或正文证据重建掉。换 PR 时才从新的平台身份开始。
+    entry = dict(previous) if same_pr else {}
+    entry.update({"platform": values["platform"], "repo": values["repo"],
+                  "number": values["number"], "url": values["url"], "updated_at": now})
+    if args.state is not None or not same_pr:
+        entry["state"] = values["state"]
+        entry["source"] = "ledger"
+    entry["created_at"] = (previous.get("created_at") or now) if same_pr else now
     if values["remote"]:
         entry["remote"] = values["remote"]
-    data = load_ledger(root)
+
+    head_given = bool(str(args.head or "").strip())
+    submission_given = bool(str(args.submission_id or "").strip())
+    if previous and not same_pr and not (head_given and submission_given):
+        return _arg_fail("重新关联另一份 PR 时，必须成对提供新 --head 与 --submission-id")
+    if head_given != submission_given:
+        if not same_pr:
+            return _arg_fail("--head 与 --submission-id 必须成对提供")
+        if head_given:
+            if not previous.get("submission_id"):
+                return _arg_fail("只给 --head 时，原记录必须已有可配对的 submission_id")
+            if previous.get("head") and previous.get("head") != str(args.head).strip():
+                return _arg_fail("新 head 必须同时给新的 --submission-id，不能与旧绑定拼合")
+        else:
+            if not previous.get("head"):
+                return _arg_fail("只给 --submission-id 时，原记录必须已有可配对的 head")
+            if (previous.get("submission_id")
+                    and previous.get("submission_id") != str(args.submission_id).strip()):
+                return _arg_fail("新 submission_id 必须同时给新的 --head，不能与旧绑定拼合")
+    for name in ("head", "submission_id"):
+        value = str(getattr(args, name, None) or "").strip()
+        if value:
+            entry[name] = value
+        elif not same_pr:
+            entry.pop(name, None)
+    if args.base:
+        entry["base"] = str(args.base).strip()
+    elif not same_pr:
+        entry.pop("base", None)
+
+    # 重新关联或向原 PR 推送新版本时，保留上一轮的 PR + 提交身份。查询与收尾只认
+    # 当前 entry；attempts 用于解释旧结果，绝不让旧合入状态覆盖新提交。
+    changed_attempt = bool(previous) and (not same_pr or (
+        (previous.get("head") and previous.get("head") != entry.get("head"))
+        or (previous.get("submission_id")
+            and previous.get("submission_id") != entry.get("submission_id"))
+    ))
+    attempts = list(previous.get("attempts") or []) if isinstance(previous.get("attempts"), list) else []
+    if changed_attempt:
+        attempts.append({k: v for k, v in previous.items() if k != "attempts"})
+    if attempts:
+        entry["attempts"] = attempts[-20:]
     data["prs"][values["draft"]] = entry
     try:
-        digest = save_ledger(root, data, expect_sha=args.expect_sha256)
+        digest = save_ledger(root, data,
+                             expect_sha=(args.expect_sha256 if args.expect_sha256 is not None
+                                         else before or ""))
     except CasConflict as exc:
         return _fail("E_CAS", str(exc))
     except LedgerError as exc:
@@ -1297,6 +1361,7 @@ def cmd_mark(root, args) -> int:
         return _arg_fail("--mark 需要 --draft")
     if state not in STATES:
         return _arg_fail(f"--mark 的 --state 只能是 {'/'.join(STATES)}")
+    before = ledger_sha256(root)
     data = load_ledger(root)
     pr = data["prs"].get(draft)
     if not isinstance(pr, dict):
@@ -1305,7 +1370,9 @@ def cmd_mark(root, args) -> int:
     entry.update({"state": state, "source": "manual", "checked_at": now_iso()})
     data["prs"][draft] = entry
     try:
-        digest = save_ledger(root, data, expect_sha=args.expect_sha256)
+        digest = save_ledger(root, data,
+                             expect_sha=(args.expect_sha256 if args.expect_sha256 is not None
+                                         else before or ""))
     except CasConflict as exc:
         return _fail("E_CAS", str(exc))
     except LedgerError as exc:
@@ -1345,7 +1412,7 @@ def cmd_check(root, args) -> int:
         return _fail(error["code"], error["message"])
     data["prs"][draft] = entry
     try:
-        digest = save_ledger(root, data, expect_sha=before)
+        digest = save_ledger(root, data, expect_sha=before or "")
     except CasConflict as exc:
         return _fail("E_CAS", str(exc))
     except LedgerError as exc:
@@ -1454,7 +1521,7 @@ def cmd_check_all(root, args) -> int:
             all_ok = False
         checked.append(item)
     try:
-        digest = save_ledger(root, data, expect_sha=before)
+        digest = save_ledger(root, data, expect_sha=before or "")
     except CasConflict as exc:
         if json_lines:
             _print_json_line(_done_line(ok=False, checked=checked,

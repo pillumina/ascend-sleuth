@@ -19,20 +19,11 @@ PR body 正文从首个 "## " 区块开始。
 
 ## 初筛结论
 
-<!-- 由 groom 周批审核产出，可机填。三分类之一，并附证据；证据指与现有 case 的比对结果（namespace、root_cause 重叠度）。 -->
+<!-- 根据本批实际差异和本地评估说明分类及证据。 -->
 
-- 分类：new_pattern / variant_of:\<case-id\> / covered_by:\<case-id\>
+- 分类：new_pattern / variant_of:\<case-id\>
 - 证据：
-- 建议处置：升格 Tier 2 / 并入已有 case（扩 compat）/ 仅 postmortem 转正
-
-## Groom 评估
-
-<!-- 供机器读取的来源记录。由 groom 产出：把 `python3 scripts/groom_record.py --pr-marker --draft-key <key>` 的输出原样贴在下面。
-     不要手改 assessed_commit / candidate_case / human_decision；合入前核对与 CI 读这段注释。 -->
-
-```text
-（粘贴 groom-assessment 注释）
-```
+- 建议处置：升格 Tier 2 / 并入已有 case
 
 ## Agent 预核意见
 
@@ -61,15 +52,12 @@ PR body 正文从首个 "## " 区块开始。
 ## 完整性
 
 <!-- 机器校验：生成文件不随本 PR 提交（CI 先生成再检查 `build_index.py --check`，索引由主干 job 重建）；
-     postmortem 放在 `postmortems/YYYY-QN/`（covered 也转正，不丢弃）；
      新 case 照 `examples/sample-case.yaml` 模板，category 形态不要混用。 -->
 
 - [ ] 自动生成的文件不随本 PR 提交：CI 先生成再检查（`build_index.py --check`），索引由主干 job 重建
-- [ ] postmortem 落位 `postmortems/YYYY-QN/`（covered 也转正，不是丢弃）
+- [ ] 手动提交的复盘落位 `postmortems/YYYY-QN/`（Groom 的本地复盘不随 PR 提交）
 - [ ] 新 case 照 `examples/sample-case.yaml` 模板，category 形态未混用
 
 ## 高风险检查
 
-未触碰以下任一项则无需双签；触碰任一项改用「知识修改」模板：
-
-expected / fix_on_mismatch / compat 区间 / common/ 权威记录 / triage-tree
+修改 expected、fix_on_mismatch、compat 区间等高风险字段或新建 common/ 权威记录时，改用「知识修改」模板。改动 triage-tree 或新建命名空间时，改用「路由与结构变更」模板。两类变更都需双签。

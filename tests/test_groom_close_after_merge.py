@@ -23,6 +23,8 @@ from tests.groom_fixtures import (  # noqa: E402
 )
 from groom_common import assessment_path, canonical_content_sha, sha256_full  # noqa: E402
 import groom_close_after_merge  # noqa: E402
+import pr_status  # noqa: E402
+from groom_recheck import _local_record  # noqa: E402
 
 TRACE_TMPL = """session_id: "{sid}"
 status: resolved
@@ -74,6 +76,7 @@ class AfterMergeTest(unittest.TestCase):
             "assessment_id": AID,
             "content_binding": {"sha256": sha or self.case_sha},
             "category": "interrupt",
+            "assessment": {"proposed_novelty": "new_pattern"},
             "human_decision": {
                 "decision": "new_pattern", "assessment_id": AID,
                 "content_sha256": sha or self.case_sha,
@@ -152,9 +155,9 @@ class AfterMergeTest(unittest.TestCase):
 
     def test_draft_key_filters(self):
         p = self.run_after_merge(self.body(), "--apply", "--draft-key", "other")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         self.assertEqual(self.trace_state(), "submitted")
-        self.assertIn("没有可处理", p.stdout)
+        self.assertIn("missing-submission-binding", p.stdout)
 
 
     def test_cleanup_failure_marks_run_failed(self):
@@ -179,7 +182,20 @@ class AfterMergeTest(unittest.TestCase):
         self.assertFalse(payload["cleanup"]["ok"])
 
 
+    def bind_submission(self):
+        path = assessment_path(self.inbox, KEY)
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        base = git(self.repo, "rev-parse", f"{self.merge}^").stdout.strip()
+        doc["submission"] = _local_record(doc, KEY, {"id": "DRAFT-A", "category": "interrupt"},
+                                          CASE_REL, self.case_sha, base, self.merge)
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        entry = {"platform": "github", "repo": "owner/repo", "number": 7, "state": "merged",
+                 "url": "https://github.com/owner/repo/pull/7", "merge_commit": self.merge,
+                 "head": self.merge, "submission_id": doc["submission"]["submission_id"]}
+        pr_status.save_ledger(self.repo, {**pr_status.empty_ledger(), "prs": {KEY: entry}})
+
     def test_sidecar_only_close_without_body(self):
+        self.bind_submission()
         p = run_py(self.repo, "scripts/groom_close_after_merge.py",
                    "--repo", str(self.repo), "--draft-key", KEY,
                    "--merge", self.merge, "--apply", "--no-cleanup")
@@ -193,25 +209,18 @@ class AfterMergeTest(unittest.TestCase):
         import io
         from unittest import mock
 
-        from groom_recheck import parse_markers
-        import groom_close_after_merge as gam
+        self.bind_submission()
 
         args = argparse.Namespace(pr_body_file=None, draft_key=[KEY], merge=self.merge,
                                   base=None, repo=str(self.repo), traces=None,
                                   apply=True, no_cleanup=False, json=True)
-        seen = {}
-
-        def _fake(body, repo, base, head, **kw):
-            seen["markers"] = parse_markers(body)
-            return {"ok": True, "complete": True}
-
         out = io.StringIO()
-        with mock.patch("groom_cleanup.cleanup", side_effect=_fake), \
+        with mock.patch("groom_cleanup.cleanup_records", return_value={"ok": True}) as cleanup, \
                 contextlib.redirect_stdout(out):
-            rc = gam.run(args)
+            rc = groom_close_after_merge.run(args)
         self.assertEqual(rc, 0, out.getvalue())
-        self.assertEqual(len(seen["markers"]), 1)
-        self.assertEqual(seen["markers"][0]["draft"], KEY)
+        records, *_ = cleanup.call_args.args
+        self.assertEqual([r["draft"] for r in records], [KEY])
 
     def test_case_only_in_merge_commit(self):
         # 工作树停在合入之后又删掉了 case：收尾仍应从合入提交读出内容。

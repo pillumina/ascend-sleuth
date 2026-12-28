@@ -326,8 +326,9 @@ class StateTest(SedimentCase):
         self.assertIn("postmortems/inbox/.groom/pr-state.json", prompt)
         detail = payload["prompts"]["prDetail"]
         self.assertIn("verify_case_draft.py --gate", detail)
-        self.assertIn("groom_record.py --pr-marker", detail)
-        self.assertIn("groom_recheck.py", detail)
+        self.assertIn("groom_recheck.py --draft-key 2026-10-20-draft-a", detail)
+        self.assertIn("--record-submission", detail)
+        self.assertIn("verify_pr_body.py", detail)
         self.assertIn("gh pr create", detail)
         self.assertEqual(payload["prompts"]["groomDetail"], "")
         self.assertEqual(payload["primary"]["kind"], "pr")

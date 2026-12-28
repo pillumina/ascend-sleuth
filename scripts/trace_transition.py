@@ -701,7 +701,7 @@ def sedimented_block(doc: dict, state: str, case_id: str, inbox_path: str) -> st
         merged["case_id"] = ""
         merged["inbox_path"] = ""
     else:
-        if case_id:
+        if case_id or (state == "archived" and case_id == ""):
             merged["case_id"] = case_id
         else:
             merged.setdefault("case_id", "")
@@ -971,10 +971,12 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
         before_state = str(previous.get("state") or "none")
         before_case = str(previous.get("case_id") or "")
         before_inbox = str(previous.get("inbox_path") or "")
-        after_case = "" if args.state == "none" else str(args.case_id or before_case)
+        # 仅复盘显式传空编号，清除提交草稿时的建议编号。省略参数时保留旧值。
+        clear_case = args.state == "archived" and args.case_id == ""
+        after_case = "" if args.state == "none" or clear_case else str(args.case_id or before_case)
         after_inbox = "" if args.state == "none" else str(args.inbox_path or before_inbox)
         stamp = now_iso()
-        block = sedimented_block(doc, args.state, args.case_id or "", args.inbox_path or "")
+        block = sedimented_block(doc, args.state, after_case, args.inbox_path or "")
         new_text = put_block(text, "sedimented", block)
         new_text = put_block(new_text, "updated_at", scalar_block("updated_at", stamp))
         if (before_state, before_case, before_inbox) != (args.state, after_case, after_inbox):
