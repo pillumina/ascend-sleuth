@@ -11,9 +11,9 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    causal_review, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
-from groom_common import assessment_path, canonical_content_sha  # noqa: E402
+from groom_common import assessment_path, canonical_content_sha, case_fingerprint  # noqa: E402
 import pr_status  # noqa: E402
 
 
@@ -34,6 +34,7 @@ class SkipOpenPrTest(unittest.TestCase):
                             symptoms=("HCCL timeout",), root_cause="link failure",
                             fix="restore link", tags=("hccl",))
         case = yaml.safe_load(draft.read_text(encoding="utf-8"))["cases"][0]
+        self.case = case
         self.sha = canonical_content_sha(case)
         self.write_sidecar()
         self.write_ledger("open")
@@ -41,6 +42,9 @@ class SkipOpenPrTest(unittest.TestCase):
     def write_sidecar(self, valid=True, sha=None):
         doc = {
             "assessment_id": "a" * 64,
+            "draft_sha256": case_fingerprint(self.case),
+            "assessment": {"causal_review": causal_review({"draft": self.case}),
+                           "source_hashes": {}, "causal_issues": []},
             "content_binding": {"sha256": sha or self.sha},
             "human_decision": {"decision": "new_pattern", "assessment_id": "a" * 64,
                                "content_sha256": sha or self.sha},
@@ -74,6 +78,12 @@ class SkipOpenPrTest(unittest.TestCase):
         self.assertEqual(len(doc["skipped"]), 1)
         self.assertEqual(doc["skipped"][0]["draft"], self.key)
         self.assertIn("跳过", p.stdout)
+
+    def test_changed_source_is_not_skipped(self):
+        (self.inbox / "draft-a.md").write_text("新证据", encoding="utf-8")
+        p, out = self.candidates("--skip-open-pr")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(len(json.loads(out.read_text(encoding="utf-8"))["orders"]), 1)
 
     def test_closed_pr_is_not_skipped(self):
         self.write_ledger("closed")

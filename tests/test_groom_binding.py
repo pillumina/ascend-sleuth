@@ -15,7 +15,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    commit_all, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    causal_review, commit_all, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_recheck import check  # noqa: E402
 from groom_common import assessment_path, canonical_content_sha, load_yaml, work_order_id  # noqa: E402
@@ -61,6 +61,7 @@ class BindingTest(unittest.TestCase):
             "work_order_id": work_order_id(order),
             "snapshot_commit": order["snapshot"]["commit"],
             "draft_sha256": order["draft"]["case_sha256"],
+            "causal_review": causal_review(order),
             "candidate_ids": [c["id"] for c in order["candidates"]],
             "agent": {"id": "binding-test"},
             "comparisons": [{
@@ -110,7 +111,7 @@ class BindingTest(unittest.TestCase):
             ]
         else:
             lines += ["human_decision_assessment_id:", "human_decision_content_sha256:"]
-        lines += ["review_required: false", "-->", ""]
+        lines += ["causal_review: supported", "review_required: false", "-->", ""]
         return "\n".join(lines)
 
     # ---------------------------------------------------------------- P1-1

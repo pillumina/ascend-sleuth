@@ -378,6 +378,11 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
             add("error", "category-mismatch",
                 f"{case['id']} 的 marker 分类与提交内容不一致，不能据此缩小复核范围。",
                 case=case["id"])
+        # 已合入的旧 PR 仍可按当时的批准收尾。新提交必须有单案例审核结论。
+        if (not post_merge and marker.get("human_decision") in ("new_pattern", "variant")
+                and marker.get("causal_review") != "supported"):
+            add("error", "causal-review-required",
+                f"{case['id']} 缺少通过的单案例因果审核，请重跑 groom 并更新标记。", case=case["id"])
         covered_ids.add(id(marker))
         if marker.get("assessed_content_sha256") != case["content_sha256"]:
             add("error", "content-mismatch",

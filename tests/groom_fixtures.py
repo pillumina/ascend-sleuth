@@ -19,6 +19,9 @@ CASE_TMPL = """cases:
     fix: "{fix}"
     severity: service-affecting
     fix_type: config-change
+    verification:
+      source: engineer-report
+      detail: "现场确认 {root_cause}，执行 {fix} 后恢复"
     quickly_check:
       primary:
         command_template: "grep -i '{sig}' {{{{log_path}}}}"
@@ -28,6 +31,19 @@ CASE_TMPL = """cases:
         command_template: "echo {cid}"
         expected: "regex:{cid}"
 """
+
+
+def causal_review(order):
+    """模拟已有来源记录、五项都获支持的比较结果。"""
+    detail = order["draft"]["verification"]["detail"]
+    return {
+        "source_quote": detail, "case_quote": detail,
+        "symptom_evidence": {"verdict": "supported", "reason": "已核对现场观测"},
+        "evidence_cause": {"verdict": "supported", "reason": detail},
+        "cause_symptom": {"verdict": "supported", "reason": order["draft"]["root_cause"]},
+        "cause_fix": {"verdict": "supported", "reason": order["draft"]["fix"]},
+        "source_fidelity": {"verdict": "supported", "reason": "现场记录已保留"},
+    }
 
 
 def env():

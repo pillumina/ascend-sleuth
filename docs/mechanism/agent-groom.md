@@ -42,7 +42,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 | 概念 | 含义 | 存在哪 |
 |---|---|---|
 | 知识快照 | 一个确定的提交及其只读展开，带 `fresh` 与 `authoritative` 标记 | 共享 inbox 下 `.groom/snapshots/`，不进 git |
-| 工作单 | 一份草稿、有界候选摘录、返回格式 | 运行时 JSON，不进 git |
+| 工作单 | 一份草稿、随附来源指纹、入选案例全文和审核要求 | 运行时 JSON，不进 git |
 | 评估状态 | `assessment`（agent 建议）、`human_decision`（人决定）、来源信息 | `postmortems/inbox/.groom/assessments/`，不进 git |
 
 ## 3 完整机制
@@ -82,7 +82,7 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 `groom_candidates.py` 读快照的 `knowledge/_index.yaml`，对每份草稿：从标题、症状、根因、fix、tags、诊断命令里抽 token、缩写与中文字组；用 IDF 降低「训练」「启动」「失败」这类高频词的权重，按报错字面量、token 交集、缩写、标签、标题与症状重叠排序；同分类有词法证据的优先，`common/` 给固定席位，不足 3 条时用全库最高分补位；默认取 6 条、硬上限 8 条，池大小与省略数写进工作单。
 
-每条候选只带判重需要的摘录（根因、fix、症状、compat、诊断前几步），不附全文。工作单里还写入返回格式与保守规则。这一步只负责召回：它不判断两条知识是否等价，也不把「没有词法重叠」当成「无关」。
+工作单保留入选案例的全部字段。即使关键观测在第 4 步或长日志末尾，审核人也能读到。这一步只负责召回：它不判断两条知识是否等价，也不把「没有词法重叠」当成「无关」。
 
 ### 3.3 子 agent 比对：有界、只读、逐条覆盖
 
@@ -90,21 +90,29 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 | 角色 | 输入 | 输出 | 不做什么 |
 |---|---|---|---|
-| 比较 agent | 一份工作单 | 每条候选的分类、置信度、证据维、理由 | 不写文件、不升格、不跨草稿 |
+| 比较 agent | 一份工作单与随附来源 | 单案例因果审核、每条候选的分类、置信度、证据维、理由 | 不写文件、不升格、不跨草稿 |
 | 复核 agent（可选） | 工作单加第一份结论 | `confirm`、`challenge`、`insufficient`、误合并风险 | 不重新找候选，不能把 ambiguous 改成合并 |
 
 分类限定为 `duplicate`、`covered`、`variant`、`new_pattern`、`ambiguous`。提示词要求逐条覆盖工作单里的每个候选；漏一条会让整份评估被记录阶段判为无效。没有子 agent 机制的 harness 按同一提示顺序执行、返回同一 schema；不允许退回「按本地旧索引直接判」。
 
+比较 agent 先读草稿和随附来源，填写 `causal_review`，再看候选。它要核对观测与现象是否相符，证据是否支持根因，根因能否解释现象，修复是否针对根因，以及整理时是否漏掉关键条件。比如只有通信超时记录时，要把磁盘写满判为证据不足，并具体说明缺哪条观测。
+
+平铺草稿使用同名复盘，目录草稿使用 `postmortem.md` 和 `sources.yaml`。没有随附文件时，审核人依据 `verification.detail` 中的具体记录判断。只有链接、结单状态或推断时，需要补证。工作单只记录随附文件名和内容指纹，原文留在本机。
+
 ### 3.4 校验、聚合与证据绑定
 
-记录阶段用确定性规则把不一致、证据不足与高置信度误合并拦下来，并把一次评估的身份绑死。
+`groom_causality.py` 核对五项判断都有依据且为 `supported`，检查来源引文和案例引文能否在各自原文中找到。引文存在不保证推理正确，因果关系仍由审核人判断。某项不通过时，`groom_status.py --decision-prompt` 列出缺口，仍允许暂缓、拒绝或只归档复盘。新增和替换案例都要先补证再重评。
+
+`groom_decide.py`、`verify_case_draft.py --gate` 和生成 PR 标记时都会复查当前草稿和随附材料。工作单、草稿或来源改变后，旧结论不能用于新内容。合入前复核要求新增和替换案例的标记含 `causal_review: supported`。已合入的旧 PR 可按原标记收尾。
+
+工作单使用 `groom-work-order/v2`。记录阶段对照本地草稿与快照中的案例逐字段检查，遗漏步骤和多出原文没有的证据都会使本次评估失效。没有候选时仍保留单案例审核，判重结果留给人确认。
 
 `groom_record.py` 先校验：候选必须来自工作单、逐条覆盖、枚举合法、理由非空。任一不满足，整份草稿记为 `ambiguous` 并进人工复核。校验通过后按保守规则聚合：
 
 - 只有 `high` 置信度的 `duplicate` 或 `covered` 才可能成为建议；中、低置信度降为 `ambiguous`。
 - 两个候选同时被高置信度判重复，降为 `ambiguous`，不自动选一个。
 - 复核 agent 判 `challenge` 或标 `false_merge_risk`，降为 `ambiguous`。
-- 证据一致性校验：分类是 `duplicate` 或 `covered`，但 agent 自己写的根因或机制不是 `same`，降为 `ambiguous`；根因与机制相同但 fix 明确不同，降为 `variant`；分类是 `variant` 但根因与机制都明确不同，降为 `ambiguous`。
+- 证据一致性校验：分类是 `duplicate` 或 `covered`，但 agent 自己写的根因或机制不是 `same`，降为 `ambiguous`；根因与机制相同但 fix 明确不同，降为 `variant`；分类是 `variant` 但根因与机制都明确不同，降为 `ambiguous`。分类是 `new_pattern` 但根因、机制、修复都相同时也降为 `ambiguous`。
 
 最后一条不是第二个语义比较器，它只读 agent 已经写下的证据维，拦「分类与证据自相矛盾」的结论。代价是更保守：正确但置信度中等的重复会被推到人工复核，而不是自动标 covered。
 
@@ -147,7 +155,7 @@ history: [...]
 - **幂等**：同一份结果重跑，内容不变就不重写（时间戳与 `history` 不参与比较）。
 - **不覆盖人决定**：重跑只更新 `assessment`；`human_decision` 原样保留，但只有 `assessment_id` 与 `content_binding.sha256` 都对得上时 `human_decision_valid` 才为 true；对不上时标 `approval-stale` 并阻塞升格，旧批准进 `human_decision_history`。
 - **草稿字节不变**：评估写本地状态文件，不写回 `case.yaml`；永久 Case ID 只在升格时由人确认。
-- **过期检测**：`groom_status.py` 按每份评估的 `target_ref` 解析当前目标提交，再检查 `knowledge/` 是否前进、草稿指纹是否变化。评估是目标祖先且知识确有前进时，报「知识库在评估后前进了 N 个文件」。
+- **过期检测**：`groom_status.py` 按每份评估的 `target_ref` 解析当前目标提交，再检查 `knowledge/` 是否前进、草稿和随附来源的指纹是否变化。评估是目标祖先且知识确有前进时，报「知识库在评估后前进了 N 个文件」。
 - **目标问题也标 STALE，但原因分开**：ref 不可用、评估 ref 与当前配置目标不一致、目标落后于评估基准、两边无法比较，都会阻塞升格，报告分别写原因。目标未配置或 ref 不可用时显式说明，不用 `origin/main` 静默替换。
 
 ### 3.6 PR 来源标记与合入前复核

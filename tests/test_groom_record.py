@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    causal_review, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import assessment_path, sanitize_key, work_order_id  # noqa: E402
 from groom_record import pr_marker  # noqa: E402
@@ -66,6 +66,7 @@ class RecordTest(unittest.TestCase):
             "work_order_id": work_order_id(self.order),
             "snapshot_commit": self.order["snapshot"]["commit"],
             "draft_sha256": self.order["draft"]["case_sha256"],
+            "causal_review": causal_review(self.order),
             "candidate_ids": [c["id"] for c in self.order["candidates"]],
             "agent": {"id": "agent-test", "role": "comparator"},
             "comparisons": comparisons,
@@ -86,6 +87,80 @@ class RecordTest(unittest.TestCase):
     def load_sidecar(self):
         import yaml
         return yaml.safe_load(self.sidecar().read_text(encoding="utf-8"))
+
+    def test_closed_timeout_does_not_authorize_unsupported_disk_failure(self):
+        import yaml
+        data = yaml.safe_load(self.draft.read_text(encoding="utf-8"))
+        case = data["cases"][0]
+        case.update(title="HCCL timeout", symptoms=["HCCL timeout"], root_cause="磁盘已满",
+                    fix="清理磁盘", source_session="timeout",
+                    verification={"source": "investigation", "detail": "只观测到 HCCL timeout"})
+        self.draft.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        (self.repo / "traces").mkdir(exist_ok=True)
+        (self.repo / "traces" / "timeout.yaml").write_text(
+            "status: resolved\nactive_case: null\n", encoding="utf-8")
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--all", "--out", str(self.work))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        result = self.result()
+        result["causal_review"]["evidence_cause"] = {
+            "verdict": "insufficient", "reason": "超时记录没有磁盘写满的证据"}
+        self.write_result(result)
+        self.assertEqual(self.run_record().returncode, 0)
+        sidecar = self.load_sidecar()
+        self.assertEqual(sidecar["assessment"]["proposed_novelty"], "new_pattern")
+        self.assertEqual(sidecar["promotion_gate"]["blocked_reason"], "causal-review-required")
+        p = run_py(self.repo, "scripts/verify_case_draft.py", "--gate", str(self.draft))
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("没有磁盘写满的证据", p.stdout)
+        p = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta),
+                   "--decision-prompt")
+        self.assertIn("没有磁盘写满的证据", p.stdout)
+        self.assertNotIn("改判 variant", p.stdout)
+        self.assertNotIn("同意建议：new_pattern", p.stdout)
+        for decision in ("variant", "new_pattern", "defer", "reject", "covered"):
+            p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                       "--decision", decision, "--candidate", "CASE-LINK", "--allow-unassessed")
+            self.assertEqual(p.returncode, 3 if decision in ("variant", "new_pattern") else 0,
+                             p.stdout + p.stderr)
+
+    def test_source_change_invalidates_work_order_approval_and_marker(self):
+        source = self.draft.with_name("draft-a.md")
+        source.write_text("端口掉线后出现 HCCL timeout", encoding="utf-8")
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(self.draft), "--out", str(self.work))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        result = self.result()
+        result["causal_review"]["source_quote"] = "端口掉线"
+        self.write_result(result)
+        self.assertEqual(self.run_record().returncode, 0)
+        gate = ("scripts/verify_case_draft.py", "--gate", str(self.draft))
+        approve = ("scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
+        marker = ("scripts/groom_record.py", "--pr-marker", "--draft-key", self.key)
+        for cmd in (gate, approve, marker):
+            p = run_py(self.repo, *cmd)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("causal_review: supported", p.stdout)
+        self.assertNotIn("端口掉线", p.stdout)
+        source.write_text("端口掉线是误报", encoding="utf-8")
+        for cmd in (gate, approve, marker):
+            p = run_py(self.repo, *cmd)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("材料已变化", p.stdout + p.stderr)
+        self.assertEqual(self.run_record().returncode, 2)
+        self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
+
+    def test_missing_review_stops_external_draft(self):
+        result = self.result()
+        del result["causal_review"]
+        self.write_result(result)
+        self.assertEqual(self.run_record().returncode, 0)
+        self.assertFalse(self.load_sidecar()["promotion_gate"]["allowed"])
+        p = run_py(self.repo, "scripts/verify_case_draft.py", "--gate", str(self.draft))
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("缺少有效的单案例因果审核", p.stdout)
 
     def test_fenced_agent_json_is_accepted(self):
         data = self.result()

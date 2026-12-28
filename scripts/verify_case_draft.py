@@ -358,6 +358,23 @@ def gate_case(case, path: Path, root: Path, fail, warn):
     return "block"
 
 
+def gate_promotion(case, path, root, fail, warn):
+    """先核对单案例审核，再按来源检查结单或外部证据。普通结构检查不依赖本机队列。"""
+    from groom_causality import promotion_issue
+    from groom_common import load_assessment, shared_inbox
+
+    key = path.parent.name if path.name == "case.yaml" else path.name.removesuffix(".case.yaml")
+    try:
+        doc = load_assessment(shared_inbox(root), key)
+        issue = promotion_issue(doc, path, case)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        issue = f"无法核对审核记录（{exc}）"
+    if issue:
+        fail(f"{path.name}：不能升格。{issue}")
+        return "block"
+    return gate_case(case, path, root, fail, warn)
+
+
 def check_file(path: Path, ref_index: dict, fail, warn, root: Path | None = None):
     try:
         data = load_file(path)
@@ -437,7 +454,7 @@ def main():
     ap.add_argument("--check", action="store_true", help="CI 模式（输出口径与其他校验脚本一致）")
     ap.add_argument("--gate", action="store_true",
                     help="升格闸门（用 --root 指定仓库根以读 traces/；默认当前目录）。"
-                         "只对带 source_session 的自诊断草稿生效，管道 case 跳过")
+                         "所有草稿须通过单案例因果审核，带 source_session 时另查结单状态")
     args = ap.parse_args()
 
     if not args.all and not args.targets:
@@ -445,6 +462,9 @@ def main():
 
     targets = collect_targets(root, args)
     targets = [p for p in targets if p.exists()]
+    if args.gate and (not targets or any(not Path(t).exists() for t in args.targets)):
+        print("verify_case_draft: 找不到待升格的草稿，请核对路径", file=sys.stderr)
+        return 1
     if not targets:
         print("verify_case_draft: 无目标文件（跳过）")
         return 0
@@ -473,7 +493,7 @@ def main():
                 continue
             for case in (data or {}).get("cases") or []:
                 if isinstance(case, dict):
-                    stats[gate_case(case, path, gate_root, fail, warn)] += 1
+                    stats[gate_promotion(case, path, gate_root, fail, warn)] += 1
         gate_stats = stats
 
     for w in warns:
@@ -483,7 +503,7 @@ def main():
 
     if gate_stats is not None:
         print(f"  升格闸门：通过 {gate_stats['pass']} · 需双签 {gate_stats['cosign']} · "
-              f"拦下 {gate_stats['block']} · 跳过（管道 case）{gate_stats['skip']}")
+              f"拦下 {gate_stats['block']} · 免查结单（管道 case）{gate_stats['skip']}")
 
     if fails:
         print(f"verify_case_draft: {len(fails)} 个问题（{len(targets)} 个文件）")

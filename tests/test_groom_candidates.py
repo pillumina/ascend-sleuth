@@ -66,6 +66,25 @@ class CandidateTest(unittest.TestCase):
         self.assertGreater(order["omitted_candidates"], 0)
         self.assertTrue(all(c.get("root_cause") for c in order["candidates"]))
 
+    def test_complete_candidates_keep_tail_evidence_and_late_conditions(self):
+        import yaml
+        path = self.repo / "knowledge/inference/vllm-ascend/interrupt/CASE-LINK.yaml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        case = data["cases"][0]
+        case["root_cause"] = "根因" * 300 + "仅双机复现"
+        case["fix"] = "修复" * 300 + "需要重启"
+        case["symptoms"] += ["长日志" * 100 + "末尾报错"] * 5
+        case["diagnosis"] *= 3
+        case["diagnosis"].append({"check": "观测" * 200 + "第 4 步才看到链路断开", "rollback": "恢复配置"})
+        case["quickly_check"]["fallback"] = {"expected": "regex:link down"}
+        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        p = self._run()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
+        candidate = next(c for c in order["candidates"] if c["id"] == "CASE-LINK")
+        for field, value in case.items():
+            self.assertEqual(candidate[field], value, field)
+
     def test_cross_namespace_common_is_available(self):
         p = self._run("--top", "4")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

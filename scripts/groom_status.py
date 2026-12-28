@@ -31,6 +31,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from groom_causality import PROMOTING, source_hashes, source_texts
 from groom_common import (
     case_fingerprint, draft_cases, dump_json, find_drafts, is_ancestor, knowledge_changes,
     load_assessment, load_json, normalize_commit, now_iso, repo_root, run_git,
@@ -231,6 +232,12 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
                 stale_reasons.append("评估基准与目标不在同一历史线或被改写，无法比较")
             if current and doc.get("draft_sha256") and current != doc.get("draft_sha256"):
                 stale_reasons.append("草稿内容在评估后被改过")
+            if "source_hashes" in a:
+                try:
+                    if a["source_hashes"] != source_hashes(source_texts(d.case_path)):
+                        stale_reasons.append("复盘或来源材料已变化，请重跑 groom")
+                except (OSError, ValueError) as exc:
+                    stale_reasons.append(f"来源无法读取：{exc}")
             if prov.get("snapshot_authoritative") is False:
                 stale_reasons.append("评估用的是非权威快照")
             if not doc.get("assessment_id"):
@@ -241,6 +248,12 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         human_valid = bool(doc.get("human_decision_valid", False))
         needs_reapproval = bool(human) and not human_valid and bool(stale_reasons) and all(
             "人的批准" in reason for reason in stale_reasons)
+        causal_issues = a.get("causal_issues", ["缺少单案例因果审核，请重跑 groom"] if a else [])
+        blocked = bool(causal_issues and human.get("decision") in (None, "pending", *PROMOTING))
+        next_action = _action(a, human, stale, doc.get("human_decision_valid", True),
+                              target["state"] if not (draft_error or load_error) else None)
+        if blocked and (not stale or needs_reapproval):
+            next_action = "补证后重跑 groom：" + "；".join(causal_issues)
         rows.append({
             "draft": d.key,
             "case_id": case_id,
@@ -267,8 +280,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "stale": stale,
             "stale_reasons": stale_reasons,
             "gate": doc.get("promotion_gate") or {},
-            "next_action": _action(a, human, stale, doc.get("human_decision_valid", True),
-                                   target["state"] if not (draft_error or load_error) else None),
+            "causal_issues": causal_issues,
+            "next_action": next_action,
             "assessment_file": str((inbox / ".groom" / "assessments")) if doc else None,
         })
     assess_dir = inbox / ".groom" / "assessments"
@@ -305,8 +318,8 @@ def print_rows(rows, known_warnings=None):
             print(f"{r['draft']:<38} {'（孤儿状态）':<14} {'':<22} {'':<10} {'—':<14} "
                   f"{'STALE':<6} {r['next_action']}")
             continue
-        print(f"{str(r['draft'])[:37]:<38} {str(r.get('proposed_novelty') or '—'):<14} "
-              f"{str(r.get('candidate_case') or '—')[:21]:<22} "
+        print(f"{str(r['draft']):<38} {str(r.get('proposed_novelty') or '—'):<14} "
+              f"{str(r.get('candidate_case') or '—'):<22} "
               f"{str(r.get('human_decision') or '—'):<10} "
               f"{str(r.get('target_short') or '—')[:12]:<14} "
               f"{'STALE' if r.get('stale') else 'fresh':<6} "
@@ -353,17 +366,22 @@ def print_decision_prompts(rows):
         can_agree = agree in ("new_pattern", "variant", "covered", "defer", "reject") \
             and (not merge or candidate != "—")
         options = []
-        if can_agree:
+        if r.get("causal_issues"):
+            print("因果审核未通过，暂不能新增或替换案例。")
+            options = ["补充证据后重跑 groom", "covered（仅归档，需给出覆盖它的案例编号）",
+                       "defer（暂缓）", "reject（拒绝）"]
+        elif can_agree:
             options.append(f"同意建议：{agree}" + (f"（{candidate}）" if candidate != "—" else ""))
         else:
             options.append(f"先重跑/补证据（当前建议 {novelty} 不是可直接执行的决定）")
-        options += [
-            "改判 new_pattern",
-            "改判 variant（请给候选 Case ID）",
-            "改判 covered（请给候选 Case ID）",
-            "defer（先不处理）",
-            "reject（拒绝这条草稿）",
-        ]
+        if not r.get("causal_issues"):
+            options += [
+                "改判 new_pattern",
+                "改判 variant（请给候选 Case ID）",
+                "改判 covered（请给候选 Case ID）",
+                "defer（先不处理）",
+                "reject（拒绝这条草稿）",
+            ]
         print("请选择：")
         for i, option in enumerate(options, 1):
             print(f"  {i}. {option}")
