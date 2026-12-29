@@ -118,7 +118,7 @@ test('判定与缺口的文案映射保留未知枚举原值', () => {
   assert.equal(t.gapLabel('custom_gap'), 'custom_gap')
   assert.equal(t.formatScore(0.3333), '0.33')
   assert.equal(t.formatScore(null), '—')
-  assert.equal(t.pairedText({ b: 1, c: 0, n: 9 }), '候选胜 1 · 对照胜 0 · 样本 9')
+  assert.equal(t.pairedText({ b: 1, c: 0, n: 9 }), '改后更好 1 · 改前更好 0 · 共 9 对样本')
   assert.equal(t.stageSummary({ id: 'gate', summary: 'accept · ok' }), '通过 · 结论详情见下方')
   assert.equal(t.formatCost(detailFixture.conclusion), '98万 词元 · 9 对样本')
   assert.equal(t.formatCost({}), '—')
@@ -163,7 +163,8 @@ test('目录列表跑实验与提案两种模式', () => {
     mode: 'proposals', experiments: [], proposals: listFixture.proposals,
     selectedKey: '', onSelect() {},
   }))
-  assert.match(proposals, new RegExp(listFixture.proposals[0].proposalId))
+  assert.ok(proposals.includes(listFixture.proposals[0].title))
+  assert.ok(!proposals.includes(listFixture.proposals[0].proposalId))
 })
 
 test('阶段派生视图区分有记录与无记录，展开给字段名', () => {
@@ -258,9 +259,67 @@ test('逐样本评分解释判定标准并显示问题标题', () => {
       sample_context: [{ id: '8186', title: "[Bug]: Cannot find option named 'Ascend310P3'!" }],
     },
   }))
-  assert.match(text, /对照是没有改技能的原流程/)
+  assert.match(text, /对照列显示原流程的结果/)
   assert.match(text, /解决了样本问题/)
   assert.match(text, /Cannot find option named/)
+})
+
+function visible(node) {
+  if (Array.isArray(node)) return node.map(visible).join(' ')
+  if (!node || typeof node !== 'object') return node
+  if (node.type === 'details' && !node.props?.open) return visible(node.children[0])
+  return visible(node.children || [])
+}
+
+test('提案标题与样本名保留操作和版本，原始编号可展开核对', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const proposal = { id: 'T2', proposalId: 'T2', title: 'T1: 9.0.T3', problem: '[T1] 恢复合并' }
+  const list = t.CatalogList({ mode: 'proposals', proposals: [proposal] })
+  const detail = t.ProposalDetail({ proposal, experiments: [
+    { title: '关闭合并（T1）', eventId: 'a', problem: 'T1 关闭合并' },
+    { title: '[X2] 恢复合并', eventId: 'b' },
+  ] })
+  for (const node of [list, detail]) {
+    assert.match(visible(node), /9\.0\.T3.*恢复合并/)
+    assert.doesNotMatch(visible(node), /T1|T2|X2/)
+  }
+  assert.match(visible(detail), /关闭合并/)
+  assert.match(textOf(detail), /提案编号 T2.*原标题 T1: 9\.0\.T3/)
+})
+
+test('实验列表与旧版摘要按内容显示，展开后保留原始编号', () => {
+  const { plugin } = loadPlugin()
+  const t = plugin.__test
+  const list = textOf(t.CatalogList({ mode: 'experiments', experiments: [
+    { eventId: 'E-a', title: 'T1', problem: 'T2', experimentId: 'T1', proposalId: 'T2', component: '问答' },
+    { eventId: 'E-b', title: 'T2：关闭请求合并', problem: '9.0.T3 启动失败' },
+  ] }))
+  assert.match(list, /问答.*关闭请求合并.*9\.0\.T3/)
+  assert.doesNotMatch(list, /T[12]/)
+  const stages = [
+    { id: 'attribute', summary: '使用了 1 个真实样本：T2', fields: ['T2'] },
+    { id: 'select_candidate', summary: '候选：T1', fields: ['T1'] },
+    { id: 'propose', summary: 'T1：关闭请求合并' },
+  ]
+  const closed = textOf(t.StageTrack({ stages }))
+  assert.match(closed, /使用了 1 个真实样本.*关闭请求合并/)
+  assert.doesNotMatch(closed, /T[12]/)
+  assert.match(textOf(t.StageTrack({ stages, openId: 'attribute' })), /T2/)
+})
+
+test('评分表直接展示问题，原始编号只在展开时可见', () => {
+  const { plugin } = loadPlugin()
+  const table = plugin.__test.SampleScores({ record: {
+    baseline: { per_sample: { T1: 0, T2: 1, T4: 1 } },
+    candidate: { per_sample: { T1: 1, T2: 0, T4: 1 } },
+    sample_context: [{ id: 'T1', title: 'T1: 升级到 9.0.T3 后还能启动吗？' }, { id: 'T2', title: 'T2' }],
+  } })
+  assert.match(visible(table), /升级到 9\.0\.T3/)
+  assert.match(visible(table), /未记录问题标题/)
+  assert.match(visible(table), /改后答对.*改后答错.*不变/)
+  assert.doesNotMatch(visible(table), /T[124]/)
+  assert.match(textOf(table), /样本编号 T1.*样本编号 T2.*样本编号 T4/)
 })
 
 test('提案面板给出改动文件、预期与回滚', () => {

@@ -112,6 +112,9 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(exp["proposal"], proposal.id)
             self.assertEqual(exp["decision"], "accept")
             self.assertEqual(len(exp["stage_reports"]), 7)
+            stages = {s["id"]: s for s in exp["stage_reports"]}
+            self.assertEqual(stages["attribute"]["summary"], f"使用了 {len(exp['samples'])} 个真实样本")
+            self.assertEqual(stages["attribute"]["fields"], exp["samples"])
             self.assertEqual(set(exp["baseline"]["per_sample"]), set(exp["samples"]))
             self.assertEqual(exp["proposal_snapshot"]["id"], proposal.id)
             self.assertEqual(exp["conclusion_snapshot"]["decision"], "accept")

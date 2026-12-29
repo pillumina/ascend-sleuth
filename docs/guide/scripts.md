@@ -1,11 +1,11 @@
 # 脚本层：入口、共享模块与加脚本的检查单
 
-你只在两种时候需要这篇：要新增一个 `scripts/*.py`，或要判断某段逻辑该放脚本、共享模块还是 `evolve` 包。
-日常诊断与内容流程不必读。
+新增 `scripts/*.py` 时，先看谁会调用它。供人直接运行的命令、多个脚本共用的函数和 `evolve` 包内的逻辑，放置位置和测试方式各有区别。
+下面按调用方式说明如何选择位置，日常运行诊断无需调整目录。
 
 ## 1 入口与库
 
-`scripts/` 没有子包，所有脚本在同一目录（下称平铺命名空间）。里面的文件有两种角色，混用会让改动同时牵动入口与引用方。
+先看直接放在 `scripts/` 下的文件。入口脚本和共享模块在同一目录，其他代码可能已在引用共享模块。修改前先分清两种用途。
 
 | 角色 | 标志 | 要求 |
 |---|---|---|
@@ -26,8 +26,8 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 | `_stdio.py` | UTF-8 标准流、`write_text_lf` | 入口由 `main_entry` 统一处理；写固定 LF 文本时用 |
 | `_fs.py` | 原子写、YAML 读写 | 写共享记录、生成物、状态文件 |
 | `_yaml.py` | YAML 解析后端（`load_file`） | 读 YAML 文件优先走它，不直接 `yaml.safe_load(read_text())` |
-| `exec_log_path.py` | 运行时件的路径解析（执行记录、`evolve`、`traces`…） | 读或写跨 worktree 共享的运行时件 |
-| `shared_dir.py` | agent 侧的同一件事的 CLI 入口 | agent 需要问「这份记录该落哪」时 |
+| `exec_log_path.py` | 查找执行记录、`evolve`、`traces` 等目录 | 多个 worktree 共用同一份记录时 |
+| `shared_dir.py` | 从命令行查询这些目录的实际路径 | agent 需要确认读取或保存的位置时 |
 | `_trace_state.py` | trace 词表、状态投影 | 读 `traces/` 的脚本共用 |
 | `groom_common.py` | groom 系列的草稿/评估读取 | groom 相关脚本 |
 | `metrics/` | 指标词表、trace 解析、计算、条目使用记录、现场读数与体检（`schema` / `trace` / `compute` / `entries` / `field` / `health`） | metrics 相关脚本；新增指标先改这里 |

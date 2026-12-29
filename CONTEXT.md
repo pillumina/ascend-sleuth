@@ -1,6 +1,6 @@
 # Ascend Sleuth 术语表
 
-本文件是项目的领域术语表（ubiquitous language）：仓库文档与 skill 里讲这些对象时用词以此为准，避免同义漂移。定位报告、issue、PR 的正文第一次提到某个对象时，先用一句读者能懂的话说明它是什么，再沿用这里的名字。本表只回答"这个词是什么意思"。机制怎么运作、由谁裁决，按"你要做什么"查[权威归属表](docs/mechanism/evolution-mechanism.md)。
+仓库文档和技能统一使用下列名称。定位报告、issue 和 PR 第一次提到陌生概念时，先说清它指什么、影响哪一步。实验组按实际条件称呼，编号留在原始记录中。要查机制如何运行、由谁决定，见[按任务查找负责的模块](docs/mechanism/evolution-mechanism.md)。
 
 ## Language
 

@@ -364,7 +364,7 @@ class RunPluginStepTest(unittest.TestCase):
         outcome, text, _ = self._run(result, node=None)
         self.assertEqual([], outcome["findings"])
         self.assertTrue(any("Node" in line for line in outcome["next_steps"]))
-        self.assertIn("没有 Node", text)
+        self.assertIn("未找到 Node.js，已跳过 DSH 插件安装", text)
 
     def test_undetectable_dsh_is_a_skip_not_a_finding(self):
         result = self._result("no-dsh", reason="定不到当前 profile",

@@ -62,7 +62,7 @@ cases:
         command_template: 'grep -aE "CheckInputShapes is failed|num_decode_tokens|_pad_draft_buffers|dspark" {{engine_log}} {{launch_log}}'
         rank_selector: all_failed
         expected: 'regex:(CheckInputShapes is failed|dspark)'
-        note: "引擎日志被裁剪时用形状校验文案或 dspark 配置名兜底；命中后须用 diagnosis step 3 确认 DP>1 才属本条"
+        note: "引擎日志不完整时，查形状校验的提示或 dspark 配置名。找到后还要按诊断第 3 步确认 DP>1，才能判断是这个问题。"
 
     diagnosis:
       - step: 1

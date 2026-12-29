@@ -439,7 +439,7 @@ def main() -> int:
     ap.add_argument("package", help="包目录 / handoff-<sid>.zip / handoff-<sid>.md")
     ap.add_argument("--traces-root", default=None, help="落位到哪个 traces/（默认：主检出那一份）")
     ap.add_argument("--root", default=None, help="仓库根目录（默认：本脚本上两级）")
-    ap.add_argument("--dry-run", action="store_true", help="只校验与打印，不落位")
+    ap.add_argument("--dry-run", action="store_true", help="预览导入结果，不写入诊断记录。仍会按同步设置获取远端版本信息")
     ap.add_argument("--no-rename", action="store_true", help="同名时不改名（直接失败，交人决定）")
     ap.add_argument("--force", action="store_true", help="同一份导出已落过位时仍然再落一份")
     ap.add_argument("--json", action="store_true", help="只吐 JSON（面板/自检用）")
@@ -552,13 +552,13 @@ def main() -> int:
         # ---------------- 一屏交接简报 ----------------
         ses = result["session"]
         intent_label = {"continue": "继续定位", "verify": "复核结论", "escalate": "转上游"}
-        print(f"已接手：{target}" + (f"（原 {sid}，本机已有同名单 → 改名落位）" if replaced else "")
-              + ("　[dry-run：只校验，未落位]" if args.dry_run else ""))
+        heading = "预览通过，尚未导入" if args.dry_run else "已接手"
+        print(f"{heading}：{target}" + (f"（原名 {sid}，本机已有同名记录）" if replaced else ""))
         print(f"  来源      {result['origin'].get('host', '?')}"
               f" · 导出 {str(manifest.get('exported_at'))[:19]}"
               f" · 意图 {intent_label.get(str(manifest.get('intent')), manifest.get('intent'))}")
-        print(f"  这单      {snippet(ses.get('summary') or '（无 summary）', 120)}")
-        print(f"  停在哪    status={ses.get('status')} · step={ses.get('current_step')}"
+        print(f"  问题摘要  {snippet(ses.get('summary') or '（无 summary）', 120)}")
+        print(f"  当前进度  status={ses.get('status')} · step={ses.get('current_step')}"
               f" · 命中 case={ses.get('active_case')}"
               f" · 已排除 {len(ses.get('excluded_cases') or [])} 个"
               f" · 框架={ses.get('detected_framework') or '未记'}"
@@ -570,34 +570,34 @@ def main() -> int:
                   + ("" if s["cached_locally"] else
                      f" → python3 scripts/src_fetch.py {s['org']}/{s['repo']} --ref {s['ref']}"))
         if result["needs"]:
-            print("  要什么（上家留下的缺口，接手先问这几条）：")
+            print("  继续排查前，请先补齐发送人列出的材料。")
             for i, s in enumerate(result["needs"], 1):
                 print(f"    {i}. {s}")
         if result["missing"]:
-            print(f"  ⚠ 包内缺 {len(result['missing'])} 个被引用的文件（**现场不完整**，别当成证据已齐）：")
+            print(f"  ⚠ 包内缺 {len(result['missing'])} 个被引用的文件，请逐一核对缺失原因。")
             for m in result["missing"][:10]:
                 print(f"    - {m['path']} —— {m['reason']}")
             if len(result["missing"]) > 10:
                 print(f"    …另有 {len(result['missing']) - 10} 个，见 --json 的 missing 字段")
         if result["truncated"]:
-            print(f"  ⚠ {len(result['truncated'])} 个证据原文疑似被通道截断（**别按完整证据用**）：")
+            print(f"  ⚠ {len(result['truncated'])} 份证据在传输中可能被截断，核对原件后再使用。")
             for t in result["truncated"]:
                 print(f"    - {t['path']}：声明 {human_bytes(t['declared_bytes'])}，实到 {human_bytes(t['got_bytes'])}")
         if result["omitted"]:
-            print(f"  · 产出侧另有 {len(result['omitted'])} 个证据文件因体积上限未纳入（需另行索取）")
+            print(f"  · 发送方另有 {len(result['omitted'])} 个证据文件因体积上限未纳入（需另行索取）")
         if result["redaction"].get("state") == "raw-evidence":
             print("  · 包内含原始现场证据（交接单 redaction.state=raw-evidence）——"
                   "继续在两台机器间转手前按你们的数据通道规则处理")
         for w in result["warnings"]:
             print(f"  · {w}")
         if not args.dry_run:
-            print(f"\n已落位到 {traces_root}：" + "、".join(result["written"][:6])
+            print(f"\n已保存到 {traces_root}：" + "、".join(result["written"][:6])
                   + (f" 等 {len(result['written'])} 项" if len(result["written"]) > 6 else ""))
-            print("接着做：")
+            print("用下面的命令继续排查。")
             print(f"  /resume-diagnosis {target}")
             if replaced:
-                print(f"  本机原本还有一单同名的 {sid}（面板上两单都在）——"
-                      f"它们是不是同一个问题、要不要合并，交你判断；脚本不自动合并。")
+                print(f"  本机已有同名记录 {sid}。面板保留了两份记录。"
+                      f"请核对是否为同一个问题，再决定是否合并。脚本不会自动合并。")
         return 0
     finally:
         if tmp is not None:

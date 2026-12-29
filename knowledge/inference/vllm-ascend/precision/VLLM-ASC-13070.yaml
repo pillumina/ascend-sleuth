@@ -59,7 +59,7 @@ cases:
         command_template: 'grep -aE "reasoning_tokens|completion_tokens_details" {{stream_log}} {{sampled_completion}}'
         rank_selector: coordinator
         expected: 'regex:reasoning_tokens[^\n]{0,40}\b0\b'
-        note: "非 JSON 形态（日志里打的是 usage 摘要，如 reasoning_tokens is 0 / keep showing 0）时用文本形态兜底"
+        note: "日志中如果只有 usage 摘要，没有 JSON，就查文本中的 reasoning_tokens is 0 / keep showing 0 等表述。"
 
     diagnosis:
       - step: 1

@@ -1,8 +1,8 @@
 # ascend-sleuth Roadmap
 
-本文是本项目的计划文档：下一步做什么、每件事的入口闸门与完成判据是什么。
+哪些工作现在能开始，哪些还缺数据，怎样判断已经完成？每项计划都列出启动条件和验收标准。
 
-它值得读，是因为本 roadmap 采用闸门驱动而非日期驱动——每个事项定义入口条件（数据或事件触发）与验收标准，解锁与否由 metrics 和 trace 数据判定，不按日历排期。范围是事项清单、闸门、顺序与明确不做；指标口径见 [metrics.md](../guide/metrics.md)，机制细节见 [docs/mechanism/](../mechanism/)，条文依据见 [design-principles.md](../spec/design-principles.md) 第八、十一条。读者是要排下一步工作、或评估能否推广给一个团队的人。只跑日常诊断与沉淀的人不必读。
+是否启动取决于指标和诊断记录提供的证据，日期只供安排工作时参考。统计方法见 [metrics.md](../guide/metrics.md)，机制细节见 [docs/mechanism/](../mechanism/)，依据见 [design-principles.md](../spec/design-principles.md) 第八、十一条。
 
 阅读方式：五个维度回答"哪类改进"（架构 / 可演进性 / 可维护性 / 可观测性 / 流程合理性），阶段视图回答"何时做"（落地阶段〔Phase〕0 → 1 → 2，由闸门衔接），阶段语义速查回答"现在该做哪些"（闸门快照，季度刷新），完成记录回答"已做到哪"（落地即登记）。事项 ID 稳定，供 groom 报告和 issue 引用。
 

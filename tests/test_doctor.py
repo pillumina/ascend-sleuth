@@ -115,7 +115,7 @@ class KbSyncCheckTest(unittest.TestCase):
         git(self.repo, "update-ref", "-d", "refs/remotes/origin/main")
         row = self.check()
         self.assertEqual(row["state"], doctor.DEGRADE)
-        self.assertIn("算不出落后", row["detail"])
+        self.assertIn("无法判断知识库落后多少个提交", row["detail"])
 
     def test_identity_is_shown_with_default_marker(self):
         row = self.check()
@@ -370,7 +370,7 @@ class RenderTest(unittest.TestCase):
                          kind="package", fix="pip install zstandard")]
         caps = [{"name": "知识库同步", "needs": ["git"], "state": "yes", "missing": []}]
         out = doctor.render(_rep(checks, caps))
-        self.assertIn("影响：没有已列能力直接依赖它", out)
+        self.assertIn("影响：只影响上面列出的脚本，所列功能均不直接依赖它", out)
 
     def test_ok_item_does_not_repeat_its_label(self):
         checks = [_check("git", "git", doctor.OK, "git version 2.50.1")]

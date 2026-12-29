@@ -61,7 +61,7 @@ python3 scripts/gc_docs.py triage <repo> --decision selected --note "已按价�
 
 三种取值：`selected`（已纳入并沉淀）/ `candidate`（候选待评估，进下一轮选源池）/ `rejected`（不纳入，理由必填）。**仓级判定与文档级 `mark` 并存、互不覆盖**：仓级说"这个仓要不要看"，文档级说"这一篇沉不沉"。
 
-### 0.1 选源排序（哪些仓值得吃）
+### 0.1 选源排序（优先查哪些仓库）
 
 判据是"仓里有没有面向问题定位的**文档**"，不是 star 数：
 
@@ -153,8 +153,8 @@ python3 scripts/build_ref_summary_index.py && python3 scripts/build_procedure_in
 python3 scripts/gc_docs.py status          # 记录核对：本批 harvested/skipped/pending 是否归零
 ```
 
-PR body 里必须写清的：**吃了哪些源与子面、跳过了哪些、未提取的图（`figures/*.png` 一类）**、`verification` 定义、以及 token 成本量级。批次结束接 `/evolve-check`（流程摩擦与 miss 是演进信号）。
+在 PR 中列出查过哪些仓库和主题、哪些跳过了、哪些图还没提取（如 `figures/*.png`）。解释 `verification` 对应的核验方式，给出大致消耗的 token 数。批次结束执行 `/evolve-check`，记录重复的手工步骤和未找到的内容。
 
 ## 批次节奏
 
-**一批 = 一个主题**（通常 = 某仓的一个子面），走一次 PR：批太小则 PR 噪声大，批太大则人审不动。同一主题跨仓时按主题聚合产出，但**扫描与记账仍按仓**。批与批之间不必等确认（除非选题有歧义）；进度以"记录 + 一句选题"呈报给用户。
+一个主题提一份 PR。同一主题涉及多个仓库时，合并说明收录的内容，分别记录各仓库的扫描进度。给用户看进度时说明这一批核对了什么、哪些结论仍缺证据、下一批准备查什么。只有选题不明确时才需要等用户确认。

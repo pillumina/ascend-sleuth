@@ -687,7 +687,7 @@ SC.model = (function () {
     else title = '还没写结论'
     const body = event
       ? U.firstSentence(text(event.output) || text(event.reason) || text(event.content), 150)
-      : U.firstSentence(text(detail.lastAction) || '这份 trace 还没写结论事件', 120)
+      : U.firstSentence(text(detail.lastAction) || '这次排查还没有记录结论', 120)
     const badges = []
     const verdict = (event && event.verdict) || {}
     if (text(verdict.confidence)) badges.push(badge('置信 ' + text(verdict.confidence), 'neutral'))

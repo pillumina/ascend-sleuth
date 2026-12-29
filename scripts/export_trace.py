@@ -360,10 +360,10 @@ def md_projection(sid, manifest, trace_text, report_text, inline_entries, not_in
     if manifest["session"]["summary"]:
         lines += ["## 问题背景", "", str(manifest["session"]["summary"]).strip(), ""]
     if manifest["needs"]:
-        lines += ["## 上家留下的待补材料（接手先问这几条）", ""]
+        lines += ["## 继续排查前还需要哪些材料", ""]
         lines += [f"{i}. {s}" for i, s in enumerate(manifest["needs"], 1)] + [""]
     if manifest["intent_note"]:
-        lines += ["## 交接说明（人手写）", "", str(manifest["intent_note"]).strip(), ""]
+        lines += ["## 发送人补充的说明", "", str(manifest["intent_note"]).strip(), ""]
     lines += [
         "## 包内清单", "",
         f"共 {len(manifest['contents']['files'])} 个文件、{human_bytes(manifest['contents']['total_bytes'])}；"
@@ -374,9 +374,9 @@ def md_projection(sid, manifest, trace_text, report_text, inline_entries, not_in
         lines.append(f"- `{f['path']}`（{f['kind']}，{human_bytes(f['bytes'])}）")
     for f in manifest["contents"]["omitted"]:
         lines.append(f"- **未纳入** `{f['path']}`（{human_bytes(f['bytes'])}）—— {f['reason']}")
-    lines += ["", "> 未纳入的文件不在本文件里，也不在 zip 之外；需要它们时向上家索取。", ""]
+    lines += ["", "> 标为「未纳入」的文件没有随包发送。如需核对，请向发送人索取。", ""]
     if manifest["src_refs"]:
-        lines += ["## 这次读了哪些源码（本地缓存，接收侧需自行取版本）", ""]
+        lines += ["## 排查时查阅的源码（接收方需自行获取相同版本）", ""]
         for s in manifest["src_refs"]:
             cached = "（接收侧已有该版本缓存）" if s.get("cached_locally") else "（接收侧未见该版本缓存）"
             lines.append(f"- `{s['org']}/{s['repo']}@{s['ref']}`{cached}"
@@ -786,7 +786,7 @@ def main() -> int:
         if on_disk != listed_now:
             extra = [x for x in on_disk if x not in listed_now]
             lack = [x for x in listed_now if x not in on_disk]
-            return fail(f"导出内部不一致（清单 vs 树）：包里多出 {extra}；清单里的 {lack} 没落盘",
+            return fail(f"导出文件与清单不一致。包里多出 {extra}，缺少 {lack}",
                         3, args.json)
     except OSError as e:
         return fail(f"写交接包失败（{tree}）：{e}{write_hint(e)}", 3, args.json)

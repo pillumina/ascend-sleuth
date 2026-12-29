@@ -189,7 +189,7 @@ def build_stages(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     sample_ids = [str(item) for item in (experiment.get("samples") or []) if str(item)]
     stages: List[Dict[str, Any]] = [
         node("attribute", "问题归因", sample_ids,
-             "使用 {} 个真实样本：{}".format(len(sample_ids), "、".join(sample_ids))),
+             "使用了 {} 个真实样本".format(len(sample_ids))),
         node("select_region", "改动范围",
              [str(experiment.get("target_component"))] if experiment.get("target_component") else [],
              "目标组件：{}".format(experiment.get("target_component") or "未记录")),
@@ -199,7 +199,7 @@ def build_stages(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                  dict_of(proposal.get("candidate")).get("file"),
                  dict_of(proposal.get("candidate")).get("base_rev"),
              ) if item],
-             "候选：{}".format(dict_of(proposal.get("candidate")).get("candidate_id") or "未记录")),
+             "改动文件：{}".format(dict_of(proposal.get("candidate")).get("file") or "未记录")),
     ]
 
     propose_fields = [f"data.proposal.{key}" for key in ("artifact", "expected", "risk", "rollback")
@@ -217,10 +217,10 @@ def build_stages(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                       if rollout.get(key) not in (None, "", {}, [])]
     arms = dict_of(rollout.get("arms"))
     if arms:
-        execute_summary = "baseline {} / candidate {} 条 rollout".format(
+        execute_summary = "改前执行 {} 条，改后执行 {} 条".format(
             arms.get("baseline", "—"), arms.get("candidate", "—"))
     else:
-        execute_summary = "没有 arms 计数"
+        execute_summary = "未记录改动前后的执行次数"
     stages.append(node("execute", "执行", execute_fields, execute_summary))
 
     judge_fields = []
@@ -235,7 +235,7 @@ def build_stages(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     baseline = score_of(data, "baseline")
     candidate = score_of(data, "candidate")
     if baseline is not None or candidate is not None:
-        judge_summary = "均分 baseline {} / candidate {}".format(
+        judge_summary = "平均分从 {} 变为 {}".format(
             "—" if baseline is None else f"{baseline:.4f}",
             "—" if candidate is None else f"{candidate:.4f}",
         )
