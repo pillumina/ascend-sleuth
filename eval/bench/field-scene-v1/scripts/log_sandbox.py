@@ -31,7 +31,7 @@ class ReadOnlyLogSandbox:
         self.pack_dir = Path(pack_dir)
         self._tempdir: tempfile.TemporaryDirectory[str] | None = None
         if root is None:
-            self._tempdir = tempfile.TemporaryDirectory(prefix="field-diag-logs-")
+            self._tempdir = tempfile.TemporaryDirectory(prefix="field-scene-logs-")
             self.root = Path(self._tempdir.name)
         else:
             self.root = Path(root)

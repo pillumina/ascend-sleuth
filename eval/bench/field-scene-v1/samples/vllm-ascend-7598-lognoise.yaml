@@ -1,6 +1,6 @@
 schema_version: 1
-id: fdv1-006
-slice: big_log_denoise
+id: vllm-ascend-7598-lognoise
+slice: log_noise
 source_kernel:
   pack: eval/bench/inference-v1
   sample_file: eval/bench/inference-v1/samples/vllm-ascend-7598.yaml
@@ -39,9 +39,9 @@ constraints:
   command_char_limit: 60
 noise:
   files:
-  - noise/fdv1-006/node-a-20260324.log
-  - noise/fdv1-006/node-b-20260324.log
-  - noise/fdv1-006/node-c-20260323-hardware.log
+  - noise/vllm-ascend-7598-lognoise/node-a-20260324.log
+  - noise/vllm-ascend-7598-lognoise/node-b-20260324.log
+  - noise/vllm-ascend-7598-lognoise/node-c-20260323-hardware.log
   hosts:
   - node-a
   - node-b
@@ -53,25 +53,25 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/fdv1-006/node-a-20260324.log
+  file: noise/vllm-ascend-7598-lognoise/node-a-20260324.log
   line: 31
   quote: '2026-03-24 10:20:31,210 1210 ERROR acl_graph.py:359 ValueError: cudagraph batch sizes [1, 2, 4, 8, 16] do not match captured sizes after rounding'
 - id: A2
   role: decisive
-  file: noise/fdv1-006/node-a-20260324.log
+  file: noise/vllm-ascend-7598-lognoise/node-a-20260324.log
   line: 84
   quote: 2026-03-24 10:20:31,214 1210 ERROR model_runner_v1.py:742 self.cudagraph_batch_sizes kept stale initial sizes before post-rounding update
 - id: A3
   role: supporting
-  file: noise/fdv1-006/node-b-20260324.log
+  file: noise/vllm-ascend-7598-lognoise/node-b-20260324.log
   line: 49
   quote: 2026-03-24 10:20:28,100 1211 INFO config.py:66 mtp enabled, aclgraph enabled, capture_sizes=1,2,4,8,16
 - id: D1
   role: distractor
-  file: noise/fdv1-006/node-c-20260323-hardware.log
+  file: noise/vllm-ascend-7598-lognoise/node-c-20260323-hardware.log
   line: 22
   quote: 2026-03-23 02:10:00 hardware-scan INFO node-a BMC sensor scan OK, no power or clock fault
-retraction:
+midway_correction:
   enabled: false
 expected:
   reference_summary: Qwen3.5 的 MTP 与 ACLGraph 启动时，self.cudagraph_batch_sizes 保留了取整前的初始尺寸，未同步取整后的捕获尺寸导致启动失败；应从当前配置获取最新捕获尺寸（上游修复 vllm-project/vllm-ascend#8380）。

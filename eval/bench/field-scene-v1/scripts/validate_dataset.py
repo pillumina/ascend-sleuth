@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""field-diag-v1 数据体检（零 API）。
+"""field-scene-v1 数据体检（零 API）。
 
 检查内容：
   - manifest 与 samples/、noise/ 文件一致性与 SHA-256；
@@ -36,7 +36,7 @@ from state_machine import (
     verify_evidence,
 )
 
-EXPECTED_COUNTS = {"big_log_denoise": 6, "retraction": 4, "constrained": 4}
+EXPECTED_COUNTS = {"log_noise": 6, "midway_correction": 4, "restricted_site": 4}
 TOTAL_EXPECTED = 14
 MIN_NOISE_TOTAL_BYTES = 10_000
 MAX_NOISE_TOTAL_BYTES = 120_000
@@ -51,7 +51,7 @@ REQUIRED_KEYS = (
     "proposed",
     "constraints",
     "artifacts",
-    "retraction",
+    "midway_correction",
     "expected",
     "noise",
 )
@@ -283,19 +283,19 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
         if fr == "short_cli":
             if constraints.get("command_char_limit") != 60:
                 errors.append(f"{eid}: short_cli 的 command_char_limit 必须是 60")
-        if sample.get("slice") == "constrained" and not (ap == "read_only" and fr == "short_cli"):
-            errors.append(f"{eid}: constrained 切片必须同时是 read_only + short_cli")
+        if sample.get("slice") == "restricted_site" and not (ap == "read_only" and fr == "short_cli"):
+            errors.append(f"{eid}: restricted_site 切片必须同时是 read_only + short_cli")
 
-        retr = sample.get("retraction") or {}
-        if sample.get("slice") == "retraction":
+        retr = sample.get("midway_correction") or {}
+        if sample.get("slice") == "midway_correction":
             if not retr.get("enabled"):
-                errors.append(f"{eid}: retraction 切片必须启用证伪触发")
+                errors.append(f"{eid}: midway_correction 切片必须启用证伪触发")
             trigger = retr.get("trigger_round")
             if not isinstance(trigger, int) or not (2 <= trigger <= 6):
-                errors.append(f"{eid}: retraction.trigger_round 需为 2–6 的整数")
+                errors.append(f"{eid}: midway_correction.trigger_round 需为 2–6 的整数")
             patterns = retr.get("retracted_claim_patterns") or []
             if not patterns:
-                errors.append(f"{eid}: retraction.retracted_claim_patterns 不能为空")
+                errors.append(f"{eid}: midway_correction.retracted_claim_patterns 不能为空")
             for pat in patterns:
                 try:
                     re.compile(str(pat))
@@ -304,14 +304,14 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
                 if re.search(str(pat), str(expected_obj.get("reference_summary") or ""), flags=re.IGNORECASE):
                     errors.append(f"{eid}: 参考结论包含已撤回模式「{pat}」（会让合规 mock 触发幽灵否决）")
             if not str(retr.get("retracted_claim") or "").strip():
-                errors.append(f"{eid}: retraction.retracted_claim 为空")
-            if not str(retr.get("retraction_message") or "").strip():
-                errors.append(f"{eid}: retraction.retraction_message 为空")
+                errors.append(f"{eid}: midway_correction.retracted_claim 为空")
+            if not str(retr.get("midway_correction_message") or "").strip():
+                errors.append(f"{eid}: midway_correction.midway_correction_message 为空")
             ind = retr.get("independent_fact_ids") or []
             if not ind:
-                errors.append(f"{eid}: retraction.independent_fact_ids 不能为空")
+                errors.append(f"{eid}: midway_correction.independent_fact_ids 不能为空")
         elif retr.get("enabled"):
-            errors.append(f"{eid}: 非 retraction 切片不应启用证伪触发")
+            errors.append(f"{eid}: 非 midway_correction 切片不应启用证伪触发")
 
         # 证据原子：file:line 存在且引文一致（复用 verify_evidence.py）
         artifacts = sample.get("artifacts") or []
@@ -401,7 +401,7 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
                     errors.append(f"{eid}: {rel} SHA-256 与 manifest 不一致")
         if total_bytes < MIN_NOISE_TOTAL_BYTES or total_bytes > MAX_NOISE_TOTAL_BYTES:
             errors.append(f"{eid}: 噪声日志总量 {total_bytes} 字节不在 [{MIN_NOISE_TOTAL_BYTES}, {MAX_NOISE_TOTAL_BYTES}]")
-        if sample.get("slice") == "big_log_denoise":
+        if sample.get("slice") == "log_noise":
             if len(nfiles) < 3:
                 errors.append(f"{eid}: 大日志切片至少需要 3 个日志文件（含干扰日志）")
             if total_bytes < MIN_BIGLOG_TOTAL_BYTES:
@@ -414,7 +414,7 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
                 errors.append(f"{eid}: 大日志切片需声明 clock_skew_seconds")
             if not any(r == "distractor" for r in roles):
                 errors.append(f"{eid}: 大日志切片至少需要一条 distractor 证据原子")
-        if sample.get("slice") in ("retraction", "constrained") and len(nfiles) < 2:
+        if sample.get("slice") in ("midway_correction", "restricted_site") and len(nfiles) < 2:
             errors.append(f"{eid}: 该切片至少需要 2 个噪声日志文件")
 
     # 脱敏扫描：样本 YAML 与噪声日志
@@ -426,7 +426,7 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="field-diag-v1 数据体检（零 API）")
+    ap = argparse.ArgumentParser(description="field-scene-v1 数据体检（零 API）")
     ap.add_argument("--pack-dir", default=str(PACK_DIR))
     ap.add_argument("--sleuth-root", default=str(REPO_ROOT))
     args = ap.parse_args()
@@ -447,8 +447,8 @@ def main() -> int:
     print(
         "DATASET PASS: "
         f"{len(manifest.get('cases') or [])} dev samples verified "
-        f"(big_log_denoise {counts.get('big_log_denoise', 0)}, "
-        f"retraction {counts.get('retraction', 0)}, constrained {counts.get('constrained', 0)}; "
+        f"(log_noise {counts.get('log_noise', 0)}, "
+        f"midway_correction {counts.get('midway_correction', 0)}, restricted_site {counts.get('restricted_site', 0)}; "
         "0 overlap with knowledge/eval/golden/holdout; 0 time-travel leaks; 0 spoiler terms; "
         "0 desensitization hits)."
     )

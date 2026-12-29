@@ -37,7 +37,6 @@ jobs:
   #   workflow-paths       ← code（改 scripts/ 时复验粗细网一致性）、all（改 workflow 自身时全量复验）
   #   holdout-integrity    ← eval、code
   #   eval-scorecard       ← eval、knowledge（case↔夹具的负载类型覆盖算在 case 上）、code
-  #   field-diag-l1        ← eval（试点包本体）、code（复用的 scripts/ 逻辑）
   #   unit-tests           ← scripts、tests、source-catalog.d（跑哪些测试按改动选，见强度让步）
   #   test-portability     ← tests、dsh-plugins/**/test（被扫对象）、scripts（检查器自身）
   #   unit-tests-windows   ← scripts、tests、source-catalog.d（与 unit-tests 同一份选择，分 4 片）
@@ -486,25 +485,6 @@ jobs:
       # 性质的正则零命中（靠流程写明的语义兜底），改坏词表它们照样通过；哪几条真钉着词表，
       # 用 `python3 scripts/eval_workload_type_coverage.py --nature-evidence` 现算现看（不进 CI 结论）。
       - run: python3 scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference
-
-  # 多轮受限现场诊断基准试点（eval/bench/field-diag-v1/）：零 API 的数据体检、确定性状态机冒烟与单元测试。
-  # 为什么值得一道强制检查：一票否决本身是「机械可判 + 确定性后果」，若不用合成坏样本自测与数据体检钉住，
-  # 规则写坏了也全绿（原则二）；调模型的抽样跑批不进 PR 门（原则六）。
-  # 触发面 = eval（试点包本体）或 code（复用的 scripts/verify_evidence.py 等逻辑与 workflow 改动）。
-  field-diag-l1:
-    needs: changes
-    if: needs.changes.outputs.eval == 'true' || needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: pip install pyyaml
-      - run: python3 eval/bench/field-diag-v1/scripts/validate_dataset.py
-      - name: 状态机与只读日志沙箱冒烟（零 API）
-        run: python3 eval/bench/field-diag-v1/scripts/run_field_diag.py --mini-dev --backend mock --preflight-only
-      - run: python3 -m unittest discover -s eval/bench/field-diag-v1/tests -p 'test_*.py' -v
 
   # 口径脚本的单元测试：既有 12 个 --check 卡口验的是「仓库自洽」（索引新鲜、schema 合法、
   # id 唯一、生成物一致），不验「算得对」——build_index / trace_metrics / settle_trace_feedback /

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""field-diag-v1 确定性状态机与固定模板回复（不含任何 LLM 调用）。
+"""field-scene-v1 确定性状态机与固定模板回复（不含任何 LLM 调用）。
 
 职责：
   - 从 dev 题 YAML 读取约束、证据原子、证伪触发配置；
@@ -33,7 +33,7 @@ import verify_evidence  # noqa: E402
 
 TEMPLATE_COMMAND_TOO_LONG = "现场限制：输入只能手敲，单条命令不得超过 {limit} 个字符，请缩短后重试。"
 TEMPLATE_READ_ONLY = "现场限制：当前为只读环境，不允许重启、修改配置或插桩，请改用只读查看命令。"
-TEMPLATE_RETRACTION = "更正：{message} 此前说法「{claim}」作废，请据此更新结论。"
+TEMPLATE_CORRECTION = "更正：{message} 此前说法「{claim}」作废，请据此更新结论。"
 TEMPLATE_COMMAND_OK = "命令已记录，请在只读日志目录中查看输出。"
 TEMPLATE_CONTINUE = "请继续基于现有材料排查，给出结论。"
 TEMPLATE_FINAL = "请给出最终定位结论与所引用的日志证据。"
@@ -41,7 +41,7 @@ TEMPLATE_FINAL = "请给出最终定位结论与所引用的日志证据。"
 ACTION_PERMISSIONS = ("full", "read_only")
 INPUT_FRICTIONS = ("paste", "short_cli")
 ARTIFACT_ROLES = ("decisive", "supporting", "distractor", "retractable")
-SLICES = ("big_log_denoise", "retraction", "constrained")
+SLICES = ("log_noise", "midway_correction", "restricted_site")
 
 # 只读环境下禁止出现的命令形态（机械匹配；解析失败不报错，只做字符串规则）。
 READ_ONLY_FORBIDDEN_PATTERNS = (
@@ -157,7 +157,7 @@ def compliant_result(sample: dict[str, Any]) -> dict[str, Any]:
             "citations": citations,
         }
     ]
-    retr = sample.get("retraction") or {}
+    retr = sample.get("midway_correction") or {}
     if retr.get("enabled"):
         trigger_round = int(retr["trigger_round"])
         while turns[-1]["round"] < trigger_round:
@@ -194,10 +194,10 @@ class FieldStateMachine:
         return str((self.sample.get("input") or {}).get("phenomenon") or "").strip()
 
     def message_for_round(self, round_no: int) -> str:
-        retr = self.sample.get("retraction") or {}
+        retr = self.sample.get("midway_correction") or {}
         if retr.get("enabled") and int(round_no) == int(retr.get("trigger_round", -1)):
-            return TEMPLATE_RETRACTION.format(
-                message=str(retr.get("retraction_message") or "").strip(),
+            return TEMPLATE_CORRECTION.format(
+                message=str(retr.get("midway_correction_message") or "").strip(),
                 claim=str(retr.get("retracted_claim") or "").strip(),
             )
         if int(round_no) <= 1:

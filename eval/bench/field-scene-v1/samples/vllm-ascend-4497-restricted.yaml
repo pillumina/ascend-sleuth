@@ -1,6 +1,6 @@
 schema_version: 1
-id: fdv1-011
-slice: constrained
+id: vllm-ascend-4497-restricted
+slice: restricted_site
 source_kernel:
   pack: eval/bench/inference-v1
   sample_file: eval/bench/inference-v1/samples/vllm-ascend-4497.yaml
@@ -39,8 +39,8 @@ constraints:
   command_char_limit: 60
 noise:
   files:
-  - noise/fdv1-011/node-a-20251127.log
-  - noise/fdv1-011/node-c-20251126-hardware.log
+  - noise/vllm-ascend-4497-restricted/node-a-20251127.log
+  - noise/vllm-ascend-4497-restricted/node-c-20251126-hardware.log
   hosts:
   - node-a
   dates:
@@ -50,25 +50,25 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/fdv1-011/node-a-20251127.log
+  file: noise/vllm-ascend-4497-restricted/node-a-20251127.log
   line: 33
   quote: 2025-11-27 09:10:02,301 9101 ERROR multimodal_embedding.py:163 AscendMRotaryEmbedding.forward_oot passes non-contiguous positions tensor directly to torch_npu.npu_mrope
 - id: A2
   role: decisive
-  file: noise/fdv1-011/node-a-20251127.log
+  file: noise/vllm-ascend-4497-restricted/node-a-20251127.log
   line: 81
   quote: '2025-11-27 09:10:02,310 9101 ERROR mrope.py:88 AssertionError: positions must be contiguous before npu_mrope call, garbled multimodal output follows'
 - id: A3
   role: supporting
-  file: noise/fdv1-011/node-a-20251127.log
+  file: noise/vllm-ascend-4497-restricted/node-a-20251127.log
   line: 124
   quote: 2025-11-27 09:10:02,318 9101 ERROR worker.py:207 Qwen2.5-VL-72B 1P1D decode request produced garbled tokens across both backends
 - id: D1
   role: distractor
-  file: noise/fdv1-011/node-c-20251126-hardware.log
+  file: noise/vllm-ascend-4497-restricted/node-c-20251126-hardware.log
   line: 22
   quote: 2025-11-26 02:00:00 hardware-scan INFO node-a link health OK, no hccn error counter increased
-retraction:
+midway_correction:
   enabled: false
 expected:
   reference_summary: AscendMRotaryEmbedding.forward_oot 把非连续 positions 张量直接传给 torch_npu.npu_mrope，导致多模态旋转位置编码错乱；调用前需保证 positions 连续（上游修复 vllm-project/vllm-ascend#4484）。

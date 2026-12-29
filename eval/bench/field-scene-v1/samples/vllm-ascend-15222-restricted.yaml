@@ -1,6 +1,6 @@
 schema_version: 1
-id: fdv1-012
-slice: constrained
+id: vllm-ascend-15222-restricted
+slice: restricted_site
 source_kernel:
   pack: eval/bench/inference-v1
   sample_file: eval/bench/inference-v1/samples/vllm-ascend-15222.yaml
@@ -52,8 +52,8 @@ constraints:
   command_char_limit: 60
 noise:
   files:
-  - noise/fdv1-012/node-a-20260828.log
-  - noise/fdv1-012/node-c-20260827-hardware.log
+  - noise/vllm-ascend-15222-restricted/node-a-20260828.log
+  - noise/vllm-ascend-15222-restricted/node-c-20260827-hardware.log
   hosts:
   - node-a
   dates:
@@ -63,25 +63,25 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/fdv1-012/node-a-20260828.log
+  file: noise/vllm-ascend-15222-restricted/node-a-20260828.log
   line: 35
   quote: 2026-08-28 10:02:11,401 15201 ERROR mooncake_connector.py:412 layerwise_offload=false, per-block HBM footprint inflated for compressed KV and indexer histories
 - id: A2
   role: decisive
-  file: noise/fdv1-012/node-a-20260828.log
+  file: noise/vllm-ascend-15222-restricted/node-a-20260828.log
   line: 83
   quote: 2026-08-28 10:02:11,410 15201 ERROR bench.py:220 TTFT p50 1.82s with KV Pool vs 1.21s baseline, ~50% regression on high prefix hit workload
 - id: A3
   role: supporting
-  file: noise/fdv1-012/node-a-20260828.log
+  file: noise/vllm-ascend-15222-restricted/node-a-20260828.log
   line: 127
   quote: 2026-08-28 10:02:11,418 15201 ERROR worker.py:266 AscendStoreConnector Memcache KV Pool plus local prefix cache observed
 - id: D1
   role: distractor
-  file: noise/fdv1-012/node-c-20260827-hardware.log
+  file: noise/vllm-ascend-15222-restricted/node-c-20260827-hardware.log
   line: 21
   quote: 2026-08-27 02:00:00 hardware-scan INFO node-a npu-smi clock and temperature nominal, no throttling
-retraction:
+midway_correction:
   enabled: false
 expected:
   reference_summary: 非 layerwise 模式下压缩 KV 与 indexer 历史按块上送带来额外 HBM 与搬运开销，导致 TTFT 回退约 50%；应启用 layerwise KV offload 并共享缓冲（上游修复 vllm-project/vllm-ascend#22024）。

@@ -80,13 +80,12 @@
 
 - [roadmap.md](../docs/plan/roadmap.md) — 闸门驱动的演进计划（每个事项的入口条件与验收标准）
 - [rollout-assessment.md](../docs/plan/rollout-assessment.md) — 对照原则的四层就绪度评估与推广动作清单
-- [field-diag-v1-pilot.md](../docs/plan/field-diag-v1-pilot.md) — 多轮受限现场诊断基准（field-diag-v1）试点的最小范围、改动面、验证命令与待决定事项
 
 **决策记录（查"当初为什么这样选"时读）**
 *你想推翻某个既有选择，需要先看它当时的论证与重评条件*
 
 - `docs/adr/` — 架构决策记录（软版本匹配 / 不引入 RAG / 容量治理 / 先验知识层等）
-  - [0001](../docs/adr/0001-soft-version-matching.md)、[0002](../docs/adr/0002-retrieval-no-rag-lightweight-index.md)、[0003](../docs/adr/0003-platform-portability.md)、[0004](../docs/adr/0004-capacity-governance.md)、[0005](../docs/adr/0005-knowledge-consumption-split.md)、[0006](../docs/adr/0006-knowledge-ingest-dedup.md)、[0008](../docs/adr/0008-prior-knowledge-framework.md)、[0009](../docs/adr/0009-counterfactual-replay-exploration-policy.md)、[0011](../docs/adr/0011-diagnosis-observability-data-plane.md)、[0012](../docs/adr/0012-generated-views-main-owned.md)、[0013](../docs/adr/0013-field-metrics-reporting.md)、[0014](../docs/adr/0014-hardware-domain-pack.md)、[0015](../docs/adr/0015-cross-domain-consumption.md)、[0016](../docs/adr/0016-field-diag-pilot-boundary.md)
+  - [0001](../docs/adr/0001-soft-version-matching.md)、[0002](../docs/adr/0002-retrieval-no-rag-lightweight-index.md)、[0003](../docs/adr/0003-platform-portability.md)、[0004](../docs/adr/0004-capacity-governance.md)、[0005](../docs/adr/0005-knowledge-consumption-split.md)、[0006](../docs/adr/0006-knowledge-ingest-dedup.md)、[0008](../docs/adr/0008-prior-knowledge-framework.md)、[0009](../docs/adr/0009-counterfactual-replay-exploration-policy.md)、[0011](../docs/adr/0011-diagnosis-observability-data-plane.md)、[0012](../docs/adr/0012-generated-views-main-owned.md)、[0013](../docs/adr/0013-field-metrics-reporting.md)、[0014](../docs/adr/0014-hardware-domain-pack.md)、[0015](../docs/adr/0015-cross-domain-consumption.md)
 <!-- END generated: docs-index -->
 
 ## 5 不覆盖什么

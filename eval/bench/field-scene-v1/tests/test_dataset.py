@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""field-diag-v1 数据体检测试。"""
+"""field-scene-v1 数据体检测试。"""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ class TestDataset(unittest.TestCase):
     def test_manifest_counts_and_slices(self) -> None:
         manifest = state_machine.load_manifest()
         self.assertEqual(manifest["case_count"], 14)
-        self.assertEqual(manifest["summary"]["by_slice"], {"big_log_denoise": 6, "retraction": 4, "constrained": 4})
+        self.assertEqual(manifest["summary"]["by_slice"], {"log_noise": 6, "midway_correction": 4, "restricted_site": 4})
         self.assertEqual(len(manifest["cases"]), 14)
 
     def test_every_sample_declares_inference_v1_source_and_zero_kb_overlap(self) -> None:

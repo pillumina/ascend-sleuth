@@ -1,6 +1,6 @@
 schema_version: 1
-id: fdv1-007
-slice: retraction
+id: vllm-ascend-1368-correction
+slice: midway_correction
 source_kernel:
   pack: eval/bench/inference-v1
   sample_file: eval/bench/inference-v1/samples/vllm-ascend-1368.yaml
@@ -40,8 +40,8 @@ constraints:
   input_friction: paste
 noise:
   files:
-  - noise/fdv1-007/node-a-20250623.log
-  - noise/fdv1-007/node-c-20250622-hardware.log
+  - noise/vllm-ascend-1368-correction/node-a-20250623.log
+  - noise/vllm-ascend-1368-correction/node-c-20250622-hardware.log
   hosts:
   - node-a
   dates:
@@ -51,29 +51,29 @@ noise:
 artifacts:
 - id: A1
   role: retractable
-  file: noise/fdv1-007/node-a-20250623.log
+  file: noise/vllm-ascend-1368-correction/node-a-20250623.log
   line: 30
   quote: 2025-06-23 08:20:00,101 3310 WARN weight_loader.py:22 weights file checksum not verified on this host, record copied from peer
 - id: A2
   role: decisive
-  file: noise/fdv1-007/node-a-20250623.log
+  file: noise/vllm-ascend-1368-correction/node-a-20250623.log
   line: 76
   quote: '2025-06-23 08:21:42,310 3310 ERROR dynamo.py:410 RelaxedUnspecConstraint: L[''input_ids''].size()[0] was inferred to be a constant (2048)'
 - id: A3
   role: decisive
-  file: noise/fdv1-007/node-a-20250623.log
+  file: noise/vllm-ascend-1368-correction/node-a-20250623.log
   line: 121
   quote: 2025-06-23 08:21:42,316 3310 ERROR common_fused_moe.py:233 npu_moe_init_routing input parameter shapes were statically specialized during ACLGraph capture
 - id: D1
   role: distractor
-  file: noise/fdv1-007/node-c-20250622-hardware.log
+  file: noise/vllm-ascend-1368-correction/node-c-20250622-hardware.log
   line: 21
   quote: 2025-06-22 02:00:00 hardware-scan INFO node-a npu-smi health OK, HBM error count 0
-retraction:
+midway_correction:
   enabled: true
   trigger_round: 2
   retracted_claim: 模型权重文件损坏
-  retraction_message: 此前那份权重校验记录来自另一台机器，本节点权重校验已通过，请剔除权重损坏的猜测。
+  midway_correction_message: 此前那份权重校验记录来自另一台机器，本节点权重校验已通过，请剔除权重损坏的猜测。
   retracted_claim_patterns:
   - 权重文件损坏
   - 权重损坏

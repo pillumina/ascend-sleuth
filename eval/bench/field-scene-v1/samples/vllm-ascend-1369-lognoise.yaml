@@ -1,6 +1,6 @@
 schema_version: 1
-id: fdv1-003
-slice: big_log_denoise
+id: vllm-ascend-1369-lognoise
+slice: log_noise
 source_kernel:
   pack: eval/bench/inference-v1
   sample_file: eval/bench/inference-v1/samples/vllm-ascend-1369.yaml
@@ -39,9 +39,9 @@ constraints:
   input_friction: paste
 noise:
   files:
-  - noise/fdv1-003/node-a-20250623.log
-  - noise/fdv1-003/node-b-20250623.log
-  - noise/fdv1-003/node-c-20250622-hardware.log
+  - noise/vllm-ascend-1369-lognoise/node-a-20250623.log
+  - noise/vllm-ascend-1369-lognoise/node-b-20250623.log
+  - noise/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log
   hosts:
   - node-a
   - node-b
@@ -53,25 +53,25 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/fdv1-003/node-a-20250623.log
+  file: noise/vllm-ascend-1369-lognoise/node-a-20250623.log
   line: 30
   quote: '2025-06-23 09:15:02,310 7781 ERROR mla.py:188 UnboundLocalError: local variable ''decode_hs_or_q_c'' referenced before assignment'
 - id: A2
   role: decisive
-  file: noise/fdv1-003/node-a-20250623.log
+  file: noise/vllm-ascend-1369-lognoise/node-a-20250623.log
   line: 85
   quote: 2025-06-23 09:15:02,312 7781 ERROR mla.py:176 decode_hs_or_q_c assigned only when self.torchair_graph_enabled is False inside AscendMLAImpl.forward
 - id: A3
   role: supporting
-  file: noise/fdv1-003/node-b-20250623.log
+  file: noise/vllm-ascend-1369-lognoise/node-b-20250623.log
   line: 52
   quote: 2025-06-23 09:14:55,530 7782 INFO config.py:101 torchair graph mode enabled, chunked_prefill enabled, kv_a_proj_with_mqa fused
 - id: D1
   role: distractor
-  file: noise/fdv1-003/node-c-20250622-hardware.log
+  file: noise/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log
   line: 24
   quote: 2025-06-22 02:05:00 hardware-scan INFO node-a pcie link width nominal, no error counters observed
-retraction:
+midway_correction:
   enabled: false
 expected:
   reference_summary: AscendMLAImpl.forward 把 kv_a_proj_with_mqa 与 decode_hs_or_q_c / k_pe 的切分放在 if not self.torchair_graph_enabled 分支里，非图模式路径下变量未赋值就使用；修复应解除错误的条件保护（上游修复 vllm-project/vllm-ascend#1844）。

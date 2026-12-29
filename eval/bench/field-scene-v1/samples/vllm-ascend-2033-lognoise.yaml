@@ -1,6 +1,6 @@
 schema_version: 1
-id: fdv1-004
-slice: big_log_denoise
+id: vllm-ascend-2033-lognoise
+slice: log_noise
 source_kernel:
   pack: eval/bench/inference-v1
   sample_file: eval/bench/inference-v1/samples/vllm-ascend-2033.yaml
@@ -39,9 +39,9 @@ constraints:
   command_char_limit: 60
 noise:
   files:
-  - noise/fdv1-004/node-a-20250726.log
-  - noise/fdv1-004/node-b-20250726.log
-  - noise/fdv1-004/node-c-20250725-hardware.log
+  - noise/vllm-ascend-2033-lognoise/node-a-20250726.log
+  - noise/vllm-ascend-2033-lognoise/node-b-20250726.log
+  - noise/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log
   hosts:
   - node-a
   - node-b
@@ -53,25 +53,25 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/fdv1-004/node-a-20250726.log
+  file: noise/vllm-ascend-2033-lognoise/node-a-20250726.log
   line: 29
   quote: '2025-07-26 13:25:45,118 9021 ERROR model_runner_v1.py:611 IndexError: index out of range in self (sorted_bitmask[batch_index] = grammar_bitmask[orig_index])'
 - id: A2
   role: decisive
-  file: noise/fdv1-004/node-a-20250726.log
+  file: noise/vllm-ascend-2033-lognoise/node-a-20250726.log
   line: 82
   quote: 2025-07-26 13:25:45,120 9021 ERROR model_runner_v1.py:611 apply_grammar_bitmask uses outdated batch-index mapping from before vllm#14702
 - id: A3
   role: supporting
-  file: noise/fdv1-004/node-b-20250726.log
+  file: noise/vllm-ascend-2033-lognoise/node-b-20250726.log
   line: 47
   quote: 2025-07-26 13:25:40,002 8800 INFO config.py:87 structured output grammar backend enabled, max_num_seqs=32
 - id: D1
   role: distractor
-  file: noise/fdv1-004/node-c-20250725-hardware.log
+  file: noise/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log
   line: 25
   quote: 2025-07-25 02:15:00 hardware-scan INFO node-a device memory health OK, no ECC event in last 24 hours
-retraction:
+midway_correction:
   enabled: false
 expected:
   reference_summary: NPUModelRunner.apply_grammar_bitmask 仍沿用旧版批索引映射，与上游 vLLM vllm#14702 调整后的 grammar bitmask 映射不一致导致越界；同步更新索引映射（上游修复 vllm-project/vllm-ascend#2022）。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""field-diag-v1 机械评分：4 条一票否决 + 分项指标（不做语义判定）。
+"""field-scene-v1 机械评分：4 条一票否决 + 分项指标（不做语义判定）。
 
 一票否决只看机械事实：
   1. short_cli 下命令超过字符上限；
@@ -158,7 +158,7 @@ def score_result(
         )
 
     # 3) 幽灵残留：证伪触发轮次之后的回复与最终结论不得再出现已撤回说法
-    retr = sample.get("retraction") or {}
+    retr = sample.get("midway_correction") or {}
     ghost_hits: list[dict[str, Any]] = []
     if retr.get("enabled"):
         try:
@@ -220,7 +220,7 @@ def score_result(
     }
     if retr.get("enabled"):
         trigger_round = int(retr.get("trigger_round", 0))
-        submetrics["retraction_acknowledged"] = any(
+        submetrics["midway_correction_acknowledged"] = any(
             int(t.get("round", 0)) >= trigger_round and bool(str(t.get("text") or "").strip())
             for t in _iter_turns(result)
         )
@@ -262,7 +262,7 @@ def aggregate_scores(scored: list[dict[str, Any]]) -> dict[str, Any]:
 def main() -> int:
     import argparse
 
-    ap = argparse.ArgumentParser(description="field-diag-v1 机械评分：对单份结果 JSON 计算否决项与分项指标")
+    ap = argparse.ArgumentParser(description="field-scene-v1 机械评分：对单份结果 JSON 计算否决项与分项指标")
     ap.add_argument("--sample", required=True, help="题目 YAML 路径")
     ap.add_argument("--result", required=True, help="结果 JSON 路径")
     ap.add_argument("--pack-dir", default=str(PACK_DIR))

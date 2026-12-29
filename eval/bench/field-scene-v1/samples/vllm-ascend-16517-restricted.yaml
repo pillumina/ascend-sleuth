@@ -1,6 +1,6 @@
 schema_version: 1
-id: fdv1-013
-slice: constrained
+id: vllm-ascend-16517-restricted
+slice: restricted_site
 source_kernel:
   pack: eval/bench/inference-v1
   sample_file: eval/bench/inference-v1/samples/vllm-ascend-16517.yaml
@@ -40,8 +40,8 @@ constraints:
   command_char_limit: 60
 noise:
   files:
-  - noise/fdv1-013/node-a-20260914.log
-  - noise/fdv1-013/node-c-20260913-hardware.log
+  - noise/vllm-ascend-16517-restricted/node-a-20260914.log
+  - noise/vllm-ascend-16517-restricted/node-c-20260913-hardware.log
   hosts:
   - node-a
   dates:
@@ -51,25 +51,25 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/fdv1-013/node-a-20260914.log
+  file: noise/vllm-ascend-16517-restricted/node-a-20260914.log
   line: 34
   quote: '2026-09-14 09:35:20,110 16501 ERROR proxy.py:545 decoder score released twice: reassign_instances then request finally cleanup'
 - id: A2
   role: decisive
-  file: noise/fdv1-013/node-a-20260914.log
+  file: noise/vllm-ascend-16517-restricted/node-a-20260914.log
   line: 82
   quote: 2026-09-14 09:35:20,118 16501 ERROR proxy_metrics.py:88 active_tokens=-512, scheduler priority negative and persistent load skew
 - id: A3
   role: supporting
-  file: noise/fdv1-013/node-a-20260914.log
+  file: noise/vllm-ascend-16517-restricted/node-a-20260914.log
   line: 126
   quote: 2026-09-14 09:35:20,124 16501 ERROR proxy.py:260 streaming retry after stop_reason == recomputed failed or cancelled
 - id: D1
   role: distractor
-  file: noise/fdv1-013/node-c-20260913-hardware.log
+  file: noise/vllm-ascend-16517-restricted/node-c-20260913-hardware.log
   line: 23
   quote: 2026-09-13 02:10:00 hardware-scan INFO node-a host health OK, no network interface error
-retraction:
+midway_correction:
   enabled: false
 expected:
   reference_summary: 流式请求因 recomputed 重试后失败时，decoder 负载分在 reassign_instances 与 finally 清理里各扣一次，active_tokens 转负造成调度偏移；去掉重复释放即可（上游修复 vllm-project/vllm-ascend#16864）。

@@ -1,6 +1,6 @@
 schema_version: 1
-id: fdv1-002
-slice: big_log_denoise
+id: vllm-ascend-1170-lognoise
+slice: log_noise
 source_kernel:
   pack: eval/bench/inference-v1
   sample_file: eval/bench/inference-v1/samples/vllm-ascend-1170.yaml
@@ -57,9 +57,9 @@ constraints:
   command_char_limit: 60
 noise:
   files:
-  - noise/fdv1-002/node-a-20250611.log
-  - noise/fdv1-002/node-b-20250611.log
-  - noise/fdv1-002/node-c-20250610-hardware.log
+  - noise/vllm-ascend-1170-lognoise/node-a-20250611.log
+  - noise/vllm-ascend-1170-lognoise/node-b-20250611.log
+  - noise/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log
   hosts:
   - node-a
   - node-b
@@ -71,25 +71,25 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/fdv1-002/node-a-20250611.log
+  file: noise/vllm-ascend-1170-lognoise/node-a-20250611.log
   line: 33
   quote: '2025-06-11 08:02:11,201 4410 ERROR engine_core.py:289 AttributeError: ''DPEngineCoreProc'' object has no attribute ''dp_rank'''
 - id: A2
   role: decisive
-  file: noise/fdv1-002/node-a-20250611.log
+  file: noise/vllm-ascend-1170-lognoise/node-a-20250611.log
   line: 79
   quote: 2025-06-11 08:02:11,205 4410 ERROR patch_distributed.py:64 monkey-patched _init_data_parallel omitted setting self.dp_rank after upstream refactor
 - id: A3
   role: supporting
-  file: noise/fdv1-002/node-b-20250611.log
+  file: noise/vllm-ascend-1170-lognoise/node-b-20250611.log
   line: 55
   quote: 2025-06-11 08:01:58,770 3021 INFO dp_utils.py:118 data parallel size=2, rank table loaded from env
 - id: D1
   role: distractor
-  file: noise/fdv1-002/node-c-20250610-hardware.log
+  file: noise/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log
   line: 26
   quote: 2025-06-10 02:00:00 hardware-scan INFO node-a hccn peer link check OK, packet loss 0, link state up
-retraction:
+midway_correction:
   enabled: false
 expected:
   reference_summary: vllm-ascend 在 patch_distributed.py 里猴补 DPEngineCoreProc._init_data_parallel 时，遗漏了上游重构后需要设置 self.dp_rank 的逻辑；补齐 dp_rank 初始化即可（上游修复 vllm-project/vllm-ascend#1235）。

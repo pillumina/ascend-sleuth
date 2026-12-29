@@ -143,9 +143,6 @@ docs:
   - path: docs/plan/rollout-assessment.md
     layer: plan
     purpose: 对照原则的四层就绪度评估与推广动作清单
-  - path: docs/plan/field-diag-v1-pilot.md
-    layer: plan
-    purpose: 多轮受限现场诊断基准（field-diag-v1）试点的最小范围、改动面、验证命令与待决定事项
   - path: docs/adr/
     layer: adr
     purpose: 架构决策记录（软版本匹配 / 不引入 RAG / 容量治理 / 先验知识层等）

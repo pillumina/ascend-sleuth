@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""field-diag-v1 黑盒入口：mock 后端零 API 预检，cmd 后端留给手动抽样跑批。
+"""field-scene-v1 黑盒入口：mock 后端零 API 预检，cmd 后端留给手动抽样跑批。
 
 用法：
-  python3 eval/bench/field-diag-v1/scripts/run_field_diag.py --mini-dev --backend mock --preflight-only
+  python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backend mock --preflight-only
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from state_machine import (
     stage_problem,
 )
 from log_sandbox import ReadOnlyLogSandbox, SandboxError
-from score_field_diag import aggregate_scores, score_result
+from score_field_scene import aggregate_scores, score_result
 
 
 def select_samples(pack_dir: Path, *, mini_dev: bool = False) -> list[dict[str, Any]]:
@@ -89,10 +89,10 @@ def _cmd_run_one(
         env = dict(os.environ)
         env.update(
             {
-                "FIELD_DIAG_SAMPLE_ID": str(sample.get("id")),
-                "FIELD_DIAG_PROBLEM_MD": str(problem_md),
-                "FIELD_DIAG_LOGS_DIR": str(sandbox.root),
-                "FIELD_DIAG_ASOF_CUTOFF": str((sample.get("proposed") or {}).get("asof_cutoff_utc") or ""),
+                "FIELD_SCENE_SAMPLE_ID": str(sample.get("id")),
+                "FIELD_SCENE_PROBLEM_MD": str(problem_md),
+                "FIELD_SCENE_LOGS_DIR": str(sandbox.root),
+                "FIELD_SCENE_ASOF_CUTOFF": str((sample.get("proposed") or {}).get("asof_cutoff_utc") or ""),
             }
         )
         argv = shlex.split(cmd)
@@ -120,7 +120,7 @@ def _cmd_run_one(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="field-diag-v1 黑盒入口（试点只做 dev 题）")
+    ap = argparse.ArgumentParser(description="field-scene-v1 黑盒入口（试点只做 dev 题）")
     ap.add_argument("--pack-dir", type=Path, default=PACK_DIR)
     ap.add_argument("--split", choices=("dev",), default="dev")
     ap.add_argument("--mini-dev", action="store_true", help="取三切片各 1 题再加大日志切片 1 题，共 4 题")
@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
 
     scored_all: list[dict[str, Any]] = []
     results: dict[str, Any] = {}
-    temp_ctx = tempfile.TemporaryDirectory(prefix="field-diag-run-")
+    temp_ctx = tempfile.TemporaryDirectory(prefix="field-scene-run-")
     root_tmp = Path(temp_ctx.name)
     out_dir = args.out_dir.resolve() if args.out_dir else None
     try:
