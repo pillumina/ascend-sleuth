@@ -88,6 +88,58 @@ class RecordTest(unittest.TestCase):
         import yaml
         return yaml.safe_load(self.sidecar().read_text(encoding="utf-8"))
 
+    def test_prepared_input_is_sufficient_for_record_and_cannot_override_source_changes(self):
+        source = self.draft.with_name("draft-a.md")
+        source.write_text("同一端口掉线导致超时。恢复链路后复测通过。", encoding="utf-8")
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(self.draft), "--out", str(self.work), "--agent-inputs")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        path = self.work.parent / "agents" / order["work_order_id"] / "input.json"
+        packet = json.loads(path.read_text(encoding="utf-8"))
+        review = causal_review(packet, source.name, packet["sources"][source.name][0])
+        for link in review["links"]:
+            del link["claim"]
+            link["claim_ref"] = [1]
+        result = {**packet["header"], "causal_review": review, "rationale": "机制均不同",
+                  "comparisons": [{"candidate_case": item["id"], "classification": "new_pattern",
+                                   "confidence": "high", "rationale": "根因和机制都不同",
+                                   "evidence": {"root_cause": "different", "mechanism": "different"}}
+                                  for item in packet["candidates"]]}
+        self.write_result(result)
+        self.assertEqual(self.run_record().returncode, 0)
+        self.assertTrue(self.load_sidecar()["promotion_gate"]["allowed"])
+        source.write_text("现场更新了结论", encoding="utf-8")
+        self.assertEqual(self.run_record().returncode, 2)
+        self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
+
+    def test_prepared_files_and_candidate_order_are_bound_to_result(self):
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(self.draft), "--out", str(self.work), "--agent-inputs")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        ident = self.order["work_order_id"]
+        old = self.order.copy()
+        old.pop("agent_input")
+        self.assertNotEqual(work_order_id(old), ident)
+        self.assertNotEqual(work_order_id(dict(self.order, candidates=self.order["candidates"][::-1])), ident)
+        self.write_result(self.result())
+        folder = self.work.parent / "agents" / ident
+        for name in ("input.json", "1.json"):
+            with self.subTest(name=name):
+                path = folder / name
+                original = path.read_bytes()
+                packet = json.loads(original)
+                if name == "input.json":
+                    packet["candidates"][0]["root_cause"] = "unrelated cause"
+                else:
+                    packet["candidate"]["diagnosis"] = ["unrelated check"]
+                write_json(path, packet)
+                self.assertEqual(self.run_record().returncode, 2)
+                self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
+                path.write_bytes(original)
+        self.assertEqual(self.run_record().returncode, 0)
+
     def test_closed_timeout_does_not_authorize_unsupported_disk_failure(self):
         import yaml
         data = yaml.safe_load(self.draft.read_text(encoding="utf-8"))

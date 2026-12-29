@@ -30,7 +30,7 @@
 ```bash
 python3 scripts/groom_snapshot.py --list-remotes          # 多个远端时先让用户选；只有一个可跳过询问
 python3 scripts/groom_snapshot.py --remote <name> --require-fresh  # 只有一个时可省略 --remote
-python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --out <work-orders.json>
+python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --agent-inputs --out <work-orders.json>
 # 每份草稿交给一个子 agent；把返回 JSON 存到 <results>/<draft_key>.result.json
 python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-orders.json> --results-dir <results/>
 ```
@@ -82,7 +82,11 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 `groom_candidates.py` 读快照的 `knowledge/_index.yaml`，对每份草稿：从标题、症状、根因、fix、tags、诊断命令里抽 token、缩写与中文字组；用 IDF 降低「训练」「启动」「失败」这类高频词的权重，按报错字面量、token 交集、缩写、标签、标题与症状重叠排序；同分类有词法证据的优先，`common/` 给固定席位，不足 3 条时用全库最高分补位；默认取 6 条、硬上限 8 条，池大小与省略数写进工作单。
 
-工作单保留入选案例的全部字段。`groom_candidates.py --view <单份工作单> --brief` 返回完整草稿和候选摘要，保留根因、处置和适用条件。根因和机制均明确不同、足以排除同一模式时，只需列出这两项证据。对可能影响分类的候选，追加 `--details` 一次补读剩余字段，包括现象、验证记录和完整诊断步骤。两次核对模式和工作单指纹。不加 `--brief` 时仍可使用原来的详细视图。
+完整工作单交给记录脚本。`--agent-inputs` 另在工作单旁按指纹生成 `agents/<work_order_id>/input.json`，把草稿、可引用的来源片段和候选摘要一次交给比较者。脚本复用校验引文时的来源筛选规则，不附整份会话。摘要里根因和机制都明确不同的候选可以直接排除。其余候选按序号从 1 开始，一次批读所需的 `N.json`，核对指纹和候选编号。两部分合起来保留候选的全部字段。
+
+这样安排是为了减少每次工具调用重新输入的上下文。比较者只接收本单，已附内容不再读，不让它自行探查脚本。读取次数由调用方和提示词控制，校验脚本不统计模型用量。首份输入超过 24,000 个 JSON 字符时，脚本保留全文并提示主 agent 核对后节选来源。候选详情另按 `detail_chars` 控制在一次共 24,000 字符内。未读到的必要详情交人核对。字符数不能用来估算实际 token。原来的 `--view`、`--brief` 和 `--details` 仍可用。
+
+此模式的工作单指纹还包含输入格式和候选顺序。记录时，脚本根据工作单和本地来源重建单稿输入与详情，任一文件缺失或内容变化都拒绝采纳。来源文件无法读取或会话记录解析失败时，脚本跳过该稿并在 `skipped` 记录原因。能读取但证据卡格式错误时，保留工作单，修好前不派发。其他草稿照常处理。
 
 ### 3.3 子 agent 比对：有界、只读、逐条覆盖
 

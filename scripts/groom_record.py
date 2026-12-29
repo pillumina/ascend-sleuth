@@ -27,6 +27,7 @@ import re
 import sys
 from pathlib import Path
 
+from groom_candidates import verify_agent_input
 from groom_causality import (
     EFFECTS, PROMOTING, REVIEW_SCHEMA, promotion_issue, review_issues, source_hashes,
     source_limits, source_questions, source_texts,
@@ -428,7 +429,7 @@ def _matches_case(payload, case, metadata):
     return stable_sha(body) == stable_sha(json_case(case))
 
 
-def validate_binding(order, meta, result, snapshot_root: Path):
+def validate_binding(order, meta, result, snapshot_root: Path, *, input_root=None):
     """校验快照 ↔ 工作单 ↔ 结果 ↔ 草稿内容 ↔ 候选内容是否同一次评估。
 
     不信任"从预期路径加载"这件事：commit、工作单 id、草稿指纹、候选 id 与候选内容
@@ -494,6 +495,11 @@ def validate_binding(order, meta, result, snapshot_root: Path):
     work_id = work_order_id(order)
     if order.get("work_order_id") != work_id:
         errors.append("工作单内容已变化，请重建工作单")
+    if "agent_input" in order and not errors:
+        try:
+            verify_agent_input(input_root, order, texts)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            errors.append(f"单稿输入校验失败：{exc}")
     if result is not None:
         for field, expected in (
             ("work_order_id", work_id),
@@ -856,7 +862,8 @@ def main():
         else:
             errors += validate_primary(order, doc)
         review_docs = revs.get(key, [])
-        binding = validate_binding(order, meta, doc, snapshot_root)
+        binding = validate_binding(order, meta, doc, snapshot_root,
+                                   input_root=Path(args.work_orders).parent / "agents")
         expected_work = work_order_id(order)
         for review in review_docs:
             for field, expected in (

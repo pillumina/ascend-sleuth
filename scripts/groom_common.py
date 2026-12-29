@@ -323,12 +323,17 @@ def stable_sha(obj) -> str:
 
 def work_order_id(order: dict) -> str:
     """工作单的身份：快照 commit + 草稿指纹 + 候选集。结果必须回显它。"""
-    return stable_sha({
+    identity = {
         "schema": order.get("schema"),
         "snapshot_commit": (order.get("snapshot") or {}).get("commit"),
         "draft": order.get("draft"),
         "candidates": sorted(order.get("candidates") or [], key=lambda c: str(c.get("id"))),
-    })
+    }
+    if "agent_input" in order:
+        # 单稿输入按序号补读，格式和候选顺序都要绑定。保留原工作单的指纹算法。
+        identity["agent_input"] = order["agent_input"]
+        identity["candidates"] = order.get("candidates")
+    return stable_sha(identity)
 
 
 def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_sha: str,

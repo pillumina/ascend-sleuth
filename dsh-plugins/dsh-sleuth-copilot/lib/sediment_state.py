@@ -655,7 +655,7 @@ def _groom_detail() -> str:
         "python3 scripts/shared_dir.py inbox",
         "python3 scripts/groom_snapshot.py --list-remotes",
         "python3 scripts/groom_snapshot.py [--remote <远端>] --require-fresh --json > <快照 meta.json>",
-        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --all",
+        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --all --agent-inputs",
         "python3 scripts/groom_status.py --decision-prompt",
     ])
 

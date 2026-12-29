@@ -102,7 +102,7 @@ def _pointer(text):
         text.strip(), re.IGNORECASE))
 
 
-def _sources(texts, detail, issues):
+def review_sources(texts, detail, issues):
     # 整份随附文件参与版本检查。带 evidence_map 的来源只允许引用摘录，不能引定位信息。
     sources = {}
     for name, text in texts.items():
@@ -198,7 +198,7 @@ def review_issues(review, case, texts, *, quote_issues=None):
     mismatches = issues if quote_issues is None else quote_issues
     verification = case.get("verification")
     detail = verification.get("detail") if isinstance(verification, dict) else None
-    sources = _sources(texts, detail, issues)
+    sources = review_sources(texts, detail, issues)
     evidence = _text(review.get("case_quote"))
     checks = [step.get(field) for step in case.get("diagnosis") or [] if isinstance(step, dict)
               for field in ("check", "expected", "evidence")]

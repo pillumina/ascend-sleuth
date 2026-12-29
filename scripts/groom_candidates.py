@@ -14,7 +14,7 @@
 # root_cause/fix 给 agent 复核；不在这里做"像不像"的结论。
 #
 # 用法：
-#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all
+#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --agent-inputs
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --draft <draft.case.yaml> --out work.json
 #   python3 scripts/groom_candidates.py --view <单份工作单.json> [--details CASE-A CASE-B]
 #
@@ -28,9 +28,12 @@ import sys
 from pathlib import Path
 
 from _lexical import tokens_of
-from groom_causality import PROMOTING, REQUIRED_FIELDS, REVIEW_SCHEMA, promotion_issue, source_hashes, source_texts
+from groom_causality import (
+    PROMOTING, REQUIRED_FIELDS, REVIEW_SCHEMA, promotion_issue, review_sources, source_hashes,
+    source_texts,
+)
 from groom_common import (
-    SCHEMA_WORK_ORDER, Draft, canonical_content_sha, case_fingerprint, draft_cases,
+    SCHEMA_WORK_ORDER, Draft, atomic_write_text, canonical_content_sha, case_fingerprint, draft_cases,
     draft_text_of, dump_json, find_drafts, json_case, load_assessment, load_json, load_yaml, now_iso,
     sanitize_key, shared_inbox, short_sha, work_order_id,
 )
@@ -40,6 +43,10 @@ from _cli import main_entry
 DEFAULT_TOP = 6
 HARD_TOP = 8
 DEFAULT_MIN = 3
+
+# 仅限制自动交给模型的正文。长材料仍可走完整工作单，不能截掉结论和反例。
+MAX_INPUT_CHARS = 24_000
+AGENT_INPUT = "groom-agent-input/v1"
 
 # 仅改变比较 agent 的阅读顺序。草稿、候选和指纹始终保留在原工作单中。
 # 新增字段默认首轮可见，避免把未知的适用条件隐去。
@@ -90,6 +97,76 @@ def agent_view(order, details=None, *, brief=False):
         "snapshot": {"commit": order["snapshot"]["commit"]},
         "candidates": [{k: v for k, v in c.items() if k not in detail_fields} for c in candidates],
     }
+
+
+class InvalidSource(ValueError):
+    """这份草稿的来源记录不完整，不派发给比较者。"""
+
+
+def agent_files(order, texts):
+    """从完整工作单和本单来源生成输入。记录时用同一逻辑重建，防止派发材料错位。"""
+    if order.get("agent_input") != AGENT_INPUT:
+        raise ValueError("未知的单稿输入格式，请重建工作单")
+    brief = agent_view(order, brief=True)
+    draft = brief["draft"]
+    if source_hashes(texts) != draft["source_hashes"]:
+        raise ValueError("本单来源已变化，请重建工作单")
+    issues = []
+    verification = draft.get("verification")
+    detail = verification.get("detail") if isinstance(verification, dict) else None
+    sources = review_sources(texts, detail, issues)
+    if issues:
+        raise InvalidSource("；".join(issues))
+    # 验证记录已经随草稿提供，不再另抄。只向比较者展示可引用的用户原文。
+    sources.pop("verification.detail", None)
+    header = {
+        "draft_key": draft["draft_key"], "work_order_id": brief["work_order_id"],
+        "snapshot_commit": brief["snapshot"]["commit"], "draft_sha256": draft["case_sha256"],
+        "candidate_ids": [c["id"] for c in brief["candidates"]],
+    }
+    metadata = {"draft_key", "case_sha256", "source_hashes", "layout", "case_file", "case_id"}
+    files = {}
+    if header["candidate_ids"]:
+        extra = agent_view(order, header["candidate_ids"], brief=True)
+        for i, item in enumerate(extra["details"], 1):
+            body = {"work_order_id": brief["work_order_id"], "candidate": item}
+            files[f"{i}.json"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    packet = {
+        "header": header,
+        "draft": {k: v for k, v in draft.items() if k not in metadata},
+        "sources": sources,
+        "candidates": brief["candidates"],
+        "detail_chars": [len(body) for body in files.values()],
+    }
+    files["input.json"] = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+    return files
+
+
+def agent_directory(root, order):
+    # 文件名只用脚本计算的指纹和序号，不拼接来自草稿的路径。
+    dest = root / work_order_id(order)
+    if root.is_symlink() or dest.is_symlink():
+        raise ValueError("单稿输入目录不能是符号链接")
+    return dest
+
+
+def write_agent_input(root, order, texts):
+    files = agent_files(order, texts)
+    dest = agent_directory(root, order)
+    for name, data in files.items():
+        atomic_write_text(dest / name, data)
+    return len(files["input.json"])
+
+
+def verify_agent_input(root, order, texts):
+    if root is None:
+        raise ValueError("缺少单稿输入目录")
+    dest = agent_directory(root, order)
+    for name, data in agent_files(order, texts).items():
+        path = dest / name
+        if path.is_symlink() or not path.is_file() or path.read_bytes() != data.encode("utf-8"):
+            raise ValueError(f"单稿输入 {name} 缺失或已变化，请重建工作单并重新审核")
+
 
 # 中文按二元字组、英文按词；只用于"标题/症状"的弱重叠，不用于判重。
 _CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -214,7 +291,9 @@ def case_payload(path: Path, row, rel_file: str):
             "content_sha256": canonical_content_sha(case)}
 
 
-def draft_payload(draft: Draft, case: dict):
+def draft_payload(draft: Draft, case: dict, texts=None):
+    if texts is None:
+        texts = source_texts(draft.case_path, case)
     return {
         **json_case(case),
         "draft_key": draft.key,
@@ -222,7 +301,7 @@ def draft_payload(draft: Draft, case: dict):
         "case_file": str(draft.case_path),
         "case_id": case.get("id"),
         "case_sha256": case_fingerprint(case),
-        "source_hashes": source_hashes(source_texts(draft.case_path, case)),
+        "source_hashes": source_hashes(texts),
     }
 
 
@@ -297,13 +376,14 @@ def main():
     ap.add_argument("--min-candidates", type=int,
                     help="候选不足时用同分类/全库最高分补到至少 N 条（默认 3）")
     ap.add_argument("--out", default=None, help="工作单输出路径（默认共享 inbox 的 .groom/runs/）")
+    ap.add_argument("--agent-inputs", action="store_true", help="同时在工作单旁的 agents/ 生成按稿隔离的比较输入")
     ap.add_argument("--run-id", default=None, help="本次运行 id（默认按 commit + 时间生成）")
     ap.add_argument("--skip-open-pr", action="store_true",
                     help="跳过已登记 PR 且评估仍有效的草稿（避免重复比较；PR 关闭或评估失效时照常处理）")
     args = ap.parse_args()
 
     if args.view is not None:
-        if (args.out or args.draft or args.all or args.skip_open_pr or args.run_id
+        if (args.out or args.draft or args.all or args.skip_open_pr or args.run_id or args.agent_inputs
                 or args.top is not None or args.min_candidates is not None):
             ap.error("--view 只读，不能与生成工作单的参数混用")
         try:
@@ -389,6 +469,7 @@ def main():
                                         "跳过重复比较")
 
     orders = []
+    input_status = {}
     for draft in drafts:
         if draft.key in skip_keys:
             skipped.append({"draft": draft.key, "reason": skip_keys[draft.key]})
@@ -397,7 +478,16 @@ def main():
         if not cases:
             continue
         try:
-            payload = draft_payload(draft, cases[0])
+            texts = source_texts(draft.case_path, cases[0])
+        except (OSError, ValueError) as exc:
+            if not args.agent_inputs:
+                print(f"{draft.key} 的来源不完整，不能只凭索引评估：{exc}", file=sys.stderr)
+                return 2
+            # 原文读不出就无法生成来源指纹，不能把它当作「没有随附材料」。
+            skipped.append({"draft": draft.key, "reason": f"来源无法读取，请修复后重新生成：{exc}"})
+            continue
+        try:
+            payload = draft_payload(draft, cases[0], texts)
             candidates, pool_size, omitted = select_candidates(rows, payload, top, min_candidates)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             print(f"{draft.key} 的来源或候选不完整，不能只凭索引评估：{exc}", file=sys.stderr)
@@ -429,7 +519,22 @@ def main():
                 ),
             },
         }
+        if args.agent_inputs:
+            order["agent_input"] = AGENT_INPUT
         order["work_order_id"] = work_order_id(order)
+        if args.agent_inputs:
+            ident = order["work_order_id"]
+            try:
+                size = write_agent_input(out_path.parent / "agents", order, texts)
+                status = f"agents/{ident}/input.json（{size} 字符）"
+                if size > MAX_INPUT_CHARS:
+                    status = f"材料过长，勿自动派发，请人工核对必要段落：{status}"
+                input_status[ident] = status
+            except InvalidSource as exc:
+                input_status[ident] = f"未派发，请修复来源后重建工作单：{exc}"
+            except (OSError, ValueError) as exc:
+                print(f"{draft.key} 无法生成比较输入：{exc}", file=sys.stderr)
+                return 2
         orders.append(order)
 
     doc = {
@@ -451,6 +556,9 @@ def main():
     for item in skipped:
         print(f"  - {item['draft']}: 跳过（{item['reason']}）")
     for order in orders:
+        if args.agent_inputs:
+            print(f"  - {order['draft']['draft_key']}: {input_status[order['work_order_id']]}")
+            continue
         cands = ", ".join(c["id"] for c in order["candidates"]) or "（无）"
         print(f"  - {order['draft']['draft_key']}: {len(order['candidates'])} 候选"
               f"（池 {order['pool_size']}，省略 {order['omitted_candidates']}）→ {cands}")

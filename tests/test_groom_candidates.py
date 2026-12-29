@@ -161,6 +161,105 @@ class CandidateTest(unittest.TestCase):
         self.assertEqual(run_py(self.repo, *cmd, "--brief", "--details", "INVALID").returncode, 2)
         self.assertEqual(self._run("--brief").returncode, 2)
 
+    def test_agent_inputs_isolate_drafts_and_reconstruct_candidates(self):
+        other = write_draft(self.repo, key="other", cid="DRAFT-OTHER", title="other HCCL timeout")
+        other.with_name("other.md").write_text("other case only", encoding="utf-8")
+        self.draft.with_name("draft-link.md").write_text("故障原因及反例", encoding="utf-8")
+        p = self._run("--agent-inputs", "--draft", str(other))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        orders = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual(len(orders), 2)
+        for order in orders:
+            key = order["draft"]["draft_key"]
+            folder = self.out.parent / "agents" / order["work_order_id"]
+            packet = json.loads((folder / "input.json").read_text(encoding="utf-8"))
+            self.assertIn(order["work_order_id"], p.stdout)
+            self.assertEqual(packet["header"]["draft_key"], key)
+            self.assertNotIn("case_file", packet["draft"])
+            self.assertEqual(packet["draft"]["diagnosis"], order["draft"]["diagnosis"])
+            text = "故障原因及反例" if key == "draft-link" else "other case only"
+            self.assertEqual(packet["sources"], {f"{key}.md": [text]})
+            self.assertNotIn(text, p.stdout)
+            ids = [c["id"] for c in order["candidates"]]
+            self.assertEqual(packet["header"]["candidate_ids"], ids)
+            self.assertEqual(len(packet["candidates"]), len(ids))
+            for i, candidate in enumerate(packet["candidates"], 1):
+                self.assertNotIn("diagnosis", candidate)
+                more = json.loads((folder / f"{i}.json").read_text(encoding="utf-8"))
+                self.assertEqual(packet["detail_chars"][i-1],
+                                 len((folder / f"{i}.json").read_text(encoding="utf-8")))
+                self.assertEqual(more["work_order_id"], order["work_order_id"])
+                self.assertEqual(candidate["id"], more["candidate"]["id"])
+                self.assertEqual({**candidate, **more["candidate"]}, order["candidates"][i-1])
+        self.assertEqual(run_py(self.repo, "scripts/groom_candidates.py", "--view", str(self.out),
+                                "--agent-inputs").returncode, 2)
+
+    def test_large_source_keeps_complete_material_for_manual_review(self):
+        path = self.draft.with_name("draft-link.md")
+        path.write_text("材料" * 25000 + "结尾反证", encoding="utf-8")
+        p = self._run("--agent-inputs")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("材料过长", p.stdout)
+        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
+        self.assertIn(path.name, order["draft"]["source_hashes"])
+        self.assertIn("勿自动派发", p.stdout)
+        folder = self.out.parent / "agents" / order["work_order_id"]
+        packet = json.loads((folder / "input.json").read_text(encoding="utf-8"))
+        self.assertEqual(packet["sources"][path.name], [path.read_text(encoding="utf-8")])
+        self.assertEqual(packet["header"]["work_order_id"], order["work_order_id"])
+        self.assertTrue((folder / "1.json").is_file())
+
+    def test_malformed_source_blocks_only_its_own_input(self):
+        other = write_draft(self.repo, key="other", cid="DRAFT-OTHER", title="other HCCL timeout")
+        self.draft.with_name("draft-link.sources.yaml").write_text("evidence_map: [", encoding="utf-8")
+        p = self._run("--agent-inputs", "--draft", str(other))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("draft-link: 未派发", p.stdout)
+        orders = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual(len(orders), 2)
+        for order in orders:
+            folder = self.out.parent / "agents" / order["work_order_id"]
+            self.assertEqual((folder / "input.json").exists(), order["draft"]["draft_key"] == "other")
+
+    def test_unreadable_sources_skip_only_affected_drafts(self):
+        import yaml
+        bad = write_draft(self.repo, key="broken", cid="DRAFT-BAD", title="broken trace")
+        data = yaml.safe_load(bad.read_text(encoding="utf-8"))
+        data["cases"][0]["source_session"] = "broken"
+        bad.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        (self.repo / "traces").mkdir(exist_ok=True)
+        (self.repo / "traces/broken.yaml").write_text("trace: [", encoding="utf-8")
+        other = write_draft(self.repo, key="encoding", cid="DRAFT-ENC", title="broken encoding")
+        other.with_name("encoding.md").write_bytes(b"\xff")
+        p = self._run("--agent-inputs", "--draft", str(bad), "--draft", str(other))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        doc = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual([d["draft"]["draft_key"] for d in doc["orders"]], ["draft-link"])
+        self.assertEqual({d["draft"] for d in doc["skipped"]}, {"broken", "encoding"})
+        self.assertEqual(p.stdout.count("来源无法读取"), 2)
+        self.assertEqual(self._run("--draft", str(bad)).returncode, 2)
+
+    def test_agent_sources_match_quote_validator_and_do_not_include_trace_metadata(self):
+        import yaml
+        data = yaml.safe_load(self.draft.read_text(encoding="utf-8"))
+        data["cases"][0]["source_session"] = "demo"
+        self.draft.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        (self.repo / "traces").mkdir(exist_ok=True)
+        (self.repo / "traces/demo.yaml").write_text(
+            "trace:\n- role: agent\n  reason: agent-only\n- role: user\n"
+            "  evidence:\n    inline: ['issue #42', 'user-observation']\n"
+            "    quotes: [{file: private-path, line: 23, quote: first}, {quote: second}]\n", encoding="utf-8")
+        self.draft.with_name("draft-link.sources.yaml").write_text(
+            "evidence_map:\n  a: {origin: private-id, claim: paraphrase, quote: observed}\n",
+            encoding="utf-8")
+        p = self._run("--agent-inputs")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
+        folder = self.out.parent / "agents" / order["work_order_id"]
+        packet = json.loads((folder / "input.json").read_text(encoding="utf-8"))
+        self.assertEqual(packet["sources"], {"trace:2": ["user-observation", "first", "second"],
+                                              "map:a": ["observed"]})
+
     def test_cross_namespace_common_is_available(self):
         p = self._run("--top", "4")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
