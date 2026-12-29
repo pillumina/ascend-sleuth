@@ -537,6 +537,12 @@ entries:
     meaning: roadmap 可观测性事项：分期披露驱动 diagnose 交互评分（追问召回/决定性字段在链/过早结论），机制决议 EV-2026-012，设计
       docs/mechanism/interaction-replay.md
     see: docs/plan/roadmap.md
+  - token: O9
+    family: roadmap 可观测性
+    scope: ["docs/plan/roadmap.md"]
+    short: roadmap 事项：多轮受限现场诊断基准（field-diag-v1 试点）
+    meaning: roadmap 可观测性事项：复用 inference-v1 standard 层 14 道 dev 题的多轮受限现场诊断试点基准，含确定性状态机、只读日志沙箱与机械一票否决
+    see: docs/plan/roadmap.md
   - token: E8
     family: roadmap 可演进性
     scope: ["docs/plan/roadmap.md", "scripts/rehearse_evolve_loop.py", "proposals/**"]
