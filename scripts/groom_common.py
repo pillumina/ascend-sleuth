@@ -186,6 +186,29 @@ def assessment_path(inbox: Path, key: str) -> Path:
     return inbox / ".groom" / "assessments" / f"{sanitize_key(key)}.yaml"
 
 
+def aggregation_review_reason(assessment, *, reviewed=False):
+    """用已有判重结果解释复核原因。旧评估也能展示，无需重新比较。"""
+    if not assessment.get("review_required"):
+        return ""
+    kind = assessment.get("proposed_novelty")
+    candidate = assessment.get("candidate_case")
+    if candidate and kind == "covered":
+        return f"需人工确认候选 {candidate} 是否已覆盖本稿"
+    if candidate and kind == "duplicate":
+        return f"需人工确认本稿是否与候选 {candidate} 重复"
+    if candidate and kind == "variant":
+        return f"需人工确认本稿是否为候选 {candidate} 的变体"
+    if kind == "new_pattern" and assessment.get("confidence") == "medium":
+        ids = [str(c["candidate_case"]) for c in assessment.get("alternatives") or []
+               if isinstance(c, dict) and c.get("candidate_case")
+               and c.get("classification") == "new_pattern" and c.get("confidence") == "medium"]
+        subject = f"与候选 {'、'.join(ids)} 比较时的" if ids else ""
+        return f"{subject}判重置信度为 medium，需人工确认是否独立成案"
+    if reviewed and kind == "new_pattern" and assessment.get("confidence") == "high":
+        return "已有独立复核记录，需人工确认最终结论"
+    return ""
+
+
 def assessment_guard(inbox: Path) -> Path:
     """清理与写入共用的目录级互斥锁路径。
 

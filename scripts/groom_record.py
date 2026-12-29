@@ -35,7 +35,7 @@ from groom_causality import (
 from groom_common import (
     SCHEMA_WORK_ORDER, find_drafts, json_case, stable_sha,
     SCHEMA_ASSESSMENT, VALID_AXIS_VERDICTS, VALID_AXES, VALID_CLASSIFICATIONS,
-    VALID_CONFIDENCE, CANONICAL_CONTENT_FIELDS, assessment_path, canonical_content_sha,
+    VALID_CONFIDENCE, CANONICAL_CONTENT_FIELDS, aggregation_review_reason, assessment_path, canonical_content_sha,
     case_fingerprint, compute_assessment_id, dump_json, load_assessment,
     load_json, load_yaml, now_iso, shared_inbox, work_order_id, write_assessment,
 )
@@ -442,7 +442,7 @@ def aggregate(order, doc, review_docs, meta):
     if not rationale:
         rationale = "agent 未给出可读理由"
 
-    return {
+    assessment = {
         "proposed_novelty": proposed,
         "candidate_case": candidate,
         "confidence": confidence,
@@ -460,6 +460,12 @@ def aggregate(order, doc, review_docs, meta):
             if str(c.get("candidate_case") or c.get("candidate")) != candidate
         ],
     }
+    # 只补说明，不改变判重结论、原有理由或复核条件。
+    if review_required and not reasons:
+        reason = aggregation_review_reason(assessment, reviewed=bool(review_docs))
+        if reason:
+            reasons.append(reason)
+    return assessment
 
 
 # ---------------------------------------------------------------- 状态文档
@@ -745,12 +751,18 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
 
 
 def stable_view(doc):
-    """幂等比较：时间戳与 history 不参与。"""
+    """幂等比较时忽略时间戳、历史和可从同一判重结果推导的展示说明。"""
     clone = json.loads(json.dumps(doc, ensure_ascii=False))
     clone.pop("assessed_at", None)
     clone.pop("history", None)
     if isinstance(clone.get("provenance"), dict):
         clone["provenance"].pop("recorded_at", None)
+        a = clone.get("assessment")
+        if isinstance(a, dict) and isinstance(a.get("review_reasons"), list):
+            reason = aggregation_review_reason(a, reviewed=bool(clone["provenance"].get("reviewer_sha256")))
+            # 因果缺口、引文错位和来源疑点在前，只去掉末尾完全一致的自动说明。
+            if reason and a["review_reasons"][-1:] == [reason]:
+                a["review_reasons"].pop()
     return clone
 
 
@@ -989,11 +1001,14 @@ def main():
               f"（快照 {meta.get('short')}）")
         for s in summaries:
             a = s["assessment"]
+            gate = s["gate"].get("blocked_reason")
+            # 摘要只展示判重条件，不带来源原文和模型的自由文本。
+            reason = aggregation_review_reason(a) if usage and gate == "pending-human-review" else ""
             print(f"  - {s['draft']}: {a.get('proposed_novelty')}"
-                  + (f" {s['gate'].get('blocked_reason') or 'allow'}"
+                  + (f"/{a.get('confidence')} {gate or 'allow'}"
                      f" 因果 {len(a['causal_issues'])} 引文 {len(a['quote_issues'])}" if usage else "")
-                  + (f" → {a.get('candidate_case')}" if a.get("candidate_case") else "")
-                  + ("（需复核）" if a.get("review_required") else "")
+                  + (f" → {a.get('candidate_case')}" if a.get("candidate_case") and not reason else "")
+                  + (f"（{reason or '需复核'}）" if a.get("review_required") else "")
                   + ("" if s["state"] == "written" else "（未变）"))
         if load_errors:
             messages = [msg for group in load_errors.values() for msg in group]

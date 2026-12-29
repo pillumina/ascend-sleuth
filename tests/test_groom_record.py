@@ -189,6 +189,25 @@ class RecordTest(unittest.TestCase):
         self.assertIn("116644.00", p.stdout)
         self.assertTrue(self.load_sidecar()["promotion_gate"]["allowed"])
         self.assertEqual(path.read_bytes(), raw)
+
+        # 只有一条候选是 medium。摘要应指出该候选，避免为查原因重读所有原始结果。
+        result["comparisons"][-1]["confidence"] = "medium"
+        result["comparisons"][-1]["rationale"] = "仅保留在本地记录的理由"
+        path = self.write_result(result)
+        write_json(usage, [dict(row, assistant_model_calls=1, tool_calls=0,
+                                result_sha256=hashlib.sha256(path.read_bytes()).hexdigest())])
+        p = self.run_record("--usage", str(usage))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("new_pattern/medium pending-human-review", p.stdout)
+        doc = self.load_sidecar()
+        a = doc["assessment"]
+        self.assertEqual((a["causal_issues"], a["quote_issues"]), ([], []))
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertIn(order["candidates"][-1]["id"], a["review_reasons"][0])
+        self.assertNotIn(order["candidates"][0]["id"], a["review_reasons"][0])
+        self.assertIn(a["review_reasons"][0], p.stdout)
+        self.assertNotIn("仅保留在本地记录的理由", p.stdout)
+
         (folder / "message.txt").write_text("changed", encoding="utf-8")
         self.assertEqual(self.run_record("--usage", str(usage)).returncode, 2)
         self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
@@ -682,6 +701,9 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(a["proposed_novelty"], "covered")
         self.assertEqual(a["candidate_case"], target)
         self.assertTrue(a["review_required"])
+        self.assertIn(target, a["review_reasons"][0])
+        self.assertIn("覆盖", a["review_reasons"][0])
+        self.assertEqual((a["causal_issues"], a["quote_issues"]), ([], []))
         self.assertIsNone(doc["human_decision"])
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
         self.assertEqual(doc["provenance"]["compared_against_commit"], self.meta_doc["commit"])
@@ -693,6 +715,7 @@ class RecordTest(unittest.TestCase):
         a = self.load_sidecar()["assessment"]
         self.assertEqual(a["proposed_novelty"], "new_pattern")
         self.assertFalse(a["review_required"])
+        self.assertEqual(a["review_reasons"], [])
         self.assertIsNone(self.load_sidecar()["promotion_gate"]["blocked_reason"])
 
     def test_medium_covered_downgrades_to_ambiguous(self):
@@ -767,6 +790,28 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
         self.assertIn("未变 1", p.stdout)
         self.assertEqual(self.sidecar().read_bytes(), before)
+
+    def test_replaying_legacy_medium_result_preserves_file_and_history(self):
+        self.write_result(self.result(all_high=False))
+        self.assertEqual(self.run_record().returncode, 0)
+        doc = self.load_sidecar()
+        reason = doc["assessment"]["review_reasons"][0]
+        doc["assessment"]["review_reasons"] = []
+        write_json(self.sidecar(), doc)
+        before = self.sidecar().read_bytes()
+        p = self.run_record("--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        summary = json.loads(p.stdout)
+        self.assertEqual(summary["unchanged"], [self.key])
+        self.assertEqual(summary["drafts"][0]["assessment"]["review_reasons"], [reason])
+        self.assertEqual(self.sidecar().read_bytes(), before)
+
+        # 非自动生成的差异仍须识别。
+        doc["assessment"]["review_reasons"] = ["原有问题", reason]
+        write_json(self.sidecar(), doc)
+        p = self.run_record("--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)["written"], [self.key])
 
     def test_human_decision_survives_agent_rerun(self):
         target = self.order["candidates"][0]["id"]

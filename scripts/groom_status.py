@@ -33,7 +33,7 @@ from pathlib import Path
 
 from groom_causality import EFFECTS, PROMOTING, REVIEW_SCHEMA, source_hashes, source_limits, source_texts
 from groom_common import (
-    case_fingerprint, draft_cases, dump_json, find_drafts, is_ancestor, knowledge_changes,
+    aggregation_review_reason, case_fingerprint, draft_cases, dump_json, find_drafts, is_ancestor, knowledge_changes,
     load_assessment, load_json, normalize_commit, now_iso, repo_root, run_git,
     sanitize_key, shared_inbox, short_sha,
 )
@@ -276,6 +276,11 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         if blocked and (not stale or needs_reapproval):
             action = "补证后重跑 groom：" if causal_issues else "修正审核引文后重新记录："
             next_action = action + "；".join(problems)
+        review_reasons = a.get("review_reasons") or []
+        if not review_reasons:
+            reason = aggregation_review_reason(a, reviewed=bool(prov.get("reviewer_sha256")))
+            if reason:
+                review_reasons = [reason]
         rows.append({
             "draft": d.key,
             "case_id": case_id,
@@ -285,7 +290,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "candidate_case": a.get("candidate_case"),
             "confidence": a.get("confidence"),
             "rationale": a.get("rationale") or "",
-            "review_reasons": a.get("review_reasons") or [],
+            "review_reasons": review_reasons,
             "review_required": a.get("review_required"),
             "human_decision": human.get("decision"),
             "human_decision_valid": human_valid,

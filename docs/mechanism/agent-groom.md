@@ -133,7 +133,9 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 - 复核 agent 判 `challenge` 或标 `false_merge_risk`，降为 `ambiguous`。
 - 证据一致性校验：分类是 `duplicate` 或 `covered`，但 agent 自己写的根因或机制不是 `same`，降为 `ambiguous`；根因与机制相同但 fix 明确不同，降为 `variant`；分类是 `variant` 但根因与机制都明确不同，降为 `ambiguous`。分类是 `new_pattern` 但根因、机制、修复都相同时也降为 `ambiguous`。
 
-最后一条不是第二个语义比较器，它只读 agent 已经写下的证据维，拦「分类与证据自相矛盾」的结论。代价是更保守：正确但置信度中等的重复会被推到人工复核，而不是自动标 covered。
+最后一条只检查 agent 给出的证据维与分类是否一致。中置信度的重复建议需要人工复核。
+
+审核完因果依据后，判重仍可能需要人确认。例如，所有候选都判为 `new_pattern`，其中一条置信度为 `medium`，其余为 `high`，汇总结论就是 `new_pattern/medium`。判为 `covered/high` 时，也要人确认旧案例能否覆盖本稿。若没有其他复核理由，`review_reasons` 会指出相关候选。对缺少这条说明的旧记录，`groom_status.py` 只在显示时补充，不改写评估。
 
 `assessment_id` 是以下输入的哈希：快照提交、草稿 key、草稿内容指纹、每个候选的规范化内容指纹、结果文件的字节哈希、复核文件的字节哈希。简短结果 `groom-inline/v1` 必须匹配本稿文件名和 `work_order_id`。每条 `candidate_no` 唯一且从 1 开始，记录脚本按工作单绑定的顺序还原候选 id。完整结果继续回显 `work_order_id`、`snapshot_commit`、`draft_sha256`、`candidate_ids`。两种格式都重新核对当前草稿与快照。任一不符即 `promotion_gate.blocked_reason = binding-mismatch`，不采用结果。
 

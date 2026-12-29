@@ -65,6 +65,27 @@ class StatusTest(unittest.TestCase):
             "candidate_ids": [c["id"] for c in self.order["candidates"]],
         })
 
+    def test_legacy_pending_review_shows_candidate_without_rewriting_assessment(self):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "pending-human-review"}
+        a = doc["assessment"]
+        a.update(review_required=True, confidence="medium", review_reasons=[])
+        a["alternatives"][0]["confidence"] = "medium"
+        a["alternatives"][0]["rationale"] = "原始候选理由"
+        for reasons in ([], ["已有独立复核意见"]):
+            a["review_reasons"] = reasons
+            path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+            before = path.read_bytes()
+            row = status_rows(self.repo, self.meta_doc["commit"], self.inbox)[0]
+            if reasons:
+                self.assertEqual(row["review_reasons"], reasons)
+            else:
+                self.assertIn("CASE-A", row["review_reasons"][0])
+                self.assertIn("medium", row["review_reasons"][0])
+                self.assertNotIn("原始候选理由", row["review_reasons"][0])
+            self.assertEqual(path.read_bytes(), before)
+
     def test_fresh_after_assessment(self):
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
         row = next(r for r in rows if r["draft"] == "draft-a")
