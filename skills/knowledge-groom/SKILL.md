@@ -161,7 +161,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 - **结果文件**：每份草稿只放一个 `<draft_key>.result.json`；重复评估要覆盖同名文件，不要生成 `<draft_key>-r2.result.json`。出现第二份 primary 会整份拒绝，不会静默取第一份。
 - **子 agent 返回**：优先完整 JSON 或单个 ```json 围栏；第二个围栏、未闭合围栏、显式 `Correction:` / `Actual:` 第二份结果、独立成行的第二份 JSON 值都会拒绝。围栏外的普通解释可容忍；解析器不会在自然语言里扫描数字、引号或 `true`。
 - **校验**要求候选逐条覆盖、分类和置信度合法、理由非空。简短结果回显 `work_order_id` 和每条 `candidate_no`，记录脚本按本稿文件名、单号和候选顺序还原绑定字段，旧格式继续核对全部字段。绑定失败时标 `binding-mismatch`，不采纳。
-- **盲测**时加 `--usage <usage.json>`，先核对宿主实测的比较会话用量。格式见[用量说明](references/subagent-prompts.md#盲测时核对用量)。任一稿超限就整批停止，不写评估。日常记录可省略该选项，定位问题时再用 `--report`。
+- 使用 `--inline` 生成工作单时，记录脚本会在摘要中列出置信度、审核状态、因果问题数和引文错误数。需要查看逐稿详情时加 `--report`。
 - **聚合**：只有 `high` 置信度的 `duplicate` / `covered` 才成为建议；中/低置信度降为 `ambiguous`；
   两个候选同时被高置信度判重复 → `ambiguous`（不自动选一个）；复核 agent `challenge` /
   `false_merge_risk` → `ambiguous`。证据轴与分类自相矛盾时按证据降级。

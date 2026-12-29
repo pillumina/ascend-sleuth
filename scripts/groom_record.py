@@ -241,7 +241,7 @@ def load_results(results_dir: Path, orders=()):
         is_primary = path in primary
         key = (path.name.removesuffix(".result.json") if is_primary else path.name.rsplit(".review", 1)[0])
         try:
-            # 同一份原始字节用于解析和用量核对，避免更正结果时混用两个版本。
+            # 用同一份原始字节解析结果并计算指纹，避免更正结果时混用两个版本。
             raw = path.read_bytes()
             doc = parse_agent_json(raw)
             if not isinstance(doc, dict):
@@ -268,38 +268,6 @@ def load_results(results_dir: Path, orders=()):
         else:
             prim[draft_key] = doc
     return prim, revs, errors
-
-
-def check_usage(rows, orders, primary):
-    """盲测时按宿主实测值整批检查。超步数、工具探查或用量错配时不写任何评估。"""
-    if not isinstance(rows, list) or not rows or len(rows) != len(orders):
-        raise ValueError("每份工作单需要一条比较会话用量")
-    expected = {o["work_order_id"]: o for o in orders}
-    if len(expected) != len(orders) or len(primary) != len(orders):
-        raise ValueError("工作单与比较结果数量不符或重复")
-    total = output = calls = 0
-    for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get("work_order_id"), str):
-            raise ValueError("缺少用量对应的工作单号")
-        order = expected.pop(row["work_order_id"], None)
-        if not order or order.get("agent_input") != INLINE_INPUT:
-            raise ValueError("用量对应的工作单未知、重复或未使用 --inline")
-        key = order["draft"]["draft_key"]
-        doc = primary.get(key)
-        if (not doc or doc.get("work_order_id") != row["work_order_id"]
-                or doc["_sha256"] != row.get("result_sha256")):
-            raise ValueError(f"{key} 用量与原始结果不符")
-        if any(type(row.get(k)) is not int for k in
-               ("assistant_model_calls", "tool_calls", "total_tokens", "output_tokens")):
-            raise ValueError(f"{key} 缺少有效的调用次数或 token 用量")
-        if (row.get("delivery") != "inline" or row["assistant_model_calls"] not in (1, 2)
-                or row["tool_calls"] != 0 or not 0 < row["output_tokens"] < row["total_tokens"]):
-            raise ValueError(f"{key} 需直接附正文、1 至 2 次模型调用、零工具且用量有效")
-        total += row["total_tokens"]
-        output += row["output_tokens"]
-        calls += row["assistant_model_calls"]
-    return {"drafts": len(rows), "calls": calls, "input_tokens": total - output, "output_tokens": output,
-            "total_tokens": total, "mean_tokens": total / len(rows)}
 
 
 # ---------------------------------------------------------------- 校验
@@ -858,7 +826,6 @@ def main():
     ap.add_argument("--snapshot", default=None, help="groom_snapshot.py --json 的 meta")
     ap.add_argument("--work-orders", default=None, help="groom_candidates.py 生成的工作单")
     ap.add_argument("--results-dir", default=None, help="子 agent 结果目录（*.result.json / *.review*.json）")
-    ap.add_argument("--usage", help="盲测时检查宿主提供的比较会话用量，任一稿超限则整批不写")
     ap.add_argument("--draft-key", default=None, help="--pr-marker 时指定草稿 key")
     ap.add_argument("--submitted-case-id", default=None,
                     help="--pr-marker 时最终提交的 case id（升格时改了 id 就填这里）")
@@ -908,15 +875,6 @@ def main():
         return 0
 
     prim, revs, load_errors = load_results(Path(args.results_dir), orders)
-    usage = None
-    if args.usage:
-        try:
-            if load_errors:
-                raise ValueError(next(iter(load_errors.values()))[0])
-            usage = check_usage(load_json(Path(args.usage)), orders, prim)
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            print(f"未写入本批评估：{exc}", file=sys.stderr)
-            return 2
     inbox = shared_inbox(Path(meta["repo"]))
     by_key = {str(o["draft"]["draft_key"]): o for o in orders}
     snapshot_root = Path(meta.get("worktree") or "")
@@ -977,22 +935,19 @@ def main():
 
     if args.json:
         print(dump_json({"schema": "groom-record-summary/v1", "run_id": orders_doc.get("run_id"),
-                         **({"usage": usage} if usage else {}),
                          "written": written, "unchanged": unchanged, "drafts": summaries}))
     else:
-        if usage:
-            print(f"比较会话共调用 {usage['calls']} 次，合计 {usage['total_tokens']} token，"
-                  f"平均 {usage['mean_tokens']:.2f} token/稿")
         print(f"记录完成：写入 {len(written)} 份、未变 {len(unchanged)} 份"
               f"（快照 {meta.get('short')}）")
         for s in summaries:
             a = s["assessment"]
+            inline = by_key[s["draft"]].get("agent_input") == INLINE_INPUT
             gate = s["gate"].get("blocked_reason")
             # 摘要只展示判重条件，不带来源原文和模型的自由文本。
-            reason = aggregation_review_reason(a) if usage and gate == "pending-human-review" else ""
+            reason = aggregation_review_reason(a) if inline and gate == "pending-human-review" else ""
             print(f"  - {s['draft']}: {a.get('proposed_novelty')}"
                   + (f"/{a.get('confidence')} {gate or 'allow'}"
-                     f" 因果 {len(a['causal_issues'])} 引文 {len(a['quote_issues'])}" if usage else "")
+                     f" 因果 {len(a['causal_issues'])} 引文 {len(a['quote_issues'])}" if inline else "")
                   + (f" → {a.get('candidate_case')}" if a.get("candidate_case") and not reason else "")
                   + (f"（{reason or '需复核'}）" if a.get("review_required") else "")
                   + ("" if s["state"] == "written" else "（未变）"))

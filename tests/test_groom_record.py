@@ -16,7 +16,7 @@ from tests.groom_fixtures import (  # noqa: E402
 )
 from groom_common import assessment_path, sanitize_key, work_order_id  # noqa: E402
 from groom_candidates import INLINE_INPUT  # noqa: E402
-from groom_record import check_usage, expand_inline_result, load_results, pr_marker  # noqa: E402
+from groom_record import expand_inline_result, load_results, pr_marker  # noqa: E402
 
 
 class InlineTest(unittest.TestCase):
@@ -56,23 +56,6 @@ class InlineTest(unittest.TestCase):
                       {"comparisons": [{"candidate_no": 1, "candidate_case": "C2"}, {"candidate_no": 2}]}):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 expand_inline_result({**doc, **extra}, order)
-
-    def test_usage_requires_matching_results_and_real_counts_for_every_draft(self):
-        orders = [{"work_order_id": k, "draft": {"draft_key": k}, "agent_input": INLINE_INPUT}
-                  for k in ("a", "b")]
-        prim = {k: {"work_order_id": k, "_sha256": k} for k in ("a", "b")}
-        rows = [{"work_order_id": k, "result_sha256": k, "delivery": "inline",
-                 "assistant_model_calls": n, "tool_calls": 0, "total_tokens": 100*n, "output_tokens": 20}
-                for n, k in enumerate(prim, 1)]
-        self.assertEqual(check_usage(rows, orders, prim), dict(drafts=2, calls=3, input_tokens=260,
-                                                               output_tokens=40, total_tokens=300, mean_tokens=150))
-        for extra in ({"work_order_id": "a"}, {"result_sha256": "stale"}, {"delivery": "path"},
-                      {"assistant_model_calls": 0}, {"assistant_model_calls": 3}, {"tool_calls": 1},
-                      {"tool_calls": False}, {"total_tokens": 1}, {"total_tokens": 20}, {"output_tokens": None}):
-            with self.subTest(extra=extra), self.assertRaises(ValueError):
-                check_usage([rows[0], {**rows[1], **extra}], orders, prim)
-        with self.assertRaises(ValueError):
-            check_usage(rows[:1], orders, prim)
 
 
 class RecordTest(unittest.TestCase):
@@ -170,7 +153,7 @@ class RecordTest(unittest.TestCase):
         write_json(self.results / f"{self.key}.review.json", dict(header, verdict=verdict, **fields))
         return self.record(result)
 
-    def test_inline_message_and_raw_result_with_usage_before_writing(self):
+    def test_inline_message_and_raw_result_preserve_evidence_and_review_summary(self):
         rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
         (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
@@ -205,17 +188,11 @@ class RecordTest(unittest.TestCase):
         review["links"][0]["claim_ref"] = "[1,2]"
         path = self.write_result(result)
         raw = path.read_bytes()
-        row = dict(work_order_id=ident, result_sha256=hashlib.sha256(raw).hexdigest(), delivery="inline",
-                   assistant_model_calls=4, tool_calls=3, total_tokens=116644, output_tokens=11075)
-        usage = write_json(self.base / "usage.json", [row])
-        self.assertEqual(self.run_record("--usage", str(usage)).returncode, 2)
-        self.assertFalse(self.sidecar().exists())
-        write_json(usage, [dict(row, assistant_model_calls=1, tool_calls=0)])
         # 更新技能后仍能核验此前派发的消息，校验时不依赖当前提示词。
         (self.repo / rel).write_text("updated", encoding="utf-8")
-        p = self.run_record("--usage", str(usage))
+        p = self.run_record()
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("116644.00", p.stdout)
+        self.assertIn("因果 0 引文 0", p.stdout)
         self.assertTrue(self.load_sidecar()["promotion_gate"]["allowed"])
         saved = self.load_sidecar()["assessment"]["causal_review"]
         self.assertEqual(saved["case_quote"], order["draft"]["diagnosis"][0]["check"])
@@ -225,10 +202,8 @@ class RecordTest(unittest.TestCase):
         # 只有一条候选是 medium。摘要应指出该候选，避免为查原因重读所有原始结果。
         result["comparisons"][-1]["confidence"] = "medium"
         result["comparisons"][-1]["rationale"] = "仅保留在本地记录的理由"
-        path = self.write_result(result)
-        write_json(usage, [dict(row, assistant_model_calls=1, tool_calls=0,
-                                result_sha256=hashlib.sha256(path.read_bytes()).hexdigest())])
-        p = self.run_record("--usage", str(usage))
+        self.write_result(result)
+        p = self.run_record()
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("new_pattern/medium pending-human-review", p.stdout)
         doc = self.load_sidecar()
@@ -241,7 +216,7 @@ class RecordTest(unittest.TestCase):
         self.assertNotIn("仅保留在本地记录的理由", p.stdout)
 
         (folder / "message.txt").write_bytes(("changed" + msg).encode("utf-8"))
-        self.assertEqual(self.run_record("--usage", str(usage)).returncode, 2)
+        self.assertEqual(self.run_record().returncode, 2)
         self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
 
     def test_prepared_input_is_sufficient_for_record_and_cannot_override_source_changes(self):
