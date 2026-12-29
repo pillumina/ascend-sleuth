@@ -27,7 +27,7 @@ import re
 import sys
 from pathlib import Path
 
-from groom_candidates import INLINE_INPUT, verify_agent_input
+from groom_candidates import DRAFT_METADATA, INLINE_INPUT, result_header, verify_agent_input
 from groom_causality import (
     EFFECTS, PROMOTING, REVIEW_SCHEMA, expand_review_refs, promotion_issue, review_issues, source_hashes,
     source_limits, source_questions, source_texts,
@@ -209,28 +209,26 @@ def expand_inline_result(doc, order):
             or doc.get("work_order_id") != order.get("work_order_id")
             or order["work_order_id"] != work_order_id(order)):
         raise ValueError("简短结果与本稿工作单不符")
-    if {"header", "draft_key", "draft", "draft_sha256", "snapshot_commit", "candidate_ids",
-            "need_details", "error"} & doc.keys():
+    header = result_header(order)
+    del header["work_order_id"]  # 唯一应由模型回显的绑定字段，上面已核对。
+    if (header.keys() | {"header", "draft", "need_details", "error"}) & doc.keys():
         raise ValueError("简短结果混入额外绑定字段或尚未完成")
-    ids = [c["id"] for c in order["candidates"]]
-    seen, comparisons = set(), []
+    ids = header["candidate_ids"]
+    missing = set(range(1, len(ids) + 1))
+    comparisons = []
     if not isinstance(doc.get("comparisons"), list):
         raise ValueError("缺少候选比较")
     for item in doc["comparisons"]:
         n = item.get("candidate_no") if isinstance(item, dict) else None
-        if (type(n) is not int or not 1 <= n <= len(ids) or n in seen
-                or "candidate_case" in item or "candidate" in item):
+        if type(n) is not int or n not in missing or "candidate_case" in item or "candidate" in item:
             raise ValueError("候选序号无效、重复或混入另一候选编号")
-        seen.add(n)
+        missing.remove(n)
         comparisons.append({**item, "candidate_case": ids[n - 1]})
-    if len(seen) != len(ids):
+    if missing:
         raise ValueError("未覆盖所有候选序号")
     if "inline_prompt_sha256" in order and isinstance(doc.get("causal_review"), dict):
         doc = {**doc, "causal_review": expand_review_refs(doc["causal_review"], order["draft"])}
-    return {
-        **doc, "draft_key": order["draft"]["draft_key"], "draft_sha256": order["draft"]["case_sha256"],
-        "snapshot_commit": order["snapshot"]["commit"], "candidate_ids": ids, "comparisons": comparisons,
-    }
+    return {**doc, **header, "comparisons": comparisons}
 
 
 def load_results(results_dir: Path, orders=()):
@@ -488,7 +486,7 @@ def _matches_case(payload, case, metadata):
     return stable_sha(body) == stable_sha(json_case(case))
 
 
-def validate_binding(order, meta, result, snapshot_root: Path, *, input_root=None):
+def validate_binding(order, meta, result, snapshot_root: Path, *, input_root=None, reviews=()):
     """校验快照 ↔ 工作单 ↔ 结果 ↔ 草稿内容 ↔ 候选内容是否同一次评估。
 
     不信任"从预期路径加载"这件事：commit、工作单 id、草稿指纹、候选 id 与候选内容
@@ -533,8 +531,7 @@ def validate_binding(order, meta, result, snapshot_root: Path, *, input_root=Non
         errors.append(f"来源无法读取：{exc}")
     if draft.get("source_hashes") != source_hashes(texts):
         errors.append("复盘或来源材料已变化，请重建工作单")
-    if not _matches_case(draft, draft_case, {"draft_key", "layout", "case_file", "case_id",
-                                              "case_sha256", "source_hashes"}):
+    if not _matches_case(draft, draft_case, DRAFT_METADATA):
         errors.append("工作单中的草稿正文与文件不一致")
 
     candidate_bindings = []
@@ -556,20 +553,19 @@ def validate_binding(order, meta, result, snapshot_root: Path, *, input_root=Non
         errors.append("工作单内容已变化，请重建工作单")
     if "agent_input" in order and not errors:
         try:
-            verify_agent_input(input_root, order, texts)
+            verify_agent_input(input_root, order, texts, work_id)
         except (ValueError, OSError, KeyError, TypeError) as exc:
             errors.append(f"单稿输入校验失败：{exc}")
+    expected = {"work_order_id": work_id, "snapshot_commit": meta.get("commit"),
+                "draft_sha256": draft.get("case_sha256")}
+    for response in [result, *reviews]:
+        if response is None:
+            continue
+        for field, value in expected.items():
+            if str(response.get(field) or "") != str(value or ""):
+                errors.append(f"结果 {response.get('_file')} 的 {field} 与工作单不一致"
+                              f"（结果 {str(response.get(field))[:16]}，期望 {str(value)[:16]}）")
     if result is not None:
-        for field, expected in (
-            ("work_order_id", work_id),
-            ("snapshot_commit", meta.get("commit")),
-            ("draft_sha256", draft.get("case_sha256")),
-        ):
-            if str(result.get(field) or "") != str(expected or ""):
-                errors.append(
-                    f"结果字段 {field} 与工作单不一致（结果 {str(result.get(field))[:16]}，"
-                    f"期望 {str(expected)[:16]}）"
-                )
         got_ids = sorted(str(x) for x in (result.get("candidate_ids") or []))
         want_ids = sorted(str(c.get("id")) for c in order.get("candidates") or [])
         if got_ids != want_ids:
@@ -937,20 +933,8 @@ def main():
         else:
             errors += validate_primary(order, doc)
         review_docs = revs.get(key, [])
-        binding = validate_binding(order, meta, doc, snapshot_root,
+        binding = validate_binding(order, meta, doc, snapshot_root, reviews=review_docs,
                                    input_root=Path(args.work_orders).parent / "agents")
-        expected_work = work_order_id(order)
-        for review in review_docs:
-            for field, expected in (
-                ("work_order_id", expected_work),
-                ("snapshot_commit", meta.get("commit")),
-                ("draft_sha256", order.get("draft", {}).get("case_sha256")),
-            ):
-                if str(review.get(field) or "") != str(expected or ""):
-                    binding["errors"].append(
-                        f"复核结果 {review.get('_file')} 的 {field} 与工作单不一致"
-                    )
-                    binding["ok"] = False
         if input_errors:
             binding["ok"] = False
             binding["errors"].extend(input_errors)

@@ -69,6 +69,21 @@ class CausalReviewTest(unittest.TestCase):
         self.case["symptoms"] = [{"text": "通信超时"}]
         self.assertTrue(review_issues(self.review, self.case, self.texts))
 
+    def test_inline_string_arrays_still_require_valid_contiguous_numbers(self):
+        self.case["symptoms"] = ["通信超时", "本地端口掉线", "重试失败", "复报"]
+        link = self.review["links"][0]
+        del link["claim"]
+        for ref in ("[1,2,3]", "[4]", " [1, 2] ", "[1,3]", "[4,5]", "[0]", "[true]", "[1.0]",
+                    '["1"]', "[[1]]", "[1,]", "[1] [2]", "1", '"[1]"', "[1e900]", "["*650+"1"+"]"*650):
+            link["claim_ref"] = ref
+            review = expand_review_refs(self.review, self.case)
+            errors = []
+            self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+            self.assertEqual(bool(errors), ref not in ("[1,2,3]", "[4]", " [1, 2] "), ref)
+            self.assertEqual(link["claim_ref"], ref)
+            if errors and ref not in ("[1,3]", "[4,5]", "[0]"):
+                self.assertEqual(review["links"][0]["claim_ref"], ref)
+
     def test_whole_field_and_case_refs_cannot_repair_invalid_explicit_quotes(self):
         self.case["root_cause"] = "交换机端口掉线\n导致通信超时"
         self.case["diagnosis"].append({"evidence": "分侧检查", "command_template": "df -h"})

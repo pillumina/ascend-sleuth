@@ -1,5 +1,6 @@
 """核对草稿中的主张和来源引文。证据能否推出结论由审核人判断。"""
 
+import json
 import re
 from functools import lru_cache
 from itertools import groupby
@@ -102,43 +103,38 @@ def _pointer(text):
         text.strip(), re.IGNORECASE))
 
 
-def review_sources(texts, detail, issues):
-    # 整份随附文件参与版本检查。带 evidence_map 的来源只允许引用摘录，不能引定位信息。
+def review_sources(texts, issues):
+    """只向比较者提供能逐段引用的材料。定位信息仅参与来源指纹。"""
     sources = {}
     for name, text in texts.items():
         if name.startswith("trace:"):
-            fragments = text["inline"] + [q["quote"] for q in text["quotes"]]
-            evidence = [s for s in fragments if not _pointer(s)]
-            if evidence:
+            parts = text["inline"] + [q["quote"] for q in text["quotes"]]
+            if evidence := [s for s in parts if not _pointer(s)]:
                 sources[name] = evidence
             continue
         if _pointer(text):
             continue
-        if name == "sources.yaml" or name.endswith(".sources.yaml"):
-            try:
-                doc = yaml.safe_load(text)
-            except yaml.YAMLError:
-                issues.append(f"{name} 无法解析，请核对来源记录")
-                continue
-            if isinstance(doc, dict) and "evidence_map" in doc:
-                entries = doc["evidence_map"]
-                if not isinstance(entries, dict) or not entries:
-                    issues.append(f"{name} 的 evidence_map 缺少记录")
-                    continue
-                for key, entry in entries.items():
-                    quote = entry.get("quote") if isinstance(entry, dict) else None
-                    # 同一出处的不同段落可以一起交给审核人，校验时仍须命中单段原文。
-                    excerpts = quote if isinstance(quote, list) else [quote]
-                    if not (isinstance(key, str) and key.strip() and isinstance(entry, dict)
-                            and _text(entry.get("origin")) and _text(entry.get("claim"))
-                            and excerpts and all(_text(s) and not _pointer(s) for s in excerpts)):
-                        issues.append(f"{name} 的 {key} 缺少结论、出处或原文")
-                        continue
-                    sources[f"map:{key}"] = excerpts
-                continue
-        sources[name] = [text]
-    if not sources:
-        sources["verification.detail"] = [s for s in _strings(detail) if not _pointer(s)]
+        try:
+            doc = yaml.safe_load(text) if name == "sources.yaml" or name.endswith(".sources.yaml") else None
+        except yaml.YAMLError:
+            issues.append(f"{name} 无法解析，请核对来源记录")
+            continue
+        if not isinstance(doc, dict) or "evidence_map" not in doc:
+            sources[name] = [text]
+            continue
+        entries = doc["evidence_map"]
+        if not isinstance(entries, dict) or not entries:
+            issues.append(f"{name} 的 evidence_map 缺少记录")
+            continue
+        for key, entry in entries.items():
+            entry = entry if isinstance(entry, dict) else {}
+            quote = entry.get("quote")
+            excerpts = quote if isinstance(quote, list) else [quote]
+            if (_text(key) and excerpts and all(_text(s) and not _pointer(s) for s in excerpts)
+                    and _text(entry.get("origin")) and _text(entry.get("claim"))):
+                sources[f"map:{key}"] = excerpts
+            else:
+                issues.append(f"{name} 的 {key} 缺少结论、出处或原文")
     return sources
 
 
@@ -159,12 +155,19 @@ def case_refs(case):
 
 def expand_review_refs(review, draft):
     """按本单草稿展开明确选中的字段。无效引用留给引文校验拦截，不猜测替代位置。"""
-    def expand_link(link):
-        if not isinstance(link, dict) or link.get("claim_ref") != "all":
-            return link
-        value = draft.get(_text(link.get("field")))
-        refs = list(range(1, len(value) + 1)) if isinstance(value, list) else [1]
-        return {**link, "claim_ref": refs}
+    def expand(link):
+        ref = link.get("claim_ref") if isinstance(link, dict) else None
+        if ref == "all":
+            value = draft.get(_text(link.get("field")))
+            refs = list(range(1, len(value) + 1)) if isinstance(value, list) else [1]
+            return {**link, "claim_ref": refs}
+        # 只解一层误加的引号，仍由 _draft_claim 校验类型、范围和连续性。
+        if isinstance(ref, str) and re.fullmatch(r"\s*\[[0-9,\s]+\]\s*", ref):
+            try:
+                return {**link, "claim_ref": json.loads(ref)}
+            except ValueError:
+                pass
+        return link
 
     review = dict(review)
     if "case_ref" in review:
@@ -172,7 +175,7 @@ def expand_review_refs(review, draft):
         valid = isinstance(key, str) and "case_quote" not in review
         review["case_quote"] = case_refs(draft).get(key, "") if valid else ""
     if isinstance(review.get("links"), list):
-        review["links"] = [expand_link(link) for link in review["links"]]
+        review["links"] = [expand(link) for link in review["links"]]
     return review
 
 
@@ -233,12 +236,14 @@ def review_issues(review, case, texts, *, quote_issues=None):
         return ["缺少逐段证据，请用新版工作单重跑 groom"]
     issues = []
     mismatches = issues if quote_issues is None else quote_issues
-    verification = case.get("verification")
-    detail = verification.get("detail") if isinstance(verification, dict) else None
-    sources = review_sources(texts, detail, issues)
+    observations_by_key = dict(case_evidence(case))
+    sources = review_sources(texts, issues)
+    if not sources:
+        detail = observations_by_key.get("verification.detail")
+        sources["verification.detail"] = [s for s in _strings(detail) if not _pointer(s)]
     evidence = _text(review.get("case_quote"))
     if ("case_ref" in review or not evidence
-            or not any(evidence in s for _, value in case_evidence(case) for s in _strings(value))):
+            or not any(evidence in s for s in _strings(observations_by_key))):
         mismatches.append("quote-mismatch：案例引文缺失或不在诊断判据、验证记录中，请补全证据")
 
     links = review.get("links")

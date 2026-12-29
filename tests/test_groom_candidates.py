@@ -84,47 +84,35 @@ class CandidateTest(unittest.TestCase):
         candidate = next(c for c in order["candidates"] if c["id"] == "CASE-LINK")
         for field, value in case.items():
             self.assertEqual(candidate[field], value, field)
-        p = run_py(self.repo, "scripts/groom_candidates.py", "--view", str(self.out))
-        self.assertEqual(p.returncode, 0, p.stderr)
-        view = json.loads(p.stdout)
+        view, _ = self._view()
         first = next(c for c in view["candidates"] if c["id"] == "CASE-LINK")
         self.assertEqual(first["root_cause"], case["root_cause"])
         self.assertEqual(first["fix"], case["fix"])
         self.assertEqual(first["symptoms"], case["symptoms"])
         self.assertNotIn("diagnosis", first)
         self.assertIn("diagnosis", view["detail_fields"]["CASE-LINK"])
-        p = run_py(self.repo, "scripts/groom_candidates.py", "--view", str(self.out),
-                   "--details", "CASE-LINK")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        details = json.loads(p.stdout)["details"]
+        more, _ = self._view("--details", "CASE-LINK")
+        details = more["details"]
         self.assertEqual(len(details), 1)
         self.assertEqual({**first, **details[0]}, candidate)
 
+    def _view(self, *flags):
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--view", str(self.out), *flags)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout), len(p.stdout)
+
     def test_agent_view_preserves_binding_and_rejects_mixed_inputs(self):
         self.assertEqual(self._run().returncode, 0)
-        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
-        ids = [c["id"] for c in order["candidates"]]
-        self.assertGreater(len(ids), 1)
+        order = json.loads(self.out.read_bytes())["orders"][0]
         write_json(self.out, order)
         original = self.out.read_bytes()
-        cmd = ("scripts/groom_candidates.py", "--view", str(self.out))
-        p = run_py(self.repo, *cmd)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        view = json.loads(p.stdout)
-        self.assertEqual(view["work_order_id"], order["work_order_id"])
-        self.assertEqual(view["draft"], order["draft"])
+        view, length = self._view()
         self.assertEqual(view["snapshot"]["commit"], order["snapshot"]["commit"])
-        self.assertEqual([c["id"] for c in view["candidates"]], ids)
-        self.assertLess(len(p.stdout), len(json.dumps(order, ensure_ascii=False, separators=(",", ":"))))
-        p = run_py(self.repo, *cmd, "--details", *ids)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        details = json.loads(p.stdout)
-        self.assertEqual(details["work_order_id"], view["work_order_id"])
-        joined = [{**c, **d} for c, d in zip(view["candidates"], details["details"])]
-        self.assertEqual(joined, order["candidates"])
-        self.assertEqual(run_py(self.repo, *cmd, "--details", "NOT-IN-ORDER").returncode, 2)
-        for option in ("--top", "--min-candidates"):
-            self.assertEqual(run_py(self.repo, *cmd, option, "1").returncode, 2)
+        self.assertLess(length, len(json.dumps(order, ensure_ascii=False, separators=(",", ":"))))
+        cmd = ("scripts/groom_candidates.py", "--view", str(self.out))
+        for flags in (("--details", "INVALID"), ("--brief", "--details", "INVALID"),
+                      ("--top", "1"), ("--min-candidates", "1")):
+            self.assertEqual(run_py(self.repo, *cmd, *flags).returncode, 2, flags)
         self.assertEqual(self.out.read_bytes(), original)
         write_json(self.out, {"orders": [order, order]})
         self.assertEqual(run_py(self.repo, *cmd).returncode, 2)
@@ -134,52 +122,53 @@ class CandidateTest(unittest.TestCase):
 
     def test_brief_view_keeps_all_ids_and_can_recover_every_field_once(self):
         self.assertEqual(self._run().returncode, 0)
-        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
+        order = json.loads(self.out.read_bytes())["orders"][0]
         ids = [c["id"] for c in order["candidates"]]
-        cmd = ("scripts/groom_candidates.py", "--view", str(self.out))
-        base = run_py(self.repo, *cmd)
-        first = run_py(self.repo, *cmd, "--brief")
-        self.assertEqual(first.returncode, 0, first.stderr)
-        self.assertLess(len(first.stdout), len(base.stdout))
-        view = json.loads(first.stdout)
-        self.assertEqual(view["draft"], order["draft"])
-        self.assertEqual([c["id"] for c in view["candidates"]], ids)
-        for c, original in zip(view["candidates"], order["candidates"]):
-            self.assertNotIn("diagnosis", c)
-            self.assertNotIn("symptoms", c)
-            for field in ("root_cause", "fix", "namespace", "title"):
-                self.assertEqual(c[field], original[field])
-        p = run_py(self.repo, *cmd, "--brief", "--details", *reversed(ids))
-        self.assertEqual(p.returncode, 0, p.stderr)
-        details = json.loads(p.stdout)
-        self.assertEqual(view["mode"], details["mode"])
-        self.assertEqual(view["work_order_id"], details["work_order_id"])
-        self.assertEqual(details["work_order_id"], order["work_order_id"])
-        for first, extra, full in zip(view["candidates"], details["details"], order["candidates"]):
-            self.assertEqual(first.keys() & extra.keys(), {"id"})
-            self.assertEqual({**first, **extra}, full)
-        self.assertEqual(run_py(self.repo, *cmd, "--brief", "--details", "INVALID").returncode, 2)
+        self.assertGreater(len(ids), 1)
+        for flags in ((), ("--brief",)):
+            view, length = self._view(*flags)
+            more, _ = self._view(*flags, "--details", *reversed(ids))
+            self.assertEqual(view["work_order_id"], order["work_order_id"])
+            self.assertEqual(more["work_order_id"], order["work_order_id"])
+            self.assertEqual(view["draft"], order["draft"])
+            self.assertEqual([c["id"] for c in view["candidates"]], ids)
+            self.assertEqual([{**c, **d} for c, d in zip(view["candidates"], more["details"])],
+                             order["candidates"])
+            if not flags:
+                base = length
+                continue
+            self.assertLess(length, base)
+            self.assertEqual(view["mode"], more["mode"])
+            for c, d, full in zip(view["candidates"], more["details"], order["candidates"]):
+                self.assertEqual(c.keys() & d.keys(), {"id"})
+                self.assertFalse({"diagnosis", "symptoms"} & c.keys())
+                for field in ("root_cause", "fix", "namespace", "title"):
+                    self.assertEqual(c[field], full[field])
         self.assertEqual(self._run("--brief").returncode, 2)
+
+    def _inputs(self, *extra):
+        p = self._run("--agent-inputs", *extra)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(self.out.read_bytes()), p.stdout
 
     def test_agent_inputs_isolate_drafts_and_reconstruct_candidates(self):
         other = write_draft(self.repo, key="other", cid="DRAFT-OTHER", title="other HCCL timeout")
         other.with_name("other.md").write_text("other case only", encoding="utf-8")
         self.draft.with_name("draft-link.md").write_text("故障原因及反例", encoding="utf-8")
-        p = self._run("--agent-inputs", "--draft", str(other))
-        self.assertEqual(p.returncode, 0, p.stderr)
-        orders = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        doc, output = self._inputs("--draft", str(other))
+        orders = doc["orders"]
         self.assertEqual(len(orders), 2)
         for order in orders:
             key = order["draft"]["draft_key"]
             folder = self.out.parent / "agents" / order["work_order_id"]
-            packet = json.loads((folder / "input.json").read_text(encoding="utf-8"))
-            self.assertIn(order["work_order_id"], p.stdout)
+            packet = json.loads((folder / "input.json").read_bytes())
+            self.assertIn(order["work_order_id"], output)
             self.assertEqual(packet["header"]["draft_key"], key)
             self.assertNotIn("case_file", packet["draft"])
             self.assertEqual(packet["draft"]["diagnosis"], order["draft"]["diagnosis"])
             text = "故障原因及反例" if key == "draft-link" else "other case only"
             self.assertEqual(packet["sources"], {f"{key}.md": [text]})
-            self.assertNotIn(text, p.stdout)
+            self.assertNotIn(text, output)
             ids = [c["id"] for c in order["candidates"]]
             self.assertEqual(packet["header"]["candidate_ids"], ids)
             self.assertEqual(len(packet["candidates"]), len(ids))
@@ -197,14 +186,13 @@ class CandidateTest(unittest.TestCase):
     def test_large_source_keeps_complete_material_for_manual_review(self):
         path = self.draft.with_name("draft-link.md")
         path.write_text("材料" * 25000 + "结尾反证", encoding="utf-8")
-        p = self._run("--agent-inputs")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("材料过长", p.stdout)
-        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
+        doc, output = self._inputs()
+        self.assertIn("材料过长", output)
+        order = doc["orders"][0]
         self.assertIn(path.name, order["draft"]["source_hashes"])
-        self.assertIn("勿自动派发", p.stdout)
+        self.assertIn("勿自动派发", output)
         folder = self.out.parent / "agents" / order["work_order_id"]
-        packet = json.loads((folder / "input.json").read_text(encoding="utf-8"))
+        packet = json.loads((folder / "input.json").read_bytes())
         self.assertEqual(packet["sources"][path.name], [path.read_text(encoding="utf-8")])
         self.assertEqual(packet["header"]["work_order_id"], order["work_order_id"])
         self.assertTrue((folder / "1.json").is_file())
@@ -212,10 +200,9 @@ class CandidateTest(unittest.TestCase):
     def test_malformed_source_blocks_only_its_own_input(self):
         other = write_draft(self.repo, key="other", cid="DRAFT-OTHER", title="other HCCL timeout")
         self.draft.with_name("draft-link.sources.yaml").write_text("evidence_map: [", encoding="utf-8")
-        p = self._run("--agent-inputs", "--draft", str(other))
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("draft-link: 未派发", p.stdout)
-        orders = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        doc, output = self._inputs("--draft", str(other))
+        self.assertIn("draft-link: 未派发", output)
+        orders = doc["orders"]
         self.assertEqual(len(orders), 2)
         for order in orders:
             folder = self.out.parent / "agents" / order["work_order_id"]
@@ -231,12 +218,10 @@ class CandidateTest(unittest.TestCase):
         (self.repo / "traces/broken.yaml").write_text("trace: [", encoding="utf-8")
         other = write_draft(self.repo, key="encoding", cid="DRAFT-ENC", title="broken encoding")
         other.with_name("encoding.md").write_bytes(b"\xff")
-        p = self._run("--agent-inputs", "--draft", str(bad), "--draft", str(other))
-        self.assertEqual(p.returncode, 0, p.stderr)
-        doc = json.loads(self.out.read_text(encoding="utf-8"))
+        doc, output = self._inputs("--draft", str(bad), "--draft", str(other))
         self.assertEqual([d["draft"]["draft_key"] for d in doc["orders"]], ["draft-link"])
         self.assertEqual({d["draft"] for d in doc["skipped"]}, {"broken", "encoding"})
-        self.assertEqual(p.stdout.count("来源无法读取"), 2)
+        self.assertEqual(output.count("来源无法读取"), 2)
         self.assertEqual(self._run("--draft", str(bad)).returncode, 2)
 
     def test_agent_sources_match_quote_validator_and_do_not_include_trace_metadata(self):
@@ -253,11 +238,10 @@ class CandidateTest(unittest.TestCase):
             "evidence_map:\n  a: {origin: private-id, claim: paraphrase, quote: observed}\n"
             "  b: {origin: private-log, claim: guess, quote: [link_stat, 单 lane, 分侧检查]}\n",
             encoding="utf-8")
-        p = self._run("--agent-inputs")
-        self.assertEqual(p.returncode, 0, p.stderr)
-        order = json.loads(self.out.read_text(encoding="utf-8"))["orders"][0]
+        doc, output = self._inputs()
+        order = doc["orders"][0]
         folder = self.out.parent / "agents" / order["work_order_id"]
-        packet = json.loads((folder / "input.json").read_text(encoding="utf-8"))
+        packet = json.loads((folder / "input.json").read_bytes())
         self.assertEqual(packet["sources"], {"trace:2": ["user-observation", "first", "second"],
                                               "map:a": ["observed"], "map:b": ["link_stat", "单 lane", "分侧检查"]})
 

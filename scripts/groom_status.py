@@ -401,27 +401,18 @@ def print_decision_prompts(rows):
         merge = agree in ("variant", "covered")
         can_agree = agree in ("new_pattern", "variant", "covered", "defer", "reject") \
             and (not merge or candidate != "—")
-        options = []
-        if r.get("causal_issues"):
-            print("因果审核未通过，暂不能新增或替换案例。")
-            options = ["补充证据后重跑 groom", "covered（仅归档，需给出覆盖它的案例编号）",
-                       "defer（暂缓）", "reject（拒绝）"]
-        elif r.get("quote_issues"):
-            print("审核引文未定位，暂不能新增或替换案例。")
-            options = ["修正审核引文后重新记录", "covered（仅归档，需给出覆盖它的案例编号）",
-                       "defer（暂缓）", "reject（拒绝）"]
-        elif can_agree:
-            options.append(f"同意建议：{agree}" + (f"（{candidate}）" if candidate != "—" else ""))
+        if r.get("causal_issues") or r.get("quote_issues"):
+            if r.get("causal_issues"):
+                problem, action = "因果审核未通过", "补充证据后重跑 groom"
+            else:
+                problem, action = "审核引文未定位", "修正审核引文后重新记录"
+            print(f"{problem}，暂不能新增或替换案例。")
+            options = [action, "covered（仅归档，需给出覆盖它的案例编号）", "defer（暂缓）", "reject（拒绝）"]
         else:
-            options.append(f"先重跑/补证据（当前建议 {novelty} 不是可直接执行的决定）")
-        if not r.get("causal_issues") and not r.get("quote_issues"):
-            options += [
-                "改判 new_pattern",
-                "改判 variant（请给候选 Case ID）",
-                "改判 covered（请给候选 Case ID）",
-                "defer（先不处理）",
-                "reject（拒绝这条草稿）",
-            ]
+            suggestion = (f"同意建议：{agree}" + (f"（{candidate}）" if candidate != "—" else "")
+                          if can_agree else f"先重跑/补证据（当前建议 {novelty} 不是可直接执行的决定）")
+            options = [suggestion, "改判 new_pattern", "改判 variant（请给候选 Case ID）",
+                       "改判 covered（请给候选 Case ID）", "defer（先不处理）", "reject（拒绝这条草稿）"]
         print("请选择：")
         for i, option in enumerate(options, 1):
             print(f"  {i}. {option}")

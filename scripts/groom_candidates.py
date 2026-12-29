@@ -46,6 +46,7 @@ DEFAULT_MIN = 3
 
 # 仅限制自动交给模型的正文。长材料仍可走完整工作单，不能截掉结论和反例。
 MAX_INPUT_CHARS = 24_000
+DRAFT_METADATA = {"draft_key", "case_sha256", "source_hashes", "layout", "case_file", "case_id"}
 AGENT_INPUT = "groom-agent-input/v1"
 INLINE_INPUT = "groom-inline/v1"
 # 550bb783 及以前的单稿消息未在工作单记录提示词指纹。只接受当时的比较提示词。
@@ -67,38 +68,49 @@ BRIEF_FIELDS = {
 }
 
 
+def candidate_parts(candidates, brief):
+    """首轮字段和补读字段互补，只有 id 重复，保留原有顺序。"""
+    summaries, details = [], []
+    for case in candidates:
+        fields = case.keys() - BRIEF_FIELDS if brief else DETAIL_FIELDS
+        summaries.append({k: v for k, v in case.items() if k not in fields})
+        details.append({k: v for k, v in case.items() if k == "id" or k in fields})
+    return summaries, details
+
+
 def agent_view(order, details=None, *, brief=False):
-    """展示单份工作单的判重字段，或一次补齐指定候选的其余字段。只读传入的 JSON。"""
-    if not isinstance(order, dict):
-        raise ValueError("请提供单份工作单")
-    if "orders" in order:
+    """只读一份工作单。--view 与批量派发共用候选拆分规则。"""
+    if isinstance(order, dict) and "orders" in order:
         orders = order["orders"]
         if not isinstance(orders, list) or len(orders) != 1:
             raise ValueError("请按 draft_key 提取单份完整工作单")
         order = orders[0]
     if not isinstance(order, dict) or order.get("schema") != SCHEMA_WORK_ORDER:
         raise ValueError("请重新生成单份完整工作单")
-    if not isinstance(order.get("candidates"), list) or order.get("work_order_id") != work_order_id(order):
+    candidates = order.get("candidates")
+    if not isinstance(candidates, list) or order.get("work_order_id") != work_order_id(order):
         raise ValueError("工作单内容已变化，请重建工作单")
-    candidates = order["candidates"]
-    detail_fields = (set().union(*(c.keys() for c in candidates)) - BRIEF_FIELDS
-                     if brief else DETAIL_FIELDS)
-    meta = {"work_order_id": order["work_order_id"]}
+    summaries, extra = candidate_parts(candidates, brief)
+    view = {"work_order_id": order["work_order_id"]}
     if brief:
-        meta["mode"] = "brief"
+        view["mode"] = "brief"
     if details is not None:
         want = set(details)
         if not want or not want.issubset({c["id"] for c in candidates}):
             raise ValueError("请指定本单中的候选 id")
-        return {**meta, "details": [
-            {k: v for k, v in c.items() if k == "id" or k in detail_fields}
-            for c in candidates if c["id"] in want]}
+        return {**view, "details": [c for c in extra if c["id"] in want]}
     if not brief:
-        meta["detail_fields"] = {c["id"]: sorted(detail_fields.intersection(c)) for c in candidates}
+        view["detail_fields"] = {c["id"]: sorted(c.keys() - {"id"}) for c in extra}
+    return {**view, "draft": order["draft"], "snapshot": {"commit": order["snapshot"]["commit"]},
+            "candidates": summaries}
+
+
+def result_header(order):
+    draft = order["draft"]
     return {
-        **meta, "draft": order["draft"],
-        "snapshot": {"commit": order["snapshot"]["commit"]},
-        "candidates": [{k: v for k, v in c.items() if k not in detail_fields} for c in candidates],
+        "draft_key": draft["draft_key"], "work_order_id": order["work_order_id"],
+        "snapshot_commit": order["snapshot"]["commit"], "draft_sha256": draft["case_sha256"],
+        "candidate_ids": [c["id"] for c in order["candidates"]],
     }
 
 
@@ -135,35 +147,22 @@ def agent_files(order, texts, *, prompt=None):
     """从完整工作单和本单来源生成输入。记录时用同一逻辑重建，防止派发材料错位。"""
     if order.get("agent_input") not in (AGENT_INPUT, INLINE_INPUT):
         raise ValueError("未知的单稿输入格式，请重建工作单")
-    brief = agent_view(order, brief=True)
-    draft = brief["draft"]
+    draft = order["draft"]
     if source_hashes(texts) != draft["source_hashes"]:
         raise ValueError("本单来源已变化，请重建工作单")
     issues = []
-    verification = draft.get("verification")
-    detail = verification.get("detail") if isinstance(verification, dict) else None
-    sources = review_sources(texts, detail, issues)
+    sources = review_sources(texts, issues)
     if issues:
         raise InvalidSource("；".join(issues))
-    # 验证记录已经随草稿提供，不再另抄。只向比较者展示可引用的用户原文。
-    sources.pop("verification.detail", None)
-    header = {
-        "draft_key": draft["draft_key"], "work_order_id": brief["work_order_id"],
-        "snapshot_commit": brief["snapshot"]["commit"], "draft_sha256": draft["case_sha256"],
-        "candidate_ids": [c["id"] for c in brief["candidates"]],
-    }
-    metadata = {"draft_key", "case_sha256", "source_hashes", "layout", "case_file", "case_id"}
+    summaries, details = candidate_parts(order["candidates"], brief=True)
     files = {}
-    if header["candidate_ids"]:
-        extra = agent_view(order, header["candidate_ids"], brief=True)
-        for i, item in enumerate(extra["details"], 1):
-            body = {"work_order_id": brief["work_order_id"], "candidate": item}
-            files[f"{i}.json"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    for i, item in enumerate(details, 1):
+        body = {"work_order_id": order["work_order_id"], "candidate": item}
+        files[f"{i}.json"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
     packet = {
-        "header": header,
-        "draft": {k: v for k, v in draft.items() if k not in metadata},
-        "sources": sources,
-        "candidates": brief["candidates"],
+        "header": result_header(order),
+        "draft": {k: v for k, v in draft.items() if k not in DRAFT_METADATA},
+        "sources": sources, "candidates": summaries,
         "detail_chars": [len(body) for body in files.values()],
     }
     files["input.json"] = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
@@ -172,42 +171,40 @@ def agent_files(order, texts, *, prompt=None):
     return files
 
 
-def agent_directory(root, order):
+def agent_directory(root, ident):
     # 文件名只用脚本计算的指纹和序号，不拼接来自草稿的路径。
-    dest = root / work_order_id(order)
+    if root is None or not re.fullmatch(r"[0-9a-f]{64}", ident):
+        raise ValueError("缺少单稿输入目录或工作单号无效")
+    dest = root / ident
     if root.is_symlink() or dest.is_symlink():
         raise ValueError("单稿输入目录不能是符号链接")
     return dest
 
 
 def write_agent_input(root, order, texts, *, prompt=None):
+    dest = agent_directory(root, order["work_order_id"])
     files = agent_files(order, texts, prompt=prompt)
-    dest = agent_directory(root, order)
     for name, data in files.items():
         atomic_write_text(dest / name, data)
     return len(files.get("message.txt", files["input.json"]))
 
 
-def verify_agent_input(root, order, texts):
-    if root is None:
-        raise ValueError("缺少单稿输入目录")
-    dest = agent_directory(root, order)
+def verify_agent_input(root, order, texts, work_id=None):
+    """work_id 已按当前工作单算出。按派发时的提示词和当前来源逐字节复核。"""
+    dest = agent_directory(root, work_id or work_order_id(order))
 
-    def read_input(name):
+    def read(name):
         path = dest / name
         if path.is_symlink() or not path.is_file():
-            raise ValueError(f"单稿输入 {name} 缺失或已变化，请重建工作单并重新审核")
+            raise ValueError(f"单稿输入 {name} 缺失或为符号链接")
         return path.read_bytes()
 
-    prompt = message = None
-    if order.get("agent_input") == INLINE_INPUT:
-        # 即使本地技能更新，也按派发时的指纹核对保存的提示词。正文仍用当前来源重建。
-        message = read_input("message.txt")
-        prompt = message.partition(b"\n\nBEGIN_INPUT\n")[0].decode("utf-8")
+    message = read("message.txt") if order["agent_input"] == INLINE_INPUT else None
+    prompt = message.partition(b"\n\nBEGIN_INPUT\n")[0].decode() if message is not None else None
     for name, data in agent_files(order, texts, prompt=prompt).items():
-        observed = message if name == "message.txt" else read_input(name)
-        if observed != data.encode("utf-8"):
-            raise ValueError(f"单稿输入 {name} 缺失或已变化，请重建工作单并重新审核")
+        observed = message if name == "message.txt" else read(name)
+        if observed != data.encode():
+            raise ValueError(f"单稿输入 {name} 已变化，请重建工作单并重新审核")
 
 
 # 中文按二元字组、英文按词；只用于"标题/症状"的弱重叠，不用于判重。
@@ -333,9 +330,7 @@ def case_payload(path: Path, row, rel_file: str):
             "content_sha256": canonical_content_sha(case)}
 
 
-def draft_payload(draft: Draft, case: dict, texts=None):
-    if texts is None:
-        texts = source_texts(draft.case_path, case)
+def draft_payload(draft: Draft, case: dict, texts):
     return {
         **json_case(case),
         "draft_key": draft.key,
@@ -424,8 +419,7 @@ def main():
     ap.add_argument("--skip-open-pr", action="store_true",
                     help="跳过已登记 PR 且评估仍有效的草稿（避免重复比较；PR 关闭或评估失效时照常处理）")
     args = ap.parse_args()
-    if args.inline:
-        args.agent_inputs = True
+    args.agent_inputs = args.agent_inputs or args.inline
 
     if args.view is not None:
         if (args.out or args.draft or args.all or args.skip_open_pr or args.run_id or args.agent_inputs
@@ -515,13 +509,14 @@ def main():
 
     orders = []
     input_status = {}
-    prompt = None
-    if args.inline:
-        try:
-            prompt = inline_prompt()
-        except (OSError, ValueError) as exc:
-            print(f"无法读取比较提示词：{exc}", file=sys.stderr)
-            return 2
+    try:
+        prompt = inline_prompt() if args.inline else None
+    except (OSError, ValueError) as exc:
+        print(f"无法读取比较提示词：{exc}", file=sys.stderr)
+        return 2
+    input_config = {"agent_input": AGENT_INPUT} if args.agent_inputs else {}
+    if prompt is not None:
+        input_config = {"agent_input": INLINE_INPUT, "inline_prompt_sha256": sha256_full(prompt)}
     for draft in drafts:
         if draft.key in skip_keys:
             skipped.append({"draft": draft.key, "reason": skip_keys[draft.key]})
@@ -545,6 +540,7 @@ def main():
             print(f"{draft.key} 的来源或候选不完整，不能只凭索引评估：{exc}", file=sys.stderr)
             return 2
         order = {
+            **input_config,
             "schema": SCHEMA_WORK_ORDER,
             "run_id": run_id,
             "draft": payload,
@@ -571,10 +567,6 @@ def main():
                 ),
             },
         }
-        if args.agent_inputs:
-            order["agent_input"] = INLINE_INPUT if args.inline else AGENT_INPUT
-        if prompt is not None:
-            order["inline_prompt_sha256"] = sha256_full(prompt)
         order["work_order_id"] = work_order_id(order)
         if args.agent_inputs:
             ident = order["work_order_id"]
