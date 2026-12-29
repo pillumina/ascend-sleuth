@@ -566,12 +566,16 @@ def _label_text(target_info: dict) -> str:
 
 
 def _prompt_groom(inbox_rel: str, rows: list) -> str:
-    """批次 prompt：草稿总数、待决定数、过期数与共享 inbox 路径；决定权留给人。"""
-    need = len([r for r in rows if r["state"] == "need_decision"])
-    overdue = len([r for r in rows if r["ageDays"] > OVERDUE_DAYS])
-    return ("对 " + inbox_rel + " 里的 " + str(len(rows)) + " 份草稿做知识 groom。\n"
-            + "待决定 " + str(need) + " 份；超过 " + str(OVERDUE_DAYS) + " 天 " + str(overdue) + " 份。\n"
-            + "按 /knowledge-groom 执行，逐条问我，不替我决定。")
+    keys = json.dumps([r["key"] for r in rows], ensure_ascii=False)
+    need = sum(r["state"] == "need_decision" for r in rows)
+    overdue = sum(r["ageDays"] > OVERDUE_DAYS for r in rows)
+    return (f"按 /knowledge-groom 只处理 {inbox_rel} 里的这 {len(rows)} 份草稿，草稿键为 {keys}。\n"
+            f"待决定 {need} 份，超过 {OVERDUE_DAYS} 天 {overdue} 份。\n"
+            "每份草稿标出推荐项，每个选项都说明理由，剩余技术疑点交给 PR 评审。"
+            "按独立问题数，1 至 4 题用 ask_user_question，5 题及以上在聊天里按编号分轮，让用户输入题号和选择。"
+            "聊天提问首行标明【需要你回答】，每轮列全能独立回答的问题。允许自行改判、只答部分、选「帮我回顾」或「暂时查不到」。"
+            "列明改动、目标仓库和分支后，首选项写明操作和提 PR，例如「同意新增并提 PR」。"
+            "只对明确同意提 PR 的项在检查通过后直接推送并提 PR，不重复确认，不自动合入。只确认分类不推送，范围变化要重问。")
 
 
 def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows: list) -> str:
@@ -591,16 +595,27 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
     lines = [head, ""]
     for index, row in enumerate(rows, 1):
         decision = row["decision"]
-        if decision == "variant" and row["candidate"]:
-            decision_text = f"variant_of {row['candidate']}；整篇替换已有 case"
-        elif decision == "covered" and row["candidate"]:
-            decision_text = f"covered_by {row['candidate']}"
+        # 改判后仍保留原建议供对照，提交只用用户选定的目标。
+        candidate = row.get("decisionCandidate")
+        if decision in ("variant", "covered") and not candidate:
+            return f"草稿 {row['key']} 的人工决定缺少目标案例，停止提交，先按 /knowledge-groom 核实。"
+        if decision == "variant":
+            decision_text = f"variant_of {candidate}；整篇替换已有 case"
+        elif decision == "covered":
+            decision_text = f"covered_by {candidate}"
         else:
             decision_text = decision
-        landing = row["promotion"]["casePath"] or row["promotion"]["postmortemPath"] or "未落盘"
+        promotion = row["promotion"]
+        if decision == "covered":
+            landing = promotion["postmortemPath"] or "复盘未落盘"
+        elif decision == "variant" and promotion["caseId"] != candidate:
+            landing = "请核对目标案例路径"
+        else:
+            landing = promotion["casePath"] or promotion["postmortemPath"] or "未落盘"
         lines.append(f"{index}. {row['key']} — {decision_text}；落点 {landing}")
     lines += [
         "",
+        "生成指令不代表同意推送。本轮尚未明确同意按本清单和目标提 PR 时，先征得同意。",
         "边界：先落盘并过升格检查；groom_recheck.py 不通过就停；PR 开完就停，不自行合入，也不要跑 close / cleanup；"
         + _label_text(target_info) + "。",
         "开完 PR 后用 `python3 scripts/pr_status.py --set` 写记录，不要手编 JSON；",
@@ -655,7 +670,7 @@ def _groom_detail() -> str:
         "python3 scripts/shared_dir.py inbox",
         "python3 scripts/groom_snapshot.py --list-remotes",
         "python3 scripts/groom_snapshot.py [--remote <远端>] --require-fresh --json > <快照 meta.json>",
-        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --all",
+        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --draft <草稿绝对路径>  # 每份指定草稿各传一次 --draft",
         "python3 scripts/groom_status.py --decision-prompt",
     ])
 
@@ -781,6 +796,16 @@ def _http_check_command(adapter: dict, pr: dict) -> str:
 def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str:
     if not rows:
         return ""
+    # 命令只使用人工确认的目标。保留面板行中从诊断读取的历史落点。
+    targets = []
+    for row in rows:
+        if row["decision"] in ("variant", "covered"):
+            candidate = row.get("decisionCandidate")
+            if not candidate:
+                return ""
+            row = dict(row, promotion=dict(row["promotion"], caseId=candidate))
+        targets.append(row)
+    rows = targets
     lines = []
     for row in rows:
         lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
@@ -993,6 +1018,7 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
         "staleReasons": list(row.get("stale_reasons") or []),
         **_target_fields(row),
         "decision": str(row.get("human_decision") or ""),
+        "decisionCandidate": str(human.get("candidate_case") or ""),
         "decisionValid": bool(row.get("human_decision_valid")),
         "decisionBy": str(human.get("by") or ""),
         "decisionAt": str(human.get("decided_at") or ""),
@@ -1133,13 +1159,13 @@ def _attach_prompts(root: Path, rows: list, target_info: dict, adapters: list,
 
     单行的动作指令只有 `restore`（恢复草稿命令）逐行不同，它在行的 `restore` 字段里。
     """
-    groom_rows = [r for r in rows if r["state"] in ("unassessed", "need_decision", "need_rerun", "pr_closed")]
+    groom_rows = [r for r in rows if r["next"]["kind"] == "groom"]
     decided = [r for r in rows if r["state"] == "decided"]
     checking = [r for r in rows if r["state"] == "pr_open"]
     closing = [r for r in rows if r["state"] == "pr_merged"]
     restoring = [r for r in rows if r["next"]["kind"] == "restore"]
     return {
-        "groom": _prompt_groom(_inbox_rel(root, inbox), rows) if groom_rows else "",
+        "groom": _prompt_groom(_inbox_rel(root, inbox), groom_rows) if groom_rows else "",
         "pr": _prompt_pr(root, inbox, target_info, adapters, decided),
         "check": _prompt_check(root, inbox, adapters, checking),
         "close": _prompt_close(closing),

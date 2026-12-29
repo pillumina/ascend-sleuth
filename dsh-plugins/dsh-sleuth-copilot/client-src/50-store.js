@@ -293,6 +293,8 @@
       const next = view === 'sediment' ? 'sediment' : 'diagnosis'
       if (store.paletteView === next) return
       store.paletteView = next
+      // 工作台可能已打开很久。切回沉淀时沿用打开工作台的缓存和刷新规则。
+      if (next === 'sediment' && store.paletteOpen && store.sediment.phase === 'ready') refreshSediment(false)
       emit()
     }
 

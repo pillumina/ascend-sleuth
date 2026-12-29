@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/sleuth-copilot'
     const NS = 'sleuth-copilot'
     // 与 package.json 的 version 一起改；页面上的版本串是判断装没装到新版的依据。
-    const PLUGIN_VERSION = '0.31.1'
+    const PLUGIN_VERSION = '0.31.10'
     const POLL_MS = 10000
     // 查合入的逐条进度：主 RPC 在跑时每 500 ms 问一次进度端点；连续 3 次失败就静默停轮询，
     // 不打断整批（最终结果仍以主 RPC 为准）。
@@ -2427,6 +2427,8 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       const next = view === 'sediment' ? 'sediment' : 'diagnosis'
       if (store.paletteView === next) return
       store.paletteView = next
+      // 工作台可能已打开很久。切回沉淀时沿用打开工作台的缓存和刷新规则。
+      if (next === 'sediment' && store.paletteOpen && store.sediment.phase === 'ready') refreshSediment(false)
       emit()
     }
 
@@ -2952,10 +2954,14 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
     }
 
     function promoteDraft(row) {
-      return '用 /knowledge-groom 处理 ' + row.sessionId + ' 的沉淀草稿'
-        + '（草稿在共享 inbox，用 python3 scripts/shared_dir.py inbox 定位；来源 ' + traceSource(row) + '）。'
-        + '先给我分诊复核结论与缺字段，等我决定后再升格；'
-        + '升格前过 python3 scripts/verify_case_draft.py --gate'
+      return '用 /knowledge-groom 只处理 ' + row.sessionId + ' 的沉淀草稿'
+        + '（来源 ' + traceSource(row) + '，用 python3 scripts/shared_dir.py inbox 定位共享草稿目录）。\n'
+        + '每份草稿标出推荐项，每个选项都说明理由，剩余技术疑点交给 PR 评审。'
+        + '按独立问题数，1 至 4 题用 ask_user_question，5 题及以上在聊天里按编号分轮，让用户输入题号和选择。'
+        + '聊天提问首行标明【需要你回答】，每轮列全能独立回答的问题。允许自行改判、只答部分、选「帮我回顾」或「暂时查不到」。'
+        + '列明改动、目标仓库和分支后，首选项写明操作和提 PR，例如「同意新增并提 PR」。'
+        + '只对明确同意提 PR 的项在检查通过后直接推送并提 PR，不重复确认，不自动合入。只确认分类不推送，范围变化要重问。'
+        + '升格前运行 python3 scripts/verify_case_draft.py --gate <草稿绝对路径>。'
     }
 
     // 生成指令：只带界面知道的事实（单号、锚点、上次查证、环境缺口），流程指向 skill。
@@ -7282,34 +7288,36 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           }))
         : null
       // ── 沉淀视图的渲染件 ────────────────────────────────────────────────
-      // 有选择时，提 PR / groom / 收尾的指令按所选 key 现算（host 只收窄指令名单）。
-      // 旧版本 host 不认 promptKeys 时会退回整批指令，所以这里在正文里也写清名单来源。
-      function openPrompt(kind, resume, scope) {
+      // 单份用当前行，勾选后只用对应动作的草稿。null 表示整批，空数组不能退回整批。
+      function openPrompt(kind, draft, scope) {
         const k = String(kind || '')
         if (k !== 'groom' && k !== 'pr' && k !== 'check' && k !== 'close') return
-        // 单条动作只对焦点行，整批动作对整份队列，只有从所选范围进来的才按 key 收窄（scope 参数）。
-        const wantScope = scope === 'single' || scope === 'whole'
-          ? scope
-          : (selectedCount ? 'selected' : 'whole')
+        let rows = null
+        if (scope === 'single' && (k === 'groom' || k === 'pr')) rows = [draft]
+        if (scope === 'selected') rows = selKindRows(k)
         if (k === 'pr' && !sedTargetLabel) {
-          openTarget('pr', wantScope)
+          openTarget('pr', rows)
           return
         }
+        showPrompt(k, rows)
+      }
+
+      function showPrompt(k, rows) {
         setPromptKind(k)
         setPromptFallback(null)
         setPromptDetailsOpen(false)
         setBatchSed(null)
         setMenuOpen(false)
-        const scopedKinds = { pr: true, groom: true, close: true }
-        const keys = wantScope === 'selected' && scopedKinds[k]
-          ? selDraftRows.map((draft) => String(draft.key || '')).filter(Boolean)
-          : []
-        promptToken.current += 1
-        if (!keys.length) {
+        const token = ++promptToken.current
+        if (!rows) {
           setScopedPrompt(null)
           return
         }
-        const token = promptToken.current
+        if (!rows.length) {
+          setScopedPrompt({ kind: k, loading: false, error: tr('sel.scopedEmpty'), prompts: null })
+          return
+        }
+        const keys = rows.map((row) => String(row.key || ''))
         setScopedPrompt({ kind: k, loading: true, error: '', prompts: null })
         rpcCall('copilot-sediment', {
           cwd: s.cwd, sessionId: s.sessionId, promptKeys: keys,
@@ -7319,7 +7327,15 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             setScopedPrompt({ kind: k, loading: false, error: (doc && doc.message) || '', prompts: null })
             return
           }
-          setScopedPrompt({ kind: k, loading: false, error: '', prompts: doc.prompts || {} })
+          if (k === 'groom' || k === 'pr') {
+            const wanted = new Set(keys)
+            rows = (doc.drafts || []).filter((row) => wanted.has(row.key) && sedPrimaryKey(row) === k)
+            if (rows.length !== keys.length) {
+              setScopedPrompt({ kind: k, loading: false, error: tr('sel.stale'), prompts: null })
+              return
+            }
+          }
+          setScopedPrompt({ kind: k, loading: false, error: '', prompts: doc.prompts || {}, rows })
         }, (error) => {
           if (token !== promptToken.current) return
           setScopedPrompt({ kind: k, loading: false, error: String((error && error.message) || error), prompts: null })
@@ -7406,7 +7422,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         openPromptFallback(tr('sediment.undo.batchTitle'), text, tr('sediment.undo.batchSub'), list)
       }
 
-      function openTarget(resume, scope) {
+      function openTarget(resume, rows) {
         const remotes = sedRemotes
         const savedName = sedTarget && sedTarget.remote ? String(sedTarget.remote) : ''
         const recName = sedTargetDoc && sedTargetDoc.recommendation && sedTargetDoc.recommendation.remote
@@ -7420,7 +7436,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         setTargetRemote(current ? current.name : '')
         setTargetBase(String(base))
         setTargetResume(String(resume || ''))
-        setTargetScope(scope === 'single' || scope === 'selected' ? scope : 'whole')
+        setTargetScope(rows)
         setTargetOpen(true)
         closePrompt()
       }
@@ -7466,7 +7482,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           const resume = targetResume
           setTargetResume('')
           await refreshSediment(true)
-          if (resume) openPrompt(resume, undefined, targetScope)
+          if (resume && store.sediment.phase === 'ready') showPrompt(resume, targetScope)
         } catch (error) {
           flash(String((error && error.message) || error))
         } finally {
@@ -7478,7 +7494,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         const resume = targetResume
         setTargetOpen(false)
         setTargetResume('')
-        if (resume && sedTargetLabel) openPrompt(resume, undefined, targetScope)
+        if (resume && sedTargetLabel) showPrompt(resume, targetScope)
       }
 
       async function checkPr(key) {
@@ -7802,7 +7818,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
           checkPr(draft.key)
           return
         }
-        openPrompt(kind, undefined, 'single')
+        openPrompt(kind, draft, 'single')
       }
 
       const sedDecidedRows = sedDrafts.filter((draft) => draft.state === 'decided')
@@ -8428,10 +8444,7 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
       const sedMismatchKey = 'sediment.detail.mismatch.' + sedMismatch
       const sedNextKind = sedPick ? sedPrimaryKey(sedPick) : ''
       const sedNextLabel = sedPick && sedPick.next && sedPick.next.label
-        ? (sedNextKind === 'pr' && sedDecided > 1
-          ? tr('sediment.primary.prBatch', { n: sedDecided })
-          : String(sedPick.next.label))
-        : tr('sediment.batch.none')
+        ? String(sedPick.next.label) : tr('sediment.batch.none')
       const sedSideInner = !sedPick
         ? (sedDoc && sedSorted.length === 0 ? null : h('div', { className: 'scp-pal-empty' },
           h('span', {}, sedDoc ? tr('sediment.empty') : tr('palette.loading'))))
@@ -8674,12 +8687,12 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
         if (isFallbackPrompt && promptFallback && promptFallback.rows) {
           return { receipt: { action: promptFallback.head || tr('sediment.undo.batchTitle'), rows: promptFallback.rows } }
         }
-        if (scopedActive && selDraftRows.length) {
-          return { receipt: { action: promptTitle[promptKind] || promptKind, rows: selDraftRows } }
+        if (scopedActive && scopedPrompt.rows) {
+          return { receipt: { action: promptTitle[promptKind] || promptKind, rows: scopedPrompt.rows } }
         }
         return undefined
       }
-      const promptDecided = sedDrafts.filter((draft) => draft.state === 'decided')
+      const promptDecided = scopedActive ? (scopedPrompt.rows || []) : sedDecidedRows
       const promptModal = promptKind ? h('div', {
         className: 'scp-veil',
         onMouseDown: (event) => { if (event.target === event.currentTarget) closePrompt() },
@@ -8699,7 +8712,11 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
               ? h('div', { className: 'scp-target-row' },
                 h('span', { className: 'scp-target-label' }, tr('sediment.target')),
                 h('span', { className: 'scp-target-pill' }, sedTargetLabel || tr('sediment.targetNone')),
-                h('button', { type: 'button', className: 'scp-btn scp-btn--quiet', onClick: () => openTarget('pr') }, tr('sediment.targetChange')),
+                h('button', {
+                  type: 'button', className: 'scp-btn scp-btn--quiet',
+                  disabled: scopedActive && !promptDecided.length,
+                  onClick: () => openTarget('pr', scopedActive ? promptDecided : null),
+                }, tr('sediment.targetChange')),
                 h('span', { className: 'scp-target-hint' }, tr('sediment.targetHint')))
               : null,
             promptKind === 'pr' && promptDecided.length
@@ -8708,9 +8725,9 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
                 h('tbody', {}, promptDecided.map((draft) => h('tr', { key: draft.key },
                   h('td', {}, draft.key),
                   h('td', {}, draft.decision || '-'),
-                  h('td', {}, (draft.promotion && (draft.promotion.caseId || draft.promotion.casePath)) || '-')))))
+                  h('td', {}, draft.decisionCandidate || (draft.promotion && (draft.promotion.caseId || draft.promotion.casePath)) || '-')))))
               : null,
-            isFallbackPrompt
+            isFallbackPrompt || promptKind === 'groom'
               ? null
               : h('div', { className: 'scp-warn-list' },
                 isBatchPrompt ? h('div', {}, tr('diag.batch.flow')) : h('div', {}, tr('sediment.prompt.flow')),

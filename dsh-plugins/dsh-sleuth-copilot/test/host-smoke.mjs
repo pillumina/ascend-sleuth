@@ -861,6 +861,13 @@ expect('时间线：只读目标文件，坏兄弟文件不影响', healthyTimel
   && Array.isArray(healthyTimelineValue.timeline), JSON.stringify(healthyTimelineValue && healthyTimelineValue.code))
 rmSync(join(TRACES, 'broken-sibling.yaml'))
 if (hasGit) {
+  for (const [i, promptKeys] of [[], 'a', [null], ['bad,key'], ['valid', 'bad,key'], Array(501).fill('valid')].entries()) {
+    const invalid = await request(rw, {
+      type: 'client-request', rpcId: 'sediment-invalid-' + i, method: 'copilot-sediment',
+      payload: { cwd: SANDBOX, sessionId: 'smoke-session', promptKeys },
+    }, '/sleuth-copilot/copilot-sediment')
+    expect('沉淀：指定范围无效时不退回整批或截断名单', invalid.envelope.result.value.code === 'E_ARGUMENT')
+  }
   const sedimentRead = await request(rw, {
     type: 'client-request', rpcId: 'sediment-1', method: 'copilot-sediment',
     payload: { cwd: SANDBOX, sessionId: 'smoke-session' },

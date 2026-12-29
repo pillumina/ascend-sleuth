@@ -583,10 +583,7 @@
       const sedMismatchKey = 'sediment.detail.mismatch.' + sedMismatch
       const sedNextKind = sedPick ? sedPrimaryKey(sedPick) : ''
       const sedNextLabel = sedPick && sedPick.next && sedPick.next.label
-        ? (sedNextKind === 'pr' && sedDecided > 1
-          ? tr('sediment.primary.prBatch', { n: sedDecided })
-          : String(sedPick.next.label))
-        : tr('sediment.batch.none')
+        ? String(sedPick.next.label) : tr('sediment.batch.none')
       const sedSideInner = !sedPick
         ? (sedDoc && sedSorted.length === 0 ? null : h('div', { className: 'scp-pal-empty' },
           h('span', {}, sedDoc ? tr('sediment.empty') : tr('palette.loading'))))
@@ -829,12 +826,12 @@
         if (isFallbackPrompt && promptFallback && promptFallback.rows) {
           return { receipt: { action: promptFallback.head || tr('sediment.undo.batchTitle'), rows: promptFallback.rows } }
         }
-        if (scopedActive && selDraftRows.length) {
-          return { receipt: { action: promptTitle[promptKind] || promptKind, rows: selDraftRows } }
+        if (scopedActive && scopedPrompt.rows) {
+          return { receipt: { action: promptTitle[promptKind] || promptKind, rows: scopedPrompt.rows } }
         }
         return undefined
       }
-      const promptDecided = sedDrafts.filter((draft) => draft.state === 'decided')
+      const promptDecided = scopedActive ? (scopedPrompt.rows || []) : sedDecidedRows
       const promptModal = promptKind ? h('div', {
         className: 'scp-veil',
         onMouseDown: (event) => { if (event.target === event.currentTarget) closePrompt() },
@@ -854,7 +851,11 @@
               ? h('div', { className: 'scp-target-row' },
                 h('span', { className: 'scp-target-label' }, tr('sediment.target')),
                 h('span', { className: 'scp-target-pill' }, sedTargetLabel || tr('sediment.targetNone')),
-                h('button', { type: 'button', className: 'scp-btn scp-btn--quiet', onClick: () => openTarget('pr') }, tr('sediment.targetChange')),
+                h('button', {
+                  type: 'button', className: 'scp-btn scp-btn--quiet',
+                  disabled: scopedActive && !promptDecided.length,
+                  onClick: () => openTarget('pr', scopedActive ? promptDecided : null),
+                }, tr('sediment.targetChange')),
                 h('span', { className: 'scp-target-hint' }, tr('sediment.targetHint')))
               : null,
             promptKind === 'pr' && promptDecided.length
@@ -863,9 +864,9 @@
                 h('tbody', {}, promptDecided.map((draft) => h('tr', { key: draft.key },
                   h('td', {}, draft.key),
                   h('td', {}, draft.decision || '-'),
-                  h('td', {}, (draft.promotion && (draft.promotion.caseId || draft.promotion.casePath)) || '-')))))
+                  h('td', {}, draft.decisionCandidate || (draft.promotion && (draft.promotion.caseId || draft.promotion.casePath)) || '-')))))
               : null,
-            isFallbackPrompt
+            isFallbackPrompt || promptKind === 'groom'
               ? null
               : h('div', { className: 'scp-warn-list' },
                 isBatchPrompt ? h('div', {}, tr('diag.batch.flow')) : h('div', {}, tr('sediment.prompt.flow')),

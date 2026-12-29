@@ -418,10 +418,14 @@
     }
 
     function promoteDraft(row) {
-      return '用 /knowledge-groom 处理 ' + row.sessionId + ' 的沉淀草稿'
-        + '（草稿在共享 inbox，用 python3 scripts/shared_dir.py inbox 定位；来源 ' + traceSource(row) + '）。'
-        + '先给我分诊复核结论与缺字段，等我决定后再升格；'
-        + '升格前过 python3 scripts/verify_case_draft.py --gate'
+      return '用 /knowledge-groom 只处理 ' + row.sessionId + ' 的沉淀草稿'
+        + '（来源 ' + traceSource(row) + '，用 python3 scripts/shared_dir.py inbox 定位共享草稿目录）。\n'
+        + '每份草稿标出推荐项，每个选项都说明理由，剩余技术疑点交给 PR 评审。'
+        + '按独立问题数，1 至 4 题用 ask_user_question，5 题及以上在聊天里按编号分轮，让用户输入题号和选择。'
+        + '聊天提问首行标明【需要你回答】，每轮列全能独立回答的问题。允许自行改判、只答部分、选「帮我回顾」或「暂时查不到」。'
+        + '列明改动、目标仓库和分支后，首选项写明操作和提 PR，例如「同意新增并提 PR」。'
+        + '只对明确同意提 PR 的项在检查通过后直接推送并提 PR，不重复确认，不自动合入。只确认分类不推送，范围变化要重问。'
+        + '升格前运行 python3 scripts/verify_case_draft.py --gate <草稿绝对路径>。'
     }
 
     // 生成指令：只带界面知道的事实（单号、锚点、上次查证、环境缺口），流程指向 skill。
