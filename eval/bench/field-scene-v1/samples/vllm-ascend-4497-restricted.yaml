@@ -37,10 +37,10 @@ constraints:
   action_permission: read_only
   input_friction: short_cli
   command_char_limit: 60
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-4497-restricted/node-a-20251127.log
-  - noise/vllm-ascend-4497-restricted/node-c-20251126-hardware.log
+  - simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log
+  - simulated-logs/vllm-ascend-4497-restricted/node-c-20251126-hardware.log
   hosts:
   - node-a
   dates:
@@ -50,22 +50,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-4497-restricted/node-a-20251127.log
+  file: simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log
   line: 33
   quote: 2025-11-27 09:10:02,301 9101 ERROR multimodal_embedding.py:163 AscendMRotaryEmbedding.forward_oot passes non-contiguous positions tensor directly to torch_npu.npu_mrope
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-4497-restricted/node-a-20251127.log
+  file: simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log
   line: 81
   quote: '2025-11-27 09:10:02,310 9101 ERROR mrope.py:88 AssertionError: positions must be contiguous before npu_mrope call, garbled multimodal output follows'
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-4497-restricted/node-a-20251127.log
+  file: simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log
   line: 124
   quote: 2025-11-27 09:10:02,318 9101 ERROR worker.py:207 Qwen2.5-VL-72B 1P1D decode request produced garbled tokens across both backends
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-4497-restricted/node-c-20251126-hardware.log
+  file: simulated-logs/vllm-ascend-4497-restricted/node-c-20251126-hardware.log
   line: 22
   quote: 2025-11-26 02:00:00 hardware-scan INFO node-a link health OK, no hccn error counter increased
 midway_correction:

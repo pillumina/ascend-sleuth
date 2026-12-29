@@ -59,8 +59,8 @@ class TestLogSandbox(unittest.TestCase):
             sandbox.cleanup()
         self.assertFalse(root.exists())
 
-    def test_sandbox_requires_declared_noise_files(self) -> None:
-        sample = {"id": "synthetic-no-noise", "noise": {"files": []}}
+    def test_sandbox_requires_declared_simulated_log_files(self) -> None:
+        sample = {"id": "synthetic-no-simulated-logs", "simulated_logs": {"files": []}}
         with self.assertRaises(log_sandbox.SandboxError):
             log_sandbox.ReadOnlyLogSandbox(sample, state_machine.PACK_DIR)
 

@@ -37,10 +37,10 @@ constraints:
   action_permission: read_only
   input_friction: short_cli
   command_char_limit: 60
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-8858-restricted/node-a-20260501.log
-  - noise/vllm-ascend-8858-restricted/node-c-20260430-hardware.log
+  - simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log
+  - simulated-logs/vllm-ascend-8858-restricted/node-c-20260430-hardware.log
   hosts:
   - node-a
   dates:
@@ -50,22 +50,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-8858-restricted/node-a-20260501.log
+  file: simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log
   line: 36
   quote: '2026-05-01 09:12:45,210 8851 ERROR kv_pool_worker.py:287 shape mismatch: loaded length derived from request.token_len_chunk while load_spec.token_len differs'
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-8858-restricted/node-a-20260501.log
+  file: simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log
   line: 84
   quote: 2026-05-01 09:12:45,218 8851 ERROR kv_pool_scheduler.py:140 KVPoolWorker tracked layerwise completion state for wrong layer count
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-8858-restricted/node-a-20260501.log
+  file: simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log
   line: 128
   quote: 2026-05-01 09:12:45,225 8851 ERROR worker.py:301 chunked prefill request failed during layerwise KV load
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-8858-restricted/node-c-20260430-hardware.log
+  file: simulated-logs/vllm-ascend-8858-restricted/node-c-20260430-hardware.log
   line: 22
   quote: 2026-04-30 02:00:00 hardware-scan INFO node-a npu-smi health OK, no HBM error logged
 midway_correction:

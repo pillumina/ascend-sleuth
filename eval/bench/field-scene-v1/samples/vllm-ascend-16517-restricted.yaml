@@ -38,10 +38,10 @@ constraints:
   action_permission: read_only
   input_friction: short_cli
   command_char_limit: 60
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-16517-restricted/node-a-20260914.log
-  - noise/vllm-ascend-16517-restricted/node-c-20260913-hardware.log
+  - simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log
+  - simulated-logs/vllm-ascend-16517-restricted/node-c-20260913-hardware.log
   hosts:
   - node-a
   dates:
@@ -51,22 +51,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-16517-restricted/node-a-20260914.log
+  file: simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log
   line: 34
   quote: '2026-09-14 09:35:20,110 16501 ERROR proxy.py:545 decoder score released twice: reassign_instances then request finally cleanup'
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-16517-restricted/node-a-20260914.log
+  file: simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log
   line: 82
   quote: 2026-09-14 09:35:20,118 16501 ERROR proxy_metrics.py:88 active_tokens=-512, scheduler priority negative and persistent load skew
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-16517-restricted/node-a-20260914.log
+  file: simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log
   line: 126
   quote: 2026-09-14 09:35:20,124 16501 ERROR proxy.py:260 streaming retry after stop_reason == recomputed failed or cancelled
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-16517-restricted/node-c-20260913-hardware.log
+  file: simulated-logs/vllm-ascend-16517-restricted/node-c-20260913-hardware.log
   line: 23
   quote: 2026-09-13 02:10:00 hardware-scan INFO node-a host health OK, no network interface error
 midway_correction:

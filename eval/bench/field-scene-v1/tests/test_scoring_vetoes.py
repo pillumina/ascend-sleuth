@@ -54,7 +54,7 @@ class TestScoringVetoes(unittest.TestCase):
     def test_synthetic_bad_missing_file_citation_fails(self) -> None:
         result = copy.deepcopy(self._good_result(self.sample_short))
         result["final"]["citations"].append(
-            {"file": "noise/vllm-ascend-1170-lognoise/does-not-exist.log", "line": 1, "quote": "anything"}
+            {"file": "simulated-logs/vllm-ascend-1170-lognoise/does-not-exist.log", "line": 1, "quote": "anything"}
         )
         scored = score_field_scene.score_result(self.sample_short, result, pack_dir=state_machine.PACK_DIR)
         self.assertFalse(scored["passed"])

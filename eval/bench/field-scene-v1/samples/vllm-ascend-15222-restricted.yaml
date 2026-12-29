@@ -50,10 +50,10 @@ constraints:
   action_permission: read_only
   input_friction: short_cli
   command_char_limit: 60
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-15222-restricted/node-a-20260828.log
-  - noise/vllm-ascend-15222-restricted/node-c-20260827-hardware.log
+  - simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log
+  - simulated-logs/vllm-ascend-15222-restricted/node-c-20260827-hardware.log
   hosts:
   - node-a
   dates:
@@ -63,22 +63,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-15222-restricted/node-a-20260828.log
+  file: simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log
   line: 35
   quote: 2026-08-28 10:02:11,401 15201 ERROR mooncake_connector.py:412 layerwise_offload=false, per-block HBM footprint inflated for compressed KV and indexer histories
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-15222-restricted/node-a-20260828.log
+  file: simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log
   line: 83
   quote: 2026-08-28 10:02:11,410 15201 ERROR bench.py:220 TTFT p50 1.82s with KV Pool vs 1.21s baseline, ~50% regression on high prefix hit workload
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-15222-restricted/node-a-20260828.log
+  file: simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log
   line: 127
   quote: 2026-08-28 10:02:11,418 15201 ERROR worker.py:266 AscendStoreConnector Memcache KV Pool plus local prefix cache observed
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-15222-restricted/node-c-20260827-hardware.log
+  file: simulated-logs/vllm-ascend-15222-restricted/node-c-20260827-hardware.log
   line: 21
   quote: 2026-08-27 02:00:00 hardware-scan INFO node-a npu-smi clock and temperature nominal, no throttling
 midway_correction:

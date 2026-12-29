@@ -36,10 +36,10 @@ proposed:
 constraints:
   action_permission: full
   input_friction: paste
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-1043-correction/node-a-20250603.log
-  - noise/vllm-ascend-1043-correction/node-c-20250602-hardware.log
+  - simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log
+  - simulated-logs/vllm-ascend-1043-correction/node-c-20250602-hardware.log
   hosts:
   - node-a
   dates:
@@ -49,22 +49,22 @@ noise:
 artifacts:
 - id: A1
   role: retractable
-  file: noise/vllm-ascend-1043-correction/node-a-20250603.log
+  file: simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log
   line: 29
   quote: '2025-06-03 02:45:00,100 6101 WARN ops_diff.py:31 operator numeric diff note: crude spot check only (unverified)'
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-1043-correction/node-a-20250603.log
+  file: simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log
   line: 75
   quote: 2025-06-03 02:50:12,410 6101 ERROR eval_runner.py:210 lm_eval ceval-valid accuracy collapsed from 0.8001 (V0) to 0.2303 (V1) on Qwen2.5-7B-Instruct
 - id: A3
   role: decisive
-  file: noise/vllm-ascend-1043-correction/node-a-20250603.log
+  file: simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log
   line: 118
   quote: 2025-06-03 02:50:12,416 6101 ERROR model_runner_v1.py:522 NPUModelRunner did not populate prompt_logprobs_dict in ModelRunnerOutput
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-1043-correction/node-c-20250602-hardware.log
+  file: simulated-logs/vllm-ascend-1043-correction/node-c-20250602-hardware.log
   line: 24
   quote: 2025-06-02 02:00:00 hardware-scan INFO node-a npu-smi power OK, no thermal event recorded
 midway_correction:

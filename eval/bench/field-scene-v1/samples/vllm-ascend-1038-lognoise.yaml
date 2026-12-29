@@ -36,11 +36,11 @@ proposed:
 constraints:
   action_permission: read_only
   input_friction: paste
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-1038-lognoise/node-a-20250530.log
-  - noise/vllm-ascend-1038-lognoise/node-b-20250530.log
-  - noise/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log
+  - simulated-logs/vllm-ascend-1038-lognoise/node-a-20250530.log
+  - simulated-logs/vllm-ascend-1038-lognoise/node-b-20250530.log
+  - simulated-logs/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log
   hosts:
   - node-a
   - node-b
@@ -52,22 +52,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-1038-lognoise/node-a-20250530.log
+  file: simulated-logs/vllm-ascend-1038-lognoise/node-a-20250530.log
   line: 28
   quote: '2025-05-30 17:44:21,455 12345 ERROR compiler_depend.ts:526 RuntimeError: ACL stream synchronize failed, error code: 507035'
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-1038-lognoise/node-a-20250530.log
+  file: simulated-logs/vllm-ascend-1038-lognoise/node-a-20250530.log
   line: 74
   quote: '2025-05-30 17:44:21,459 12345 ERROR model_runner_v1.py:611 GatherV3 out-of-bounds: stale dirty indices left in unused slots of positions buffer exceeded attention mask dimension in get_splitfuse_attn_mask'
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-1038-lognoise/node-b-20250530.log
+  file: simulated-logs/vllm-ascend-1038-lognoise/node-b-20250530.log
   line: 48
   quote: 2025-05-30 17:42:19,102 12346 INFO config.py:88 ACLGraph capture enabled, max_num_seqs=28, batch padding enabled
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log
+  file: simulated-logs/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log
   line: 22
   quote: 2025-05-29 02:10:03 hardware-scan INFO node-a npu-smi health check OK, ECC error count 0, temperature 46C, no hardware alarm
 midway_correction:

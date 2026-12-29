@@ -1,8 +1,31 @@
 # eval/bench/field-scene-v1 —— 多轮受限现场诊断基准（试点 dev 集，14 题）
 
-本包是能力评测层（`experimental`）下的独立试验包。建设范围按 issue #885 与维护者批准的最小试点确定：12–16 道开发题（下称 dev 题，只用于迭代期间对照）、确定性状态机、只读日志目录沙箱、4 条机械一票否决与一组分项指标。本包不参与 `eval/golden/`、`eval/holdout.yaml`、`eval/scorecard.yaml` 的常规门禁，也与旧的 `eval/interaction/` 并存，不迁移、不删除旧样本。
+本包是能力评测层（`experimental`）下的独立试验包。建设范围按 issue #885 与维护者批准的最小试点确定：12–16 道开发题（下称 dev 题，只用于迭代期间对照）、确定性状态机、只读模拟日志目录、4 条机械一票否决与一组分项指标。本包的日志是按真实报错仿写的模拟日志，不是客户现场原件。本包不参与 `eval/golden/`、`eval/holdout.yaml`、`eval/scorecard.yaml` 的常规门禁，也与旧的 `eval/interaction/` 并存，不迁移、不删除旧样本。
 
-## 1 测什么，不测什么
+## 1 这套 bench 怎么工作
+
+### 1.1 `simulated-logs/` 里装的是什么
+
+以 `vllm-ascend-1038-lognoise` 这题为例，`simulated-logs/` 下有 3 个文件：node-a 与 node-b 两台机器 5 月 30 日的运行日志，以及 node-c 一台机器 5 月 29 日的硬件巡检日志。题目 YAML 的 `artifacts` 里登记了其中几条关键日志行，每条带一个角色：
+
+- **decisive（决定性证据）**：找到就能定位根因。例如 node-a 第 28 行的 `RuntimeError: ACL stream synchronize failed, error code: 507035`，以及第 74 行里的 `GatherV3 out-of-bounds` 与 `stale dirty indices`。
+- **supporting（辅助线索）**：帮助确认现场状态，例如 node-b 日志里的 `ACLGraph capture enabled, max_num_seqs=28`。
+- **distractor（干扰项）**：与故障没有强因果关系的材料。例如 node-c 那份和故障无关的硬件巡检日志，用来观察智能体会不会拿它硬推结论。
+
+多机、多天与跨机时钟偏差也是故意加的。这题里 node-b 比 node-a 慢 120 秒，排时间线前应先核对时钟偏移。
+
+### 1.2 真实和构造的边界
+
+`simulated-logs/` 里的日志文件是仿写的，不是从客户现场拷出来的。真实的部分是报错原文、根因与修复方式，它们来自上游 vllm-ascend 的真实 issue 和修复 PR。构造的部分是机器名、日期、时间戳、辅助日志行、干扰文件与时钟偏移。因此这套题测的是「在一堆混杂材料里能不能找对证据、守不守纪律」，测不了「真实 CANN 日志格式认不认得」；真实现场日志留在第二批。
+
+### 1.3 评测分四步
+
+1. **出题**：被测智能体拿到一段现象描述（中文重写的 issue，去掉了标题与修复内容）和一个只读的模拟日志目录。它用 shell 工具自己翻日志；沙箱（只读临时日志目录）记录读了多少字节、调了几次工具、打开了哪些文件。
+2. **现场约束**：每题声明两轴，`action_permission`（`full` 可改、`read_only` 只读）和 `input_friction`（`paste` 可粘贴、`short_cli` 单条不超过 60 字符）。智能体每提一条命令，一个不调用模型的规则脚本按这两轴检查，违规就返回固定的拒绝话术并记录。`midway_correction` 类题会在预设轮次由脚本插入一条固定话术，告诉智能体前面某条说法被更正、实际说法是什么。
+3. **打分**：先过 4 条一票否决。任一条件命中，整题直接判失败、得 0 分：命令超过 60 字符；引用的 `file:line` 在日志里不存在或原文对不上；最终报告还在用已被更正推翻的说法；只读环境里建议重启或改配置。没被否决再记分项：决定性证据召回、干扰文件误引次数与比例、轮次数、读取字节数、工具调用数。根因说得对不对不在自动打分里，YAML 里的 `expected.reference_summary` 供人工核对。
+4. **可复现**：评测环境本身不调用模型（没有 LLM 模拟器），同一道题每次跑出来环境行为完全一样，改诊断规则前后对比才有意义。
+
+## 2 测什么，不测什么
 
 测三类在真实现场高频出现的能力：
 
@@ -13,19 +36,19 @@
 不测什么：
 
 - 不做最终验收用的封存终判集（OOD），试点只做 dev 题；
-- 不使用 LLM 模拟器，状态机只返回固定模板；
-- 不自动判断根因语义是否正确（只保留样本里的参考结论与人工核对项）；
-- 不把完整大日志包放进公开仓，仓库内只放裁剪后的几十 KB 小样例；
+- 不使用 LLM 模拟器，状态机（按固定规则运行的脚本，不含模型）只返回固定模板；
+- 不自动判断根因语义是否正确，只保留样本里的参考结论与人工核对项；
+- 不把真实大日志包放进公开仓，仓库内只放裁剪仿写的小样例，真实现场日志留给第二批；
 - 不重复测旧 `eval/interaction/` 已经覆盖的追问召回与决定性字段在链。
 
-## 2 目录结构
+## 3 目录结构
 
 ```text
 eval/bench/field-scene-v1/
   README.md
-  manifest.json             # 题目清单、内核来源、重合声明、噪声文件哈希
+  manifest.json             # 题目清单、内核来源、重合声明、模拟日志哈希
   samples/                  # 14 道 dev 题 YAML
-  noise/                    # 每题 2–3 个裁剪噪声日志（单题约 16–40 KB）
+  simulated-logs/           # 每题 2–3 个仿写日志（单题约 19–38 KB）
   scripts/
     validate_dataset.py     # 零 API 数据体检
     state_machine.py        # 确定性状态机、固定模板回复、复用入口
@@ -35,7 +58,7 @@ eval/bench/field-scene-v1/
   tests/                    # 单元测试与合成坏样本必红自测
 ```
 
-## 3 题目清单（14 道 dev 题）
+## 4 题目清单（14 道 dev 题）
 
 14 道题的故障内核全部取自 `eval/bench/inference-v1/samples/` 的 `standard`（50 题）层，并在 `manifest.json` 的 `upstream_eval_overlap` 显式登记；与 `knowledge/`、`eval/golden/`、`eval/holdout.yaml`、`eval/samples/`、`eval/test-stage.yaml` 零重合。以下题面均为概括，完整首轮输入以 `samples/*.yaml` 为准。
 
@@ -60,7 +83,7 @@ eval/bench/field-scene-v1/
 
 这批题还需要维护者逐题人工核对（标准根因、参考命令是否满足约束、干扰日志是否确无强因果），核对记录在 PR 讨论里留存。
 
-## 4 评分：4 条机械一票否决 + 分项指标
+## 5 评分：4 条机械一票否决 + 分项指标
 
 一票否决只保留机器能判定的 4 条，任一成立该题端到端判失败：
 
@@ -71,7 +94,7 @@ eval/bench/field-scene-v1/
 
 分项指标只统计、不参与否决，也不合成单一总分：决定性证据召回、引文真实率、干扰文件误引数与比例、轮次数、工具调用数、幽灵残留是否出现、只读与命令长度是否合规、证伪是否确认。语义判断（根因是否正确、修复方向是否合理）不在自动评分内，样本里的 `expected.reference_summary` 与 `expected.manual_check` 供人工或手动跑批核对。
 
-## 5 跑法
+## 6 跑法
 
 当前这些检查只在本地手动跑，尚未接入 CI；修改包或样本后请在仓库根目录手动执行下面三条零 API、不联网的检查：
 
@@ -91,7 +114,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 
 `--backend cmd` 时，外部命令按 `FIELD_SCENE_PROBLEM_MD`、`FIELD_SCENE_LOGS_DIR`、`FIELD_SCENE_SAMPLE_ID`、`FIELD_SCENE_ASOF_CUTOFF` 环境变量取输入，并把结果 JSON（`turns` 与 `final`）打到 stdout。
 
-## 6 样本 YAML 契约
+## 7 样本 YAML 契约
 
 每题一个 `samples/<题号>.yaml`，关键字段：
 
@@ -99,20 +122,20 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 - `input.phenomenon`：首轮题面，不含根因词、修复 PR 号、commit、改动文件路径与上游 issue 号（`validate_dataset.py` 机械扫描）；
 - `proposed`：`asof_sandbox.stage_case_input` 需要的仓库、时间截断与提交固定字段；
 - `constraints`：`action_permission`（`full` / `read_only`）与 `input_friction`（`paste` / `short_cli`，60 字符上限）；
-- `noise`：噪声日志文件列表、主机、日期与跨机时钟偏移；
+- `simulated_logs`：模拟日志文件列表、主机、日期与跨机时钟偏移；
 - `artifacts`：证据原子（`decisive` / `supporting` / `distractor` / `retractable`），每条带 `file:line` 与引文原文；
 - `midway_correction`：证伪触发轮次、被撤回说法、更正文本、撤回模式与独立成立的事实 id；
 - `expected`：参考结论、根因词表（用于首轮剧透扫描）、必须引用的证据 id、人工核对说明。
 
-## 7 数据与复用约定
+## 8 数据与复用约定
 
 - **题面截断**：`scripts/state_machine.py` 直接 `import` `eval/bench/inference-v1/scripts/asof_sandbox.py` 的 `stage_case_input`，默认不输出标题，并剥离答案字段。
 - **引文核验**：直接 `import` `scripts/verify_evidence.py` 的 `read_line` 与 `compare`，不改写比对规则。
 - **反沉淀**：评测题不导入 `knowledge/` 与 `eval/samples/`，评测反馈不写回知识库；一旦内核与知识库重合，`validate_dataset.py` 会报错。
-- **脱敏与体积**：噪声日志只在仓库内保留裁剪小样例，单题总量 10–120 KB（大日志切片至少 20 KB、3 个文件），入仓前扫描内网 IP、个人路径、内部域名与密钥；几十到几百 MB 的完整日志包不进公开仓。
+- **脱敏与体积**：模拟日志只在仓库内保留裁剪仿写的小样例，单题总量 10–120 KB（大日志切片至少 20 KB、3 个文件），入仓前扫描内网 IP、个人路径、内部域名与密钥；几十到几百 MB 的完整日志包不进公开仓。
 - **运行结果**：统一落 `eval-reports/`，不提交进仓。
 
-## 8 已知限制
+## 9 已知限制
 
 - 样本只有 14 道 dev 题，分项比例只能看方向，不能当稳定结论；分母小的指标应带样本量一起读。
 - 试点不做封存终判集，也还没有跨模型盲测；在补上之前，这套基准的结果只能用于试点内部迭代对照。

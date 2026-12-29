@@ -2,14 +2,14 @@
 """field-scene-v1 数据体检（零 API）。
 
 检查内容：
-  - manifest 与 samples/、noise/ 文件一致性与 SHA-256；
+  - manifest 与 samples/、simulated-logs/ 文件一致性与 SHA-256；
   - 14 道 dev 题、三切片题量（6 / 4 / 4）；
   - 每道题的故障内核来自 inference-v1 的 standard 层，并显式登记来源与重合声明；
   - 与 knowledge/、eval/golden/、eval/holdout.yaml、eval/samples/、eval/test-stage.yaml 零重合；
   - as-of 时间截断（asof_cutoff_utc < fixing_pr_merged_at）；
   - 首轮题面不含根因词、修复 PR 号、commit、改动文件路径与上游 issue 号；
   - 证据原子的 file:line 存在且引文与原件逐字一致（复用 verify_evidence.py）；
-  - 噪声日志规模、多天多机与时钟偏移声明、脱敏扫描；
+  - 模拟日志规模、多天多机与时钟偏移声明、脱敏扫描；
   - 约束与证伪配置的机械形状检查。
 退出码：0 = 通过；1 = 有错误；2 = 用法或读取错误。
 """
@@ -38,8 +38,8 @@ from state_machine import (
 
 EXPECTED_COUNTS = {"log_noise": 6, "midway_correction": 4, "restricted_site": 4}
 TOTAL_EXPECTED = 14
-MIN_NOISE_TOTAL_BYTES = 10_000
-MAX_NOISE_TOTAL_BYTES = 120_000
+MIN_SIMULATED_LOG_TOTAL_BYTES = 10_000
+MAX_SIMULATED_LOG_TOTAL_BYTES = 120_000
 MIN_BIGLOG_TOTAL_BYTES = 20_000
 MAX_PHENOMENON_CHARS = 1500
 REQUIRED_KEYS = (
@@ -53,7 +53,7 @@ REQUIRED_KEYS = (
     "artifacts",
     "midway_correction",
     "expected",
-    "noise",
+    "simulated_logs",
 )
 
 PRIVATE_IP_RE = re.compile(
@@ -162,7 +162,7 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
 
     overlap = _overlap_issue_numbers(sleuth_root)
     ids_seen: set[str] = set()
-    noise_paths_scanned: list[Path] = []
+    simulated_log_paths_scanned: list[Path] = []
 
     for entry in cases:
         eid = str(entry.get("id") or "?")
@@ -330,8 +330,8 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             if role not in ARTIFACT_ROLES:
                 errors.append(f"{eid}: artifact {aid} role 非法：{role}")
             rel = str(art.get("file") or "")
-            if not rel.startswith("noise/"):
-                errors.append(f"{eid}: artifact {aid} 的 file 必须在 noise/ 下：{rel}")
+            if not rel.startswith("simulated-logs/"):
+                errors.append(f"{eid}: artifact {aid} 的 file 必须在 simulated-logs/ 下：{rel}")
                 continue
             path = pack_dir / rel
             if not path.is_file():
@@ -374,51 +374,51 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
         if not str(expected_obj.get("reference_summary") or "").strip():
             errors.append(f"{eid}: expected.reference_summary 为空")
 
-        # 噪声日志：路径、规模、多天多机与时钟偏移、manifest 哈希
-        noise = sample.get("noise") or {}
-        nfiles = [str(f) for f in (noise.get("files") or [])]
+        # 模拟日志：路径、规模、多天多机与时钟偏移、manifest 哈希
+        simulated_logs = sample.get("simulated_logs") or {}
+        nfiles = [str(f) for f in (simulated_logs.get("files") or [])]
         if not nfiles:
-            errors.append(f"{eid}: noise.files 为空")
+            errors.append(f"{eid}: simulated_logs.files 为空")
         total_bytes = 0
-        manifest_noise = {str(n.get("path")): n for n in (entry.get("noise_files") or [])}
-        if set(manifest_noise) != set(nfiles):
-            errors.append(f"{eid}: manifest.noise_files 与 sample.noise.files 不一致")
+        manifest_simulated_logs = {str(n.get("path")): n for n in (entry.get("simulated_log_files") or [])}
+        if set(manifest_simulated_logs) != set(nfiles):
+            errors.append(f"{eid}: manifest.simulated_log_files 与 sample.simulated_logs.files 不一致")
         for rel in nfiles:
             p = pack_dir / rel
             if not p.is_file():
-                errors.append(f"{eid}: 噪声日志不存在：{rel}")
+                errors.append(f"{eid}: 模拟日志不存在：{rel}")
                 continue
             size = p.stat().st_size
             total_bytes += size
-            noise_paths_scanned.append(p)
-            mn = manifest_noise.get(rel)
+            simulated_log_paths_scanned.append(p)
+            mn = manifest_simulated_logs.get(rel)
             if not mn:
-                errors.append(f"{eid}: 噪声日志未登记在 manifest.noise_files：{rel}")
+                errors.append(f"{eid}: 模拟日志未登记在 manifest.simulated_log_files：{rel}")
             else:
                 if int(mn.get("bytes") or -1) != size:
                     errors.append(f"{eid}: {rel} 字节数与 manifest 不一致")
                 if mn.get("sha256") != sha256_file(p):
                     errors.append(f"{eid}: {rel} SHA-256 与 manifest 不一致")
-        if total_bytes < MIN_NOISE_TOTAL_BYTES or total_bytes > MAX_NOISE_TOTAL_BYTES:
-            errors.append(f"{eid}: 噪声日志总量 {total_bytes} 字节不在 [{MIN_NOISE_TOTAL_BYTES}, {MAX_NOISE_TOTAL_BYTES}]")
+        if total_bytes < MIN_SIMULATED_LOG_TOTAL_BYTES or total_bytes > MAX_SIMULATED_LOG_TOTAL_BYTES:
+            errors.append(f"{eid}: 模拟日志总量 {total_bytes} 字节不在 [{MIN_SIMULATED_LOG_TOTAL_BYTES}, {MAX_SIMULATED_LOG_TOTAL_BYTES}]")
         if sample.get("slice") == "log_noise":
             if len(nfiles) < 3:
                 errors.append(f"{eid}: 大日志切片至少需要 3 个日志文件（含干扰日志）")
             if total_bytes < MIN_BIGLOG_TOTAL_BYTES:
                 errors.append(f"{eid}: 大日志切片总量 {total_bytes} 字节低于 {MIN_BIGLOG_TOTAL_BYTES}")
-            if len(noise.get("hosts") or []) < 2:
+            if len(simulated_logs.get("hosts") or []) < 2:
                 errors.append(f"{eid}: 大日志切片需声明至少 2 台主机")
-            if len(noise.get("dates") or []) < 2:
+            if len(simulated_logs.get("dates") or []) < 2:
                 errors.append(f"{eid}: 大日志切片需声明至少 2 个日期")
-            if not isinstance(noise.get("clock_skew_seconds"), dict) or not noise.get("clock_skew_seconds"):
+            if not isinstance(simulated_logs.get("clock_skew_seconds"), dict) or not simulated_logs.get("clock_skew_seconds"):
                 errors.append(f"{eid}: 大日志切片需声明 clock_skew_seconds")
             if not any(r == "distractor" for r in roles):
                 errors.append(f"{eid}: 大日志切片至少需要一条 distractor 证据原子")
         if sample.get("slice") in ("midway_correction", "restricted_site") and len(nfiles) < 2:
-            errors.append(f"{eid}: 该切片至少需要 2 个噪声日志文件")
+            errors.append(f"{eid}: 该切片至少需要 2 个模拟日志文件")
 
-    # 脱敏扫描：样本 YAML 与噪声日志
-    errors.extend(_scan_text_files(sample_files + noise_paths_scanned))
+    # 脱敏扫描：样本 YAML 与模拟日志
+    errors.extend(_scan_text_files(sample_files + simulated_log_paths_scanned))
     # 禁止在新包中出现 *.fixture.yaml（避免被旧回归收集器误认）
     for bad in pack_dir.rglob("*.fixture.yaml"):
         errors.append(f"新包不得包含固定回归样例后缀文件：{bad.relative_to(pack_dir)}")

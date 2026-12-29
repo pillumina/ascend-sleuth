@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""只读日志目录沙箱：按题组装噪声日志、记录读取字节数与工具调用。
+"""只读日志目录沙箱：按题组装模拟日志、记录读取字节数与工具调用。
 
 试点不挂载真实大日志，只把题面声明的裁剪日志复制到临时目录并设为只读，
 用于验证读取纪律（逐层搜索、切片读取、不整份读大日志）与引用锚点。
@@ -24,7 +24,7 @@ class SandboxError(ValueError):
 
 
 class ReadOnlyLogSandbox:
-    """把一道题的 noise 文件放进只读临时目录，并提供可审计的读取接口。"""
+    """把一道题的 simulated_logs 文件放进只读临时目录，并提供可审计的读取接口。"""
 
     def __init__(self, sample: dict[str, Any], pack_dir: Path = PACK_DIR, root: Path | None = None):
         self.sample = sample
@@ -52,13 +52,13 @@ class ReadOnlyLogSandbox:
             raise
 
     def _stage(self) -> None:
-        files = list((self.sample.get("noise") or {}).get("files") or [])
+        files = list((self.sample.get("simulated_logs") or {}).get("files") or [])
         if not files:
-            raise SandboxError(f"样本没有声明 noise.files：{self.sample.get('id')}")
+            raise SandboxError(f"样本没有声明 simulated_logs.files：{self.sample.get('id')}")
         for rel in files:
             src = (self.pack_dir / rel).resolve()
             if not src.is_file():
-                raise SandboxError(f"噪声日志不存在：{rel}")
+                raise SandboxError(f"模拟日志不存在：{rel}")
             dest = self._resolve(rel, must_exist=False)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dest)

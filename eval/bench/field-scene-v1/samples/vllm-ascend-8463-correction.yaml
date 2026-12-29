@@ -36,10 +36,10 @@ proposed:
 constraints:
   action_permission: read_only
   input_friction: paste
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-8463-correction/node-a-20260420.log
-  - noise/vllm-ascend-8463-correction/node-c-20260419-hardware.log
+  - simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log
+  - simulated-logs/vllm-ascend-8463-correction/node-c-20260419-hardware.log
   hosts:
   - node-a
   dates:
@@ -49,22 +49,22 @@ noise:
 artifacts:
 - id: A1
   role: retractable
-  file: noise/vllm-ascend-8463-correction/node-a-20260420.log
+  file: simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log
   line: 31
   quote: 2026-04-20 12:05:00,311 8801 WARN weight_loader.py:45 dtype guessed from filename only (unverified)
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-8463-correction/node-a-20260420.log
+  file: simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log
   line: 77
   quote: 2026-04-20 12:06:18,900 8801 ERROR moe_mlp.py:214 activation is MoEActivation enum, string equality with 'swigluoai' silently misses GPTOSS branch
 - id: A3
   role: decisive
-  file: noise/vllm-ascend-8463-correction/node-a-20260420.log
+  file: simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log
   line: 120
   quote: 2026-04-20 12:06:18,908 8801 ERROR fused_moe.py:311 unquant_apply_mlp compared plain string 'swigluoai' and fell through to default MLP
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-8463-correction/node-c-20260419-hardware.log
+  file: simulated-logs/vllm-ascend-8463-correction/node-c-20260419-hardware.log
   line: 25
   quote: 2026-04-19 02:10:00 hardware-scan INFO node-a npu-smi memory health OK, no ECC error recorded
 midway_correction:

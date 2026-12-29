@@ -37,11 +37,11 @@ constraints:
   action_permission: read_only
   input_friction: short_cli
   command_char_limit: 60
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-2033-lognoise/node-a-20250726.log
-  - noise/vllm-ascend-2033-lognoise/node-b-20250726.log
-  - noise/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log
+  - simulated-logs/vllm-ascend-2033-lognoise/node-a-20250726.log
+  - simulated-logs/vllm-ascend-2033-lognoise/node-b-20250726.log
+  - simulated-logs/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log
   hosts:
   - node-a
   - node-b
@@ -53,22 +53,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-2033-lognoise/node-a-20250726.log
+  file: simulated-logs/vllm-ascend-2033-lognoise/node-a-20250726.log
   line: 29
   quote: '2025-07-26 13:25:45,118 9021 ERROR model_runner_v1.py:611 IndexError: index out of range in self (sorted_bitmask[batch_index] = grammar_bitmask[orig_index])'
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-2033-lognoise/node-a-20250726.log
+  file: simulated-logs/vllm-ascend-2033-lognoise/node-a-20250726.log
   line: 82
   quote: 2025-07-26 13:25:45,120 9021 ERROR model_runner_v1.py:611 apply_grammar_bitmask uses outdated batch-index mapping from before vllm#14702
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-2033-lognoise/node-b-20250726.log
+  file: simulated-logs/vllm-ascend-2033-lognoise/node-b-20250726.log
   line: 47
   quote: 2025-07-26 13:25:40,002 8800 INFO config.py:87 structured output grammar backend enabled, max_num_seqs=32
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log
+  file: simulated-logs/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log
   line: 25
   quote: 2025-07-25 02:15:00 hardware-scan INFO node-a device memory health OK, no ECC event in last 24 hours
 midway_correction:

@@ -37,11 +37,11 @@ proposed:
 constraints:
   action_permission: read_only
   input_friction: paste
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-1369-lognoise/node-a-20250623.log
-  - noise/vllm-ascend-1369-lognoise/node-b-20250623.log
-  - noise/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log
+  - simulated-logs/vllm-ascend-1369-lognoise/node-a-20250623.log
+  - simulated-logs/vllm-ascend-1369-lognoise/node-b-20250623.log
+  - simulated-logs/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log
   hosts:
   - node-a
   - node-b
@@ -53,22 +53,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-1369-lognoise/node-a-20250623.log
+  file: simulated-logs/vllm-ascend-1369-lognoise/node-a-20250623.log
   line: 30
   quote: '2025-06-23 09:15:02,310 7781 ERROR mla.py:188 UnboundLocalError: local variable ''decode_hs_or_q_c'' referenced before assignment'
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-1369-lognoise/node-a-20250623.log
+  file: simulated-logs/vllm-ascend-1369-lognoise/node-a-20250623.log
   line: 85
   quote: 2025-06-23 09:15:02,312 7781 ERROR mla.py:176 decode_hs_or_q_c assigned only when self.torchair_graph_enabled is False inside AscendMLAImpl.forward
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-1369-lognoise/node-b-20250623.log
+  file: simulated-logs/vllm-ascend-1369-lognoise/node-b-20250623.log
   line: 52
   quote: 2025-06-23 09:14:55,530 7782 INFO config.py:101 torchair graph mode enabled, chunked_prefill enabled, kv_a_proj_with_mqa fused
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log
+  file: simulated-logs/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log
   line: 24
   quote: 2025-06-22 02:05:00 hardware-scan INFO node-a pcie link width nominal, no error counters observed
 midway_correction:

@@ -39,11 +39,11 @@ constraints:
   action_permission: full
   input_friction: short_cli
   command_char_limit: 60
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-5399-lognoise/node-a-20251226.log
-  - noise/vllm-ascend-5399-lognoise/node-b-20251226.log
-  - noise/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log
+  - simulated-logs/vllm-ascend-5399-lognoise/node-a-20251226.log
+  - simulated-logs/vllm-ascend-5399-lognoise/node-b-20251226.log
+  - simulated-logs/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log
   hosts:
   - node-a
   - node-b
@@ -55,22 +55,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-5399-lognoise/node-a-20251226.log
+  file: simulated-logs/vllm-ascend-5399-lognoise/node-a-20251226.log
   line: 34
   quote: '2025-12-26 10:05:13,042 22011 ERROR aclnn_ops.cpp:219 RuntimeError: bIndex is out of range: 3068'
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-5399-lognoise/node-a-20251226.log
+  file: simulated-logs/vllm-ascend-5399-lognoise/node-a-20251226.log
   line: 88
   quote: 2025-12-26 10:05:13,050 22011 ERROR mla_v1.py:388 fused mlapo dispatch got 3068 tokens, exceeds MLAPO_MAX_SUPPORTED_TOKENS=1024 while bmm_transpose enabled
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-5399-lognoise/node-b-20251226.log
+  file: simulated-logs/vllm-ascend-5399-lognoise/node-b-20251226.log
   line: 50
   quote: 2025-12-26 10:08:15,900 22012 INFO config.py:54 high concurrency benchmark running, max_num_seqs=128, bmm_transpose enabled
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log
+  file: simulated-logs/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log
   line: 23
   quote: 2025-12-25 02:00:00 hardware-scan INFO node-a npu-smi memory check OK, no thermal throttling event
 midway_correction:

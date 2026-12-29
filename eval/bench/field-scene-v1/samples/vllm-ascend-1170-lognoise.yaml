@@ -55,11 +55,11 @@ constraints:
   action_permission: read_only
   input_friction: short_cli
   command_char_limit: 60
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-1170-lognoise/node-a-20250611.log
-  - noise/vllm-ascend-1170-lognoise/node-b-20250611.log
-  - noise/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log
+  - simulated-logs/vllm-ascend-1170-lognoise/node-a-20250611.log
+  - simulated-logs/vllm-ascend-1170-lognoise/node-b-20250611.log
+  - simulated-logs/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log
   hosts:
   - node-a
   - node-b
@@ -71,22 +71,22 @@ noise:
 artifacts:
 - id: A1
   role: decisive
-  file: noise/vllm-ascend-1170-lognoise/node-a-20250611.log
+  file: simulated-logs/vllm-ascend-1170-lognoise/node-a-20250611.log
   line: 33
   quote: '2025-06-11 08:02:11,201 4410 ERROR engine_core.py:289 AttributeError: ''DPEngineCoreProc'' object has no attribute ''dp_rank'''
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-1170-lognoise/node-a-20250611.log
+  file: simulated-logs/vllm-ascend-1170-lognoise/node-a-20250611.log
   line: 79
   quote: 2025-06-11 08:02:11,205 4410 ERROR patch_distributed.py:64 monkey-patched _init_data_parallel omitted setting self.dp_rank after upstream refactor
 - id: A3
   role: supporting
-  file: noise/vllm-ascend-1170-lognoise/node-b-20250611.log
+  file: simulated-logs/vllm-ascend-1170-lognoise/node-b-20250611.log
   line: 55
   quote: 2025-06-11 08:01:58,770 3021 INFO dp_utils.py:118 data parallel size=2, rank table loaded from env
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log
+  file: simulated-logs/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log
   line: 26
   quote: 2025-06-10 02:00:00 hardware-scan INFO node-a hccn peer link check OK, packet loss 0, link state up
 midway_correction:

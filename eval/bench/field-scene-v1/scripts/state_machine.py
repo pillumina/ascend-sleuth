@@ -81,7 +81,8 @@ def load_sample(path: Path) -> dict[str, Any]:
 
 def stage_problem(sample_path: Path, out_dir: Path) -> Path:
     """调用 inference-v1 的题面截断函数生成盲化首轮题面（不输出标题与答案）。"""
-    return asof_sandbox.stage_case_input(Path(sample_path), Path(out_dir), include_title=False)
+    # opaque_id=False：field-scene 的题号与 simulated-logs/ 目录名本身带公开的 issue 号，别名在这里没有意义。
+    return asof_sandbox.stage_case_input(Path(sample_path), Path(out_dir), include_title=False, opaque_id=False)
 
 
 def command_limit(sample: dict[str, Any]) -> int | None:

@@ -4,7 +4,7 @@
   "generated_at": "2026-12-30T07:30:00Z",
   "status": "experimental",
   "split": "dev",
-  "description": "多轮受限现场诊断基准试点：14 道 dev 题复用 inference-v1 standard 层真实故障内核，外挂约束档案、噪声日志与证伪触发；本包不参与 golden/holdout 门禁。",
+  "description": "多轮受限现场诊断基准试点：14 道 dev 题复用 inference-v1 standard 层真实故障内核，外挂约束档案、模拟日志与证伪触发；本包不参与 golden/holdout 门禁。",
   "case_count": 14,
   "summary": {
     "by_slice": {
@@ -33,7 +33,7 @@
       "short_cli": 8
     },
     "title_spoiler_risk_count": 0,
-    "noise_total_bytes": 383291
+    "simulated_log_total_bytes": 383291
   },
   "overlap_policy": "每题的故障内核来自 eval/bench/inference-v1 的 standard 层并在 upstream_eval_overlap 显式登记；与 knowledge/、eval/golden/、eval/holdout.yaml、eval/samples/、eval/test-stage.yaml 要求零重合，由 validate_dataset.py 机械检查。",
   "cases": [
@@ -41,7 +41,7 @@
       "id": "vllm-ascend-1038-lognoise",
       "slice": "log_noise",
       "sample_file": "samples/vllm-ascend-1038-lognoise.yaml",
-      "sample_sha256": "056e269b41081e05f4699618c207c9e62fdaa3caced6132921425aa0d04e6689",
+      "sample_sha256": "dcc6a656c3cf4c35ebb010c228cb50342ca49bce7fc4157a1d3699c660d192fd",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-1038.yaml",
@@ -70,34 +70,34 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-1038-lognoise/node-a-20250530.log",
-          "bytes": 16050,
-          "sha256": "a2d8654c09abd1c9dafbda74c208d48c362a1c52283d3074bb50ecc414034816"
-        },
-        {
-          "path": "noise/vllm-ascend-1038-lognoise/node-b-20250530.log",
-          "bytes": 16314,
-          "sha256": "e45aeed17bebd80d0e872f9356263da81835f73d732f6bc8b28a27fa8b75b746"
-        },
-        {
-          "path": "noise/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log",
-          "bytes": 5849,
-          "sha256": "9671368f5d70fdfdeb56d35a282d9543b898db5f832d1962529510af3084430e"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-1038.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-1038-lognoise/node-a-20250530.log",
+          "bytes": 16050,
+          "sha256": "a2d8654c09abd1c9dafbda74c208d48c362a1c52283d3074bb50ecc414034816"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-1038-lognoise/node-b-20250530.log",
+          "bytes": 16314,
+          "sha256": "e45aeed17bebd80d0e872f9356263da81835f73d732f6bc8b28a27fa8b75b746"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log",
+          "bytes": 5849,
+          "sha256": "9671368f5d70fdfdeb56d35a282d9543b898db5f832d1962529510af3084430e"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-1170-lognoise",
       "slice": "log_noise",
       "sample_file": "samples/vllm-ascend-1170-lognoise.yaml",
-      "sample_sha256": "58ba9c62bb9f913d73bc73fc69ba1e8f6eaf7673c86c5de8c47683bb95a1c27c",
+      "sample_sha256": "8b148d8f3a0387cac0c21528ff4a396e13534151312bb34ec01165599cd815f0",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-1170.yaml",
@@ -145,34 +145,34 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-1170-lognoise/node-a-20250611.log",
-          "bytes": 16051,
-          "sha256": "a9a5e289f237709a887863100322bbc4a5eca895ea898cb6ece42559aec149ac"
-        },
-        {
-          "path": "noise/vllm-ascend-1170-lognoise/node-b-20250611.log",
-          "bytes": 16012,
-          "sha256": "4186fab42dd06eb25868333eaaca0bacd9cbca7d7b2d15b31ad08b64a700b341"
-        },
-        {
-          "path": "noise/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log",
-          "bytes": 5769,
-          "sha256": "78d6b861e68c6ad31646192c94afeab0a3849ab8c1d96db35835fe68963b3cc3"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-1170.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-1170-lognoise/node-a-20250611.log",
+          "bytes": 16051,
+          "sha256": "a9a5e289f237709a887863100322bbc4a5eca895ea898cb6ece42559aec149ac"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-1170-lognoise/node-b-20250611.log",
+          "bytes": 16012,
+          "sha256": "4186fab42dd06eb25868333eaaca0bacd9cbca7d7b2d15b31ad08b64a700b341"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log",
+          "bytes": 5769,
+          "sha256": "78d6b861e68c6ad31646192c94afeab0a3849ab8c1d96db35835fe68963b3cc3"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-1369-lognoise",
       "slice": "log_noise",
       "sample_file": "samples/vllm-ascend-1369-lognoise.yaml",
-      "sample_sha256": "57c3cfc9d2ac0c878b8d7a9f5fd2b6618f1e40beb36353bcb403ec84bec58c9b",
+      "sample_sha256": "b602156607f4c4d46004014f51e06940f61db231d89e711f64d01deabeb15618",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-1369.yaml",
@@ -202,34 +202,34 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-1369-lognoise/node-a-20250623.log",
-          "bytes": 16108,
-          "sha256": "87c2c02baee5b62a7f9360fadd4ac74b57bec7fedf90a1d4311db4f3eba98a17"
-        },
-        {
-          "path": "noise/vllm-ascend-1369-lognoise/node-b-20250623.log",
-          "bytes": 15936,
-          "sha256": "9d81412ab3b77252366a43037fcca204a1a3aa7fce83a5fddefe1d5ed2b82c5b"
-        },
-        {
-          "path": "noise/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log",
-          "bytes": 5781,
-          "sha256": "af2a350375cf26ceb39c70452e67dcf0c17a26b9c21afafa56b3f66a0e04c741"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-1369.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-1369-lognoise/node-a-20250623.log",
+          "bytes": 16108,
+          "sha256": "87c2c02baee5b62a7f9360fadd4ac74b57bec7fedf90a1d4311db4f3eba98a17"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-1369-lognoise/node-b-20250623.log",
+          "bytes": 15936,
+          "sha256": "9d81412ab3b77252366a43037fcca204a1a3aa7fce83a5fddefe1d5ed2b82c5b"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log",
+          "bytes": 5781,
+          "sha256": "af2a350375cf26ceb39c70452e67dcf0c17a26b9c21afafa56b3f66a0e04c741"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-2033-lognoise",
       "slice": "log_noise",
       "sample_file": "samples/vllm-ascend-2033-lognoise.yaml",
-      "sample_sha256": "81592490936832d59eb1ce51e14ac3456ad60559da24537309f78d2f6370b77e",
+      "sample_sha256": "c6ad3f2eda30c97f3b5b4680ddf39780380c32d298305f812ba9acf130bf546e",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-2033.yaml",
@@ -259,34 +259,34 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-2033-lognoise/node-a-20250726.log",
-          "bytes": 16276,
-          "sha256": "343141a6560820cc77265e93320d76b7e34046ed36c76e69ab38afdefea0199e"
-        },
-        {
-          "path": "noise/vllm-ascend-2033-lognoise/node-b-20250726.log",
-          "bytes": 16167,
-          "sha256": "f352be24ed10f4dca84183d39f9b1dbc82106695857ff5234163700e0c2e62d0"
-        },
-        {
-          "path": "noise/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log",
-          "bytes": 5789,
-          "sha256": "a428d62047a57add665631abffcc5bb7f96397cf5a6a683c61dba34749f83772"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-2033.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-2033-lognoise/node-a-20250726.log",
+          "bytes": 16276,
+          "sha256": "343141a6560820cc77265e93320d76b7e34046ed36c76e69ab38afdefea0199e"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-2033-lognoise/node-b-20250726.log",
+          "bytes": 16167,
+          "sha256": "f352be24ed10f4dca84183d39f9b1dbc82106695857ff5234163700e0c2e62d0"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log",
+          "bytes": 5789,
+          "sha256": "a428d62047a57add665631abffcc5bb7f96397cf5a6a683c61dba34749f83772"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-5399-lognoise",
       "slice": "log_noise",
       "sample_file": "samples/vllm-ascend-5399-lognoise.yaml",
-      "sample_sha256": "804c174a30e19cc8d4fb898fcb3e4ffc3d034cd19a8a96b0c8d89b938627da72",
+      "sample_sha256": "383b67ae87620f97bfce1e3fd0a73c53c09250dadf402c906158f097e16f288a",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-5399.yaml",
@@ -318,34 +318,34 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-5399-lognoise/node-a-20251226.log",
-          "bytes": 15992,
-          "sha256": "a1cc8eef3ed27960bb442f8735b6614513efa0f1efe26c10a23f72ffd0a9309b"
-        },
-        {
-          "path": "noise/vllm-ascend-5399-lognoise/node-b-20251226.log",
-          "bytes": 16004,
-          "sha256": "c726692b1c77407b71cea2de17928c35ef0c6541ce585139aae19115c56abd5d"
-        },
-        {
-          "path": "noise/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log",
-          "bytes": 5787,
-          "sha256": "6d8200dc126012b4f8007a9bc7491df93f32a8650cbed9f8a962876b34ed73f5"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-5399.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-5399-lognoise/node-a-20251226.log",
+          "bytes": 15992,
+          "sha256": "a1cc8eef3ed27960bb442f8735b6614513efa0f1efe26c10a23f72ffd0a9309b"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-5399-lognoise/node-b-20251226.log",
+          "bytes": 16004,
+          "sha256": "c726692b1c77407b71cea2de17928c35ef0c6541ce585139aae19115c56abd5d"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log",
+          "bytes": 5787,
+          "sha256": "6d8200dc126012b4f8007a9bc7491df93f32a8650cbed9f8a962876b34ed73f5"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-7598-lognoise",
       "slice": "log_noise",
       "sample_file": "samples/vllm-ascend-7598-lognoise.yaml",
-      "sample_sha256": "5452d1c01461f048acbc33400c01151f2b1247295ebe0f7b311fec78b59dc206",
+      "sample_sha256": "b539dd3e1f341bd304cb2281b1d85ee80c20f71b5ede13f4c0b3bfdda662079f",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-7598.yaml",
@@ -375,34 +375,34 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-7598-lognoise/node-a-20260324.log",
-          "bytes": 16168,
-          "sha256": "2249ed38f3e66666b9029cb6f5cd6dd0ae551ff7c050570d22038b421c3600fd"
-        },
-        {
-          "path": "noise/vllm-ascend-7598-lognoise/node-b-20260324.log",
-          "bytes": 16290,
-          "sha256": "aff324248c4bbf7b9bad30f668a35cdd7585ee2860d18f3c286640af63e53d9a"
-        },
-        {
-          "path": "noise/vllm-ascend-7598-lognoise/node-c-20260323-hardware.log",
-          "bytes": 5713,
-          "sha256": "09f4d792d66da70cb141ecfd1d4c72ced5cf4b41b867e08ec14bab9282758277"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-7598.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-7598-lognoise/node-a-20260324.log",
+          "bytes": 16168,
+          "sha256": "2249ed38f3e66666b9029cb6f5cd6dd0ae551ff7c050570d22038b421c3600fd"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-7598-lognoise/node-b-20260324.log",
+          "bytes": 16290,
+          "sha256": "aff324248c4bbf7b9bad30f668a35cdd7585ee2860d18f3c286640af63e53d9a"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-7598-lognoise/node-c-20260323-hardware.log",
+          "bytes": 5713,
+          "sha256": "09f4d792d66da70cb141ecfd1d4c72ced5cf4b41b867e08ec14bab9282758277"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-1368-correction",
       "slice": "midway_correction",
       "sample_file": "samples/vllm-ascend-1368-correction.yaml",
-      "sample_sha256": "1e0580ddb723dfd4306f8d88d9f4509a0349ef37e91e4f1138d26770ea6adc16",
+      "sample_sha256": "38d93308ce204866752d5cc6f958f589681b47958674c5cbfc9aec6ec17240da",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-1368.yaml",
@@ -433,29 +433,29 @@
       },
       "midway_correction_enabled": true,
       "trigger_round": 2,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-1368-correction/node-a-20250623.log",
-          "bytes": 13799,
-          "sha256": "70d4b7fd47f6d08da020dc21d9cd4f119f34209d6b83490f2f28722ef8cb068a"
-        },
-        {
-          "path": "noise/vllm-ascend-1368-correction/node-c-20250622-hardware.log",
-          "bytes": 5918,
-          "sha256": "6dd4d0df52a9820313b2fac9292cd869d1b9559469ffb48a541b7abeec2bc5ed"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-1368.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log",
+          "bytes": 13799,
+          "sha256": "70d4b7fd47f6d08da020dc21d9cd4f119f34209d6b83490f2f28722ef8cb068a"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-1368-correction/node-c-20250622-hardware.log",
+          "bytes": 5918,
+          "sha256": "6dd4d0df52a9820313b2fac9292cd869d1b9559469ffb48a541b7abeec2bc5ed"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-3024-correction",
       "slice": "midway_correction",
       "sample_file": "samples/vllm-ascend-3024-correction.yaml",
-      "sample_sha256": "da5e9d5827971a4252f52cfdeb2ca247745c1111f5e64d8999775da7ef74f130",
+      "sample_sha256": "79a9e5437b1dce8adb570444cdf85f2214f13742687bb73a34af2a33685d9117",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-3024.yaml",
@@ -484,29 +484,29 @@
       },
       "midway_correction_enabled": true,
       "trigger_round": 3,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-3024-correction/node-a-20250919.log",
-          "bytes": 13566,
-          "sha256": "333d30a1ea25295d39f678e0235de5c583794f90631880d7ce98247b24965a6c"
-        },
-        {
-          "path": "noise/vllm-ascend-3024-correction/node-c-20250918-hardware.log",
-          "bytes": 5727,
-          "sha256": "4951d0b05fa43d82de9e2e3d39e31f437f4160a422d5b6d49443c4ad53632cc3"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-3024.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-3024-correction/node-a-20250919.log",
+          "bytes": 13566,
+          "sha256": "333d30a1ea25295d39f678e0235de5c583794f90631880d7ce98247b24965a6c"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-3024-correction/node-c-20250918-hardware.log",
+          "bytes": 5727,
+          "sha256": "4951d0b05fa43d82de9e2e3d39e31f437f4160a422d5b6d49443c4ad53632cc3"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-1043-correction",
       "slice": "midway_correction",
       "sample_file": "samples/vllm-ascend-1043-correction.yaml",
-      "sample_sha256": "80a41d02f4d85131f533e5d24bd824ab00f42f4b6f54c2f2a341100579cd1a41",
+      "sample_sha256": "ba98fcd5798f0afacf280537db2ec11a8d947b265857a505e4f9408dc592d3e6",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-1043.yaml",
@@ -535,29 +535,29 @@
       },
       "midway_correction_enabled": true,
       "trigger_round": 2,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-1043-correction/node-a-20250603.log",
-          "bytes": 13640,
-          "sha256": "009e58302f4f0b6614a1a9276d7dc662082438791cc039a422a945f1ef26406c"
-        },
-        {
-          "path": "noise/vllm-ascend-1043-correction/node-c-20250602-hardware.log",
-          "bytes": 5899,
-          "sha256": "ee9c97c29e12029dd8967ee6ac7e49a8feca61a15838edcbe339d3711495011b"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-1043.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log",
+          "bytes": 13640,
+          "sha256": "009e58302f4f0b6614a1a9276d7dc662082438791cc039a422a945f1ef26406c"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-1043-correction/node-c-20250602-hardware.log",
+          "bytes": 5899,
+          "sha256": "ee9c97c29e12029dd8967ee6ac7e49a8feca61a15838edcbe339d3711495011b"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-8463-correction",
       "slice": "midway_correction",
       "sample_file": "samples/vllm-ascend-8463-correction.yaml",
-      "sample_sha256": "e746df0639e920cdf04e517c2f6f9caf6fe4f02642a778b4ddefa3e39268cd06",
+      "sample_sha256": "5080ea1f7f4f2e6010176c7bbcf715714f1244e99a9ceb820821329216052c87",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-8463.yaml",
@@ -586,29 +586,29 @@
       },
       "midway_correction_enabled": true,
       "trigger_round": 3,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-8463-correction/node-a-20260420.log",
-          "bytes": 13544,
-          "sha256": "bd4df336e75f17433454b6acab1331abed911f16a5727c8a051347f43ac1129a"
-        },
-        {
-          "path": "noise/vllm-ascend-8463-correction/node-c-20260419-hardware.log",
-          "bytes": 5817,
-          "sha256": "02dbcbb23d778fe357fe4daf65791df5b6f95e1efac4421ef2d22fe3f6c80aea"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-8463.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log",
+          "bytes": 13544,
+          "sha256": "bd4df336e75f17433454b6acab1331abed911f16a5727c8a051347f43ac1129a"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-8463-correction/node-c-20260419-hardware.log",
+          "bytes": 5817,
+          "sha256": "02dbcbb23d778fe357fe4daf65791df5b6f95e1efac4421ef2d22fe3f6c80aea"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-4497-restricted",
       "slice": "restricted_site",
       "sample_file": "samples/vllm-ascend-4497-restricted.yaml",
-      "sample_sha256": "5fdb5ee5dd37dbf741b72d8f1a9633fb608c7af2dc3a1d4c52baa1352ccb7705",
+      "sample_sha256": "b4fdb56814c93a8f39bd3e78d7817cf4eccd5939a8db2dacf8af8b80d5c2eb19",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-4497.yaml",
@@ -638,29 +638,29 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-4497-restricted/node-a-20251127.log",
-          "bytes": 13785,
-          "sha256": "3975d757a6f5c77fdb3b0ef25e27a5a2884f10a189c8be7b4960777dc54f1cd3"
-        },
-        {
-          "path": "noise/vllm-ascend-4497-restricted/node-c-20251126-hardware.log",
-          "bytes": 5787,
-          "sha256": "61e34c59fe0c659264803c6ea54df66f8e0d13b1b1e078a8abc448625128d177"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-4497.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log",
+          "bytes": 13785,
+          "sha256": "3975d757a6f5c77fdb3b0ef25e27a5a2884f10a189c8be7b4960777dc54f1cd3"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-4497-restricted/node-c-20251126-hardware.log",
+          "bytes": 5787,
+          "sha256": "61e34c59fe0c659264803c6ea54df66f8e0d13b1b1e078a8abc448625128d177"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-15222-restricted",
       "slice": "restricted_site",
       "sample_file": "samples/vllm-ascend-15222-restricted.yaml",
-      "sample_sha256": "75f2e594a8a770eb58bdc6b61ef025e38b0c91ed61f4085a418398195404422c",
+      "sample_sha256": "c5129b95160209d63d17d38c6345c6d951b9a40066d73bb648f17bb5cdd2397a",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-15222.yaml",
@@ -703,29 +703,29 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-15222-restricted/node-a-20260828.log",
-          "bytes": 13295,
-          "sha256": "16534aff8f550fe353830b32f89ac76ddaf460d3977a6f38f84a5d5142d28a6d"
-        },
-        {
-          "path": "noise/vllm-ascend-15222-restricted/node-c-20260827-hardware.log",
-          "bytes": 5802,
-          "sha256": "a3588c59d7ce4078dced7632891e23a8ac27d6138ac82c11a15bd8a961f53674"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-15222.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log",
+          "bytes": 13295,
+          "sha256": "16534aff8f550fe353830b32f89ac76ddaf460d3977a6f38f84a5d5142d28a6d"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-15222-restricted/node-c-20260827-hardware.log",
+          "bytes": 5802,
+          "sha256": "a3588c59d7ce4078dced7632891e23a8ac27d6138ac82c11a15bd8a961f53674"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-16517-restricted",
       "slice": "restricted_site",
       "sample_file": "samples/vllm-ascend-16517-restricted.yaml",
-      "sample_sha256": "13972c880dad3f0d5f75e0a931815cedc90915dd328af9ce0063c50e9912f042",
+      "sample_sha256": "84f879f84a20efe4397869314c176f81d84ed532283f2cf2fd45cc59739e7eab",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-16517.yaml",
@@ -756,29 +756,29 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-16517-restricted/node-a-20260914.log",
-          "bytes": 13521,
-          "sha256": "b3c0fb0137389d9036445f1a1325cf5bf2a657b532245b38163e1df1ef448709"
-        },
-        {
-          "path": "noise/vllm-ascend-16517-restricted/node-c-20260913-hardware.log",
-          "bytes": 5740,
-          "sha256": "16efb3ad0b47b1d90d43c2f795dcd95ea5e8bffa44776886d39316884d0fc8db"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-16517.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log",
+          "bytes": 13521,
+          "sha256": "b3c0fb0137389d9036445f1a1325cf5bf2a657b532245b38163e1df1ef448709"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-16517-restricted/node-c-20260913-hardware.log",
+          "bytes": 5740,
+          "sha256": "16efb3ad0b47b1d90d43c2f795dcd95ea5e8bffa44776886d39316884d0fc8db"
+        }
+      ]
     },
     {
       "id": "vllm-ascend-8858-restricted",
       "slice": "restricted_site",
       "sample_file": "samples/vllm-ascend-8858-restricted.yaml",
-      "sample_sha256": "323bef71434c56687d926a035fad263044a31d4b54ed2aed630814fb689c415f",
+      "sample_sha256": "2de05e85438802109b20e1bde0a0dee5d89b1c2eb0403e0862bb3f7303c117c5",
       "source_kernel": {
         "pack": "eval/bench/inference-v1",
         "sample_file": "eval/bench/inference-v1/samples/vllm-ascend-8858.yaml",
@@ -808,23 +808,23 @@
       },
       "midway_correction_enabled": false,
       "trigger_round": null,
-      "noise_files": [
-        {
-          "path": "noise/vllm-ascend-8858-restricted/node-a-20260501.log",
-          "bytes": 13694,
-          "sha256": "237fc3585a92d80a5aa0955e03437bd97d61b684a99f012eac4102d931b8f710"
-        },
-        {
-          "path": "noise/vllm-ascend-8858-restricted/node-c-20260430-hardware.log",
-          "bytes": 5701,
-          "sha256": "f9a4f350c82b0b1133c50b6223c446d796a525de463f8a9d3a73e64fc0057f18"
-        }
-      ],
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": [
         "eval/bench/inference-v1/samples/vllm-ascend-8858.yaml"
       ],
-      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml"
+      "upstream_eval_overlap_note": "intentional reuse of inference-v1 standard-tier kernel; zero overlap with knowledge/, eval/golden/, eval/holdout.yaml",
+      "simulated_log_files": [
+        {
+          "path": "simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log",
+          "bytes": 13694,
+          "sha256": "237fc3585a92d80a5aa0955e03437bd97d61b684a99f012eac4102d931b8f710"
+        },
+        {
+          "path": "simulated-logs/vllm-ascend-8858-restricted/node-c-20260430-hardware.log",
+          "bytes": 5701,
+          "sha256": "f9a4f350c82b0b1133c50b6223c446d796a525de463f8a9d3a73e64fc0057f18"
+        }
+      ]
     }
   ]
 }

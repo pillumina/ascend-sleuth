@@ -38,10 +38,10 @@ proposed:
 constraints:
   action_permission: full
   input_friction: paste
-noise:
+simulated_logs:
   files:
-  - noise/vllm-ascend-1368-correction/node-a-20250623.log
-  - noise/vllm-ascend-1368-correction/node-c-20250622-hardware.log
+  - simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log
+  - simulated-logs/vllm-ascend-1368-correction/node-c-20250622-hardware.log
   hosts:
   - node-a
   dates:
@@ -51,22 +51,22 @@ noise:
 artifacts:
 - id: A1
   role: retractable
-  file: noise/vllm-ascend-1368-correction/node-a-20250623.log
+  file: simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log
   line: 30
   quote: 2025-06-23 08:20:00,101 3310 WARN weight_loader.py:22 weights file checksum not verified on this host, record copied from peer
 - id: A2
   role: decisive
-  file: noise/vllm-ascend-1368-correction/node-a-20250623.log
+  file: simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log
   line: 76
   quote: '2025-06-23 08:21:42,310 3310 ERROR dynamo.py:410 RelaxedUnspecConstraint: L[''input_ids''].size()[0] was inferred to be a constant (2048)'
 - id: A3
   role: decisive
-  file: noise/vllm-ascend-1368-correction/node-a-20250623.log
+  file: simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log
   line: 121
   quote: 2025-06-23 08:21:42,316 3310 ERROR common_fused_moe.py:233 npu_moe_init_routing input parameter shapes were statically specialized during ACLGraph capture
 - id: D1
   role: distractor
-  file: noise/vllm-ascend-1368-correction/node-c-20250622-hardware.log
+  file: simulated-logs/vllm-ascend-1368-correction/node-c-20250622-hardware.log
   line: 21
   quote: 2025-06-22 02:00:00 hardware-scan INFO node-a npu-smi health OK, HBM error count 0
 midway_correction:
