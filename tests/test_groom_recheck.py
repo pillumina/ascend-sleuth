@@ -85,6 +85,51 @@ class RecheckTest(unittest.TestCase):
         self.c_sha = case_sha(self.repo, self.m1,
                               "knowledge/inference/vllm-ascend/interrupt/CASE-C.yaml")
 
+    def test_recheck_rejects_blank_edits_and_duplicate_reports_per_file(self):
+        old = self.repo / "postmortems/2026-Q3/old.md"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"link failure\n")
+        correction = old.with_name("correction.md")
+        correction.write_bytes(b"timeout\nunverified cause\nrestored\n")
+        base = commit_all(self.repo, "existing report")
+        body = marker(base, self.a_sha, novelty="covered", candidate="CASE-A", human="covered")
+        old.write_bytes(b"link failure\n\n")
+        folder = self.repo / "postmortems/2026-Q4"
+        folder.mkdir()
+        (folder / "copy.md").write_bytes(b"<!-- new session -->\nlink failure\n")
+        (folder / "empty.md").write_bytes(b"\nsource_session: 123\n")
+        (folder / "first.md").write_bytes(b"recovered after restart\n")
+        (folder / "second.md").write_bytes(b"recovered after restart\n\n")
+        head = commit_all(self.repo, "blank edit, copies and one valid report")
+        findings, _ = check(body, self.repo, base, head, enforce_marker=True)
+        self.assertCountEqual([Path(f["path"]).name for f in findings
+                               if f["code"] == "no-increment" and f["severity"] == "error"],
+                              ["old.md", "copy.md", "empty.md", "second.md"])
+
+        old.write_bytes(b"link failure\nrestore link\n")
+        correction.write_bytes(b"timeout\nrestored\n")
+        for name in ("copy.md", "empty.md", "second.md"):
+            (folder / name).unlink()
+        head = commit_all(self.repo, "keep real changes")
+        findings, _ = check(body, self.repo, base, head, enforce_marker=True)
+        self.assertEqual(findings, [])
+
+    def test_recheck_ignores_yaml_formatting_but_keeps_title_changes(self):
+        path = self.repo / "knowledge/inference/vllm-ascend/interrupt/CASE-A.yaml"
+        body = marker(self.m1, self.a_sha, submitted_case_id="CASE-A",
+                      novelty="variant", candidate="CASE-A", human="variant")
+        original = path.read_bytes()
+        path.write_bytes(original + b"\n# comment\n")
+        head = commit_all(self.repo, "format only")
+        findings, _ = check(body, self.repo, self.m1, head, enforce_marker=True)
+        self.assertIn("no-increment", [f["code"] for f in findings])
+        doc = yaml.safe_load(original)
+        doc["cases"][0]["title"] = "HCCL link timeout"
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        head = commit_all(self.repo, "correct title")
+        findings, _ = check(body, self.repo, self.m1, head, enforce_marker=True)
+        self.assertEqual(findings, [])
+
     def test_fresh_assessment_passes(self):
         findings, _ = check(marker(self.m0, self.b_sha), self.repo, self.m0, self.head_b, enforce_marker=True)
         self.assertEqual(findings, [])

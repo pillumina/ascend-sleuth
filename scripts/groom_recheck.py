@@ -42,6 +42,7 @@
 # 退出码：0 = 无需动作；2 = 过期/未决/可能撞车；3 = 参数或 git 不可用。
 
 import argparse
+import io
 import os
 import re
 import subprocess
@@ -50,8 +51,8 @@ from pathlib import Path
 
 from _lexical import tokens_of
 from groom_common import (
-    canonical_content_sha, dump_json, is_ancestor, normalize_commit,
-    now_iso, repo_root, run_git,
+    SET_LIKE_FIELDS, canonical_case_content, canonical_content_sha, dump_json,
+    is_ancestor, normalize_commit, now_iso, repo_root, run_git,
 )
 from _cli import main_entry
 
@@ -145,7 +146,6 @@ def _show(repo: Path, commit: str, rel: str, required: bool = False):
             raise GitReadError(f"读取已改动文件 {commit}:{rel} 失败：{proc.stderr.strip()}")
         return None
     try:
-        import io
         import yaml
         return yaml.safe_load(io.StringIO(proc.stdout))
     except Exception as exc:
@@ -275,6 +275,74 @@ def _changed_cases(repo: Path, base: str, head: str):
     return out
 
 
+def _evidence_lines(text: str) -> tuple[str, ...]:
+    """比较复盘正文时，忽略空行、注释和会话来源。"""
+    text = re.sub(r"<!--.*?-->", "", text.lstrip("\ufeff"), flags=re.S)
+    return tuple(line.strip() for line in text.splitlines()
+                 if line.strip() and not re.match(r"^\s*source_session\s*[:=]", line))
+
+
+def _published_postmortems(repo: Path, base: str, changed):
+    """一次读取目标提交的季度复盘和本批涉及的历史路径，避开工作区改动。"""
+    tree = run_git(["ls-tree", "-r", "-z", base, "--", "postmortems"], cwd=repo, check=False)
+    if tree.returncode:
+        raise GitReadError(f"读取 {base} 的复盘目录失败：{tree.stderr.strip()}")
+    paths = []
+    blobs = []
+    for entry in tree.stdout.split("\0"):
+        meta, _, path = entry.partition("\t")
+        if path in changed or re.fullmatch(r"postmortems/\d{4}-Q[1-4]/[^/]+\.md", path):
+            paths.append(path)
+            blobs.append(meta.split()[-1])
+    if not paths:
+        return {}
+    proc = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, capture_output=True,
+                          input=("\n".join(blobs) + "\n").encode("ascii"), timeout=120)
+    stream = io.BytesIO(proc.stdout)
+    published = {}
+    for path in paths:
+        header = stream.readline().split()
+        if proc.returncode or len(header) != 3 or header[1] != b"blob":
+            raise GitReadError(f"读取 {base}:{path} 失败")
+        body = stream.read(int(header[2]))
+        if stream.read(1) != b"\n":
+            raise GitReadError(f"读取 {base}:{path} 不完整")
+        published[path] = _evidence_lines(body.decode("utf-8", errors="replace"))
+    return published
+
+
+def _case_values(case: dict) -> dict:
+    """保留所有字段，只忽略 YAML 排版、注释和无序列表的排列。"""
+    canonical = canonical_case_content(case)
+    return {key: canonical[key] if key in SET_LIKE_FIELDS else value
+            for key, value in case.items()}
+
+
+def _postmortem_issues(repo: Path, base: str, head: str):
+    diff = run_git(["diff", "--no-renames", "--name-only", "--diff-filter=AM", "-z",
+                    base, head, "--", "postmortems"], cwd=repo, check=False)
+    if diff.returncode:
+        raise GitReadError(f"读取复盘差异失败：{diff.stderr.strip()}")
+    paths = {p for p in diff.stdout.split("\0")
+             if p.endswith(".md") and "/inbox/" not in p and "/.done/" not in p}
+    if not paths:
+        return
+
+    published = _published_postmortems(repo, base, paths)
+    seen = {lines: path for path, lines in published.items()}
+    for path in sorted(paths):
+        doc = run_git(["show", f"{head}:{path}"], cwd=repo, check=False)
+        if doc.returncode:
+            raise GitReadError(f"读取 {head}:{path} 失败：{doc.stderr.strip()}")
+        lines = _evidence_lines(doc.stdout)
+        if not lines or lines == published.get(path):
+            yield path, "复盘正文为空或没有变化"
+        elif lines in seen:
+            yield path, f"复盘正文与 {seen[lines]} 重复"
+        else:
+            seen[lines] = path
+
+
 def _marker_matches_case(marker, case):
     declared = marker.get("submitted_case_id") or marker.get("case_id") or ""
     return declared == case["id"]
@@ -361,8 +429,16 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
         valid_markers.append(marker)
 
     changed_cases = _changed_cases(repo, base, head)
+    if not post_merge:
+        for path, reason in _postmortem_issues(repo, base, head):
+            add("error", "no-increment", f"{path}：{reason}", path=path)
     covered_ids = set()
     for case in changed_cases:
+        if not post_merge and not case["is_new"]:
+            path = case["path"]
+            original = _case_of(_show(repo, base, path, required=True))
+            if original and _case_values(original) == _case_values(case["case"]):
+                add("error", "no-increment", f"{path}：案例字段没有变化", path=path)
         matching = [m for m in valid_markers if _marker_matches_case(m, case)]
         if not matching:
             add("error", "case-without-provenance",
