@@ -29,7 +29,7 @@ from pathlib import Path
 
 from groom_candidates import INLINE_INPUT, verify_agent_input
 from groom_causality import (
-    EFFECTS, PROMOTING, REVIEW_SCHEMA, promotion_issue, review_issues, source_hashes,
+    EFFECTS, PROMOTING, REVIEW_SCHEMA, expand_review_refs, promotion_issue, review_issues, source_hashes,
     source_limits, source_questions, source_texts,
 )
 from groom_common import (
@@ -225,6 +225,8 @@ def expand_inline_result(doc, order):
         comparisons.append({**item, "candidate_case": ids[n - 1]})
     if len(seen) != len(ids):
         raise ValueError("未覆盖所有候选序号")
+    if "inline_prompt_sha256" in order and isinstance(doc.get("causal_review"), dict):
+        doc = {**doc, "causal_review": expand_review_refs(doc["causal_review"], order["draft"])}
     return {
         **doc, "draft_key": order["draft"]["draft_key"], "draft_sha256": order["draft"]["case_sha256"],
         "snapshot_commit": order["snapshot"]["commit"], "candidate_ids": ids, "comparisons": comparisons,

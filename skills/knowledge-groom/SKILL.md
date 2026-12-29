@@ -139,12 +139,15 @@ python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --inline --
   ```yaml
   evidence_map:
     write_error:
-      claim: 保存检查点时写入失败
-      origin: rank3.log:120
-      quote: "checkpoint write failed: ENOSPC"
+      claim: 保存检查点时写入失败，重试仍失败
+      origin: rank3.log:120,137
+      quote:
+        - "checkpoint write failed: ENOSPC"
+        - "checkpoint retry failed: ENOSPC"
   ```
 
-- 短复盘和证据卡读全文。长材料按证据位置读上下文，同时核对结论、适用条件、反例与反馈，有矛盾才扩大范围。`incomplete` 只用于无法核对必要段落。读完一张脱敏证据卡可标 `full`。知识库能解释机制，不能证明本次发生了什么。子 agent 只读，不改文件、不升格、不删草稿。
+- 同一出处的 `quote` 可填一段原文或多段原文列表，不同出处用不同的键。短复盘和证据卡读全文。长材料核对判据、分侧观测、适用条件、反例与反馈，必要时扩大范围。草稿依赖的段落未附时用 `incomplete`，在 `checked` 写明需补什么。不得把节选未提及当成原文否定。关键依据齐全的脱敏卡可标 `full`。
+- 知识库能解释机制，不能证明本次发生了什么。子 agent 只读，不改文件、不升格、不删草稿。
 - 必须逐条覆盖工作单里的每个候选；只评"看起来像的"会让未评的候选被静默忽略——`groom_record` 会直接判整份无效。
 - 需要独立复核的情形：建议 `duplicate` / `covered`、置信度非 `high`、证据轴出现 `unknown`、
   或候选之间结论冲突。每份草稿最多再起 1 个复核 agent；复核只能把结论往保守方向拉。
@@ -166,9 +169,10 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
   两个候选同时被高置信度判重复 → `ambiguous`（不自动选一个）；复核 agent `challenge` /
   `false_merge_risk` → `ambiguous`。证据轴与分类自相矛盾时按证据降级。
 - `coverage.source_limits` 记录不影响主张的材料局限，如未附原始日志。只提示，不拦截。原文和草稿都保留根因推测时用 `source_uncertain`，在 `pending-human-review` 下说明疑点，让人明确决定能否采信。
-- 用 `claim_ref` 按草稿字段定位主张。单个字符串用 `[1]`，列表按从 1 开始的连续编号引用。也可用 `claim` 摘录该字段原文，不能同时填两者。来源引文须逐字匹配。
+- 新建的 `--inline` 工作单可用 `claim_ref: "all"` 引用整段字符串或整个文本列表。局部引用用从 1 开始的连续编号，字符串只有 `[1]`。嵌套内容改用 `claim` 摘该字段原句。案例判据从 `case_refs` 选一个键填 `case_ref`，或用 `case_quote` 摘原句。两种写法各选其一。来源引文须逐字匹配单段原文。
 - `quote_issues` 单列定位错误。只有这类错误时，`quote-mismatch` 提示原比较 agent 核对条目编号或引文，仅在还有一次调用额度时修正并重新记录，不重做判重。仍有问题交人核对。
-- `causal_issues` 记录无依据的断言、矛盾、必要证据不可读和关键遗漏。`coverage.omissions` 只列原文明确写出且会改变结论的遗漏。`causal-review-required` 要求补证或改稿后重新评估。两类问题都阻止新增和替换，仍能暂缓、拒绝或选 `covered` 只归档复盘。
+- `causal_issues` 记录无依据的断言、矛盾、必要证据不可读和关键遗漏。`coverage.omissions` 只列原文明写、整稿遗漏且影响判断或处置的内容。`diagnosis` 已保留的排查步骤无须在 `fix` 重复。关键操作的先后顺序、范围和反例仍须核对。
+- `causal-review-required` 要求补证或改稿后重新评估。引文和因果问题都阻止新增和替换，仍能暂缓、拒绝或选 `covered` 只归档复盘。
 - 根因与措施有依据但效果未实测时，在 `fix` 注明「效果未验证」。仍须满足原有结单、双签和安全要求。仅有恢复结果不能确认根因。停机保护和待调查时核对实际处置边界，不要求试跑修复。
 - **人机分家**：`human_decision` 只由 `groom_decide.py` 写；重跑 agent 不会覆盖人已确认的决定。
 - 状态落在 `postmortems/inbox/.groom/assessments/<key>.yaml`（inbox 是 .gitignore 的本地队列，

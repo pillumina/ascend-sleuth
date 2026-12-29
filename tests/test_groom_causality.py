@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from groom_causality import review_issues, source_hashes, source_questions, source_texts  # noqa: E402
+from groom_causality import expand_review_refs, review_issues, source_hashes, source_questions, source_texts  # noqa: E402
 from groom_common import json_case  # noqa: E402
 from groom_record import _matches_case, aggregate, apply_evidence_guard, validate_primary  # noqa: E402
 from tests.groom_fixtures import causal_review  # noqa: E402
@@ -68,6 +68,48 @@ class CausalReviewTest(unittest.TestCase):
         del symptom["claim"]
         self.case["symptoms"] = [{"text": "通信超时"}]
         self.assertTrue(review_issues(self.review, self.case, self.texts))
+
+    def test_whole_field_and_case_refs_cannot_repair_invalid_explicit_quotes(self):
+        self.case["root_cause"] = "交换机端口掉线\n导致通信超时"
+        self.case["diagnosis"].append({"evidence": "分侧检查", "command_template": "df -h"})
+        del self.review["case_quote"]
+        link = self.review["links"][1]
+        del link["claim"]
+        link["claim_ref"] = "all"
+        for ref in ("diagnosis.2.evidence", "verification.detail"):
+            review = expand_review_refs({**self.review, "case_ref": ref}, self.case)
+            self.assertFalse(review_issues(review, self.case, self.texts))
+            self.assertEqual(review["links"][1]["claim_ref"], [1])
+        for ref in ("diagnosis.2.command_template", "diagnosis.0.check", "diagnosis.3.check",
+                    "root_cause", "verification.source", None, True, []):
+            review = expand_review_refs({**self.review, "case_ref": ref}, self.case)
+            self.assertTrue(review_issues(review, self.case, self.texts), ref)
+        self.review["case_ref"] = "diagnosis.1.check"
+        both = expand_review_refs({**self.review, "case_quote": "分侧检查"}, self.case)
+        self.assertTrue(review_issues(both, self.case, self.texts))
+        link["claim_ref"] = [2, 3]
+        review = expand_review_refs(self.review, self.case)
+        errors = []
+        self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+        self.assertEqual(len(errors), 1)
+        self.assertIn("根因", errors[0])
+
+    def test_unexpanded_case_ref_cannot_override_case_quote(self):
+        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        mixed = {**self.review, "case_ref": "verification.detail"}
+        self.assertTrue(review_issues(mixed, self.case, self.texts))
+
+    def test_all_uses_the_same_field_as_quote_validation(self):
+        link = self.review["links"][0]
+        del link["claim"]
+        link.update(field="symptoms ", claim_ref="all")
+        for last in ("重试仍失败", "", {"text": "嵌套内容"}):
+            self.case["symptoms"] = ["超时", last]
+            review = expand_review_refs(self.review, self.case)
+            self.assertEqual(review["links"][0]["claim_ref"], [1, 2])
+            errors = []
+            self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+            self.assertEqual(bool(errors), last != "重试仍失败")
 
     def test_legacy_claim_allows_whitespace_but_not_lost_negation_or_other_sources(self):
         self.case["symptoms"] = ["rank 3 发生\n  通信超时", "重试未恢复", "后续停机"]
@@ -207,6 +249,20 @@ class CausalReviewTest(unittest.TestCase):
             review["links"][1]["quote"] = quote
             self.assertTrue(review_issues(review, self.case, texts), quote)
         self.assertTrue(review_issues(review, self.case, {"incident.sources.yaml": "malformed: ["}))
+
+    def test_excerpts_from_one_source_cannot_be_spliced_or_silently_dropped(self):
+        def sources(excerpts):
+            return {"incident.sources.yaml": "evidence_map:\n  port: {origin: log, claim: 原因, quote: "
+                    + excerpts + "}"}
+
+        texts = sources("[同一端口掉线, 链路恢复后通信正常]")
+        review = causal_review({"draft": self.case}, "map:port", "同一端口掉线")
+        review["fix_effect"]["quote"] = "链路恢复后通信正常"
+        self.assertFalse(review_issues(review, self.case, texts))
+        for bad in ("[]", "[同一端口掉线, 链路恢复后通信正常, 'issue #1']", "[同一端口掉线, {}]"):
+            self.assertIn("缺少结论、出处或原文", " ".join(review_issues(review, self.case, sources(bad))))
+        review["links"][1]["quote"] = "端口掉线\n链路恢复"
+        self.assertTrue(review_issues(review, self.case, texts))
 
     def test_trace_accepts_only_user_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:

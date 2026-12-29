@@ -29,13 +29,13 @@ from pathlib import Path
 
 from _lexical import tokens_of
 from groom_causality import (
-    PROMOTING, REQUIRED_FIELDS, REVIEW_SCHEMA, promotion_issue, review_sources, source_hashes,
+    PROMOTING, REQUIRED_FIELDS, REVIEW_SCHEMA, case_refs, promotion_issue, review_sources, source_hashes,
     source_texts,
 )
 from groom_common import (
     SCHEMA_WORK_ORDER, Draft, atomic_write_text, canonical_content_sha, case_fingerprint, draft_cases,
     draft_text_of, dump_json, find_drafts, json_case, load_assessment, load_json, load_yaml, now_iso,
-    sanitize_key, shared_inbox, short_sha, work_order_id,
+    sanitize_key, sha256_full, shared_inbox, short_sha, work_order_id,
 )
 import pr_status
 from _cli import main_entry
@@ -48,6 +48,8 @@ DEFAULT_MIN = 3
 MAX_INPUT_CHARS = 24_000
 AGENT_INPUT = "groom-agent-input/v1"
 INLINE_INPUT = "groom-inline/v1"
+# 550bb783 及以前的单稿消息未在工作单记录提示词指纹。只接受当时的比较提示词。
+LEGACY_PROMPT_SHA256 = "56bb4cd5c06efb8d4e9cf43dc6d0d16ad0f8126701af309e72a819ff37b7b3dd"
 
 # 仅改变比较 agent 的阅读顺序。草稿、候选和指纹始终保留在原工作单中。
 # 新增字段默认首轮可见，避免把未知的适用条件隐去。
@@ -104,24 +106,32 @@ class InvalidSource(ValueError):
     """这份草稿的来源记录不完整，不派发给比较者。"""
 
 
-def inline_message(packet):
-    """供宿主直接发送的单稿首条消息。只取比较提示词，不带主会话和工作单路径。"""
+def inline_prompt():
     ref = Path(__file__).resolve().parents[1] / "skills/knowledge-groom/references/subagent-prompts.md"
     section = ref.read_text(encoding="utf-8").partition("## 比较 agent 提示词")[2].split("\n## ", 1)[0]
     prompt, end, _ = section.partition("```text\n")[2].partition("\n```")
     if not end or not prompt.strip():
         raise ValueError("找不到比较 agent 提示词")
+    return prompt
+
+
+def inline_message(packet, order, prompt):
+    """供宿主直接发送的单稿首条消息。旧单按派发时的提示词与字段复核。"""
+    if sha256_full(prompt) != order.get("inline_prompt_sha256", LEGACY_PROMPT_SHA256):
+        raise ValueError("单稿输入 message.txt 的比较提示词已变化")
     # 提交、草稿和候选清单由记录脚本按单号还原，避免模型抄写多个指纹和长编号。
     data = {
         "work_order_id": packet["header"]["work_order_id"],
         "draft": packet["draft"], "sources": packet["sources"],
         "candidates": {str(i): c for i, c in enumerate(packet["candidates"], 1)},
     }
+    if "inline_prompt_sha256" in order:
+        data["case_refs"] = list(case_refs(packet["draft"]))
     body = json.dumps(data, ensure_ascii=False, indent=0, separators=(",", ":"))
     return f"{prompt}\n\nBEGIN_INPUT\n{body}\nEND_INPUT\n"
 
 
-def agent_files(order, texts):
+def agent_files(order, texts, *, prompt=None):
     """从完整工作单和本单来源生成输入。记录时用同一逻辑重建，防止派发材料错位。"""
     if order.get("agent_input") not in (AGENT_INPUT, INLINE_INPUT):
         raise ValueError("未知的单稿输入格式，请重建工作单")
@@ -158,7 +168,7 @@ def agent_files(order, texts):
     }
     files["input.json"] = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
     if order["agent_input"] == INLINE_INPUT:
-        files["message.txt"] = inline_message(packet)
+        files["message.txt"] = inline_message(packet, order, inline_prompt() if prompt is None else prompt)
     return files
 
 
@@ -170,8 +180,8 @@ def agent_directory(root, order):
     return dest
 
 
-def write_agent_input(root, order, texts):
-    files = agent_files(order, texts)
+def write_agent_input(root, order, texts, *, prompt=None):
+    files = agent_files(order, texts, prompt=prompt)
     dest = agent_directory(root, order)
     for name, data in files.items():
         atomic_write_text(dest / name, data)
@@ -182,9 +192,21 @@ def verify_agent_input(root, order, texts):
     if root is None:
         raise ValueError("缺少单稿输入目录")
     dest = agent_directory(root, order)
-    for name, data in agent_files(order, texts).items():
+
+    def read_input(name):
         path = dest / name
-        if path.is_symlink() or not path.is_file() or path.read_bytes() != data.encode("utf-8"):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"单稿输入 {name} 缺失或已变化，请重建工作单并重新审核")
+        return path.read_bytes()
+
+    prompt = message = None
+    if order.get("agent_input") == INLINE_INPUT:
+        # 即使本地技能更新，也按派发时的指纹核对保存的提示词。正文仍用当前来源重建。
+        message = read_input("message.txt")
+        prompt = message.partition(b"\n\nBEGIN_INPUT\n")[0].decode("utf-8")
+    for name, data in agent_files(order, texts, prompt=prompt).items():
+        observed = message if name == "message.txt" else read_input(name)
+        if observed != data.encode("utf-8"):
             raise ValueError(f"单稿输入 {name} 缺失或已变化，请重建工作单并重新审核")
 
 
@@ -493,6 +515,13 @@ def main():
 
     orders = []
     input_status = {}
+    prompt = None
+    if args.inline:
+        try:
+            prompt = inline_prompt()
+        except (OSError, ValueError) as exc:
+            print(f"无法读取比较提示词：{exc}", file=sys.stderr)
+            return 2
     for draft in drafts:
         if draft.key in skip_keys:
             skipped.append({"draft": draft.key, "reason": skip_keys[draft.key]})
@@ -544,11 +573,13 @@ def main():
         }
         if args.agent_inputs:
             order["agent_input"] = INLINE_INPUT if args.inline else AGENT_INPUT
+        if prompt is not None:
+            order["inline_prompt_sha256"] = sha256_full(prompt)
         order["work_order_id"] = work_order_id(order)
         if args.agent_inputs:
             ident = order["work_order_id"]
             try:
-                size = write_agent_input(out_path.parent / "agents", order, texts)
+                size = write_agent_input(out_path.parent / "agents", order, texts, prompt=prompt)
                 name = "message.txt" if args.inline else "input.json"
                 status = f"agents/{ident}/{name}（{size} 字符）"
                 if size > MAX_INPUT_CHARS:

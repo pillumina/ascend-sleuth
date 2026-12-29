@@ -167,6 +167,8 @@ class RecordTest(unittest.TestCase):
         self.assertNotIn(str(self.repo), msg)
         self.assertNotIn("独立复核 agent 提示词", msg)
         data = json.loads(msg.split("\nBEGIN_INPUT\n")[1].removesuffix("\nEND_INPUT\n"))
+        self.assertEqual(data["case_refs"], ["verification.detail", "diagnosis.1.check", "diagnosis.1.expected"])
+        self.assertNotEqual(work_order_id({**order, "inline_prompt_sha256": "other"}), ident)
         self.assertEqual(data["sources"][source.name], [source.read_text(encoding="utf-8")])
         self.assertEqual(data["work_order_id"], ident)
         self.assertEqual([c["id"] for c in data["candidates"].values()], [c["id"] for c in order["candidates"]])
@@ -176,6 +178,12 @@ class RecordTest(unittest.TestCase):
                                    "rationale": "根因与机制均不同",
                                    "evidence": {"root_cause": "different", "mechanism": "different"}}
                                   for n in data["candidates"]]}
+        review = result["causal_review"]
+        del review["case_quote"]
+        review["case_ref"] = "diagnosis.1.check"
+        for link in review["links"]:
+            del link["claim"]
+            link["claim_ref"] = "all"
         path = self.write_result(result)
         raw = path.read_bytes()
         row = dict(work_order_id=ident, result_sha256=hashlib.sha256(raw).hexdigest(), delivery="inline",
@@ -184,10 +192,15 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(self.run_record("--usage", str(usage)).returncode, 2)
         self.assertFalse(self.sidecar().exists())
         write_json(usage, [dict(row, assistant_model_calls=1, tool_calls=0)])
+        # 更新技能后仍能核验此前派发的消息，校验时不依赖当前提示词。
+        (self.repo / rel).write_text("updated", encoding="utf-8")
         p = self.run_record("--usage", str(usage))
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("116644.00", p.stdout)
         self.assertTrue(self.load_sidecar()["promotion_gate"]["allowed"])
+        saved = self.load_sidecar()["assessment"]["causal_review"]
+        self.assertEqual(saved["case_quote"], order["draft"]["diagnosis"][0]["check"])
+        self.assertEqual([link["claim_ref"] for link in saved["links"]], [[1, 2], [1], [1]])
         self.assertEqual(path.read_bytes(), raw)
 
         # 只有一条候选是 medium。摘要应指出该候选，避免为查原因重读所有原始结果。
@@ -208,7 +221,7 @@ class RecordTest(unittest.TestCase):
         self.assertIn(a["review_reasons"][0], p.stdout)
         self.assertNotIn("仅保留在本地记录的理由", p.stdout)
 
-        (folder / "message.txt").write_text("changed", encoding="utf-8")
+        (folder / "message.txt").write_bytes(("changed" + msg).encode("utf-8"))
         self.assertEqual(self.run_record("--usage", str(usage)).returncode, 2)
         self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
 

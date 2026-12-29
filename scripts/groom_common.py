@@ -356,6 +356,8 @@ def work_order_id(order: dict) -> str:
         # 单稿输入按序号补读，格式和候选顺序都要绑定。保留原工作单的指纹算法。
         identity["agent_input"] = order["agent_input"]
         identity["candidates"] = order.get("candidates")
+        if "inline_prompt_sha256" in order:
+            identity["inline_prompt_sha256"] = order["inline_prompt_sha256"]
     return stable_sha(identity)
 
 

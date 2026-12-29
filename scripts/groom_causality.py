@@ -126,17 +126,54 @@ def review_sources(texts, detail, issues):
                     issues.append(f"{name} 的 evidence_map 缺少记录")
                     continue
                 for key, entry in entries.items():
+                    quote = entry.get("quote") if isinstance(entry, dict) else None
+                    # 同一出处的不同段落可以一起交给审核人，校验时仍须命中单段原文。
+                    excerpts = quote if isinstance(quote, list) else [quote]
                     if not (isinstance(key, str) and key.strip() and isinstance(entry, dict)
                             and _text(entry.get("origin")) and _text(entry.get("claim"))
-                            and _text(entry.get("quote")) and not _pointer(entry["quote"])):
+                            and excerpts and all(_text(s) and not _pointer(s) for s in excerpts)):
                         issues.append(f"{name} 的 {key} 缺少结论、出处或原文")
                         continue
-                    sources[f"map:{key}"] = [entry["quote"]]
+                    sources[f"map:{key}"] = excerpts
                 continue
         sources[name] = [text]
     if not sources:
         sources["verification.detail"] = [s for s in _strings(detail) if not _pointer(s)]
     return sources
+
+
+def case_evidence(case):
+    """只列可引用的诊断判据和验证记录。编号对应草稿步骤，不从模型给出的路径取值。"""
+    verification = case.get("verification")
+    if isinstance(verification, dict):
+        yield "verification.detail", verification.get("detail")
+    for i, step in enumerate(case.get("diagnosis") or [], 1):
+        if isinstance(step, dict):
+            for field in ("check", "expected", "evidence"):
+                yield f"diagnosis.{i}.{field}", step.get(field)
+
+
+def case_refs(case):
+    return {key: value for key, value in case_evidence(case) if _text(value)}
+
+
+def expand_review_refs(review, draft):
+    """按本单草稿展开明确选中的字段。无效引用留给引文校验拦截，不猜测替代位置。"""
+    def expand_link(link):
+        if not isinstance(link, dict) or link.get("claim_ref") != "all":
+            return link
+        value = draft.get(_text(link.get("field")))
+        refs = list(range(1, len(value) + 1)) if isinstance(value, list) else [1]
+        return {**link, "claim_ref": refs}
+
+    review = dict(review)
+    if "case_ref" in review:
+        key = review.pop("case_ref")
+        valid = isinstance(key, str) and "case_quote" not in review
+        review["case_quote"] = case_refs(draft).get(key, "") if valid else ""
+    if isinstance(review.get("links"), list):
+        review["links"] = [expand_link(link) for link in review["links"]]
+    return review
 
 
 def _draft_claim(link, value):
@@ -200,9 +237,8 @@ def review_issues(review, case, texts, *, quote_issues=None):
     detail = verification.get("detail") if isinstance(verification, dict) else None
     sources = review_sources(texts, detail, issues)
     evidence = _text(review.get("case_quote"))
-    checks = [step.get(field) for step in case.get("diagnosis") or [] if isinstance(step, dict)
-              for field in ("check", "expected", "evidence")]
-    if not evidence or not any(evidence in s for s in _strings([detail, checks])):
+    if ("case_ref" in review or not evidence
+            or not any(evidence in s for _, value in case_evidence(case) for s in _strings(value))):
         mismatches.append("quote-mismatch：案例引文缺失或不在诊断判据、验证记录中，请补全证据")
 
     links = review.get("links")

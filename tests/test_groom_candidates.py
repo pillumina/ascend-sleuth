@@ -250,7 +250,8 @@ class CandidateTest(unittest.TestCase):
             "  evidence:\n    inline: ['issue #42', 'user-observation']\n"
             "    quotes: [{file: private-path, line: 23, quote: first}, {quote: second}]\n", encoding="utf-8")
         self.draft.with_name("draft-link.sources.yaml").write_text(
-            "evidence_map:\n  a: {origin: private-id, claim: paraphrase, quote: observed}\n",
+            "evidence_map:\n  a: {origin: private-id, claim: paraphrase, quote: observed}\n"
+            "  b: {origin: private-log, claim: guess, quote: [link_stat, 单 lane, 分侧检查]}\n",
             encoding="utf-8")
         p = self._run("--agent-inputs")
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -258,7 +259,7 @@ class CandidateTest(unittest.TestCase):
         folder = self.out.parent / "agents" / order["work_order_id"]
         packet = json.loads((folder / "input.json").read_text(encoding="utf-8"))
         self.assertEqual(packet["sources"], {"trace:2": ["user-observation", "first", "second"],
-                                              "map:a": ["observed"]})
+                                              "map:a": ["observed"], "map:b": ["link_stat", "单 lane", "分侧检查"]})
 
     def test_cross_namespace_common_is_available(self):
         p = self._run("--top", "4")

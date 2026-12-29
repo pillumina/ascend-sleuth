@@ -124,7 +124,9 @@ python -c "import anydoc,sys; print(anydoc.to_markdown(sys.argv[1]))" <file>
          quote: "checkpoint write failed: ENOSPC"
      ```
 
-   - `origin` 记录原文件行号、会话事件或上游评论位置。上例只能证明写入失败。若要归因通信超时，还需已有材料说明该事件怎样影响了参与通信的进程。处置有依据但未经实测时在 `fix` 注明「效果未验证」。高危案例保留停机保护要求，不补修复。
+   - `origin` 记录原文件行号、会话事件或上游评论位置。上例只能证明写入失败。若要归因通信超时，还需已有材料说明该事件怎样影响了参与通信的进程。
+   - 保存前对照草稿逐项检查摘录。草稿用到的诊断判据、分侧或分部件的观测、适用范围、反例和处置反馈都要能回查。同一出处的依据分散在多处时，`origin` 列出各段位置，`quote` 按顺序填脱敏原文列表。不同出处分项保存，不拼成一句。
+   - 区分现场判断和已证实的根因。排查步骤写入 `diagnosis`，实际处置或建议写入 `fix`。处置有依据但未经实测时在 `fix` 注明「效果未验证」。高危案例保留停机保护要求，不补修复。
    - 标 `investigation_quality: high | medium | low`——**人的调查质量判断**（五天详查 vs 随手记录），不是来源验证
    - 标 `verification: {source: <档>, detail: <引用>}`——**这一档决定草稿能不能升格**：自诊断的问题（带 `source_session`）**默认要等来源 trace 结单**才会被 groom 升格（命中单看 `feedback.outcome: resolved`，无命中单看 `status: resolved`）；没结单就该如实标 `investigation`，并知道它会被升格条件拦下（除非补强外部证据并走 owner 双签）。别为了让草稿过关而抬高档位——档位是外部证据强度，不是主观评价——**来源验证状态**（与 `investigation_quality` 区分：quality=内容判断质量，verification=外部证据强度）。**档位按「来源形态」分，不按 issue 分**——issue 只是外部来源之一，官方案例文档与本地收尾同样是来源：
      - `upstream-fix-merged`：来源是上游 issue 且关联 fix PR 已合入（references 含 `pull/<n>` 或确认 merged）——内容被外部验证（根因+修复代码合入），最强档；
