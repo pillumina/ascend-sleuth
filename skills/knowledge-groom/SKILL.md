@@ -117,14 +117,14 @@ python3 scripts/pr_status.py --set-target --remote <远端名> --base <分支名
 ### 1. 生成有界候选工作单（脚本，不读全库）
 
 ```bash
-python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --agent-inputs --out <work-orders.json>
+python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --inline --out <work-orders.json>
 ```
 
-工作单保留草稿、来源指纹和候选全文（默认 6 条，最多 8 条），交给记录脚本。加 `--agent-inputs` 后，脚本还会在工作单旁生成每稿的 `agents/<work_order_id>/input.json` 和按候选顺序编号的详情文件。放在本地共享 inbox 的 `.groom/runs/` 下，不提交。按本次命令列出的路径派发，不遍历旧目录。
+完整工作单保留草稿、来源指纹和候选全文（默认 6 条，最多 8 条）。`--inline` 在工作单旁生成 `agents/<work_order_id>/message.txt`、`input.json` 和按候选顺序编号的详情文件。放在本地共享 inbox 的 `.groom/runs/` 下，不提交。
 
-主 agent 只看路径和摘要。让宿主直接附上单稿输入，或给比较者它的绝对路径。普通草稿无需再读工作单、来源文件或脚本。根因和机制都明确不同、足以排除同一模式的候选只报这两项差异。其余候选按 `detail_chars` 查看各详情的字符数，合计不超过 24,000 时一次补齐，核对单号与候选编号。超出预算的候选标 `ambiguous` 交人核对。
+宿主把本次列出的 `message.txt` **全文**直接作为比较者的第一条消息。文件已含提示词和单稿材料。禁止只传路径或再附一遍输入。比较者不调用工具，最多两次模型调用。只在它一次性请求必要候选时，宿主按序号核对单号、候选 id 和 `detail_chars`，直接附上合计至多 24,000 字符的详情。超出预算的候选标 `ambiguous` 交人核对。遇截断或工具探查立即停止。主控只收逐稿状态和异常，避免重复输入整批材料。
 
-脚本把超过 24,000 字符的输入标为「材料过长」。仍保留完整的 `input.json` 和详情文件，不自动发送。主 agent 核对长来源后，保留 `header`、`draft`、`candidates` 和 `detail_chars`，只把 `sources` 中的长原文按原键节选，附上条件、反例和后续反馈，注明 `focused`。将节选直接附给比较者，沿用原详情路径，勿改磁盘文件。关键段落无法核对时标 `incomplete`。提示「未派发」或「来源无法读取」的稿件须先修复来源再重建，其他稿件照常处理。
+脚本提示「材料过长」时保留全文，不自动发送。主 agent 核对长来源后，仅对消息中 `sources` 的长原文按原键节选，留足条件、反例和后续反馈，注明 `focused`。复核沿用同一份节选。保留消息末尾的 `END_INPUT`，勿改磁盘文件。仍无法覆盖关键段落就标 `incomplete`。提示「未派发」或「来源无法读取」的稿件须先修复来源再重建，其他稿件照常处理。
 
 候选不足时用同分类/全库最高分补位，池大小与省略数写在工作单里。**不要把整个 knowledge/ 塞给子 agent。**
 
@@ -155,20 +155,19 @@ python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --agent-inp
 
 ```bash
 python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-orders.json> \
-  --results-dir <results/> --report
+  --results-dir <results/>
 ```
 
 - **结果文件**：每份草稿只放一个 `<draft_key>.result.json`；重复评估要覆盖同名文件，不要生成 `<draft_key>-r2.result.json`。出现第二份 primary 会整份拒绝，不会静默取第一份。
 - **子 agent 返回**：优先完整 JSON 或单个 ```json 围栏；第二个围栏、未闭合围栏、显式 `Correction:` / `Actual:` 第二份结果、独立成行的第二份 JSON 值都会拒绝。围栏外的普通解释可容忍；解析器不会在自然语言里扫描数字、引号或 `true`。
-- **校验**：候选必须来自工作单、逐条覆盖、分类/置信度枚举合法、rationale 非空；结果还必须回显并匹配
-  `work_order_id` / `snapshot_commit` / `draft_sha256` / `candidate_ids`。任一不满足 → 整份 `ambiguous` +
-  人工复核，不猜；绑定失败时 `promotion_gate` 标 `binding-mismatch`。
+- **校验**要求候选逐条覆盖、分类和置信度合法、理由非空。简短结果回显 `work_order_id` 和每条 `candidate_no`，记录脚本按本稿文件名、单号和候选顺序还原绑定字段，旧格式继续核对全部字段。绑定失败时标 `binding-mismatch`，不采纳。
+- **盲测**时加 `--usage <usage.json>`，先核对宿主实测的比较会话用量。格式见[用量说明](references/subagent-prompts.md#盲测时核对用量)。任一稿超限就整批停止，不写评估。日常记录可省略该选项，定位问题时再用 `--report`。
 - **聚合**：只有 `high` 置信度的 `duplicate` / `covered` 才成为建议；中/低置信度降为 `ambiguous`；
   两个候选同时被高置信度判重复 → `ambiguous`（不自动选一个）；复核 agent `challenge` /
   `false_merge_risk` → `ambiguous`。证据轴与分类自相矛盾时按证据降级。
 - `coverage.source_limits` 记录不影响主张的材料局限，如未附原始日志。只提示，不拦截。原文和草稿都保留根因推测时用 `source_uncertain`，在 `pending-human-review` 下说明疑点，让人明确决定能否采信。
 - 用 `claim_ref` 按草稿字段定位主张。单个字符串用 `[1]`，列表按从 1 开始的连续编号引用。也可用 `claim` 摘录该字段原文，不能同时填两者。来源引文须逐字匹配。
-- `quote_issues` 单列定位错误。只有这类错误时，`quote-mismatch` 提示原比较 agent 核对条目编号或引文，只修正一次后重新记录，不重做判重。仍有问题交人核对。
+- `quote_issues` 单列定位错误。只有这类错误时，`quote-mismatch` 提示原比较 agent 核对条目编号或引文，仅在还有一次调用额度时修正并重新记录，不重做判重。仍有问题交人核对。
 - `causal_issues` 记录无依据的断言、矛盾、必要证据不可读和关键遗漏。`coverage.omissions` 只列原文明确写出且会改变结论的遗漏。`causal-review-required` 要求补证或改稿后重新评估。两类问题都阻止新增和替换，仍能暂缓、拒绝或选 `covered` 只归档复盘。
 - 根因与措施有依据但效果未实测时，在 `fix` 注明「效果未验证」。仍须满足原有结单、双签和安全要求。仅有恢复结果不能确认根因。停机保护和待调查时核对实际处置边界，不要求试跑修复。
 - **人机分家**：`human_decision` 只由 `groom_decide.py` 写；重跑 agent 不会覆盖人已确认的决定。

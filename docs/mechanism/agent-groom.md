@@ -30,7 +30,7 @@
 ```bash
 python3 scripts/groom_snapshot.py --list-remotes          # 多个远端时先让用户选；只有一个可跳过询问
 python3 scripts/groom_snapshot.py --remote <name> --require-fresh  # 只有一个时可省略 --remote
-python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --agent-inputs --out <work-orders.json>
+python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --inline --out <work-orders.json>
 # 每份草稿交给一个子 agent；把返回 JSON 存到 <results>/<draft_key>.result.json
 python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-orders.json> --results-dir <results/>
 ```
@@ -82,9 +82,11 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 `groom_candidates.py` 读快照的 `knowledge/_index.yaml`，对每份草稿：从标题、症状、根因、fix、tags、诊断命令里抽 token、缩写与中文字组；用 IDF 降低「训练」「启动」「失败」这类高频词的权重，按报错字面量、token 交集、缩写、标签、标题与症状重叠排序；同分类有词法证据的优先，`common/` 给固定席位，不足 3 条时用全库最高分补位；默认取 6 条、硬上限 8 条，池大小与省略数写进工作单。
 
-完整工作单交给记录脚本。`--agent-inputs` 另在工作单旁按指纹生成 `agents/<work_order_id>/input.json`，把草稿、可引用的来源片段和候选摘要一次交给比较者。脚本复用校验引文时的来源筛选规则，不附整份会话。摘要里根因和机制都明确不同的候选可以直接排除。其余候选按序号从 1 开始，一次批读所需的 `N.json`，核对指纹和候选编号。两部分合起来保留候选的全部字段。
+完整工作单交给记录脚本。`--inline` 包含 `--agent-inputs` 的全部产物，另在工作单旁生成 `agents/<work_order_id>/message.txt`。宿主在独立短会话中直接发送文件内容，关闭工具。消息含比较提示词、单号、草稿、可引用的来源片段和候选摘要。比较者发现截断就停止，不自行查找文件。
 
-这样安排是为了减少每次工具调用重新输入的上下文。比较者只接收本单，已附内容不再读，不让它自行探查脚本。读取次数由调用方和提示词控制，校验脚本不统计模型用量。首份输入超过 24,000 个 JSON 字符时，脚本保留全文并提示主 agent 核对后节选来源。候选详情另按 `detail_chars` 控制在一次共 24,000 字符内。未读到的必要详情交人核对。字符数不能用来估算实际 token。原来的 `--view`、`--brief` 和 `--details` 仍可用。
+根因和机制都明确不同的候选可以直接排除。其余候选按序号从 1 开始一次请求所需详情。宿主核对指纹和候选编号，直接附上对应的 `N.json` 内容。两部分合起来保留候选的全部字段。首条消息超过 24,000 字符时保留全文，提示主 agent 核对后节选来源。候选详情另按 `detail_chars` 控制在一次共 24,000 字符内。未读到的必要详情交人核对。
+
+宿主把原始结果直接写入结果目录，主控只接收摘要。每个比较会话至多两次模型调用，含补读和格式纠正。盲测时给记录命令加 `--usage <usage.json>`，脚本会在写入前核对每稿结果指纹和宿主报告的用量，遇路径派发、工具调用或步数超限拒绝整批。脚本不控制外部宿主，未提供用量时不验证调用次数。详见[用量说明](../../skills/knowledge-groom/references/subagent-prompts.md#盲测时核对用量)。
 
 此模式的工作单指纹还包含输入格式和候选顺序。记录时，脚本根据工作单和本地来源重建单稿输入与详情，任一文件缺失或内容变化都拒绝采纳。来源文件无法读取或会话记录解析失败时，脚本跳过该稿并在 `skipped` 记录原因。能读取但证据卡格式错误时，保留工作单，修好前不派发。其他草稿照常处理。
 
@@ -133,7 +135,7 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 最后一条不是第二个语义比较器，它只读 agent 已经写下的证据维，拦「分类与证据自相矛盾」的结论。代价是更保守：正确但置信度中等的重复会被推到人工复核，而不是自动标 covered。
 
-`assessment_id` 是以下输入的哈希：快照提交、草稿 key、草稿内容指纹、每个候选的规范化内容指纹、结果文件的字节哈希、复核文件的字节哈希。结果 JSON 必须回显 `work_order_id`、`snapshot_commit`、`draft_sha256`、`candidate_ids`；`groom_record.py` 重新计算并对照当前草稿与快照。任一不符即 `promotion_gate.blocked_reason = binding-mismatch`，不采用结果。
+`assessment_id` 是以下输入的哈希：快照提交、草稿 key、草稿内容指纹、每个候选的规范化内容指纹、结果文件的字节哈希、复核文件的字节哈希。简短结果 `groom-inline/v1` 必须匹配本稿文件名和 `work_order_id`。每条 `candidate_no` 唯一且从 1 开始，记录脚本按工作单绑定的顺序还原候选 id。完整结果继续回显 `work_order_id`、`snapshot_commit`、`draft_sha256`、`candidate_ids`。两种格式都重新核对当前草稿与快照。任一不符即 `promotion_gate.blocked_reason = binding-mismatch`，不采用结果。
 
 规范化内容保留与判断、安全有关的字段：category、tags、symptoms、root_cause、fix、compat、platforms、severity、fix_side_effects、fix_type、quickly_check、diagnosis、verification。
 

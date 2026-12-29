@@ -1,10 +1,13 @@
 """Groom 记录：校验、保守聚合、人机分家、幂等、损坏恢复、provenance。"""
 
+import hashlib
 import json
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -12,7 +15,64 @@ from tests.groom_fixtures import (  # noqa: E402
     causal_review, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import assessment_path, sanitize_key, work_order_id  # noqa: E402
-from groom_record import pr_marker  # noqa: E402
+from groom_candidates import INLINE_INPUT  # noqa: E402
+from groom_record import check_usage, expand_inline_result, load_results, pr_marker  # noqa: E402
+
+
+class InlineTest(unittest.TestCase):
+    def test_parse_and_hash_same_bytes_and_isolate_related_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = write_json(root / "draft-a.result.json", {"draft_key": "draft-a", "version": 1})
+            original = path.read_bytes()
+            write_json(root / "draft-aa.result.json", {"schema": INLINE_INPUT, "work_order_id": "bad"})
+            read_bytes = Path.read_bytes
+
+            def read_then_replace(file):
+                raw = read_bytes(file)
+                if file == path:
+                    write_json(file, {"draft_key": "draft-a", "version": 2})
+                return raw
+
+            with patch.object(Path, "read_bytes", read_then_replace):
+                prim, _, errors = load_results(root)
+            self.assertEqual(set(errors), {"draft-aa"})
+            self.assertEqual(prim["draft-a"]["version"], 1)
+            self.assertEqual(prim["draft-a"]["_sha256"], hashlib.sha256(original).hexdigest())
+            self.assertNotEqual(original, path.read_bytes())
+
+    def test_only_exact_candidate_numbers_and_order_are_accepted(self):
+        order = {"draft": {"draft_key": "a", "case_sha256": "abc"}, "snapshot": {"commit": "1"},
+                 "agent_input": INLINE_INPUT, "candidates": [{"id": "C1"}, {"id": "C2"}]}
+        order["work_order_id"] = work_order_id(order)
+        doc = {"schema": INLINE_INPUT, "work_order_id": order["work_order_id"],
+               "comparisons": [{"candidate_no": 2}, {"candidate_no": 1}]}
+        result = expand_inline_result(doc, order)
+        self.assertEqual([c["candidate_case"] for c in result["comparisons"]], ["C2", "C1"])
+        for seq in ([1], [1, 1], [True, 2], [0, 1], [1, 3], [1, "2"]):
+            with self.subTest(seq=seq), self.assertRaises(ValueError):
+                expand_inline_result(dict(doc, comparisons=[{"candidate_no": n} for n in seq]), order)
+        for extra in ({"work_order_id": "wrong"}, {"header": {}}, {"need_details": [1]},
+                      {"comparisons": [{"candidate_no": 1, "candidate_case": "C2"}, {"candidate_no": 2}]}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                expand_inline_result({**doc, **extra}, order)
+
+    def test_usage_requires_matching_results_and_real_counts_for_every_draft(self):
+        orders = [{"work_order_id": k, "draft": {"draft_key": k}, "agent_input": INLINE_INPUT}
+                  for k in ("a", "b")]
+        prim = {k: {"work_order_id": k, "_sha256": k} for k in ("a", "b")}
+        rows = [{"work_order_id": k, "result_sha256": k, "delivery": "inline",
+                 "assistant_model_calls": n, "tool_calls": 0, "total_tokens": 100*n, "output_tokens": 20}
+                for n, k in enumerate(prim, 1)]
+        self.assertEqual(check_usage(rows, orders, prim), dict(drafts=2, calls=3, input_tokens=260,
+                                                               output_tokens=40, total_tokens=300, mean_tokens=150))
+        for extra in ({"work_order_id": "a"}, {"result_sha256": "stale"}, {"delivery": "path"},
+                      {"assistant_model_calls": 0}, {"assistant_model_calls": 3}, {"tool_calls": 1},
+                      {"tool_calls": False}, {"total_tokens": 1}, {"total_tokens": 20}, {"output_tokens": None}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                check_usage([rows[0], {**rows[1], **extra}], orders, prim)
+        with self.assertRaises(ValueError):
+            check_usage(rows[:1], orders, prim)
 
 
 class RecordTest(unittest.TestCase):
@@ -87,6 +147,51 @@ class RecordTest(unittest.TestCase):
     def load_sidecar(self):
         import yaml
         return yaml.safe_load(self.sidecar().read_text(encoding="utf-8"))
+
+    def test_inline_message_and_raw_result_with_usage_before_writing(self):
+        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
+        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
+        source = self.draft.with_name("draft-a.md")
+        source.write_text("原始记录" * 900 + "链路恢复后复测通过", encoding="utf-8")
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--draft", str(self.draft), "--out", str(self.work), "--inline")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        ident = order["work_order_id"]
+        self.assertIn("message.txt", p.stdout)
+        folder = self.work.parent / "agents" / ident
+        msg = (folder / "message.txt").read_text(encoding="utf-8")
+        self.assertTrue(msg.endswith("\nEND_INPUT\n"))
+        self.assertIn("禁止调用任何工具", msg)
+        self.assertNotIn(str(self.repo), msg)
+        self.assertNotIn("独立复核 agent 提示词", msg)
+        data = json.loads(msg.split("\nBEGIN_INPUT\n")[1].removesuffix("\nEND_INPUT\n"))
+        self.assertEqual(data["sources"][source.name], [source.read_text(encoding="utf-8")])
+        self.assertEqual(data["work_order_id"], ident)
+        self.assertEqual([c["id"] for c in data["candidates"].values()], [c["id"] for c in order["candidates"]])
+        result = {"schema": INLINE_INPUT, "work_order_id": ident,
+                  "causal_review": causal_review(order, source.name, "链路恢复后复测通过"),
+                  "comparisons": [{"candidate_no": int(n), "classification": "new_pattern", "confidence": "high",
+                                   "rationale": "根因与机制均不同",
+                                   "evidence": {"root_cause": "different", "mechanism": "different"}}
+                                  for n in data["candidates"]]}
+        path = self.write_result(result)
+        raw = path.read_bytes()
+        row = dict(work_order_id=ident, result_sha256=hashlib.sha256(raw).hexdigest(), delivery="inline",
+                   assistant_model_calls=4, tool_calls=3, total_tokens=116644, output_tokens=11075)
+        usage = write_json(self.base / "usage.json", [row])
+        self.assertEqual(self.run_record("--usage", str(usage)).returncode, 2)
+        self.assertFalse(self.sidecar().exists())
+        write_json(usage, [dict(row, assistant_model_calls=1, tool_calls=0)])
+        p = self.run_record("--usage", str(usage))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("116644.00", p.stdout)
+        self.assertTrue(self.load_sidecar()["promotion_gate"]["allowed"])
+        self.assertEqual(path.read_bytes(), raw)
+        (folder / "message.txt").write_text("changed", encoding="utf-8")
+        self.assertEqual(self.run_record("--usage", str(usage)).returncode, 2)
+        self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
 
     def test_prepared_input_is_sufficient_for_record_and_cannot_override_source_changes(self):
         source = self.draft.with_name("draft-a.md")

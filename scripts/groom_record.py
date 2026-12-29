@@ -27,7 +27,7 @@ import re
 import sys
 from pathlib import Path
 
-from groom_candidates import verify_agent_input
+from groom_candidates import INLINE_INPUT, verify_agent_input
 from groom_causality import (
     EFFECTS, PROMOTING, REVIEW_SCHEMA, promotion_issue, review_issues, source_hashes,
     source_limits, source_questions, source_texts,
@@ -109,18 +109,22 @@ def _result_paths(results_dir: Path):
     if not results_dir.is_dir():
         return [], []
     primary = sorted(p for p in results_dir.glob("*.result.json"))
-    reviews = sorted(p for p in results_dir.glob("*.review*.json"))
+    reviews = sorted(p for p in results_dir.glob("*.review*.json") if p not in primary)
     return primary, reviews
 
 
 def load_agent_json(path: Path):
+    return parse_agent_json(path.read_bytes())
+
+
+def parse_agent_json(raw):
     """读子 agent 结果；容忍单个 JSON 围栏与前后解释，但只接受一个 JSON 值。
 
     结构优先：完整 JSON、或恰好一个 ```json 围栏。围栏外只把显式的
     `Correction:` / `Actual:` 内容、或独立成行的第二个 JSON 值当作第二份结果；
     普通解释文字里的数字、引号或 "true" 不参与解析。
     """
-    text = path.read_text(encoding="utf-8-sig").strip()
+    text = raw.decode("utf-8-sig").strip()
     try:
         return json.loads(text)
     except json.JSONDecodeError:
@@ -199,52 +203,103 @@ def _reject_second_result(text: str):
             raise ValueError("找到多个 JSON 值，无法确定哪一个是结果；请只返回一个 JSON 对象")
 
 
-def load_results(results_dir: Path):
-    """返回 (primary_by_key, reviews_by_key, load_errors)。"""
+def expand_inline_result(doc, order):
+    """只还原工作单已绑定的字段。原始响应仍按文件字节留指纹。"""
+    if (not order or order.get("agent_input") != INLINE_INPUT
+            or doc.get("work_order_id") != order.get("work_order_id")
+            or order["work_order_id"] != work_order_id(order)):
+        raise ValueError("简短结果与本稿工作单不符")
+    if {"header", "draft_key", "draft", "draft_sha256", "snapshot_commit", "candidate_ids",
+            "need_details", "error"} & doc.keys():
+        raise ValueError("简短结果混入额外绑定字段或尚未完成")
+    ids = [c["id"] for c in order["candidates"]]
+    seen, comparisons = set(), []
+    if not isinstance(doc.get("comparisons"), list):
+        raise ValueError("缺少候选比较")
+    for item in doc["comparisons"]:
+        n = item.get("candidate_no") if isinstance(item, dict) else None
+        if (type(n) is not int or not 1 <= n <= len(ids) or n in seen
+                or "candidate_case" in item or "candidate" in item):
+            raise ValueError("候选序号无效、重复或混入另一候选编号")
+        seen.add(n)
+        comparisons.append({**item, "candidate_case": ids[n - 1]})
+    if len(seen) != len(ids):
+        raise ValueError("未覆盖所有候选序号")
+    return {
+        **doc, "draft_key": order["draft"]["draft_key"], "draft_sha256": order["draft"]["case_sha256"],
+        "snapshot_commit": order["snapshot"]["commit"], "candidate_ids": ids, "comparisons": comparisons,
+    }
+
+
+def load_results(results_dir: Path, orders=()):
+    """按完整草稿键收集结果和错误，避免相似文件名互相影响。"""
     primary, reviews = _result_paths(results_dir)
-    prim, revs, errors = {}, {}, []
+    prim, revs, errors = {}, {}, {}
+    by_file = {str(o["draft"]["draft_key"]) + ".result.json": o for o in orders}
     duplicate_keys = set()
-    for path in primary:
+    for path in primary + reviews:
+        is_primary = path in primary
+        key = (path.name.removesuffix(".result.json") if is_primary else path.name.rsplit(".review", 1)[0])
         try:
-            doc = load_agent_json(path)
+            # 同一份原始字节用于解析和用量核对，避免更正结果时混用两个版本。
+            raw = path.read_bytes()
+            doc = parse_agent_json(raw)
+            if not isinstance(doc, dict):
+                raise ValueError(f"顶层必须是 JSON 对象（实际 {type(doc).__name__}）")
+            if is_primary and doc.get("schema") == INLINE_INPUT:
+                doc = expand_inline_result(doc, by_file.get(path.name))
+            draft_key = str(doc.get("draft_key") or doc.get("draft") or "").strip()
+            if not draft_key:
+                raise ValueError("缺 draft_key")
         except Exception as exc:
-            errors.append(f"{path.name}: JSON 解析失败（{exc}）")
-            continue
-        if not isinstance(doc, dict):
-            errors.append(f"{path.name}: 顶层必须是 JSON 对象（实际 {type(doc).__name__}）")
-            continue
-        key = str(doc.get("draft_key") or doc.get("draft") or "").strip()
-        if not key:
-            errors.append(f"{path.name}: 缺 draft_key")
+            errors.setdefault(key, []).append(f"{path.name}: JSON 解析失败（{exc}）")
             continue
         doc["_file"] = path.name
-        doc["_sha256"] = _file_sha(path)
-        if key in prim or key in duplicate_keys:
-            duplicate_keys.add(key)
-            prim.pop(key, None)
-            errors.append(
-                f"{path.name}: 同一草稿 {key} 有第二份 primary 结果；"
+        doc["_sha256"] = hashlib.sha256(raw).hexdigest()
+        if not is_primary:
+            revs.setdefault(draft_key, []).append(doc)
+        elif draft_key in prim or draft_key in duplicate_keys:
+            duplicate_keys.add(draft_key)
+            prim.pop(draft_key, None)
+            errors.setdefault(draft_key, []).append(
+                f"{path.name}: 同一草稿 {draft_key} 有第二份 primary 结果；"
                 "只允许一个规范结果文件，删掉重复/旧结果后重跑"
             )
-            continue
-        prim[key] = doc
-    for path in reviews:
-        try:
-            doc = load_agent_json(path)
-        except Exception as exc:
-            errors.append(f"{path.name}: JSON 解析失败（{exc}）")
-            continue
-        if not isinstance(doc, dict):
-            errors.append(f"{path.name}: 顶层必须是 JSON 对象（实际 {type(doc).__name__}）")
-            continue
-        key = str(doc.get("draft_key") or doc.get("draft") or "").strip()
-        if not key:
-            errors.append(f"{path.name}: 缺 draft_key")
-            continue
-        doc["_file"] = path.name
-        doc["_sha256"] = _file_sha(path)
-        revs.setdefault(key, []).append(doc)
+        else:
+            prim[draft_key] = doc
     return prim, revs, errors
+
+
+def check_usage(rows, orders, primary):
+    """盲测时按宿主实测值整批检查。超步数、工具探查或用量错配时不写任何评估。"""
+    if not isinstance(rows, list) or not rows or len(rows) != len(orders):
+        raise ValueError("每份工作单需要一条比较会话用量")
+    expected = {o["work_order_id"]: o for o in orders}
+    if len(expected) != len(orders) or len(primary) != len(orders):
+        raise ValueError("工作单与比较结果数量不符或重复")
+    total = output = calls = 0
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("work_order_id"), str):
+            raise ValueError("缺少用量对应的工作单号")
+        order = expected.pop(row["work_order_id"], None)
+        if not order or order.get("agent_input") != INLINE_INPUT:
+            raise ValueError("用量对应的工作单未知、重复或未使用 --inline")
+        key = order["draft"]["draft_key"]
+        doc = primary.get(key)
+        if (not doc or doc.get("work_order_id") != row["work_order_id"]
+                or doc["_sha256"] != row.get("result_sha256")):
+            raise ValueError(f"{key} 用量与原始结果不符")
+        if any(type(row.get(k)) is not int for k in
+               ("assistant_model_calls", "tool_calls", "total_tokens", "output_tokens")):
+            raise ValueError(f"{key} 缺少有效的调用次数或 token 用量")
+        if (row.get("delivery") != "inline" or row["assistant_model_calls"] not in (1, 2)
+                or row["tool_calls"] != 0 or not 0 < row["output_tokens"] < row["total_tokens"]):
+            raise ValueError(f"{key} 需直接附正文、1 至 2 次模型调用、零工具且用量有效")
+        total += row["total_tokens"]
+        output += row["output_tokens"]
+        calls += row["assistant_model_calls"]
+    return {"drafts": len(rows), "calls": calls, "input_tokens": total - output, "output_tokens": output,
+            "total_tokens": total, "mean_tokens": total / len(rows)}
 
 
 # ---------------------------------------------------------------- 校验
@@ -408,10 +463,6 @@ def aggregate(order, doc, review_docs, meta):
 
 
 # ---------------------------------------------------------------- 状态文档
-
-def _file_sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
 
 def _first_case(path: Path, candidate_id=None):
     data = load_yaml(path)
@@ -797,6 +848,7 @@ def main():
     ap.add_argument("--snapshot", default=None, help="groom_snapshot.py --json 的 meta")
     ap.add_argument("--work-orders", default=None, help="groom_candidates.py 生成的工作单")
     ap.add_argument("--results-dir", default=None, help="子 agent 结果目录（*.result.json / *.review*.json）")
+    ap.add_argument("--usage", help="盲测时检查宿主提供的比较会话用量，任一稿超限则整批不写")
     ap.add_argument("--draft-key", default=None, help="--pr-marker 时指定草稿 key")
     ap.add_argument("--submitted-case-id", default=None,
                     help="--pr-marker 时最终提交的 case id（升格时改了 id 就填这里）")
@@ -845,7 +897,16 @@ def main():
         print("工作单里没有草稿（跳过）")
         return 0
 
-    prim, revs, load_errors = load_results(Path(args.results_dir))
+    prim, revs, load_errors = load_results(Path(args.results_dir), orders)
+    usage = None
+    if args.usage:
+        try:
+            if load_errors:
+                raise ValueError(next(iter(load_errors.values()))[0])
+            usage = check_usage(load_json(Path(args.usage)), orders, prim)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            print(f"未写入本批评估：{exc}", file=sys.stderr)
+            return 2
     inbox = shared_inbox(Path(meta["repo"]))
     by_key = {str(o["draft"]["draft_key"]): o for o in orders}
     snapshot_root = Path(meta.get("worktree") or "")
@@ -855,7 +916,7 @@ def main():
     for key, order in by_key.items():
         doc = prim.get(key)
         # 只把与本草稿有关的读取错误带进来：结果目录里别的草稿坏了，不应污染这一份。
-        input_errors = [e for e in load_errors if key.lower() in str(e).lower()]
+        input_errors = load_errors.get(key, [])
         errors = list(input_errors)
         if doc is None:
             errors = errors or ["没有收到该草稿的比对结果"]
@@ -918,18 +979,25 @@ def main():
 
     if args.json:
         print(dump_json({"schema": "groom-record-summary/v1", "run_id": orders_doc.get("run_id"),
+                         **({"usage": usage} if usage else {}),
                          "written": written, "unchanged": unchanged, "drafts": summaries}))
     else:
+        if usage:
+            print(f"比较会话共调用 {usage['calls']} 次，合计 {usage['total_tokens']} token，"
+                  f"平均 {usage['mean_tokens']:.2f} token/稿")
         print(f"记录完成：写入 {len(written)} 份、未变 {len(unchanged)} 份"
               f"（快照 {meta.get('short')}）")
         for s in summaries:
             a = s["assessment"]
             print(f"  - {s['draft']}: {a.get('proposed_novelty')}"
+                  + (f" {s['gate'].get('blocked_reason') or 'allow'}"
+                     f" 因果 {len(a['causal_issues'])} 引文 {len(a['quote_issues'])}" if usage else "")
                   + (f" → {a.get('candidate_case')}" if a.get("candidate_case") else "")
                   + ("（需复核）" if a.get("review_required") else "")
                   + ("" if s["state"] == "written" else "（未变）"))
         if load_errors:
-            print("  ⚠ 结果目录有读取问题：" + "；".join(load_errors[:3]))
+            messages = [msg for group in load_errors.values() for msg in group]
+            print("  ⚠ 结果目录有读取问题：" + "；".join(messages[:3]))
     return 2 if any_binding_failure else 0
 
 

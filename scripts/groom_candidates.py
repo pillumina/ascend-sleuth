@@ -47,6 +47,7 @@ DEFAULT_MIN = 3
 # 仅限制自动交给模型的正文。长材料仍可走完整工作单，不能截掉结论和反例。
 MAX_INPUT_CHARS = 24_000
 AGENT_INPUT = "groom-agent-input/v1"
+INLINE_INPUT = "groom-inline/v1"
 
 # 仅改变比较 agent 的阅读顺序。草稿、候选和指纹始终保留在原工作单中。
 # 新增字段默认首轮可见，避免把未知的适用条件隐去。
@@ -103,9 +104,26 @@ class InvalidSource(ValueError):
     """这份草稿的来源记录不完整，不派发给比较者。"""
 
 
+def inline_message(packet):
+    """供宿主直接发送的单稿首条消息。只取比较提示词，不带主会话和工作单路径。"""
+    ref = Path(__file__).resolve().parents[1] / "skills/knowledge-groom/references/subagent-prompts.md"
+    section = ref.read_text(encoding="utf-8").partition("## 比较 agent 提示词")[2].split("\n## ", 1)[0]
+    prompt, end, _ = section.partition("```text\n")[2].partition("\n```")
+    if not end or not prompt.strip():
+        raise ValueError("找不到比较 agent 提示词")
+    # 提交、草稿和候选清单由记录脚本按单号还原，避免模型抄写多个指纹和长编号。
+    data = {
+        "work_order_id": packet["header"]["work_order_id"],
+        "draft": packet["draft"], "sources": packet["sources"],
+        "candidates": {str(i): c for i, c in enumerate(packet["candidates"], 1)},
+    }
+    body = json.dumps(data, ensure_ascii=False, indent=0, separators=(",", ":"))
+    return f"{prompt}\n\nBEGIN_INPUT\n{body}\nEND_INPUT\n"
+
+
 def agent_files(order, texts):
     """从完整工作单和本单来源生成输入。记录时用同一逻辑重建，防止派发材料错位。"""
-    if order.get("agent_input") != AGENT_INPUT:
+    if order.get("agent_input") not in (AGENT_INPUT, INLINE_INPUT):
         raise ValueError("未知的单稿输入格式，请重建工作单")
     brief = agent_view(order, brief=True)
     draft = brief["draft"]
@@ -139,6 +157,8 @@ def agent_files(order, texts):
         "detail_chars": [len(body) for body in files.values()],
     }
     files["input.json"] = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+    if order["agent_input"] == INLINE_INPUT:
+        files["message.txt"] = inline_message(packet)
     return files
 
 
@@ -155,7 +175,7 @@ def write_agent_input(root, order, texts):
     dest = agent_directory(root, order)
     for name, data in files.items():
         atomic_write_text(dest / name, data)
-    return len(files["input.json"])
+    return len(files.get("message.txt", files["input.json"]))
 
 
 def verify_agent_input(root, order, texts):
@@ -377,10 +397,13 @@ def main():
                     help="候选不足时用同分类/全库最高分补到至少 N 条（默认 3）")
     ap.add_argument("--out", default=None, help="工作单输出路径（默认共享 inbox 的 .groom/runs/）")
     ap.add_argument("--agent-inputs", action="store_true", help="同时在工作单旁的 agents/ 生成按稿隔离的比较输入")
+    ap.add_argument("--inline", action="store_true", help="包含 --agent-inputs，另生成可直接发送的单稿消息")
     ap.add_argument("--run-id", default=None, help="本次运行 id（默认按 commit + 时间生成）")
     ap.add_argument("--skip-open-pr", action="store_true",
                     help="跳过已登记 PR 且评估仍有效的草稿（避免重复比较；PR 关闭或评估失效时照常处理）")
     args = ap.parse_args()
+    if args.inline:
+        args.agent_inputs = True
 
     if args.view is not None:
         if (args.out or args.draft or args.all or args.skip_open_pr or args.run_id or args.agent_inputs
@@ -520,13 +543,14 @@ def main():
             },
         }
         if args.agent_inputs:
-            order["agent_input"] = AGENT_INPUT
+            order["agent_input"] = INLINE_INPUT if args.inline else AGENT_INPUT
         order["work_order_id"] = work_order_id(order)
         if args.agent_inputs:
             ident = order["work_order_id"]
             try:
                 size = write_agent_input(out_path.parent / "agents", order, texts)
-                status = f"agents/{ident}/input.json（{size} 字符）"
+                name = "message.txt" if args.inline else "input.json"
+                status = f"agents/{ident}/{name}（{size} 字符）"
                 if size > MAX_INPUT_CHARS:
                     status = f"材料过长，勿自动派发，请人工核对必要段落：{status}"
                 input_status[ident] = status
