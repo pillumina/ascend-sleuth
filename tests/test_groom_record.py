@@ -164,7 +164,10 @@ class RecordTest(unittest.TestCase):
         folder = self.inputs
         msg = (folder / "message.txt").read_text(encoding="utf-8")
         self.assertTrue(msg.endswith("\nEND_INPUT\n"))
-        self.assertIn("禁止调用任何工具", msg)
+        self.assertIn("独立判断", msg)
+        self.assertIn("GROOM_LOOKUP", msg)
+        self.assertIn("否则禁止调用任何工具", msg)
+        self.assertIn("不能把新路径当作来源键", msg)
         self.assertNotIn(str(self.repo), msg)
         self.assertNotIn("独立复核 agent 提示词", msg)
         data = json.loads(msg.split("\nBEGIN_INPUT\n")[1].removesuffix("\nEND_INPUT\n"))
@@ -410,6 +413,14 @@ class RecordTest(unittest.TestCase):
         p = run_py(self.repo, *self.gate)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertIn("缺少有效的单案例因果审核", p.stdout)
+
+    def test_unregistered_original_cannot_authorize_a_claim(self):
+        # 即使另一个文件确有这句话，未经登记的原件也不能直接授权入库。
+        original = self.base / "incident.md"
+        original.write_text("HCCL timeout after link down", encoding="utf-8")
+        result = self.result()
+        result["causal_review"] = causal_review(self.order, str(original), original.read_text(encoding="utf-8"))
+        self.assertEqual(self.record(result)["promotion_gate"]["blocked_reason"], "quote-mismatch")
 
     def test_local_map_and_pointer_survive_gate_and_recheck_source_edits(self):
         pointer = self.draft.with_name("draft-a.md")
