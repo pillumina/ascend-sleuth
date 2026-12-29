@@ -408,8 +408,9 @@ def main():
                 "classifications": ["duplicate", "covered", "variant", "new_pattern", "ambiguous"],
                 "conservative_rule": (
                     "只在根因与失效机制都被现有 case 支持时才判 duplicate/covered；"
-                    "只是措辞相近、症状相同或主题相同 → variant 或 ambiguous；"
-                    "证据不足 → ambiguous，不要猜。"
+                    "建议 variant 须有相关证据，不能只看相似措辞或症状；"
+                    "单个候选证据不足可判 ambiguous，不要猜。整份草稿仍给具体推荐、所需目标和一句证据。"
+                    "只有可能改变分类、目标或适用范围的疑点才列入 uncertainties，写明依据、影响和评审问题。"
                 ),
             },
         }

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from groom_common import (
     VALID_HUMAN_DECISIONS, case_fingerprint, draft_cases, find_drafts, load_assessment,
-    load_json, now_iso, shared_inbox, write_assessment,
+    load_json, now_iso, repo_root, shared_inbox, write_assessment,
 )
 from _cli import main_entry
 
@@ -33,14 +33,15 @@ def apply_decision(doc, decision, candidate, by, note):
     now = now_iso()
     assessment_id = doc.get("assessment_id")
     content_sha = (doc.get("content_binding") or {}).get("sha256")
-    if (existing.get("decision") == decision
+    if (doc.get("human_decision_valid") and existing.get("decision") == decision
             and str(existing.get("candidate_case") or "") == str(candidate or "")
             and existing.get("assessment_id") == assessment_id):
         return doc, False
 
     proposed = a.get("proposed_novelty")
     overrides = bool(proposed) and not (
-        proposed == decision and str(a.get("candidate_case") or "") == str(candidate or "")
+        ("covered" if proposed == "duplicate" else proposed) == decision
+        and str(a.get("candidate_case") or "") == str(candidate or "")
     )
     history = list(doc.get("human_decision_history") or [])
     if existing:
@@ -66,7 +67,8 @@ def apply_decision(doc, decision, candidate, by, note):
     doc["human_decision_valid"] = bool(assessment_id and content_sha)
     doc["review_state"] = "decided"
     gate = {"allowed": True, "blocked_reason": None}
-    if not (doc.get("provenance") or {}).get("snapshot_authoritative"):
+    prov = doc.get("provenance") or {}
+    if not prov.get("snapshot_authoritative") or prov.get("snapshot_fresh") is False:
         gate = {"allowed": False, "blocked_reason": "stale-snapshot"}
     elif not doc["human_decision_valid"]:
         gate = {"allowed": False, "blocked_reason": "unbound-assessment"}
@@ -105,9 +107,10 @@ def main():
 
     if args.snapshot:
         meta = load_json(Path(args.snapshot))
-        inbox = shared_inbox(Path(meta["repo"]))
+        root = Path(meta["repo"])
     else:
-        inbox = shared_inbox(Path.cwd())
+        root = repo_root(Path.cwd())
+    inbox = shared_inbox(root)
 
     if args.decision in MERGE_DECISIONS and not args.candidate:
         print(f"--decision {args.decision} 需要 --candidate（指向哪条现有 case）", file=sys.stderr)
@@ -135,6 +138,18 @@ def main():
             },
             "history": [],
         }
+    if doc.get("assessment_id") and args.decision in ("new_pattern", "variant", "covered"):
+        from groom_status import _configured_target, _fallback_target, status_rows
+        target = _configured_target(root) or {}
+        rows = status_rows(root, _fallback_target(root)[0], inbox, draft_keys={args.draft_key},
+                           configured_target_ref=target.get("ref"))
+        if not doc.get("draft_sha256") or (doc.get("assessment") or {}).get("proposed_novelty") == "ambiguous":
+            print(f"{args.draft_key} 缺少草稿指纹或具体建议，请重评", file=sys.stderr)
+            return 3
+        if not rows or (rows[0]["stale"] and not rows[0]["needs_reapproval"]):
+            reasons = rows[0]["stale_reasons"] if rows else ["找不到草稿"]
+            print(f"{args.draft_key} 不能批准：" + "；".join(reasons), file=sys.stderr)
+            return 3
     if not args.allow_unassessed and not doc.get("assessment_id"):
         print(f"{args.draft_key} 的评估没有 assessment_id——先重跑 groom_record.py；"
               f"旧格式不能作为 PR 授权", file=sys.stderr)

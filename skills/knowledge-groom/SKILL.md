@@ -96,8 +96,7 @@ python3 scripts/groom_snapshot.py --remote <用户选择的远端名> --require-
 `compared_against_commit`。
 
 - 退出 2：同步或索引校验失败。停下来确认网络/权限；**不要**用当前检出里的旧 `knowledge/` 继续判。
-- 确实离线：在同一条命令上加 `--offline`。快照会标 `fresh: false, authoritative: false`；本轮只能产出
-  `ambiguous` / 待复核，`groom_record` 会把升格标成 `stale-snapshot`，**不得据此升格**。
+- 确实离线：在同一条命令上加 `--offline`。快照会标 `fresh: false, authoritative: false`；本轮建议只供参考，`groom_record` 会把升格标成 `stale-snapshot`，**不得据此升格**。
 - 源工作区有未提交改动是正常的：快照不碰它，报告里会如实显示。
 
 ### 0.2 确定提 PR 目标（与同步源分开）
@@ -113,6 +112,12 @@ python3 scripts/pr_status.py --set-target --remote <远端名> --base <分支名
 ```
 
 面板的「保存目标」走同一条写入。没有配置目标时，`groom_status.py` 会显式打印实际使用的备用基准；不要把它当成评估基准。
+
+### 知识 PR 审核简报
+
+知识新增和修改 PR 都按本次提交填写「审核简报」。对已提交的版本运行 `python3 scripts/groom_brief.py --base <远端>/<目标分支> --head HEAD --draft-key <草稿键>`。多份草稿重复传 `--draft-key`，改名用 `--draft-key <草稿键>=<最终案例编号>`。变体默认用人确认的目标编号。
+
+按最终编号逐项列出推荐、目标、一句可核实的理由，改判时同时列最终选择。另列仍有疑点的案例，说明哪里不确定、依据、另一种结论的影响，请评审判断具体问题。没有疑点写「无」。两份列表都只含本次实际新增或修改的案例。仅提交复盘时两项都写「无」。核对脱敏后填入正文，简报不替代机器校验、提交登记或高风险双签。
 
 ### 1. 生成有界候选工作单（脚本，不读全库）
 
@@ -144,11 +149,9 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 - **结果文件**：每份草稿只放一个 `<draft_key>.result.json`；重复评估要覆盖同名文件，不要生成 `<draft_key>-r2.result.json`。出现第二份 primary 会整份拒绝，不会静默取第一份。
 - **子 agent 返回**：优先完整 JSON 或单个 ```json 围栏；第二个围栏、未闭合围栏、显式 `Correction:` / `Actual:` 第二份结果、独立成行的第二份 JSON 值都会拒绝。围栏外的普通解释可容忍；解析器不会在自然语言里扫描数字、引号或 `true`。
 - **校验**：候选必须来自工作单、逐条覆盖、分类/置信度枚举合法、rationale 非空；结果还必须回显并匹配
-  `work_order_id` / `snapshot_commit` / `draft_sha256` / `candidate_ids`。任一不满足 → 整份 `ambiguous` +
-  人工复核，不猜；绑定失败时 `promotion_gate` 标 `binding-mismatch`。
-- **聚合**：只有 `high` 置信度的 `duplicate` / `covered` 才成为建议；中/低置信度降为 `ambiguous`；
-  两个候选同时被高置信度判重复 → `ambiguous`（不自动选一个）；复核 agent `challenge` /
-  `false_merge_risk` → `ambiguous`。证据轴与分类自相矛盾时按证据降级。
+  `work_order_id` / `snapshot_commit` / `draft_sha256` / `candidate_ids`。比对失败或无效时先修复重跑，不能当作技术疑点请人批准。绑定不符报 `binding-mismatch`，结果无效报 `invalid-result`。
+- **聚合**：每份有效评估用 `proposed_novelty` 推荐精确重复（`duplicate`）、已有案例覆盖（`covered`）、并入变体（`variant`）或独立新增（`new_pattern`）。前三项给出 `candidate_case`，每项用 `rationale` 引用一句可核对的事实。证据薄弱时可建议暂按独立案例保留，说明不能合并的依据，不断言已发现新根因。
+- **疑点**：只有证据缺口或冲突可能改变分类、目标或适用范围时才另标 `ambiguous: true`。从 `groom_status.py --json` 逐项读取 `uncertainties` 的疑点及依据、影响、评审问题。无关候选的未知项或低置信度本身不算疑点。人可采纳或改判，不必答完技术问题。确认后仍要通过原有升格检查，剩余疑点随 PR 交评审。
 - **人机分家**：`human_decision` 只由 `groom_decide.py` 写；重跑 agent 不会覆盖人已确认的决定。
 - 状态落在 `postmortems/inbox/.groom/assessments/<key>.yaml`（inbox 是 .gitignore 的本地队列，
   状态文件不进 git）；草稿原字节不变，永久 Case ID 不变。

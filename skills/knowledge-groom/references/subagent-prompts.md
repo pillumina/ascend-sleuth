@@ -29,12 +29,15 @@ trigger、symptoms、fix、environment constraints、verification evidence、exi
 
 保守规则（必须遵守）：
 - 只在根因**与**失效机制都被候选证据支持时才判 duplicate/covered。
-- 只是症状相同、措辞相近、主题相同 → variant 或 ambiguous，不要判合并。
+- 建议 variant 时指出相同的根因、失效机制或触发条件，以及需要补充的差异。根因与机制都不同或仅症状相同、措辞相近时，不建议并入。
 - 疑似根因不算确认；缺中间因果步骤不算等价；AND/OR 多根因不要当成同一条；
   同一概念落在不同物理实例（不同节点/网卡/端口）不要当成同一条。
 - 无关的环境差异（例如主机装了 CUDA，而故障在 NPU 集合通信）不阻碍 covered；
   但只有你能说明它为什么不影响结论时才这样做。
-- 不确定就 ambiguous，并在 rationale 里写清缺什么证据。
+- 对单个候选无法判断时可标 ambiguous，写清缺什么。整份草稿仍给具体倾向。选择目标要有因果或适用条件的依据，不以词面相似或排名证明同因。
+- 有多个可选目标时，推荐证据最充分的一条。没有足够证据指向已有案例时，建议暂按独立案例保留，说明缺什么，不能断言有新根因。
+- 只有有据可查、可能改变分类、目标或适用范围的疑点才写进 uncertainties。低置信度本身、无关候选的未知项都不写。无疑点返回空数组。
+- 每条理由用一句话指出可核对的日志、触发条件或修复差异。区分观察与推测，不写客户标识、密钥或未验证的结果。
 
 返回严格 JSON（不要 Markdown 代码围栏、不要额外解释）。`work_order_id` / `snapshot_commit` /
 `draft_sha256` / `candidate_ids` 必须原样抄自工作单，否则记录阶段会拒绝这份结果：
@@ -63,9 +66,14 @@ trigger、symptoms、fix、environment constraints、verification evidence、exi
       "review_required": true
     }
   ],
-  "overall": "duplicate|covered|variant|new_pattern|ambiguous",
-  "candidate_case": "<最相关候选 id 或 null>",
-  "rationale": "<一句话总结>"
+  "overall": "duplicate|covered|variant|new_pattern",
+  "candidate_case": "<前三类给工作单内的目标编号，new_pattern 填 JSON null>",
+  "rationale": "<用一句话说明推荐依据，引用草稿或候选的具体证据>",
+  "uncertainties": [
+    {"reason": "<哪里不确定，哪项证据冲突或缺失>",
+     "impact": "<另一种结论如何改变分类、目标或适用范围>",
+     "question": "<请评审判断的具体问题>"}
+  ]
 }
 
 必须逐条覆盖工作单里的每一个候选，不能只评价看起来像的。
@@ -93,14 +101,14 @@ trigger、symptoms、fix、environment constraints、verification evidence、exi
   "agent": {"id": "<你的标识>", "role": "reviewer"},
   "verdict": "confirm|challenge|insufficient",
   "false_merge_risk": true|false,
-  "issues": ["<具体问题，逐条>"],
+  "issues": ["<只列可能改变处置或适用范围的疑点和证据，逐条说明>"],
   "rationale": "<一句话>"
 }
 
 判据：
 - challenge：结论把不同根因/不同机制/不同物理实例合并了，或证据只够 variant/ambiguous。
 - insufficient：关键证据缺失，无法确认；不要用「可能」「大概」补足。
-- confirm：证据链成立，且没有发现误合并风险。
+- confirm：证据链成立，且没有发现误合并风险。仍需评审判断的范围问题写进 issues，没有就返回空数组。
 - 你只能把结论往保守方向拉，不能把 ambiguous 改成 covered/duplicate。
 ```
 
@@ -127,8 +135,5 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> \
 
 ## 失败与降级
 
-- 子 agent 不可用 / 超时 / 返回非 JSON：重试一次；仍失败就把该草稿标 `ambiguous` + 人工复核，
-  不要把"没有结果"当成 `new_pattern`。
-- 没有子 agent 机制：主 agent 按比较 agent 的同一提示顺序执行，返回同一 schema；不得跳过逐条覆盖。
-- 工作单里的候选为 0：没有可比较的对象，`groom_record.py` 会判 `ambiguous` 并进人工复核；
-  主 agent 在摘要里写"本轮无候选"，不要用空结果冒充 `new_pattern`。
+- 子 agent 执行失败、超时或返回非 JSON 时重试一次。仍失败则修复后重跑。缺少结果、格式无效、零候选或证据绑定不符都不能作为可采纳的建议。
+- 没有子 agent 机制时，主 agent 按同一提示顺序执行，返回同一 schema，不得跳过逐条覆盖。

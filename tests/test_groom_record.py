@@ -9,10 +9,125 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    commit_all, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import assessment_path, sanitize_key, work_order_id  # noqa: E402
-from groom_record import pr_marker  # noqa: E402
+from groom_record import aggregate, pr_marker, validate_primary  # noqa: E402
+from groom_brief import render_brief  # noqa: E402
+from groom_decide import apply_decision  # noqa: E402
+
+
+class RecommendationTest(unittest.TestCase):
+    def assess(self, items, reviews=None, **extra):
+        order = {"candidates": [{"id": c["candidate_case"]} for c in items]}
+        result = {"comparisons": items, **extra}
+        self.assertEqual(validate_primary(order, result), [])
+        return aggregate(order, result, reviews or [], {"authoritative": True})
+
+    def comparison(self, cid, kind, reason, confidence="high", **axes):
+        return {"candidate_case": cid, "classification": kind, "confidence": confidence,
+                "rationale": reason, "evidence": axes}
+
+    def test_unrelated_weak_candidate_does_not_change_recommendation(self):
+        weak = self.comparison("OOM", "ambiguous", "缺缓存配置，根因不同", "low",
+                               root_cause="different", mechanism="unknown")
+        for kind in ("duplicate", "covered", "variant", "new_pattern"):
+            axes = "different" if kind == "new_pattern" else "same"
+            primary = self.comparison("LINK", kind, "链路日志第 7 行", root_cause=axes,
+                                      mechanism=axes, fix="same")
+            a = self.assess([weak, primary])
+            self.assertEqual(a["proposed_novelty"], kind)
+            self.assertEqual(a["candidate_case"], None if kind == "new_pattern" else "LINK")
+            self.assertIn("第 7 行", a["rationale"])
+            self.assertEqual(a["confidence"], "high")
+            self.assertFalse(a["ambiguous"])
+            self.assertEqual(a["review_reasons"], [])
+
+    def test_weak_variant_needs_evidence_of_a_link(self):
+        for root, mech in (("different", "unknown"), ("unknown", "different")):
+            weak = self.comparison("OOM", "variant", "只有超时症状相同", "low",
+                                   root_cause=root, mechanism=mech)
+            new = self.comparison("LINK", "new_pattern", "链路故障与缓存无关", root_cause="different")
+            a = self.assess([weak, new])
+            self.assertEqual(a["proposed_novelty"], "new_pattern")
+            self.assertFalse(a["ambiguous"])
+            weak["evidence"]["trigger"] = "same"
+            self.assertEqual(self.assess([weak, new])["candidate_case"], "OOM")
+
+    def test_confirmed_recommendation_keeps_scope_issue(self):
+        primary = self.comparison("LINK", "covered", "V3 端口掉线", root_cause="same",
+                                  mechanism="same", fix="same")
+        review = {"verdict": "confirm", "issues": ["只验证了 V3，V2 的恢复步骤可能不同"]}
+        a = self.assess([primary], reviews=[review])
+        self.assertEqual(a["proposed_novelty"], "covered")
+        self.assertTrue(a["ambiguous"])
+        self.assertIn("V2", a["uncertainties"][0]["reason"])
+
+    def test_low_confidence_alone_does_not_create_a_question(self):
+        a = self.assess([self.comparison("LINK", "covered", "同为链路故障", "low",
+                                        root_cause="same", mechanism="same", fix="same")])
+        self.assertEqual(a["proposed_novelty"], "covered")
+        self.assertTrue(a["review_required"])
+        self.assertFalse(a["ambiguous"])
+
+    def test_weak_evidence_retains_a_provisional_choice(self):
+        for kind in ("ambiguous", "variant", "covered"):
+            a = self.assess([self.comparison("LINK", kind, "未记录端口号", "low",
+                                            root_cause="unknown", mechanism="unknown")])
+            self.assertEqual(a["proposed_novelty"], "new_pattern")
+            self.assertIsNone(a["candidate_case"])
+            self.assertTrue(a["ambiguous"])
+            self.assertTrue(a["review_required"])
+            self.assertIn("暂按独立案例", a["rationale"])
+            self.assertIn("未记录端口号", a["rationale"])
+            self.assertIn("未记录端口号", a["uncertainties"][0]["reason"])
+            self.assertIn("LINK", a["uncertainties"][0]["question"])
+
+    def test_different_fix_is_a_variant_even_if_summary_says_duplicate(self):
+        a = self.assess([self.comparison("LINK", "duplicate", "只恢复端口即可", root_cause="same",
+                                        mechanism="same", fix="different")],
+                        overall="duplicate", rationale="完全相同")
+        self.assertEqual((a["proposed_novelty"], a["candidate_case"]), ("variant", "LINK"))
+        self.assertIn("修复措施不同", a["rationale"])
+        self.assertIn("只恢复端口", a["rationale"])
+
+    def test_unknown_fix_could_change_coverage_to_variant(self):
+        a = self.assess([self.comparison("LINK", "covered", "链路中断", root_cause="same",
+                                        mechanism="same", fix="unknown")])
+        self.assertTrue(a["ambiguous"])
+        self.assertIn("变体", a["uncertainties"][0]["impact"])
+
+    def test_bad_uncertainty_is_invalid(self):
+        item = self.comparison("LINK", "new_pattern", "链路故障与缓存无关")
+        errors = validate_primary({"candidates": [{"id": "LINK"}]},
+                                  {"comparisons": [item], "uncertainties": [{"reason": "不确定"}]})
+        self.assertTrue(errors)
+
+    def test_brief_only_lists_submitted_cases_with_their_own_reasons(self):
+        cases, docs = [], {}
+        for cid, reason in (("NET", "丢包率升高"), ("MEM", "显存不足"), ("OTHER", "无关内容")):
+            a = self.assess([self.comparison("OLD", "variant", reason, root_cause="same",
+                                             mechanism="different")])
+            doc = {"assessment": a, "assessment_id": cid, "content_binding": {"sha256": cid},
+                   "provenance": {"snapshot_authoritative": True}}
+            is_new = cid == "NET"
+            docs[cid], _ = apply_decision(doc, "new_pattern" if is_new else "variant",
+                                          None if is_new else cid, "owner", "")
+            if cid != "OTHER":
+                cases.append({"id": cid, "content_sha256": cid, "is_new": is_new})
+        docs["OTHER"]["assessment"]["uncertainties"] = [{"reason": "未提交的疑点"}]
+        body = render_brief(cases, docs)
+        self.assertRegex(body, "NET .*OLD.*丢包率升高.*最终选择新增")
+        self.assertRegex(body, "MEM .*OLD.*显存不足.*最终选择作为变体并入 MEM")
+        self.assertNotIn("OTHER", body)
+        self.assertNotIn("无关内容", body)
+        self.assertTrue(body.endswith("### 待评审的疑点\n\n无"))
+        with self.assertRaises(ValueError):
+            render_brief(cases, {"MEM": docs["MEM"]})
+        docs["NET"]["human_decision_valid"] = False
+        with self.assertRaises(ValueError):
+            render_brief(cases, docs)
+
 
 
 class RecordTest(unittest.TestCase):
@@ -270,46 +385,65 @@ class RecordTest(unittest.TestCase):
         self.assertFalse(a["review_required"])
         self.assertIsNone(self.load_sidecar()["promotion_gate"]["blocked_reason"])
 
-    def test_medium_covered_downgrades_to_ambiguous(self):
+    def test_contradiction_does_not_force_a_merge(self):
         target = self.order["candidates"][0]["id"]
         self.write_result(self.result({target: {"classification": "covered", "confidence": "medium"}}))
         p = self.run_record()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         a = self.load_sidecar()["assessment"]
-        self.assertEqual(a["proposed_novelty"], "ambiguous")
+        self.assertEqual(a["proposed_novelty"], "new_pattern")
         self.assertIsNone(a["candidate_case"])
         self.assertTrue(a["review_required"])
 
-    def test_conflicting_high_merges_downgrade(self):
+    def test_conflicting_high_merges_keep_a_confirmable_target(self):
         ids = [c["id"] for c in self.order["candidates"]]
         self.assertGreaterEqual(len(ids), 2)
-        overrides = {ids[0]: {"classification": "covered", "confidence": "high",
-                              "evidence": {"root_cause": "same", "mechanism": "same", "fix": "same"}},
-                     ids[1]: {"classification": "covered", "confidence": "high",
-                              "evidence": {"root_cause": "same", "mechanism": "same", "fix": "same"}}}
-        self.write_result(self.result(overrides))
+        overrides = {cid: {"classification": "covered", "confidence": "high",
+                           "rationale": f"{cid} 记录了链路中断与超时",
+                           "evidence": {"root_cause": "same", "mechanism": "same", "fix": "same"}}
+                     for cid in ids}
+        self.write_result(dict(self.result(overrides), candidate_case=ids[1]))
         p = self.run_record()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        a = self.load_sidecar()["assessment"]
-        self.assertEqual(a["proposed_novelty"], "ambiguous")
-        self.assertIsNone(a["candidate_case"])
+        p = run_py(self.repo, "scripts/groom_status.py", "--json")
+        row = json.loads(p.stdout)["drafts"][0]
+        self.assertEqual(row["proposed_novelty"], "covered")
+        self.assertEqual(row["candidate_case"], ids[1])
+        self.assertIn(ids[1], row["rationale"])
+        self.assertTrue(row["ambiguous"])
+        self.assertIn(ids[0], row["uncertainties"][0]["reason"])
+        self.assertIn(ids[1], row["uncertainties"][0]["impact"])
+        self.assertFalse(row["gate"]["allowed"])
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "covered", "--candidate", ids[1])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        doc = self.load_sidecar()
+        self.assertTrue(doc["promotion_gate"]["allowed"])
+        self.assertFalse(doc["human_decision"]["overrides_agent"])
+        self.assertTrue(doc["assessment"]["ambiguous"])
 
     def test_missing_candidate_invalidates_the_whole_assessment(self):
         doc = self.result()
         doc["comparisons"] = doc["comparisons"][:1]     # 漏掉其余候选
         self.write_result(doc)
         p = self.run_record()
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         a = self.load_sidecar()["assessment"]
         self.assertEqual(a["proposed_novelty"], "ambiguous")
         self.assertIn("未覆盖", a["rationale"])
+        self.assertIsNone(self.load_sidecar()["assessment_id"])
+        self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "invalid-result")
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "new_pattern")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("human_decision: pending", pr_marker(self.load_sidecar()))
 
     def test_unknown_candidate_id_is_rejected(self):
         doc = self.result()
         doc["comparisons"][0]["candidate_case"] = "NOT-IN-WORK-ORDER"
         self.write_result(doc)
         p = self.run_record()
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         a = self.load_sidecar()["assessment"]
         self.assertEqual(a["proposed_novelty"], "ambiguous")
 
@@ -330,8 +464,10 @@ class RecordTest(unittest.TestCase):
         p = self.run_record()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         doc = self.load_sidecar()
-        self.assertEqual(doc["assessment"]["proposed_novelty"], "ambiguous")
-        self.assertIn("false_merge_risk", " ".join(doc["assessment"]["review_reasons"]))
+        self.assertEqual(doc["assessment"]["proposed_novelty"], "new_pattern")
+        self.assertTrue(doc["assessment"]["ambiguous"])
+        self.assertIn("链路", doc["assessment"]["uncertainties"][0]["reason"])
+        self.assertIn("端口", doc["assessment"]["rationale"])
 
     def test_rerun_is_idempotent(self):
         self.write_result(self.result())
@@ -395,12 +531,74 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "stale-snapshot")
         self.assertTrue(doc["provenance"]["snapshot_fresh"] is False)
 
+        self.assertIsNone(doc["assessment_id"])
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "new_pattern")
+        self.assertNotEqual(p.returncode, 0)
+
+    def test_missing_result_or_failed_review_cannot_be_approved(self):
+        for failed_review in (False, True):
+            if failed_review:
+                self.write_result(self.result())
+                self.write_result(dict(self.result(), verdict="error"), f"{self.key}.review.json")
+            self.assertEqual(self.run_record().returncode, 2)
+            doc = self.load_sidecar()
+            self.assertIsNone(doc["assessment_id"])
+            self.assertFalse(doc["promotion_gate"]["allowed"])
+            self.assertFalse(doc["assessment"].get("ambiguous", False))
+
+    def test_misbound_review_blocks_the_named_draft(self):
+        self.write_result(self.result())
+        review = dict(self.result(), draft_key="typo", verdict="challenge", issues=["根因不同"])
+        self.write_result(review, f"{self.key}.review.json")
+        self.assertEqual(self.run_record().returncode, 2)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "binding-mismatch")
+        self.assertIsNone(doc["assessment_id"])
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "new_pattern")
+        self.assertNotEqual(p.returncode, 0)
+
+    def test_ambiguous_advice_can_be_overridden_and_submitted(self):
+        target = self.order["candidates"][0]["id"]
+        data = self.result({target: {
+            "classification": "variant", "rationale": "同为链路中断，但恢复方式不同",
+            "evidence": {"root_cause": "same", "mechanism": "same", "fix": "different"},
+        }})
+        data["uncertainties"] = [{"reason": "日志未记录端口号", "impact": "不同端口需分开记录",
+                                  "question": "两个端口是否相同？"}]
+        self.write_result(data)
+        self.assertEqual(self.run_record().returncode, 0)
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "new_pattern")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        doc = self.load_sidecar()
+        self.assertTrue(doc["human_decision"]["overrides_agent"])
+        path = self.repo / "knowledge/inference/vllm-ascend/interrupt/FINAL.yaml"
+        path.write_text(self.draft.read_text(encoding="utf-8").replace("DRAFT-A", "FINAL"),
+                        encoding="utf-8")
+        commit_all(self.repo, "promote")
+        base = self.meta_doc["commit"]
+        p = run_py(self.repo, "scripts/groom_brief.py", "--base", base, "--draft-key", f"{self.key}=FINAL")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        for phrase in ("FINAL", target, "恢复方式不同", "最终选择新增独立案例",
+                       "日志未记录端口号", "不同端口需分开记录", "两个端口是否相同？"):
+            self.assertIn(phrase, p.stdout)
+        self.assertNotIn("groom-assessment", p.stdout)
+        from groom_recheck import check
+        findings, _ = check(p.stdout + pr_marker(doc, "FINAL"), self.repo, base, "HEAD", True)
+        self.assertEqual(findings, [])
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "covered", "--candidate", target)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("前进", p.stderr)
+
     def test_corrupt_sidecar_is_backed_up_not_lost(self):
         self.sidecar().parent.mkdir(parents=True, exist_ok=True)
         self.sidecar().write_text("not: [valid", encoding="utf-8")
         self.write_result(self.result())
         p = self.run_record()
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         backups = list(self.sidecar().parent.glob("*.corrupt-*"))
         self.assertEqual(len(backups), 1)
         self.assertTrue(self.sidecar().exists())

@@ -99,14 +99,12 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 记录阶段用确定性规则把不一致、证据不足与高置信度误合并拦下来，并把一次评估的身份绑死。
 
-`groom_record.py` 先校验：候选必须来自工作单、逐条覆盖、枚举合法、理由非空。任一不满足，整份草稿记为 `ambiguous` 并进人工复核。校验通过后按保守规则聚合：
+`groom_record.py` 核对候选来源、逐条覆盖、分类、置信度、理由和复核格式。无效结果没有可批准的评估编号，先修复重评。分类建议与人的决定分开记录，遵循[设计原则](../spec/design-principles.md)第五、六、十条。
 
-- 只有 `high` 置信度的 `duplicate` 或 `covered` 才可能成为建议；中、低置信度降为 `ambiguous`。
-- 两个候选同时被高置信度判重复，降为 `ambiguous`，不自动选一个。
-- 复核 agent 判 `challenge` 或标 `false_merge_risk`，降为 `ambiguous`。
-- 证据一致性校验：分类是 `duplicate` 或 `covered`，但 agent 自己写的根因或机制不是 `same`，降为 `ambiguous`；根因与机制相同但 fix 明确不同，降为 `variant`；分类是 `variant` 但根因与机制都明确不同，降为 `ambiguous`。
-
-最后一条不是第二个语义比较器，它只读 agent 已经写下的证据维，拦「分类与证据自相矛盾」的结论。代价是更保守：正确但置信度中等的重复会被推到人工复核，而不是自动标 covered。
+- 重复和覆盖都要求根因、机制相同。修复明确不同时改为变体。根因与机制都不同，或根因、机制、触发条件都没有相同证据时，不推荐并入变体。
+- 有依据的目标按置信度排序，同档优先采用比对者推荐的目标，其次优先重复或覆盖，再按工作单顺序选取。多个有力目标冲突时仍给一个倾向，并列出其他目标。仅凭弱候选的未知项或置信度不能推断整份草稿有疑点。
+- 没有合适目标或复核质疑重复、覆盖时，建议暂按独立案例保留，不断言根因不同。每份有效评估都给出可核对的理由。疑点可能改变分类、目标或适用范围时，另标 `ambiguous`，记录依据、影响、评审问题。
+- 人可以确认推荐或改判，不必解决每个疑点。仍执行原有升格检查和高风险双签。新增和修改 PR 的「审核简报」由 `scripts/groom_brief.py` 对照提交差异与本地评估生成，只列实际提交的案例、推荐和理由，改判时保留最终选择，另列待评审的疑点。简报不参与授权。
 
 `assessment_id` 是以下输入的哈希：快照提交、草稿 key、草稿内容指纹、每个候选的规范化内容指纹、结果文件的字节哈希、复核文件的字节哈希。结果 JSON 必须回显 `work_order_id`、`snapshot_commit`、`draft_sha256`、`candidate_ids`；`groom_record.py` 重新计算并对照当前草稿与快照。任一不符即 `promotion_gate.blocked_reason = binding-mismatch`，不采用结果。
 
@@ -129,7 +127,8 @@ schema: groom-assessment/v1
 draft: <draft key>
 assessment_id: <一次评估的哈希>
 content_binding: {sha256: <规范化语义内容的哈希>, fields: [...]}
-assessment: {proposed_novelty: duplicate | covered | variant | new_pattern | ambiguous,
+assessment: {proposed_novelty: duplicate | covered | variant | new_pattern,
+             ambiguous: true, uncertainties: [{reason: ..., impact: ..., question: ...}],
              candidate_case: <case id 或 null>, confidence: high | medium | low,
              review_required: true, rationale: <一句话>, review_reasons: [...]}
 human_decision: {decision: new_pattern | variant | covered | defer | reject,
@@ -211,7 +210,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 |---|---|---|
 | 抓取失败 | 默认退出 2，不建快照；`--offline` 才继续 | 否：meta 与报告都标 stale 或非权威 |
 | 索引与提交不一致 | 在快照内重建；重建失败标 `unavailable` | 否 |
-| 子 agent 无结果、非 JSON、漏候选，或结果与工作单、快照、草稿指纹不一致 | 前者整份 `ambiguous` 加人工复核；后者 `binding-mismatch`，不采用结果，退出 2 | 否：写明原因 |
+| 子 agent 无结果、非 JSON、漏候选，或结果与工作单、快照、草稿指纹不一致 | 结果无效或绑定失败，退出 2，修复后重跑 | 否：写明原因 |
 | 评估后知识前进、或草稿在评估后被改 | `STALE`；复核退出 2，草稿字节不被覆盖 | 否 |
 | PR 提交内容与评估内容不一致 | `content-mismatch` | 否 |
 | PR 的 Case 没有来源标记 | `case-without-provenance` | 否 |
