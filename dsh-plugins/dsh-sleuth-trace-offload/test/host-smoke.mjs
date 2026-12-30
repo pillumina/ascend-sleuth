@@ -91,12 +91,41 @@ const HIT = {
   report: true,
 }
 
-async function makeRoot() {
+async function makeRoot(options = {}) {
   const root = await mkdtemp(join(tmpdir(), 'trace-offload-v2-'))
   await mkdir(join(root, 'traces'), { recursive: true })
   await mkdir(join(root, '.local'), { recursive: true })
-  await writeFile(join(root, '.local', 'settings.json'), JSON.stringify({ trace_offload: { enabled: true } }), 'utf8')
+  await writeFile(join(root, '.local', 'settings.json'), JSON.stringify({ trace_offload: { enabled: true, ...options } }), 'utf8')
   return root
+}
+
+// Windows 上反复打开 YAML 可能撞上 Python 的原子替换。等真实写入结束再读文件，
+// 按会话和命令匹配，避免把上次成功的报告当成本次结果。
+function watchReports(root) {
+  const writes = []
+  async function store(args) {
+    const result = await runStore(args)
+    if (args.command) {
+      const { harness_session, filename } = args.plan
+      writes.push({ harness_session, filename, command: args.command, result })
+    }
+    return result
+  }
+  async function read(sessionId, command) {
+    const matches = (w) => w.harness_session === sessionId && w.command === command
+    for (let i = 0; i < 600; i++) {
+      const index = writes.findIndex((w) => matches(w) && w.result.ok)
+      if (index >= 0) {
+        const [{ filename }] = writes.splice(index, 1)
+        const text = await readFile(join(root, 'traces', filename), 'utf8')
+        assert.ok(text.split(/\r?\n/).some(line => line.trim().endsWith(`harness_session: ${sessionId}`)), filename)
+        return { file: filename, text }
+      }
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    assert.fail(`${sessionId} 等待 ${command} 超时：${JSON.stringify(writes.filter(matches).map(w => w.result))}`)
+  }
+  return { store, read }
 }
 
 async function main() {
@@ -985,7 +1014,7 @@ async function main() {
   })
 
   await test('plugin integration: trace_note tool, turn-end report, failure status and retry', async () => {
-    const root = await makeRoot()
+    const root = await makeRoot({ reportBackoffMs: 0 })
     try {
       const { ctx, handlers, registeredTools } = makeFakeCtx()
       let reportCalls = 0
@@ -1036,7 +1065,8 @@ flowchart TD
         },
         reportLint: () => ({ ok: true, output: '' }),
       }
-      apply(ctx, { repo: root, ...plugin })
+      const reports = watchReports(root)
+      apply(ctx, { repo: root, ...plugin, runStore: reports.store })
       assert.equal(registeredTools.length, 2)
       assert.deepEqual(registeredTools.map((t) => t.name).sort(), ['trace_note', 'trace_sediment_state'])
       const session = makeFakeSession(root, 'session-integration')
@@ -1051,21 +1081,11 @@ flowchart TD
       await send({ seq: 4, time: 1160, type: 'tool/result', data: { message: { role: 'tool', content: [{ type: 'text', text: 'evidence' }] } } })
       await send(assistant(5, 1200, 'n2', [HIT]))
       await send({ seq: 6, time: 1250, type: 'turn/end', data: {} })
-      const tracePath = join(root, 'traces', '2026-12-09-trace-session-.yaml')
-      // find actual trace file
-      let file = ''
-      for (let i = 0; i < 80 && !file; i++) {
-        await new Promise((r) => setTimeout(r, 50))
-        const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
-        const cand = files.find((f) => f.endsWith('.yaml') && !f.startsWith('.'))
-        if (cand) {
-          const txt = await readFile(join(root, 'traces', cand), 'utf8')
-          if (/report_status: ok/.test(txt)) file = cand
-        }
-      }
+      const { file, text: txt } = await reports.read(session.id, 'apply-report')
+      assert.match(txt, /report_status: ok/)
       assert.ok(file, 'trace report should become ok')
       assert.ok(reportCalls >= 1)
-      const txt = await readFile(join(root, 'traces', file), 'utf8')
+
       assert.match(txt, /trace_producer: dsh-sleuth-trace-offload/)
       assert.match(txt, /action: hit/)
       assert.match(txt, /incident_env: A2/)
@@ -1084,23 +1104,11 @@ flowchart TD
       await send2(assistant(1, 2000, 'f1', [{ step: 1, action: 'triage', output: 'o', reason: 'r', routed: [], scope: 'full' }]))
       await send2(assistant(2, 2100, 'f2', [HIT]))
       await send2({ seq: 3, time: 2200, type: 'turn/end', data: {} })
-      let failedDoc = ''
-      for (let i = 0; i < 80; i++) {
-        await new Promise((r) => setTimeout(r, 50))
-        const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
-        const cand = files.find((f) => f.endsWith('.yaml') && !f.startsWith('.') && f.includes('session-'))
-        const all = files.filter((f) => f.endsWith('.yaml') && !f.startsWith('.'))
-        for (const c of all) {
-          const t = await readFile(join(root, 'traces', c), 'utf8')
-          if (/harness_session: session-fail/.test(t) && /report_status: failed/.test(t)) failedDoc = t
-        }
-        if (failedDoc) break
-      }
+      const { text: failedDoc } = await reports.read(failedSession.id, 'report-fail')
       assert.match(failedDoc, /report_status: failed/)
       assert.match(failedDoc, /report_error: model unavailable/)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
-
 
   await test('report status shows running then ok/failed on desktop and headless paths', async () => {
     const reportJson = JSON.stringify({
@@ -1110,31 +1118,17 @@ flowchart TD
         failure_process: { axis: 'time', nodes: [] }, upstream_timeline: [],
       },
     })
-    const findTrace = async (root, sessionId) => {
-      for (const f of await readdir(join(root, 'traces'))) {
-        if (!f.endsWith('.yaml') || f.startsWith('.')) continue
-        const text = await readFile(join(root, 'traces', f), 'utf8')
-        if (text.includes(`harness_session: ${sessionId}`)) return { file: f, text }
-      }
-      return null
-    }
-    const waitFor = async (root, sessionId, re) => {
-      for (let i = 0; i < 120; i++) {
-        const found = await findTrace(root, sessionId)
-        if (found && re.test(found.text)) return found.text
-        await new Promise((r) => setTimeout(r, 30))
-      }
-      const last = await findTrace(root, sessionId)
-      return last ? last.text : ''
-    }
+
     async function scenario({ webServer, fail }) {
-      const root = await makeRoot()
+      const root = await makeRoot({ reportBackoffMs: 0 })
       try {
         const { ctx, handlers } = makeFakeCtx({ webServer })
         let release
         const gate = new Promise((resolve) => { release = resolve })
         let entered = false
+        const reports = watchReports(root)
         apply(ctx, {
+          runStore: reports.store,
           repo: root,
           reportModel: async () => {
             entered = true
@@ -1157,7 +1151,7 @@ flowchart TD
         const stopping = handlers['agent/turn-stopping'][0]({ agent: { session } })
         if (!webServer) {
           // headless 等整段任务：reportModel 尚未放行时也应能从 trace 读到 running。
-          const runningText = await waitFor(root, sessionId, /report_status: running/)
+          const { text: runningText } = await reports.read(sessionId, 'report-start')
           assert.match(runningText, /report_started_at: '?\d{4}-/)
           assert.match(runningText, /report_status: running/)
           release()
@@ -1165,7 +1159,7 @@ flowchart TD
         } else {
           // 桌面档 fire-and-forget：handler 先返回，报告在后台继续。
           await stopping
-          const runningText = await waitFor(root, sessionId, /report_status: running/)
+          const { text: runningText } = await reports.read(sessionId, 'report-start')
           assert.match(runningText, /report_status: running/)
           assert.match(runningText, /report_started_at: '?\d{4}-/)
           for (let i = 0; i < 100 && !entered; i++) await new Promise((r) => setTimeout(r, 10))
@@ -1179,7 +1173,7 @@ flowchart TD
           release()
         }
         const finalRe = fail ? /report_status: failed/ : /report_status: ok/
-        const finalText = await waitFor(root, sessionId, finalRe)
+        const { text: finalText } = await reports.read(sessionId, fail ? 'report-fail' : 'apply-report')
         assert.match(finalText, finalRe)
         if (fail) assert.match(finalText, /report_error: model unavailable/)
         const { stdout } = await runPython([
@@ -1210,6 +1204,7 @@ flowchart TD
       let release
       const gate = new Promise((resolve) => { release = resolve })
       let entered = false
+      const reports = watchReports(root)
       apply(ctx, {
         repo: root,
         runStore: async (args) => {
@@ -1217,7 +1212,7 @@ flowchart TD
             startCalls += 1
             if (startCalls === 1) return { ok: false, code: 'E_LOCK_TIMEOUT', message: 'trace write lock timeout' }
           }
-          return await runStore(args)
+          return reports.store(args)
         },
         reportModel: async () => { entered = true; await gate; return reportJson },
         reportLint: () => ({ ok: true, output: '' }),
@@ -1229,24 +1224,13 @@ flowchart TD
         session.seq = Math.max(session.seq, ev.seq)
         for (const h of handlers['session/event'] || []) h(session, ev)
       }
-      const findTrace = async (re) => {
-        for (let i = 0; i < 200; i++) {
-          const files = await readdir(join(root, 'traces'))
-          for (const f of files) {
-            if (!f.endsWith('.yaml') || f.startsWith('.')) continue
-            const text = await readFile(join(root, 'traces', f), 'utf8')
-            if (text.includes(`harness_session: ${sessionId}`) && re.test(text)) return text
-          }
-          await new Promise((r) => setTimeout(r, 30))
-        }
-        return ''
-      }
+
       await send(user(1, 1000, '/diagnose HCCL 报错'))
       await send(assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: [], scope: 'full' }]))
       await send(assistant(3, 1150, 'n2', [HIT]))
       await send({ seq: 4, time: 1200, type: 'turn/end', data: {} })
       const stopping = handlers['agent/turn-stopping'][0]({ agent: { session } })
-      const runningText = await findTrace(/report_status: '?running/)
+      const { text: runningText } = await reports.read(sessionId, 'report-start')
       assert.match(runningText, /report_status: '?running/)
       assert.match(runningText, /report_started_at: '?\d{4}-/)
       assert.equal(startCalls, 2, 'the first failed report-start must be retried exactly once')
@@ -1254,7 +1238,7 @@ flowchart TD
       assert.equal(entered, true)
       release()
       await stopping
-      assert.match(await findTrace(/report_status: ok/), /report_status: ok/)
+      assert.match((await reports.read(sessionId, 'apply-report')).text, /report_status: ok/)
       assert.doesNotMatch(runningText, /report_error: report-start/)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
@@ -1270,6 +1254,7 @@ flowchart TD
       let startCalls = 0
       let release
       const gate = new Promise((resolve) => { release = resolve })
+      const reports = watchReports(root)
       apply(ctx, {
         repo: root,
         runStore: async (args) => {
@@ -1277,7 +1262,7 @@ flowchart TD
             startCalls += 1
             return { ok: false, code: 'E_NOT_FOUND', message: '未找到目标 Trace' }
           }
-          return await runStore(args)
+          return reports.store(args)
         },
         reportModel: async () => { await gate; return reportJson },
         reportLint: () => ({ ok: true, output: '' }),
@@ -1289,24 +1274,13 @@ flowchart TD
         session.seq = Math.max(session.seq, ev.seq)
         for (const h of handlers['session/event'] || []) h(session, ev)
       }
-      const findTrace = async (re) => {
-        for (let i = 0; i < 200; i++) {
-          const files = await readdir(join(root, 'traces'))
-          for (const f of files) {
-            if (!f.endsWith('.yaml') || f.startsWith('.')) continue
-            const text = await readFile(join(root, 'traces', f), 'utf8')
-            if (text.includes(`harness_session: ${sessionId}`) && re.test(text)) return text
-          }
-          await new Promise((r) => setTimeout(r, 30))
-        }
-        return ''
-      }
+
       await send(user(1, 1000, '/diagnose HCCL 报错'))
       await send(assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: [], scope: 'full' }]))
       await send(assistant(3, 1150, 'n2', [HIT]))
       await send({ seq: 4, time: 1200, type: 'turn/end', data: {} })
       await handlers['agent/turn-stopping'][0]({ agent: { session } })
-      const failedText = await findTrace(/report_status: ['"]?failed/)
+      const { text: failedText } = await reports.read(sessionId, 'report-fail')
       assert.match(failedText, /report_status: ['"]?failed/)
       assert.match(failedText, /report_error: ['"]?report-start: E_NOT_FOUND/)
       assert.equal(startCalls, 2, 'report-start must be attempted twice before failing visibly')
@@ -1314,14 +1288,14 @@ flowchart TD
       assert.equal(missing.ok, false)
       assert.equal(missing.code, 'E_NO_SESSION')
       release()
-      const okText = await findTrace(/report_status: ok/)
+      const { text: okText } = await reports.read(sessionId, 'apply-report')
       assert.match(okText, /report_status: ok/)
       assert.match(okText, /report_error: ['"]{2}/)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
   await test('report-retry endpoint forces a new report after a failed report job', async () => {
-    const root = await makeRoot()
+    const root = await makeRoot({ reportBackoffMs: 0 })
     try {
       const reportJson = JSON.stringify({
         report_md: '## 0 基本信息\n最后更新：2026-12-17\n' + 'x'.repeat(260),
@@ -1330,7 +1304,9 @@ flowchart TD
       const { ctx, handlers, routes } = makeFakeCtx({ webServer: true })
       let modelCalls = 0
       let failModel = true
+      const reports = watchReports(root)
       apply(ctx, {
+        runStore: reports.store,
         repo: root,
         reportModel: async () => {
           modelCalls += 1
@@ -1346,30 +1322,21 @@ flowchart TD
         session.seq = Math.max(session.seq, ev.seq)
         for (const h of handlers['session/event'] || []) h(session, ev)
       }
-      const findTrace = async (re) => {
-        for (let i = 0; i < 200; i++) {
-          const files = await readdir(join(root, 'traces'))
-          for (const f of files) {
-            if (!f.endsWith('.yaml') || f.startsWith('.')) continue
-            const text = await readFile(join(root, 'traces', f), 'utf8')
-            if (text.includes(`harness_session: ${sessionId}`) && re.test(text)) return text
-          }
-          await new Promise((r) => setTimeout(r, 30))
-        }
-        return ''
-      }
+
       await send(user(1, 1000, '/diagnose HCCL 报错'))
       await send(assistant(2, 1100, 'n1', [{ step: 1, action: 'triage', output: '先查', reason: '端口越界', routed: [], scope: 'full' }]))
       await send(assistant(3, 1150, 'n2', [HIT]))
       await send({ seq: 4, time: 1200, type: 'turn/end', data: {} })
       await handlers['agent/turn-stopping'][0]({ agent: { session } })
-      const failedText = await findTrace(/report_status: ['"]?failed/)
+      const { text: failedText } = await reports.read(sessionId, 'report-fail')
+      assert.match(failedText, /report_status: ['"]?failed/)
       assert.match(failedText, /report_error: model unavailable/)
       const callsWhenFailed = modelCalls
+      assert.equal(callsWhenFailed, 3, '取消等待后仍应按默认次数尝试报告生成')
       failModel = false
       const retried = await callOffloadRoute(routes, 'POST', '/report-retry', JSON.stringify({ sessionId }))
       assert.equal(retried.ok, true)
-      const okText = await findTrace(/report_status: ok/)
+      const { text: okText } = await reports.read(sessionId, 'apply-report')
       assert.match(okText, /report_status: ok/)
       assert.equal(modelCalls, callsWhenFailed + 1, 'forced retry runs the report model again after failure')
     } finally { await rm(root, { recursive: true, force: true }) }
@@ -1571,7 +1538,9 @@ flowchart TD
 
 ## 10 修订记录
 第 ${n} 次修订`
+      const reports = watchReports(root)
       apply(ctx, {
+        runStore: reports.store,
         repo: root,
         reportModel: async (args) => {
           reportCalls += 1
@@ -1595,20 +1564,13 @@ flowchart TD
       await sendOld(assistant(2, 1100, 'old-triage', [{ step: 1, action: 'triage', output: '先查端口', reason: '报错签名', routed: ['inference/vllm-ascend'], scope: 'full' }]))
       await sendOld(assistant(3, 1200, 'old-hit', [HIT]))
       await sendOld({ seq: 4, time: 1250, type: 'turn/end', data: {} })
-      let file = ''
-      for (let i = 0; i < 80 && !file; i++) {
-        await new Promise((r) => setTimeout(r, 50))
-        const files = await import('node:fs/promises').then((m) => m.readdir(join(root, 'traces')))
-        for (const cand of files.filter((f) => f.endsWith('.yaml') && !f.startsWith('.'))) {
-          const txt = await readFile(join(root, 'traces', cand), 'utf8')
-          if (/harness_session: session-old/.test(txt) && /report_status: ok/.test(txt)) file = cand
-        }
-      }
+      const { file, text: oldTraceBefore } = await reports.read(oldSession.id, 'apply-report')
+      assert.match(oldTraceBefore, /report_status: ok/)
       assert.ok(file, 'old session report should be generated')
       assert.equal(reportCalls, 1)
       const oldReportPath = join(root, 'traces', file.replace(/\.yaml$/, '.report.md'))
       assert.match(await readFile(oldReportPath, 'utf8'), /第 1 次修订/)
-      const oldTraceBefore = await readFile(join(root, 'traces', file), 'utf8')
+
       assert.match(oldTraceBefore, /action: hit/)
 
       const newSession = makeFakeSession(root, 'session-new')
@@ -1619,12 +1581,8 @@ flowchart TD
       await sendNew({ seq: 3, time: 2200, type: 'tool/call', data: { callId: 'new-read', name: 'read', arguments: { path: 'knowledge/x.yaml' } } })
       await sendNew(assistant(4, 2300, 'new-hit', [{ step: 3, action: 'hit', case: 'DEMO-CASE-1', output: '结合新证据确认根因', reason: '旧结论加新证据', summary: '续接后的摘要', report: true, transition: { to: 'resolved', kind: 'root_cause', severity: 'benign', fix_emitted: true, stop_reason: 'resolved_confirmed' } }]))
       await sendNew({ seq: 5, time: 2350, type: 'turn/end', data: {} })
-      let newTrace = ''
-      for (let i = 0; i < 100; i++) {
-        await new Promise((r) => setTimeout(r, 50))
-        newTrace = await readFile(join(root, 'traces', file), 'utf8')
-        if (/report_status: ok/.test(newTrace) && /第 2 次修订/.test(await readFile(oldReportPath, 'utf8'))) break
-      }
+      const { file: revisedFile, text: newTrace } = await reports.read(newSession.id, 'apply-report')
+      assert.equal(revisedFile, file)
       assert.equal(reportCalls, 2)
       assert.match(prompts[1], /第 1 次修订/, 'revised report prompt should carry the previous report')
       assert.match(newTrace, /harness_session: session-old/)
