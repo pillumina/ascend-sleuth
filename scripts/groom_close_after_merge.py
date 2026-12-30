@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # groom_close_after_merge.py —— 确认 PR 合入后的统一收尾入口。
 #
-# 为什么需要它：Copilot 查到 PR 已合入后，后台要按同一套证据做收尾：核对 PR body
-# 里的评估标记、从合入提交读取产物、写回 trace、把草稿移出 inbox，最后清评估记录与
+# 为什么需要它：Copilot 查到 PR 已合入后，后台要按同一套证据做收尾：核对本地登记的
+# 提交信息、从合入提交读取产物、隔离并核对草稿、写回 trace，最后清评估记录与
 # 无引用快照。groom 开场发现记录里已是 merged 的事项也走这里，两条入口共用一份实现。
 #
 # 它与 `groom_close_draft.py` 的分工：后者只处理没有 PR 记录的本地沉淀部署（`--no-pr`），
@@ -10,10 +10,8 @@
 # ref 上（`--allow-unmerged` 显式跳过，等于不核对合入状态），证据不足不写状态。
 #
 # 用法：
-#   python3 scripts/groom_close_after_merge.py --pr-body-file <body> --merge <sha>
-#   python3 scripts/groom_close_after_merge.py --pr-body-file <body> --merge <sha> --apply
-#   python3 scripts/groom_close_after_merge.py --pr-body-file <body> --merge <sha> \
-#       --draft-key <key> --apply                  # 单条查询只收尾选中的草稿
+#   python3 scripts/groom_close_after_merge.py --draft-key <key> --pr-url <url> --pr-head <sha> --merge <sha>
+#   python3 scripts/groom_close_after_merge.py --pr-body-file <body> --merge <sha>  # 旧 PR
 #
 # 默认只打印计划；`--apply` 才写。收尾成功后默认调用 `groom_cleanup.py --post-merge`
 # 的同一实现（`--no-cleanup` 可关，用于只补收尾、留给下一轮清理的场景）。
@@ -30,6 +28,8 @@ import shutil
 import subprocess
 import sys
 import uuid
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 try:
@@ -38,16 +38,19 @@ except ImportError:  # pragma: no cover - 环境问题，明确报错而不是�
     sys.exit("需要 PyYAML：pip install pyyaml")
 
 from _cli import main_entry
-from exec_log_path import resolve_traces
+from exec_log_path import log_lock, resolve_traces
 from groom_common import (
-    canonical_content_sha, dump_json, find_drafts, load_assessment, now_iso,
+    assessment_guard, canonical_content_sha, dump_json, find_drafts, load_assessment, now_iso,
     repo_root, run_git, sha256_full, shared_inbox,
 )
 from groom_close_draft import (
-    TARGET_STATE, append_log, knowledge_cases, move_draft, plan_one,
+    TARGET_STATE, append_log, knowledge_cases, plan_one,
     promoted_postmortem, writeback_trace,
 )
-from groom_recheck import parse_markers, validate_marker
+from groom_recheck import (
+    _changed_cases, local_record, parse_markers, submission_delta, submission_id, validate_marker,
+)
+from _pr_status import load_ledger
 
 MARKER_SCHEMA = "groom-pr/v2"
 
@@ -240,6 +243,9 @@ def plan_marker(root: Path, inbox: Path, marker: dict, merge: str) -> dict:
     drafts = {d.key: d for d in find_drafts(inbox)}
     draft = drafts.get(key)
     if draft is None:
+        if marker.get("files_sha256"):
+            result["reason"] = "登记核对后草稿已移出队列，请重新检查"
+            return result
         result["status"] = "skipped"
         result["reason"] = "草稿不在 inbox（可能已收尾或已撤销）"
         return result
@@ -251,6 +257,13 @@ def plan_marker(root: Path, inbox: Path, marker: dict, merge: str) -> dict:
     if not doc:
         result["reason"] = "没有本地评估记录"
         return result
+    if marker.get("files_sha256"):
+        try:
+            if local_record(inbox, draft, marker["submitted_case_id"]) != marker:
+                raise ValueError("草稿或评估已变化，保留待核对")
+        except (OSError, ValueError, RuntimeError) as exc:
+            result["reason"] = str(exc)
+            return result
     mismatch = _binding_mismatches(marker, doc)
     if mismatch:
         result["reason"] = "marker 与本地评估不一致：" + "、".join(mismatch)
@@ -296,7 +309,7 @@ def plan_marker(root: Path, inbox: Path, marker: dict, merge: str) -> dict:
         result["case_id"] = case_id
 
     knowledge = knowledge_cases(root)
-    plan = plan_one(doc, draft, root, knowledge, None, None)
+    plan = plan_one(doc, draft, root, knowledge, result["case_id"], None)
     if plan["status"] == "ignored":
         result["status"] = "skipped"
         result["reason"] = plan["reason"]
@@ -400,8 +413,9 @@ def _markers_from_sidecars(root: Path, inbox: Path, keys: list, merge: str = "")
                    else str(doc.get("draft_case_id") or key))
         markers.append({
             "schema": MARKER_SCHEMA,
-            "category": str(doc.get("category") or ""),
-            "review_required": "true" if doc.get("review_required") is True else "false",
+            "category": str(doc.get("draft_category") or doc.get("category") or ""),
+            "review_required": "true" if (doc.get("assessment") or {}).get(
+                "review_required", doc.get("review_required")) is True else "false",
             "candidate_case": candidate,
             "draft": key,
             "human_decision": human.get("decision"),
@@ -418,22 +432,92 @@ def _markers_from_sidecars(root: Path, inbox: Path, keys: list, merge: str = "")
     return markers, None
 
 
-def _render_marker_body(markers: list) -> str:
-    """把本地评估构造的 marker 渲染成 cleanup 能重新解析的 body。"""
-    fields = ("schema", "draft", "case_id", "submitted_case_id", "category",
-              "assessed_commit", "assessment_id", "assessed_content_sha256",
-              "proposed_novelty", "candidate_case", "human_decision",
-              "human_decision_assessment_id", "human_decision_content_sha256",
-              "review_required")
-    blocks = []
-    for marker in markers:
-        lines = ["<!-- groom-assessment"]
-        for name in fields:
-            value = marker.get(name)
-            lines.append(f"{name}: {'' if value is None else value}")
-        lines.append("-->")
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
+def submitted_records(root, inbox, keys, prs, url, head, merge):
+    """登记过的草稿只认本地版本。合入提交必须实际新增或更新了对应案例。"""
+    batch = {k for k, item in prs.items() if item.get("url") == url}
+    if set(keys) != batch or len(keys) != len(batch):
+        raise ValueError("请按同一 PR 的完整草稿清单收尾")
+    drafts = {d.key: d for d in find_drafts(inbox)}
+    records = []
+    for key in keys:
+        entry = prs.get(key) or {}
+        saved = entry.get("groom") or {}
+        if (not head or not url or url != entry.get("url")
+                or head != saved.get("head") or entry.get("state") != "merged"):
+            raise ValueError(f"{key} PR 链接、状态或最新提交与本地记录不符")
+        if key in drafts:
+            record = local_record(inbox, drafts[key], saved.get("case_id"))
+            if submission_id(url, head, record) != entry.get("submission_id"):
+                raise ValueError(f"{key} 提交后草稿、评估或批准已变化")
+        else:
+            # 首轮已经移出队列，允许同一次提交续跑清理。
+            prior = _closelog_last(inbox, key) or {}
+            if (not prior.get("submission_id") or prior["submission_id"] != entry.get("submission_id")
+                    or not _same_commit(root, prior["merge"], merge)):
+                raise ValueError(f"{key} 已不在草稿队列，请核对收尾记录")
+            previous, why = _markers_from_sidecars(root, inbox, [key], merge)
+            if why or previous[0]["assessment_id"] != prior["assessment_id"]:
+                raise ValueError(why or f"{key} 原评估记录已变化")
+            record = dict(previous[0], submitted_case_id=saved["case_id"])
+        records.append(record)
+    delta = submission_delta(root, merge + "^1", merge, records)
+    if any(prs[k]["groom"].get("delta") != delta for k in keys):
+        raise ValueError("合入提交的案例或季度复盘与本地登记的改动不一致")
+    # 旧登记可能只核过文件中的首条案例，不能只凭文件指纹让整份内容出队。
+    approved = {r["submitted_case_id"] for r in records if r["human_decision"] != "covered"}
+    if {case["id"] for case in _changed_cases(root, merge + "^1", merge)} != approved:
+        raise ValueError("合入提交的案例清单与本地批准不一致")
+    return records
+
+
+@contextmanager
+def _archive_verified(inbox, marker):
+    """先移出待处理路径，再核对实际拿到的文件。写回或记日志失败时恢复原稿。"""
+    key = marker["draft"]
+    with log_lock(assessment_guard(inbox)) as locked:
+        if not locked:
+            raise RuntimeError("无法锁定草稿评估，请重试")
+        matches = [d for d in find_drafts(inbox) if d.key == key]
+        if len(matches) != 1:
+            raise ValueError(f"{key} 草稿不存在或不唯一，请核对")
+        draft = matches[0]
+        target = inbox / ".done" / key
+        if target.exists():
+            raise ValueError(f"收尾目录已存在，保留两份草稿：{target}")
+        moved = []
+        try:
+            if draft.layout == "directory":
+                target.parent.mkdir(parents=True, exist_ok=True)
+                draft.case_path.parent.rename(target)
+                moved.append((draft.case_path.parent, target))
+            else:
+                target.mkdir(parents=True)
+                for src in (draft.case_path, draft.postmortem_path):
+                    if src:
+                        dst = target / src.name
+                        src.rename(dst)
+                        moved.append((src, dst))
+            pm = target / ("postmortem.md" if draft.layout == "directory" else f"{key}.md")
+            src = target / "sources.yaml"
+            archived = replace(draft, case_path=target / draft.case_path.name,
+                               postmortem_path=pm if pm.exists() else None,
+                               sources_path=src if src.exists() else None)
+            if marker.get("files_sha256"):
+                if local_record(inbox, archived, marker["submitted_case_id"]) != marker:
+                    raise ValueError("草稿或评估已变化，请重新核对")
+            elif _binding_mismatches(marker, load_assessment(inbox, key)):
+                raise ValueError("评估或批准已变化，请重新核对")
+            if draft.case_path.exists() or (draft.layout == "flat" and (inbox / f"{key}.md").exists()):
+                raise ValueError("隔离草稿时出现同名文件，请重新核对")
+            yield [str(dst) for _, dst in moved]
+        except Exception:
+            for src, dst in reversed(moved):
+                if src.exists():
+                    raise RuntimeError(f"已有同名新稿，未覆盖。原稿保留在 {target}")
+                dst.rename(src)
+            if draft.layout == "flat" and target.is_dir() and not any(target.iterdir()):
+                target.rmdir()
+            raise
 
 
 def run(args) -> int:
@@ -464,11 +548,26 @@ def run(args) -> int:
         if args.draft_key:
             wanted = set(args.draft_key)
             markers = [m for m in markers if str(m.get("draft") or "") in wanted]
-    else:
-        if not args.draft_key:
-            print("需要 --pr-body-file，或用 --draft-key 从本地评估记录收尾", file=sys.stderr)
+    keys = [m.get("draft") for m in markers] if args.pr_body_file else args.draft_key
+    prs = load_ledger(root)["prs"]
+    head, url = getattr(args, "pr_head", None), getattr(args, "pr_url", None)
+    if head or url or getattr(args, "submission_id", None) or any("groom" in (prs.get(key) or {}) for key in keys or []):
+        if args.pr_body_file or not keys:
+            print("本地登记的提交请用 --draft-key 收尾，不读取 PR 正文", file=sys.stderr)
             return 2
-        markers, why = _markers_from_sidecars(root, inbox, args.draft_key, merge)
+        try:
+            if getattr(args, "submission_id", None) and args.submission_id != [
+                    (prs.get(k) or {}).get("submission_id") for k in keys]:
+                raise ValueError("预览后本地登记已变化，请重新预览")
+            markers = submitted_records(root, inbox, keys, prs, url, head, merge)
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"保留待收尾：{exc}", file=sys.stderr)
+            return 2
+    elif not args.pr_body_file:
+        if not keys:
+            print("需要 --draft-key 或旧 PR 的 --pr-body-file", file=sys.stderr)
+            return 2
+        markers, why = _markers_from_sidecars(root, inbox, keys, merge)
         if why:
             print(why, file=sys.stderr)
             return 2
@@ -493,33 +592,41 @@ def run(args) -> int:
             # cleanup 的 post-merge 索引检查读的是这份隔离检出；先按固定内容重建生成物。
             rebuilt, rebuild_why = _rebuild_index(content)
             if not rebuilt:
-                print(f"警告：隔离检出的索引重建失败：{rebuild_why}", file=sys.stderr)
-        for marker in markers:
-            plan = plan_marker(content, inbox, marker, merge)
-            if plan["status"] == "ready" and args.apply:
-                draft = {d.key: d for d in find_drafts(inbox)}[plan["draft"]]
+                print(f"隔离检出的索引重建失败：{rebuild_why}", file=sys.stderr)
+                if head or url:
+                    return 2
+        plans = [plan_marker(content, inbox, marker, merge) for marker in markers]
+        blocked = (head or url) and any(p["status"] == "error" for p in plans)
+        for marker, plan in zip(markers, plans):
+            if plan["status"] == "ready" and args.apply and not blocked:
                 try:
-                    if plan.get("session"):
-                        plan["trace"] = writeback_trace(content, traces, plan["session"],
-                                                        plan["state"], plan["case_id"])
-                    plan["moved"] = move_draft(draft, inbox / ".done", apply=True)
-                    append_log(inbox, {
-                        "at": now_iso(), "draft": plan["draft"], "decision": plan["decision"],
-                        "case_id": plan["case_id"], "state": plan["state"],
-                        "session": plan.get("session"), "trace": plan.get("trace", "skipped"),
-                        "moved": plan["moved"], "status": "closed",
-                        "mode": "after-merge", "merge": merge,
-                        "assessed_commit": marker.get("assessed_commit"),
-                        "assessment_id": marker.get("assessment_id"),
-                        "assessed_content_sha256": marker.get("assessed_content_sha256"),
-                        # 合入提交里这份产物的全文哈希：new_pattern/variant 与标记的评估指纹
-                        # 相同；covered 没有可比的评估指纹，靠这一列留底供事后对账。
-                        "content_sha256": plan.get("content_sha256"),
-                        "target_path": plan.get("target_path"),
-                        "category": marker.get("category"),
-                        "review_required": marker.get("review_required"),
-                        "candidate_case": marker.get("candidate_case"),
-                    })
+                    with _archive_verified(inbox, marker) as moved:
+                        if head and load_ledger(root)["prs"].get(plan["draft"]) != prs[plan["draft"]]:
+                            raise ValueError("计划生成后 PR 登记已变化，请重新核对")
+                        if plan.get("session"):
+                            plan["trace"] = writeback_trace(content, traces, plan["session"],
+                                                            plan["state"], plan["case_id"])
+                            if plan["trace"].startswith("error:"):
+                                raise RuntimeError(plan["trace"])
+                        append_log(inbox, {
+                            "at": now_iso(), "draft": plan["draft"], "decision": plan["decision"],
+                            "case_id": plan["case_id"], "state": plan["state"],
+                            "session": plan.get("session"), "trace": plan.get("trace", "skipped"),
+                            "moved": moved, "status": "closed",
+                            "mode": "after-merge", "merge": merge,
+                            "submission_id": (prs.get(plan["draft"]) or {}).get("submission_id"),
+                            "assessed_commit": marker.get("assessed_commit"),
+                            "assessment_id": marker.get("assessment_id"),
+                            "assessed_content_sha256": marker.get("assessed_content_sha256"),
+                            # 合入提交里这份产物的全文哈希：new_pattern/variant 与标记的评估指纹
+                            # 相同；covered 没有可比的评估指纹，靠这一列留底供事后对账。
+                            "content_sha256": plan.get("content_sha256"),
+                            "target_path": plan.get("target_path"),
+                            "category": marker.get("category"),
+                            "review_required": marker.get("review_required"),
+                            "candidate_case": marker.get("candidate_case"),
+                        })
+                        plan["moved"] = moved
                 except Exception as exc:
                     plan["status"] = "error"
                     plan["reason"] = f"收尾失败：{exc}"
@@ -530,9 +637,9 @@ def run(args) -> int:
         if args.apply and not args.no_cleanup and not failed:
             try:
                 from groom_cleanup import cleanup as cleanup_fn
-                cleanup_report = cleanup_fn(body or _render_marker_body(markers), content,
+                cleanup_report = cleanup_fn(body or markers, content,
                                             args.base or f"{merge}^1", merge,
-                                            apply=True, post_merge=True)
+                                            apply=True, post_merge=True, draft_keys=args.draft_key)
             except Exception as exc:
                 cleanup_report = {"ok": False, "error": str(exc)}
             if isinstance(cleanup_report, dict) and cleanup_report.get("ok") is False:
@@ -562,6 +669,9 @@ def run(args) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="PR 合入后的统一收尾入口")
+    ap.add_argument("--submission-id", action="append", help="按草稿顺序传入预览时的提交标识")
+    ap.add_argument("--pr-head", help="平台确认的 PR 最新提交号")
+    ap.add_argument("--pr-url", help="已合入的 PR 链接")
     ap.add_argument("--pr-body-file", default=None,
                     help="PR body 文件（含 groom marker）；不给时用 --draft-key 从本地评估收尾")
     ap.add_argument("--merge", required=True, help="合入提交 SHA")

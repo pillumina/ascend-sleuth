@@ -11,9 +11,7 @@
 #   - 草稿是**产出物**，评估是**过程状态**。把 assessment 写进 case.yaml 会让"草稿内容"
 #     与"读过它的哪一版知识"耦合，重跑 groom 就会改草稿字节（草稿一旦提交过 PR，
 #     字节变化意味着 PR diff 变化），而且人决定会与 agent 建议互相覆盖。
-#   - inbox 是 .gitignore 的本地队列（`postmortems/inbox/*`），sidecar 天然不进 git，
-#     符合"本地状态只在本机"的边界；要进 PR 的是**marker**（groom_record.py --pr-marker），
-#     不是整个状态文件。
+#   - 评估与提交记录留在本地 inbox。新 PR 只给评审者展示简报，旧 PR 仍可按原有标记收尾。
 
 import hashlib
 import json
@@ -160,6 +158,12 @@ def find_drafts(inbox: Path) -> list:
                             postmortem_path=pm if pm.exists() else None,
                             sources_path=src if src.exists() else None))
     return drafts
+
+
+def draft_source_sha(draft: Draft) -> str:
+    """本地记录绑定案例原稿和可选的同名复盘，与登记时使用相同的换行处理。"""
+    return stable_sha([p.read_text(encoding="utf-8") if p else None
+                       for p in (draft.case_path, draft.postmortem_path)])
 
 
 def draft_cases(draft: Draft) -> list:
@@ -322,13 +326,15 @@ def work_order_id(order: dict) -> str:
 
 
 def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_sha: str,
-                          candidate_bindings: list, result_hashes: list, reviewer_hashes: list) -> str:
+                          candidate_bindings: list, result_hashes: list, reviewer_hashes: list,
+                          source_sha: str = "") -> str:
     """一次评估的身份：同一 commit + 同一草稿内容 + 同一候选内容 + 同一结果字节。"""
     return stable_sha({
         "schema": "groom-assessment-id/v2",
         "commit": commit,
         "draft_key": draft_key,
         "draft_sha256": draft_sha,
+        **({"source_sha256": source_sha} if source_sha else {}),
         "content_sha256": content_sha,
         "candidates": sorted(candidate_bindings, key=lambda c: str(c.get("id"))),
         "results": sorted(result_hashes),

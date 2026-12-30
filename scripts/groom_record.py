@@ -3,10 +3,8 @@
 #
 # 职责边界（这是整套 Agent Groom 的安全阀）：
 #   - **校验**：子 agent 的 JSON 必须是工作单里列出的候选、枚举合法、每条候选都有结论；
-#     缺一条、乱填一个 id、或分类不在词表里 → 整份草稿降级为 ambiguous + 人工复核。
-#   - **保守聚合**：duplicate/covered 只有 high confidence 才可能成为建议；中/低置信度一律
-#     降为 ambiguous。一个候选说重复、另一个说独立 → ambiguous。复核 agent 说 challenge /
-#     false_merge_risk → ambiguous。
+#     结果无效时不生成可批准的评估编号。
+#   - **聚合**：给出一项有依据的处置建议，另列可能改变分类、目标或范围的疑点。
 #   - **人机分家**：`human_decision` 只由 groom_decide.py 写；本脚本重跑时原样保留，
 #     绝不覆盖，也不把 agent 建议写成决定。
 #   - **provenance**：记录 compared_against_commit、候选清单、agent id、索引状态、是否权威。
@@ -16,9 +14,9 @@
 # 用法：
 #   python3 scripts/groom_record.py --snapshot snapshot.json --work-orders work.json --results-dir results/
 #   python3 scripts/groom_record.py ... --json
-#   python3 scripts/groom_record.py --pr-marker --draft-key <key>
+# 旧 PR 的兼容选项见 --help。新 PR 通过 groom_recheck.py --draft-key 在本地复核。
 #
-# 退出码：0 = 记录完成（可以含 review_required）；2 = 工作单/快照不可用；3 = 无有效结果。
+# 退出码：0 = 记录完成（可以含 review_required）；2 = 工作单、快照或比对结果不可用；3 = 缺少评估。
 
 import argparse
 import hashlib
@@ -30,7 +28,7 @@ from pathlib import Path
 from groom_common import (
     SCHEMA_ASSESSMENT, VALID_AXIS_VERDICTS, VALID_AXES, VALID_CLASSIFICATIONS,
     VALID_CONFIDENCE, CANONICAL_CONTENT_FIELDS, assessment_path, canonical_content_sha,
-    case_fingerprint, compute_assessment_id, dump_json, load_assessment,
+    case_fingerprint, compute_assessment_id, draft_source_sha, dump_json, find_drafts, load_assessment,
     load_json, load_yaml, now_iso, shared_inbox, work_order_id, write_assessment,
 )
 from _cli import main_entry
@@ -46,11 +44,9 @@ def apply_evidence_guard(comparisons):
     规则（保守方向）：
       - 判 duplicate/covered，但 root_cause 或 mechanism 不是 same → 降为 ambiguous；
       - 根因/机制相同、但 fix 明确不同 → 降为 variant（是修复补充/变体，不是同一条）；
-      - 判 variant，但 root_cause 与 mechanism 都明确不同 → 降为 ambiguous
-        （不同根因不是 variant；但也不自动判成 new_pattern，交人）。
+      - 根因与机制都不同，或根因、机制、触发条件都没有相同证据，不推荐并入变体。
     没有 evidence 轴（None/缺字段）不视为 same——合并结论必须有证据。
     """
-    reasons = []
     for c in comparisons:
         cls = c.get("_classification")
         ev = c.get("evidence") if isinstance(c.get("evidence"), dict) else {}
@@ -60,20 +56,21 @@ def apply_evidence_guard(comparisons):
         before = cls
         if cls in MERGE_CLASSES:
             if root != "same" or mech != "same":
-                cls, why = "ambiguous", f"根因/机制证据不支持合并（root={root}, mechanism={mech}）"
+                labels = {"same": "相同", "different": "不同", "unknown": "未核实"}
+                cls, why = "ambiguous", f"根因{labels[root]}，失效机制{labels[mech]}，不足以确认覆盖"
             elif fix == "different":
-                cls, why = "variant", "根因与机制相同但修复不同——是修复补充/变体，不是同一条"
+                cls, why = "variant", "根因与机制相同，但修复措施不同"
             else:
                 why = None
-        elif cls == "variant" and root == "different" and mech == "different":
-            cls, why = "ambiguous", "variant 但根因与机制都明确不同——不自动判为同一主题的变体"
+        elif cls == "variant" and root == mech == "different":
+            cls, why = "ambiguous", "根因和机制都不同"
+        elif cls == "variant" and "same" not in (root, mech, ev.get("trigger")):
+            cls, why = "ambiguous", "缺少相同根因、机制或触发条件的证据"
         else:
             why = None
         if cls != before:
-            c["_guard"] = why
-            reasons.append(f"证据一致性校验：{c.get('candidate_case')} 由 {before} 降为 {cls}（{why}）")
+            c["_guard"] = f"{why}（原比对记录：{_text(c['rationale'])}）"
         c["_classification"] = cls
-    return reasons
 
 
 # ---------------------------------------------------------------- 读取与规范化
@@ -100,7 +97,7 @@ def _result_paths(results_dir: Path):
     if not results_dir.is_dir():
         return [], []
     primary = sorted(p for p in results_dir.glob("*.result.json"))
-    reviews = sorted(p for p in results_dir.glob("*.review*.json"))
+    reviews = sorted(p for p in results_dir.glob("*.review*.json") if p not in primary)
     return primary, reviews
 
 
@@ -193,52 +190,66 @@ def _reject_second_result(text: str):
 def load_results(results_dir: Path):
     """返回 (primary_by_key, reviews_by_key, load_errors)。"""
     primary, reviews = _result_paths(results_dir)
-    prim, revs, errors = {}, {}, []
+    prim, revs, errors = {}, {}, {}
     duplicate_keys = set()
-    for path in primary:
+    for path in primary + reviews:
+        review = not path.name.endswith(".result.json")
+        file_key = path.name.rsplit(".review", 1)[0] if review else path.name.removesuffix(".result.json")
         try:
             doc = load_agent_json(path)
         except Exception as exc:
-            errors.append(f"{path.name}: JSON 解析失败（{exc}）")
+            errors.setdefault(file_key, []).append(f"{path.name}: JSON 解析失败（{exc}）")
             continue
         if not isinstance(doc, dict):
-            errors.append(f"{path.name}: 顶层必须是 JSON 对象（实际 {type(doc).__name__}）")
+            errors.setdefault(file_key, []).append(
+                f"{path.name}: 顶层必须是 JSON 对象（实际 {type(doc).__name__}）")
             continue
-        key = str(doc.get("draft_key") or doc.get("draft") or "").strip()
+        key = _text(doc.get("draft_key") or doc.get("draft"))
         if not key:
-            errors.append(f"{path.name}: 缺 draft_key")
+            errors.setdefault(file_key, []).append(f"{path.name}: 缺 draft_key")
+            continue
+        if review and key != file_key:
+            for affected in (file_key, key):
+                errors.setdefault(affected, []).append(f"{path.name}: 复核的 draft_key 与文件名不一致")
             continue
         doc["_file"] = path.name
         doc["_sha256"] = _file_sha(path)
-        if key in prim or key in duplicate_keys:
+        if review:
+            if key in revs:
+                errors.setdefault(key, []).append(f"{path.name}: 同一草稿有多份复核结果，请保留本轮结果")
+            revs.setdefault(key, []).append(doc)
+        elif key in prim or key in duplicate_keys:
             duplicate_keys.add(key)
             prim.pop(key, None)
-            errors.append(
+            errors.setdefault(key, []).append(
                 f"{path.name}: 同一草稿 {key} 有第二份 primary 结果；"
                 "只允许一个规范结果文件，删掉重复/旧结果后重跑"
             )
-            continue
-        prim[key] = doc
-    for path in reviews:
-        try:
-            doc = load_agent_json(path)
-        except Exception as exc:
-            errors.append(f"{path.name}: JSON 解析失败（{exc}）")
-            continue
-        if not isinstance(doc, dict):
-            errors.append(f"{path.name}: 顶层必须是 JSON 对象（实际 {type(doc).__name__}）")
-            continue
-        key = str(doc.get("draft_key") or doc.get("draft") or "").strip()
-        if not key:
-            errors.append(f"{path.name}: 缺 draft_key")
-            continue
-        doc["_file"] = path.name
-        doc["_sha256"] = _file_sha(path)
-        revs.setdefault(key, []).append(doc)
+        else:
+            prim[key] = doc
     return prim, revs, errors
 
 
 # ---------------------------------------------------------------- 校验
+
+def _text(value):
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def validate_review(review):
+    verdict = _text(review.get("verdict")).lower()
+    issues = review.get("issues", [])
+    if verdict not in ("confirm", "challenge", "challenged", "reject", "insufficient", "insufficient_evidence"):
+        return ["复核 verdict 非法"]
+    if not isinstance(review.get("false_merge_risk", False), bool):
+        return ["复核 false_merge_risk 必须是布尔值"]
+    if not isinstance(issues, list) or not all(_text(i) for i in issues):
+        return ["复核 issues 必须是非空说明组成的列表"]
+    if verdict != "confirm" or review.get("false_merge_risk"):
+        if not issues and not _text(review.get("rationale")):
+            return ["复核有异议但缺少依据"]
+    return []
+
 
 def validate_primary(order, doc):
     errors = []
@@ -258,6 +269,8 @@ def validate_primary(order, doc):
         if cid in seen:
             errors.append(f"候选 `{cid}` 出现了两次")
             continue
+        cmp["candidate_case"] = cid
+        cmp.pop("_guard", None)
         seen[cid] = cmp
         classification = _norm_classification(cmp.get("classification"))
         if classification not in VALID_CLASSIFICATIONS:
@@ -267,7 +280,7 @@ def validate_primary(order, doc):
         if confidence not in VALID_CONFIDENCE:
             errors.append(f"候选 `{cid}` 的 confidence 非法：`{cmp.get('confidence')}`")
         cmp["_confidence"] = confidence
-        if not str(cmp.get("rationale") or "").strip():
+        if not _text(cmp.get("rationale")):
             errors.append(f"候选 `{cid}` 缺 rationale")
         evidence = cmp.get("evidence")
         if evidence is not None and not isinstance(evidence, dict):
@@ -281,6 +294,16 @@ def validate_primary(order, doc):
     missing = sorted(allowed - set(seen))
     if missing:
         errors.append(f"未覆盖工作单里的候选：{missing}（必须逐条给结论，不能只评价看起来像的）")
+    if doc.get("candidate_case") not in (None, "") and _text(doc["candidate_case"]) not in allowed:
+        errors.append("总评的候选不在工作单里")
+    if "overall" in doc and _norm_classification(doc["overall"]) not in VALID_CLASSIFICATIONS:
+        errors.append("总评的分类非法")
+    gaps = doc.get("uncertainties", [])
+    if not isinstance(gaps, list) or any(
+        not isinstance(gap, dict) or not all(_text(gap.get(k)) for k in ("reason", "impact", "question"))
+        for gap in gaps
+    ):
+        errors.append("uncertainties 必须逐项写明疑点及依据、影响和评审问题")
     doc["_by_candidate"] = seen
     return errors
 
@@ -288,108 +311,110 @@ def validate_primary(order, doc):
 # ---------------------------------------------------------------- 聚合
 
 def aggregate(order, doc, review_docs, meta):
-    reasons = []
-    comparisons = doc.get("_by_candidate") or {}
-    reasons.extend(apply_evidence_guard(comparisons.values()))
+    # 工作单顺序只用来打破平局，不能把检索分数当成同因证据。
+    by_id = doc["_by_candidate"]
+    comparisons = [by_id[str(c["id"])] for c in order["candidates"]]
+    apply_evidence_guard(comparisons)
+    preferred = doc.get("candidate_case")
+    gaps = [{k: _text(g[k]) for k in ("reason", "impact", "question")}
+            for g in doc.get("uncertainties", [])]
 
-    strong = [c for c in comparisons.values()
-              if c.get("_classification") in MERGE_CLASSES and c.get("_confidence") == "high"]
-    medium_merge = [c for c in comparisons.values()
-                    if c.get("_classification") in MERGE_CLASSES and c.get("_confidence") == "medium"]
-    variants = [c for c in comparisons.values() if c.get("_classification") == "variant"]
-    news = [c for c in comparisons.values() if c.get("_classification") == "new_pattern"]
-    ambiguous = [c for c in comparisons.values() if c.get("_classification") == "ambiguous"]
+    def rank(c):
+        return (VALID_CONFIDENCE.index(c["_confidence"]),
+                c["candidate_case"] != preferred, c["_classification"] not in MERGE_CLASSES)
 
-    if ambiguous:
-        reasons.append(f"{len(ambiguous)} 条候选被 agent 判为 ambiguous")
-    low = [c for c in comparisons.values() if c.get("_confidence") == "low"]
-    if low:
-        reasons.append(f"{len(low)} 条候选置信度为 low")
-
-    proposed, candidate, confidence = "ambiguous", None, "low"
-
-    if strong:
-        ids = sorted({str(c.get("candidate_case") or c.get("candidate")) for c in strong})
-        if len(ids) > 1:
-            reasons.append(f"多个候选被高置信度判为重复/覆盖：{ids}——不自动选一个")
+    targets = sorted((c for c in comparisons if c["_classification"] in MERGE_CLASSES + ("variant",)),
+                     key=rank)
+    news = [c for c in comparisons if c["_classification"] == "new_pattern"]
+    news.sort(key=rank)
+    chosen = (targets or news or comparisons)[0]
+    candidate = chosen["candidate_case"] if targets else None
+    proposed = chosen["_classification"] if targets else "new_pattern"
+    confidence = chosen["_confidence"]
+    reason = chosen.get("_guard") or _text(chosen["rationale"])
+    if not targets:
+        ref = chosen["candidate_case"]
+        if news:
+            if _norm_classification(doc.get("overall")) == "new_pattern" and _text(doc.get("rationale")):
+                reason = _text(doc["rationale"])
+            else:
+                reason = f"与 {ref} 比对，{reason}"
         else:
-            candidate = ids[0]
-            # duplicate 优先于 covered（更具体）
-            cls = "duplicate" if any(c.get("_classification") == "duplicate" for c in strong) else "covered"
-            proposed, confidence = cls, "high"
-    elif medium_merge:
-        reasons.append("只有中置信度的重复/覆盖建议——按保守规则降为 ambiguous")
-    elif variants:
-        ids = sorted({str(c.get("candidate_case") or c.get("candidate")) for c in variants})
-        if len(ids) == 1:
-            confidence = "high" if all(c.get("_confidence") == "high" for c in variants) else "medium"
-            proposed, candidate = "variant", ids[0]
-        else:
-            reasons.append(f"variant 指向多个候选：{ids}——不自动选一个")
-    elif news and len(news) == len(comparisons):
-        confidences = {c.get("_confidence") for c in news}
-        if confidences <= {"high"}:
-            proposed, confidence = "new_pattern", "high"
-        elif confidences <= {"high", "medium"}:
-            proposed, confidence = "new_pattern", "medium"
-        else:
-            reasons.append("new_pattern 结论含 low 置信度")
-    else:
-        reasons.append("候选结论不一致或不足以支持一个分类")
+            reason = f"暂按独立案例保留，尚不能并入 {ref}（{reason}）"
+            confidence = "low"
 
-    # 复核 agent：只能往保守方向拉，不能把 ambiguous 变成 covered
+    if proposed in MERGE_CLASSES and (chosen.get("evidence") or {}).get("fix") != "same":
+        gaps.append({
+            "reason": f"{candidate} 的根因与机制相同，但尚未核实修复措施是否适用。",
+            "impact": "若修复措施不同，应改为补充变体。",
+            "question": f"本次故障能否沿用 {candidate} 的修复措施？",
+        })
+
+    if len(targets) > 1:
+        # 两个有同因/关联证据的去向会改变目标；补位的弱候选不参与竞争。
+        peers = [c for c in targets if confidence == "low" or c["_confidence"] != "low"]
+        if len(peers) > 1:
+            names = "、".join(c["candidate_case"] for c in peers)
+            gaps.append({
+                "reason": "多个候选有依据：" + "；".join(
+                    f"{c['candidate_case']}（{c['_classification']}）{c.get('_guard') or _text(c['rationale'])}"
+                    for c in peers),
+                "impact": f"改选其他候选会改变归属或处置方式，当前倾向 {candidate}。",
+                "question": f"{names} 中哪一条能解释这次故障及适用条件？",
+            })
+
+    for c in comparisons:
+        ev = c.get("evidence") or {}
+        axes = (ev.get("root_cause"), ev.get("mechanism"))
+        cid = c["candidate_case"]
+        # 相关性来自因果证据或明确指向的候选，不按 unknown / low 计票。
+        uncertain = c["_classification"] == "ambiguous"
+        if uncertain and not (c is chosen or cid == preferred or "same" in axes
+                              or (c.get("_guard") and c["_confidence"] != "low")):
+            continue
+        if (uncertain or (c is chosen and proposed == "new_pattern" and "different" not in axes)
+                or (c["_classification"] == "new_pattern" and axes == ("same", "same"))):
+            detail = c.get("_guard") or _text(c["rationale"])
+            if axes == ("same", "same") and c["_classification"] == "new_pattern":
+                detail = f"比对认为根因和机制相同，却建议另立案例（原比对记录：{detail}）"
+            gaps.append({
+                "reason": f"{cid} 的因果关系待核实（{detail}）",
+                "impact": f"若该案例已覆盖故障，应改为由 {cid} 覆盖；若只适用部分条件，需限定范围。",
+                "question": f"{cid} 的根因、失效机制和修复条件是否适用于这份草稿？",
+            })
+
     for review in review_docs:
-        verdict = str(review.get("verdict") or "").strip().lower()
-        if verdict in ("challenge", "challenged", "reject") or review.get("false_merge_risk") is True:
-            proposed, candidate, confidence = "ambiguous", None, "low"
-            reasons.append("复核 agent challenge / 标记 false_merge_risk")
-        elif verdict in ("insufficient", "insufficient_evidence"):
-            proposed, candidate, confidence = "ambiguous", None, "low"
-            reasons.append("复核 agent 认为证据不足")
-        issues = review.get("issues") or []
-        if issues:
-            reasons.extend(f"复核：{i}" for i in issues[:5])
+        confirmed = _text(review.get("verdict")).lower() == "confirm" and not review.get("false_merge_risk")
+        if confirmed and not review.get("issues"):
+            continue
+        detail = "；".join(map(_text, review.get("issues", []))) or _text(review.get("rationale"))
+        target = candidate or chosen["candidate_case"]
+        gaps.append({
+            "reason": detail,
+            "impact": f"若 {target} 已覆盖故障则无需新增，条件不同时需限定范围或另立案例。",
+            "question": f"现有证据能否支持沿用 {target} 的诊断和修复？",
+        })
+        if not confirmed and proposed in MERGE_CLASSES:
+            reason = f"暂按独立案例保留，尚不能确认 {target} 已覆盖本次故障（{detail}）"
+            proposed, candidate, confidence = "new_pattern", None, "low"
 
-    authoritative = bool(meta.get("authoritative"))
-    if not authoritative:
-        reasons.append("快照非权威（离线或索引不可用）——不能据此升格")
-
-    review_required = (
-        proposed != "new_pattern"
-        or confidence != "high"
-        or bool(ambiguous or low)
-        or bool(review_docs)
-        or not authoritative
-    )
-
-    if proposed == "new_pattern" and confidence == "high" and authoritative and not review_docs:
-        review_required = False
-
-    rationale = str(doc.get("rationale") or "").strip()
-    if not rationale:
-        picked = comparisons.get(candidate) if candidate else None
-        rationale = str((picked or {}).get("rationale") or "").strip()
-    if not rationale and reasons:
-        rationale = "；".join(reasons[:3])
-    if not rationale:
-        rationale = "agent 未给出可读理由"
-
+    reasons = [" ".join(g.values()) for g in gaps]
+    if not meta.get("authoritative") or not meta.get("fresh", True):
+        reasons.append("快照非权威，不能据此升格")
     return {
         "proposed_novelty": proposed,
         "candidate_case": candidate,
         "confidence": confidence,
-        "review_required": review_required,
-        "rationale": rationale[:MAX_RATIONALE],
+        "ambiguous": bool(gaps),
+        "uncertainties": gaps,
+        "review_required": bool(proposed != "new_pattern" or confidence != "high"
+                                or review_docs or reasons),
+        "rationale": reason[:MAX_RATIONALE],
         "review_reasons": reasons,
         "alternatives": [
-            {
-                "candidate_case": str(c.get("candidate_case") or c.get("candidate")),
-                "classification": c.get("_classification"),
-                "confidence": c.get("_confidence"),
-                "rationale": str(c.get("rationale") or "")[:800],
-            }
-            for c in comparisons.values()
-            if str(c.get("candidate_case") or c.get("candidate")) != candidate
+            {"candidate_case": c["candidate_case"], "classification": c["_classification"],
+             "confidence": c["_confidence"], "rationale": _text(c["rationale"])[:800]}
+            for c in comparisons if c["candidate_case"] != candidate
         ],
     }
 
@@ -437,7 +462,9 @@ def validate_binding(order, meta, result, snapshot_root: Path):
         errors.append(f"草稿文件不存在：{draft_path}")
     draft_case = cases[0] if cases else {}
     current_draft_sha = case_fingerprint(draft_case) if draft_case else None
-    if current_draft_sha and current_draft_sha != draft.get("case_sha256"):
+    if not current_draft_sha:
+        errors.append("草稿缺少可读的案例")
+    elif current_draft_sha != draft.get("case_sha256"):
         errors.append(
             "草稿在生成工作单之后被改过（工作单 "
             f"{str(draft.get('case_sha256'))[:12]} ≠ 现状 {current_draft_sha[:12]}）"
@@ -447,7 +474,11 @@ def validate_binding(order, meta, result, snapshot_root: Path):
     for cand in order.get("candidates") or []:
         rel = str(cand.get("file") or "")
         cpath = snapshot_root / rel
-        ccase = _first_case(cpath) if cpath.exists() else None
+        try:
+            ccase = _first_case(cpath) if cpath.exists() else None
+        except Exception as exc:
+            errors.append(f"候选 {cand.get('id')} 读不出来：{exc}")
+            continue
         if ccase is None:
             errors.append(f"候选 {cand.get('id')} 的内容在快照里读不到：{rel}")
             continue
@@ -468,7 +499,8 @@ def validate_binding(order, meta, result, snapshot_root: Path):
                     f"结果字段 {field} 与工作单不一致（结果 {str(result.get(field))[:16]}，"
                     f"期望 {str(expected)[:16]}）"
                 )
-        got_ids = sorted(str(x) for x in (result.get("candidate_ids") or []))
+        ids = result.get("candidate_ids")
+        got_ids = sorted(str(x) for x in ids) if isinstance(ids, list) else []
         want_ids = sorted(str(c.get("id")) for c in order.get("candidates") or [])
         if got_ids != want_ids:
             errors.append(f"结果候选集与工作单不一致（结果 {got_ids}，工作单 {want_ids}）")
@@ -499,7 +531,9 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         assessment = aggregate(order, doc, review_docs, meta)
     else:
         assessment = {
-            "proposed_novelty": "ambiguous",
+            "proposed_novelty": "ambiguous",  # 旧读侧的占位值，无有效建议
+            "ambiguous": False,
+            "uncertainties": [],
             "candidate_case": None,
             "confidence": "low",
             "review_required": True,
@@ -512,10 +546,11 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     result_hashes = [doc.get("_sha256")] if doc and doc.get("_sha256") else []
     reviewer_hashes = [r.get("_sha256") for r in review_docs if r.get("_sha256")]
     assessment_id = None
-    if binding_ok:
+    if binding_ok and not errors and meta.get("authoritative") is True and meta.get("fresh") is True:
         assessment_id = compute_assessment_id(
             commit=meta.get("commit"), draft_key=key,
             draft_sha=binding.get("draft_sha256") or "",
+            source_sha=binding.get("source_sha256") or "",
             content_sha=binding.get("content_sha256") or "",
             candidate_bindings=binding.get("candidate_bindings") or [],
             result_hashes=result_hashes, reviewer_hashes=reviewer_hashes,
@@ -531,7 +566,9 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     gate_reason = None
     if not binding_ok:
         gate_reason = "binding-mismatch"
-    elif not meta.get("authoritative"):
+    elif errors:
+        gate_reason = "invalid-result"
+    elif not assessment_id:
         gate_reason = "stale-snapshot"
     elif human and not human_ok:
         gate_reason = "approval-stale"
@@ -565,6 +602,7 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         "draft_case_id": draft.get("case_id"),
         "draft_category": draft.get("category"),
         "draft_file": draft.get("case_file"),
+        "source_sha256": binding.get("source_sha256"),
         "draft_sha256": draft.get("case_sha256"),
         "assessment_id": assessment_id,
         "content_binding": {
@@ -653,12 +691,8 @@ def print_report(doc, path):
         print("  可用整份草稿替换候选案例（先合并到草稿再评估）、单独保留，或稍后处理。")
 
 
-def pr_marker(doc, submitted_case_id=None, target_ref=None):
-    """PR body 里的 provenance marker。
-
-    `target_ref` 是这次评估对着的目标 ref（快照 meta 的 `ref`）；没给就用 sidecar 里
-    已记录的 provenance.target_ref。meta 没有这个字段时不输出该行。
-    """
+def assessment_record(doc, submitted_case_id=None, target_ref=None):
+    """复核和收尾共用这份本地评估数据。"""
     a = doc.get("assessment") or {}
     human = doc.get("human_decision") or {}
     binding = doc.get("content_binding") or {}
@@ -671,27 +705,28 @@ def pr_marker(doc, submitted_case_id=None, target_ref=None):
     )
     decision = human.get("decision") if human_valid else "pending"
     candidate = human.get("candidate_case") if human_valid else a.get("candidate_case")
-    ref_line = f"target_ref: {target_ref}\n" if target_ref else ""
-    return (
-        "<!-- groom-assessment\n"
-        "schema: groom-pr/v2\n"
-        f"draft: {doc.get('draft')}\n"
-        f"case_id: {doc.get('draft_case_id') or ''}\n"
-        f"submitted_case_id: {submitted_case_id or doc.get('draft_case_id') or ''}\n"
-        f"category: {doc.get('draft_category') or ''}\n"
-        f"assessed_commit: {doc.get('provenance', {}).get('compared_against_commit')}\n"
-        f"{ref_line}"
-        f"assessment_id: {doc.get('assessment_id') or ''}\n"
-        f"assessed_content_sha256: {binding.get('sha256') or ''}\n"
-        f"proposed_novelty: {a.get('proposed_novelty')}\n"
-        f"candidate_case: {candidate or ''}\n"
-        f"human_decision: {decision}\n"
-        f"human_decision_assessment_id: {human.get('assessment_id') if human_valid else ''}\n"
-        f"human_decision_content_sha256: {human.get('content_sha256') if human_valid else ''}\n"
-        f"review_required: {'true' if a.get('review_required') else 'false'}\n"
-        f"approval_stale: {'true' if human and not human_valid else 'false'}\n"
-        "-->\n"
-    )
+    return {
+        "schema": "groom-pr/v2", "draft": doc.get("draft"),
+        "case_id": doc.get("draft_case_id") or "",
+        "submitted_case_id": submitted_case_id or doc.get("draft_case_id") or "",
+        "category": doc.get("draft_category") or doc.get("category") or "",
+        "assessed_commit": (doc.get("provenance") or {}).get("compared_against_commit"),
+        **({"target_ref": target_ref} if target_ref else {}),
+        "assessment_id": doc.get("assessment_id") or "",
+        "assessed_content_sha256": binding.get("sha256") or "",
+        "proposed_novelty": a.get("proposed_novelty") or "",
+        "candidate_case": candidate or "", "human_decision": decision,
+        "human_decision_assessment_id": human.get("assessment_id") if human_valid else "",
+        "human_decision_content_sha256": human.get("content_sha256") if human_valid else "",
+        "review_required": "true" if a.get("review_required") else "false",
+        "approval_stale": "true" if human and not human_valid else "false",
+    }
+
+
+def pr_marker(doc, submitted_case_id=None, target_ref=None):
+    """仅供旧 PR 与旧工具使用。"""
+    record = assessment_record(doc, submitted_case_id, target_ref)
+    return "\n".join(["<!-- groom-assessment", *(f"{k}: {v}" for k, v in record.items()), "-->"])
 
 
 def main():
@@ -702,7 +737,7 @@ def main():
     ap.add_argument("--draft-key", default=None, help="--pr-marker 时指定草稿 key")
     ap.add_argument("--submitted-case-id", default=None,
                     help="--pr-marker 时最终提交的 case id（升格时改了 id 就填这里）")
-    ap.add_argument("--pr-marker", action="store_true", help="输出可贴进 PR body 的 provenance marker")
+    ap.add_argument("--pr-marker", action="store_true", help="仅供旧 PR 工具使用。新 PR 用 groom_recheck.py --draft-key 在本地复核")
     ap.add_argument("--json", action="store_true", help="输出机器可读摘要")
     ap.add_argument("--report", action="store_true", help="打印逐草稿的人读报告")
     args = ap.parse_args()
@@ -744,11 +779,12 @@ def main():
     snapshot_root = Path(meta.get("worktree") or "")
 
     summaries, written, unchanged = [], [], []
-    any_binding_failure = False
+    any_failure = False
+    drafts = {d.key: d for d in find_drafts(inbox)}
     for key, order in by_key.items():
         doc = prim.get(key)
         # 只把与本草稿有关的读取错误带进来：结果目录里别的草稿坏了，不应污染这一份。
-        input_errors = [e for e in load_errors if key.lower() in str(e).lower()]
+        input_errors = load_errors.get(key, [])
         errors = list(input_errors)
         if doc is None:
             errors = errors or ["没有收到该草稿的比对结果"]
@@ -756,8 +792,17 @@ def main():
             errors += validate_primary(order, doc)
         review_docs = revs.get(key, [])
         binding = validate_binding(order, meta, doc, snapshot_root)
+        if binding["ok"] and key in drafts:
+            binding["source_sha256"] = draft_source_sha(drafts[key])
         expected_work = work_order_id(order)
+        for result in [doc or {}, *review_docs]:
+            if result.get("error") or result.get("ok") is False:
+                errors.append("比对或复核报告执行失败，请修复后重跑")
+            if not isinstance(result.get("agent", {}), dict):
+                errors.append("agent 必须是对象")
+                result.pop("agent", None)
         for review in review_docs:
+            errors += validate_review(review)
             for field, expected in (
                 ("work_order_id", expected_work),
                 ("snapshot_commit", meta.get("commit")),
@@ -772,7 +817,6 @@ def main():
             binding["ok"] = False
             binding["errors"].extend(input_errors)
         if not binding["ok"]:
-            any_binding_failure = True
             errors = list(binding["errors"]) + errors
 
         existing = {}
@@ -790,6 +834,8 @@ def main():
                 errors.append(f"旧状态解析失败，已备份到 {backup.name}（{exc}）")
                 existing = {}
 
+        if errors:
+            any_failure = True
         new_doc = build_assessment(order, doc or {}, review_docs, meta, existing, errors, binding)
         if existing and stable_view(existing) == stable_view(new_doc):
             unchanged.append(key)
@@ -821,8 +867,9 @@ def main():
                   + ("（需复核）" if a.get("review_required") else "")
                   + ("" if s["state"] == "written" else "（未变）"))
         if load_errors:
-            print("  ⚠ 结果目录有读取问题：" + "；".join(load_errors[:3]))
-    return 2 if any_binding_failure else 0
+            messages = [msg for group in load_errors.values() for msg in group]
+            print("  ⚠ 结果目录有读取问题：" + "；".join(messages[:3]))
+    return 2 if any_failure else 0
 
 
 if __name__ == "__main__":

@@ -838,7 +838,7 @@ const SEDIMENT = {
     pr: '对 postmortems/inbox/ 里已决定的 2 份草稿，提到 origin/main（GitCode），按 /knowledge-groom 第 5 步提一个 PR。\n\n边界：先落盘并跑升格检查；recheck 不通过就停。',
     check: '查合入状态的指令',
     close: '合入后收尾的指令',
-    prDetail: 'python3 scripts/verify_case_draft.py --gate <草稿路径>\npython3 scripts/groom_record.py --pr-marker --draft-key <key>',
+    prDetail: 'python3 scripts/verify_case_draft.py --gate <草稿路径>\npython3 scripts/groom_recheck.py --draft-key <key> --base origin/main --head HEAD',
     checkDetail: '查合入状态的命令细节',
     closeDetail: '收尾的命令细节',
     groomDetail: 'groom 的命令细节',

@@ -482,8 +482,7 @@ def _writeback(mismatch: str, session: str, case_id: str, draft_key: str = "") -
     if mismatch == "draft_left_behind":
         target = f"--draft-key {_q(draft_key)}" if draft_key else "--all"
         return ("草稿已升格但还在 inbox：按 /knowledge-groom 收尾。\n"
-                "python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> "
-                "--merge <合入提交> --apply\n"
+                "先用 python3 scripts/groom_sweep.py --fetch 预览，再用 groom_close_after_merge.py 按本条 PR 收尾。\n"
                 f"没有 PR 记录时：python3 scripts/groom_close_draft.py {target} --no-pr --apply\n"
                 "（落点证据不在时停；不要手删草稿）")
     if mismatch != "stale_trace" or not session or not case_id:
@@ -583,11 +582,11 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
         head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿，"
                 f"提到 {target['remote']}/{target.get('base') or 'main'}"
                 f"（{_platform_name(adapters, str(target.get('platform') or '')) or '无适配器'}），"
-                f"按 /knowledge-groom 的「PR provenance 与合入前复核」一节提一个 PR。")
+                f"按 /knowledge-groom 的「提交前复核与本地登记」一节提一个 PR。")
     else:
         head = (f"对 {inbox_rel} 里已决定的 {len(rows)} 份草稿提一个 PR。"
                 f"本机还没有 PR 目标：先问我远端、base、平台，别猜；确认后按 /knowledge-groom 的"
-                f"「PR provenance 与合入前复核」一节提一个 PR。")
+                f"「提交前复核与本地登记」一节提一个 PR。")
     lines = [head, ""]
     for index, row in enumerate(rows, 1):
         decision = row["decision"]
@@ -603,7 +602,7 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
         "",
         "边界：先落盘并过升格检查；groom_recheck.py 不通过就停；PR 开完就停，不自行合入，也不要跑 close / cleanup；"
         + _label_text(target_info) + "。",
-        "开完 PR 后用 `python3 scripts/pr_status.py --set` 写记录，不要手编 JSON；",
+        "开完 PR 后用原草稿清单、已推送提交号和 PR 链接运行 groom_recheck.py --pr-url 登记，正文不放评估标记。",
         f"记录文件：{_ledger_rel(root, inbox)}。",
     ]
     return "\n".join(lines)
@@ -640,11 +639,11 @@ def _prompt_close(rows: list) -> str:
         lines.append(f"- {row['key']}：{pr.get('url') or '（记录缺 URL）'}")
     lines += [
         "",
-        "先取合入提交（GitHub）：",
-        "  MERGE=$(gh pr view <n> --json mergeCommit --jq .mergeCommit.oid)",
-        "对每份 PR 的 body 跑一次（核对 marker、从合入提交读内容、写 trace、出队并清理）：",
-        "  python3 scripts/groom_close_after_merge.py --pr-body-file <该 PR 的 body 文件> "
-        '--merge "$MERGE" --apply',
+        "先用 gh pr view <PR链接> --json state,headRefOid,mergeCommit 核对合入信息，更新本地 PR 状态。",
+        "按 PR 逐个收尾。同一 PR 须选齐全部草稿，每份各传一个 --draft-key。",
+        "  python3 scripts/groom_close_after_merge.py --draft-key <key> --pr-url <PR链接> "
+        "--pr-head <PR最新提交号> --merge <合入提交> --apply",
+        "只有历史 PR 使用原始正文和 --pr-body-file 收尾。",
         "证据不足时保留待收尾并报告缺失项；不要手改 trace 或手删草稿。",
     ]
     return "\n".join(lines)
@@ -785,16 +784,16 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
     for row in rows:
         lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
         final_id = row["promotion"]["caseId"] or "<final-id>"
-        lines.append("python3 scripts/groom_record.py --pr-marker --draft-key " + _q(row["key"])
-                     + " --submitted-case-id " + _q(final_id))
+        lines.append("核对最终编号：" + row["key"] + " → " + final_id)
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
-    lines.append("python3 scripts/groom_recheck.py --pr-body-file <pr-body.md> --base "
-                 + _q(base_ref) + " --head <head>")
-    lines.append("按目标平台创建 PR：")
+    keys = " ".join("--draft-key " + _q(r["key"] + "=" + (r["promotion"]["caseId"] or "<final-id>"))
+                    for r in rows)
+    check = "python3 scripts/groom_recheck.py " + keys + " --base " + _q(base_ref)
+    lines.append(check + " --head HEAD")
+    lines.append("复核通过后推送，按目标平台创建 PR，正文不放评估标记。")
     lines.append("  " + _create_hint(root, target_info, adapters))
-    lines.append("开完 PR 后写记录（每份一条，只给链接即可，平台/仓库/编号自动解析）：")
-    lines.append("  python3 scripts/pr_status.py --root . --set --draft <key> --url <url>")
+    lines.append(check + " --head <已推送提交号> --pr-url <PR链接>")
     return "\n".join(lines)
 
 
@@ -831,10 +830,9 @@ def _close_detail(target_info: dict, rows: list) -> str:
     target = _target_target(target_info)
     base_ref = f"{target.get('remote') or 'origin'}/{target.get('base') or 'main'}"
     lines = [
-        "python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> "
-        "--merge <合入提交> --apply",
-        "合入提交取法：GitHub 用 `gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`；"
-        "其他平台按平台文档取。",
+        "python3 scripts/groom_close_after_merge.py --draft-key <key> --pr-url <PR链接> "
+        "--pr-head <PR最新提交号> --merge <合入提交> --apply",
+        "GitHub 用 `gh pr view <PR链接> --json state,headRefOid,mergeCommit` 查询，其他平台按平台文档取。",
         f"合并前 base 的引用（没取到 merge 提交时用）：{base_ref}",
     ]
     return "\n".join(lines)
