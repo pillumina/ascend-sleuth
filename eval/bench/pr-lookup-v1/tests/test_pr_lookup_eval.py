@@ -1,7 +1,7 @@
-"""Zero-dependency unittest suite for eval/pr-lookup-v1 (PR-Bench v1.0).
+"""Zero-dependency unittest suite for eval/bench/pr-lookup-v1 (PR-Bench v1.0).
 
 Run from repo root:
-    python3 -m unittest discover -s eval/pr-lookup-v1/tests -p 'test_*.py' -v
+    python3 -m unittest discover -s eval/bench/pr-lookup-v1/tests -p 'test_*.py' -v
 """
 
 # ruff: noqa: INP001, PT009 - Uses stdlib unittest to match ascend-sleuth CI without pytest.
@@ -30,7 +30,7 @@ import validate_dataset as validator  # noqa: E402
 
 class TestDatasetValidation(unittest.TestCase):
     def test_frozen_dataset_passes_all_invariants(self) -> None:
-        res = validator.validate_dataset(DATASET_ROOT, sealed_ood=True)
+        res = validator.validate_dataset(DATASET_ROOT)
         self.assertTrue(res["ok"], f"Validation failed: {res['errors']}")
         self.assertEqual(res["counts"]["total"], 60)
         self.assertEqual(res["counts"]["dev"], 20)
@@ -48,7 +48,7 @@ class TestDatasetValidation(unittest.TestCase):
             target = copy_root / "cases" / "ood_t1_01" / "prompt.md"
             target.write_text(target.read_text(encoding="utf-8") + "\n ", encoding="utf-8")
 
-            res = validator.validate_dataset(copy_root, sealed_ood=True)
+            res = validator.validate_dataset(copy_root)
             self.assertFalse(res["ok"])
             self.assertGreaterEqual(res["seal_errors"], 2)
 
@@ -61,7 +61,7 @@ class TestDatasetValidation(unittest.TestCase):
             target = copy_root / "cases" / "dev_t1_01" / "prompt.md"
             target.write_text(target.read_text(encoding="utf-8") + f"\nFixed by #{pr_num}\n", encoding="utf-8")
 
-            res = validator.validate_dataset(copy_root, sealed_ood=True)
+            res = validator.validate_dataset(copy_root)
             self.assertFalse(res["ok"])
             self.assertGreaterEqual(res["leak_errors"], 1)
 
@@ -212,7 +212,7 @@ class TestPRLookupRunner(unittest.TestCase):
         self.assertFalse(ok3)
         self.assertEqual(pred3["predicted_fixes"], [])
 
-    def test_cmd_backend_preflight_scoring_and_sealed_ood_run(self) -> None:
+    def test_cmd_backend_preflight_scoring_and_ood_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             fake_agent = tmp_dir / "fake_agent.py"
@@ -289,6 +289,71 @@ class TestPRLookupRunner(unittest.TestCase):
             summary = json.loads((out_dir / "score_summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary["overall"]["strict_resolve_count"], 1)
             self.assertEqual(summary["overall"]["fpr_metrics"]["t2_pure_clean_fpr"], 0.0)
+
+
+class TestCleanupRules(unittest.TestCase):
+    """Rules added by the cleanup pass: sanitized meta view, run_meta, append guard."""
+
+    def test_sanitize_meta_drops_answer_category_labels(self) -> None:
+        cases = runner.load_cases(DATASET_ROOT, split="mini-dev")
+        for case in cases:
+            raw = case["meta"]
+            view = runner.sanitize_meta(raw)
+            self.assertIn("track", raw)  # kept on disk for stratification and scoring
+            self.assertNotIn("track", view)
+            self.assertNotIn("symptom_type", view)
+            self.assertEqual(view["case_id"], raw["case_id"])
+            self.assertEqual(view["target_tags"], raw["target_tags"])
+
+    def test_validator_flags_contestant_view_that_leaks_track(self) -> None:
+        original = runner.sanitize_meta
+        try:
+            runner.sanitize_meta = lambda meta: dict(meta)  # synthetic bad sample: leaky view
+            res = validator.validate_dataset(DATASET_ROOT)
+        finally:
+            runner.sanitize_meta = original
+        self.assertFalse(res["ok"])
+        self.assertGreaterEqual(res["leak_errors"], 60)
+        self.assertTrue(any("contestant-facing meta view contains 'track'" in e for e in res["errors"]))
+
+    def test_cmd_runner_exposes_sanitized_meta_and_records_run_meta(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            fake_agent = tmp_dir / "fake_agent.py"
+            fake_agent.write_text(
+                "import json, os, sys\n"
+                "meta = json.load(open(os.environ['EVAL_CASE_META'], encoding='utf-8'))\n"
+                "assert 'track' not in meta and 'symptom_type' not in meta, 'leak'\n"
+                "print(json.dumps({'case_id': os.environ['EVAL_CASE_ID'], 'predicted_status': 'ALREADY_FIXED',"
+                " 'predicted_fixes': [], 'predicted_tag_verdicts': {}, 'predicted_arm_verdicts': {}}))\n",
+                encoding="utf-8",
+            )
+            cmd_str = f"{shlex.quote(sys.executable)} {shlex.quote(str(fake_agent))}"
+            out_dir = tmp_dir / "run-out"
+            argv = [
+                sys.executable, str(SCRIPTS_DIR / "run_pr_lookup_eval.py"), "--ids", "dev_t4_01",
+                "--backend", "cmd", "--cmd", cmd_str, "--out-dir", str(out_dir),
+            ]
+            run = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(run.returncode, 0, msg=run.stderr)
+            view = json.loads((out_dir / "meta_views" / "dev_t4_01.json").read_text(encoding="utf-8"))
+            self.assertNotIn("track", view)
+            summary = json.loads((out_dir / "score_summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["run_meta"]["runner_version"], "eval-bench-runner-A")
+            self.assertIn("pack_sha256", summary["run_meta"])
+            again = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(again.returncode, 2)
+            self.assertIn("--append", again.stderr)
+            appended = subprocess.run(argv + ["--append"], capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(appended.returncode, 0, msg=appended.stderr)
+            self.assertEqual(len((out_dir / "predictions.jsonl").read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_cli_help_has_no_dead_unsealed_flag(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "validate_dataset.py"), "--help"],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertNotIn("unsealed", proc.stdout)
 
 
 if __name__ == "__main__":

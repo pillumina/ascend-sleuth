@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contestant-agnostic black-box evaluation runner for eval/pr-lookup-v1 (PR-Bench v1.0).
+"""Contestant-agnostic black-box evaluation runner for eval/bench/pr-lookup-v1 (PR-Bench v1.0).
 
 Uses Python 3.11+ standard library only (`urllib.request`, `subprocess`, `concurrent.futures`).
 Supports two portable contestant backends against the blinded `cases/<id>/prompt.md` inputs:
@@ -18,12 +18,14 @@ metrics — never OOD prompt contents or raw answers.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -35,6 +37,41 @@ from pathlib import Path
 from typing import Any
 
 PACK_DIR = Path(__file__).resolve().parents[1]
+RUNNER_VERSION = "eval-bench-runner-A"
+
+# Keys of `cases/<id>/case_meta.json` that may be shown to a contestant. `track` and
+# `symptom_type` are deliberately absent: they name the answer category (for example
+# `T4a_unfixed_neg` says "there is no fix"), so exposing them turns the anti-fabrication
+# metric into a free score.
+CONTESTANT_META_KEYS = ("case_id", "split", "domain", "hardware", "asof_cutoff_utc", "target_tags", "paired_arms")
+
+
+def sanitize_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    """Return the contestant-facing view of a case_meta.json (answer-category labels removed)."""
+    return {k: meta[k] for k in CONTESTANT_META_KEYS if k in meta}
+
+
+def _git_head(root: Path) -> str | None:
+    proc = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
+
+
+def build_run_meta(*, model: str, temperature: float | None, system_prompt: str | None, cases: list[dict[str, Any]],
+                   dataset_root: Path) -> dict[str, Any]:
+    """Collect everything needed to decide later whether two runs are comparable."""
+    h = hashlib.sha256()
+    for case in sorted(cases, key=lambda c: str(c["case_id"])):
+        h.update(hashlib.sha256(case["prompt_text"].encode("utf-8")).hexdigest().encode("ascii"))
+    return {
+        "runner_version": RUNNER_VERSION,
+        "contestant_backend_model": model,
+        "temperature": temperature,
+        "system_prompt_sha256": hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest(),
+        "pack_sha256": h.hexdigest(),
+        "sleuth_commit": _git_head(dataset_root),
+        "sandbox": "none",
+        "created_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+    }
 
 
 def _pin_utf8_stdio() -> None:
@@ -284,7 +321,7 @@ def load_cases(
     """Load blinded case inputs (`case_meta.json` + `prompt.md`) without touching oracles.
 
     Args:
-        dataset_root: Root directory of `eval/pr-lookup-v1/`.
+        dataset_root: Root directory of `eval/bench/pr-lookup-v1/`.
         split: One of `"mini-dev"` (5 dev cases: 1 per domain), `"dev"`, `"ood"`, or `"all"`.
         tracks: Optional track filter list (e.g., `["T1_post_merge", "T4a_unfixed_neg"]`).
         case_ids: Optional explicit list of `case_id` values to run.
@@ -348,6 +385,7 @@ def run_cmd_contestant(
     cmd: str,
     cmd_json: bool = False,
     timeout_s: float = 300.0,
+    meta_view_path: Path | None = None,
 ) -> ContestantResult:
     """Invoke an arbitrary CLI agent/harness against one blinded PR-lookup case.
 
@@ -355,12 +393,15 @@ def run_cmd_contestant(
         case: Case dict returned by `load_cases`.
         cmd: Shell-tokenized command line executed via `subprocess.run` (no shell injection).
         cmd_json: When True, pipe JSON `{case_id, meta, prompt}` to stdin instead of raw text.
+        meta_view_path: File holding the sanitized meta view; exposed as EVAL_CASE_META instead
+            of the dataset's case_meta.json (default: a temp file next to nothing, i.e. the view
+            is written under the system temp dir and deleted afterwards).
         timeout_s: Per-case timeout in seconds.
 
     Returns:
         `ContestantResult` with captured stdout, exit code, elapsed time, and optional error.
     """
-    meta = case["meta"]
+    meta = sanitize_meta(case["meta"])
     rendered_prompt = build_user_prompt(meta, case["prompt_text"])
     argv = shlex.split(cmd)
     if cmd_json:
@@ -379,7 +420,11 @@ def run_cmd_contestant(
     env["PYTHONIOENCODING"] = "utf-8"
     env["EVAL_CASE_ID"] = str(case["case_id"])
     env["EVAL_PROMPT_MD"] = str(case["prompt_path"])
-    env["EVAL_CASE_META"] = str(case["meta_path"])
+    cleanup_view = meta_view_path is None
+    if meta_view_path is None:
+        meta_view_path = Path(tempfile.mkstemp(suffix=".json", prefix="eval-meta-")[1])
+    meta_view_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    env["EVAL_CASE_META"] = str(meta_view_path)
     env["EVAL_ASOF_CUTOFF"] = str(meta.get("asof_cutoff_utc") or "")
     env["EVAL_TARGET_TAGS"] = json.dumps(meta.get("target_tags") or [], ensure_ascii=False)
 
@@ -391,10 +436,12 @@ def run_cmd_contestant(
             capture_output=True,
             text=True,
             encoding="utf-8",
-            env=env,
+          env=env,
             timeout=timeout_s,
             check=False,
         )
+        if cleanup_view:
+            meta_view_path.unlink(missing_ok=True)
         return ContestantResult(
             answer=proc.stdout.strip(),
             exit_code=proc.returncode,
@@ -402,6 +449,8 @@ def run_cmd_contestant(
             error=(proc.stderr.strip()[:500] if proc.returncode != 0 and proc.stderr else None),
         )
     except subprocess.TimeoutExpired:
+        if cleanup_view:
+            meta_view_path.unlink(missing_ok=True)
         return ContestantResult(answer="", exit_code=124, elapsed_s=round(time.monotonic() - t0, 2), error="timeout")
 
 
@@ -472,7 +521,7 @@ def score_subset(
     """Evaluate predictions strictly over `case_ids` using `score_objective.py` primitives.
 
     Args:
-        dataset_root: Root directory of `eval/pr-lookup-v1/`.
+        dataset_root: Root directory of `eval/bench/pr-lookup-v1/`.
         predictions: Mapping `case_id -> prediction dict` conforming to `SCHEMA.md`.
         case_ids: Exact case IDs evaluated in this run.
         split_label: Display label recorded in the summary (`mini-dev`, `dev`, `ood`, or `all`).
@@ -561,7 +610,7 @@ def run_preflight(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Black-box runner for eval/pr-lookup-v1 (PR-Bench v1.0).")
+    parser = argparse.ArgumentParser(description="Black-box runner for eval/bench/pr-lookup-v1 (PR-Bench v1.0).")
     parser.add_argument("--dataset-root", type=Path, default=PACK_DIR)
     parser.add_argument("--split", choices=("mini-dev", "dev", "ood", "all"), default="dev")
     parser.add_argument("--track", action="append", default=None, help="Filter by track (repeatable).")
@@ -580,6 +629,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--run-name", default="")
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--preflight-only", action="store_true")
+    parser.add_argument("--append", action="store_true", help="Allow appending to existing predictions (default refuses).")
     return parser
 
 
@@ -622,6 +672,22 @@ def main(argv: list[str] | None = None) -> int:
     run_dir.mkdir(parents=True, exist_ok=True)
     preds_jsonl = run_dir / "predictions.jsonl"
     raw_jsonl = run_dir / "raw_runs.jsonl"
+    if preds_jsonl.is_file() and preds_jsonl.read_text(encoding="utf-8").strip() and not args.append:
+        print(
+            f"ERROR: {preds_jsonl} already has records; re-running would append duplicates. "
+            "Pass a different --out-dir, or --append to continue the same run.",
+            file=sys.stderr,
+        )
+        return 2
+    run_meta = build_run_meta(
+        model=args.model if args.backend == "openai-api" else f"cmd:{args.cmd}",
+        temperature=0.0 if args.backend == "openai-api" else None,
+        system_prompt=None if args.no_system_prompt or args.backend == "cmd" else NEUTRAL_SYSTEM_PROMPT,
+        cases=cases,
+        dataset_root=dataset_root,
+    )
+    meta_views_dir = run_dir / "meta_views"
+    meta_views_dir.mkdir(exist_ok=True)
 
     write_lock = threading.Lock()
     predictions_map: dict[str, dict[str, Any]] = {}
@@ -629,8 +695,9 @@ def main(argv: list[str] | None = None) -> int:
 
     def _run_one(case: dict[str, Any]) -> tuple[str, dict[str, Any], bool]:
         cid = case["case_id"]
+        meta_view = meta_views_dir / f"{cid}.json"
         if args.backend == "cmd":
-            res = run_cmd_contestant(case, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s)
+            res = run_cmd_contestant(case, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s, meta_view_path=meta_view)
         else:
             res = run_openai_api_contestant(
                 case,
@@ -644,6 +711,7 @@ def main(argv: list[str] | None = None) -> int:
         pred, parse_ok = extract_prediction(cid, res.answer)
         raw_rec = {
             "case_id": cid,
+            "run_meta_sha256": hashlib.sha256(json.dumps(run_meta, sort_keys=True).encode("utf-8")).hexdigest(),
             "split": case["split"],
             "track": case["meta"]["track"],
             "domain": case["meta"]["domain"],
@@ -690,11 +758,13 @@ def main(argv: list[str] | None = None) -> int:
             case_ids=[c["case_id"] for c in cases],
             split_label=args.split,
         )
+        summary["run_meta"] = run_meta
         (run_dir / "score_summary.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         scorer.print_summary(summary)
+    (run_dir / "run_meta.json").write_text(json.dumps(run_meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 0
 
 

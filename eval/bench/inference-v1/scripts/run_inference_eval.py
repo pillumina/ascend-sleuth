@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end contestant-agnostic evaluation runner for eval/inference-v1 (90 cases).
+"""End-to-end contestant-agnostic evaluation runner for eval/bench/inference-v1 (90 cases).
 
 Orchestrates the full leak-free inference diagnosis pipeline using Python 3.11+ stdlib + PyYAML:
   1. Stages per-case blinded `problem.md` + `case_meta.json` via `asof_sandbox.py`.
@@ -15,6 +15,7 @@ Orchestrates the full leak-free inference diagnosis pipeline using Python 3.11+ 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -36,6 +37,7 @@ from typing import Any
 import yaml
 
 PACK_DIR = Path(__file__).resolve().parents[1]
+RUNNER_VERSION = "eval-bench-runner-A"
 
 
 def _find_repo_root(start: Path) -> Path:
@@ -132,6 +134,45 @@ def _parse_repo_paths(specs: list[str]) -> dict[str, Path]:
     return repo_paths
 
 
+def _git_head(root: Path) -> str | None:
+    proc = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
+
+
+def _pack_sha256(pack_dir: Path, entries: list[dict[str, Any]]) -> str:
+    """Hash of the selected case files, so two runs can be checked for identical inputs."""
+    h = hashlib.sha256()
+    for entry in sorted(entries, key=lambda e: str(e["id"])):
+        h.update(f"{entry['id']}:{entry.get('sample_sha256')}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def build_run_meta(
+    *,
+    model: str,
+    temperature: float | None,
+    judge_models: list[str],
+    system_prompt: str | None,
+    pack_dir: Path,
+    entries: list[dict[str, Any]],
+    sleuth_root: Path | None,
+    sandbox: str,
+) -> dict[str, Any]:
+    """Collect everything needed to decide later whether two runs are comparable."""
+    return {
+        "runner_version": RUNNER_VERSION,
+        "score_version": score_objective.SCORE_VERSION,
+        "contestant_backend_model": model,
+        "temperature": temperature,
+        "judge_models": list(judge_models),
+        "system_prompt_sha256": hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest(),
+        "pack_sha256": _pack_sha256(pack_dir, entries),
+        "sleuth_commit": _git_head(sleuth_root) if sleuth_root is not None else None,
+        "sandbox": sandbox,
+        "created_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+    }
+
+
 def select_cases(
     pack_dir: Path = PACK_DIR,
     *,
@@ -144,7 +185,7 @@ def select_cases(
     """Select evaluation samples from `manifest.json` according to tier, axis, or mini-dev preset.
 
     Args:
-        pack_dir: Root directory of `eval/inference-v1/`.
+        pack_dir: Root directory of `eval/bench/inference-v1/`.
         tier: One of `"all"`, `"standard"`, or `"hard_cross_repo"`.
         axes: Optional list of `root_cause_axis` values to include.
         sample_ids: Optional explicit list of sample IDs (e.g., `["vllm-ascend-8427"]`).
@@ -195,8 +236,8 @@ def prepare_case_sandbox(
     """Stage per-case blinded input plus optional as-of Ascend-Sleuth KB and repo snapshots.
 
     Args:
-        entry: Case metadata entry from `eval/inference-v1/manifest.json`.
-        pack_dir: Root directory of `eval/inference-v1/`.
+        entry: Case metadata entry from `eval/bench/inference-v1/manifest.json`.
+        pack_dir: Root directory of `eval/bench/inference-v1/`.
         case_work_dir: Isolated working directory created for this case run.
         include_title: Whether to expose upstream GitHub issue title in `problem.md`.
         truncate_sleuth: When True, stage an as-of truncated copy of `sleuth_root`.
@@ -276,8 +317,9 @@ def run_cmd_contestant(
 
     problem_text = problem_md.read_text(encoding="utf-8")
     meta_obj = json.loads(case_meta.read_text(encoding="utf-8"))
+    alias = asof_sandbox.opaque_alias(str(entry["id"]))
     fmt_map = {
-        "case_id": str(entry["id"]),
+        "case_id": alias,
         "problem_md": str(problem_md),
         "case_meta": str(case_meta),
         "work_dir": str(work_dir),
@@ -289,7 +331,7 @@ def run_cmd_contestant(
     if cmd_json:
         stdin_text = json.dumps(
             {
-                "case_id": entry["id"],
+        "case_id": alias,
                 "meta": meta_obj,
                 "problem_md": problem_text,
                 "paths": fmt_map,
@@ -426,7 +468,7 @@ def judge_answer(
     """Grade one candidate diagnosis/patch strictly against the PR-verified `expected` oracle.
 
     Args:
-        sample_raw: Parsed YAML dict of the evaluated `eval/inference-v1/samples/*.yaml`.
+        sample_raw: Parsed YAML dict of the evaluated `eval/bench/inference-v1/samples/*.yaml`.
         answer: Candidate answer text produced by the contestant.
         judge_model: Judge model identifier.
         judge_base: Judge OpenAI-compatible API base URL.
@@ -518,7 +560,7 @@ def run_preflight(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="End-to-end black-box runner for eval/inference-v1.")
+    parser = argparse.ArgumentParser(description="End-to-end black-box runner for eval/bench/inference-v1.")
     parser.add_argument("--pack-dir", type=Path, default=PACK_DIR)
     parser.add_argument("--tier", choices=("all", "standard", "hard_cross_repo"), default="all")
     parser.add_argument("--axis", action="append", default=None, help="Filter by root_cause_axis (repeatable).")
@@ -566,6 +608,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--run-name", default="")
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--preflight-only", action="store_true")
+    parser.add_argument("--append", action="store_true", help="Allow appending to an existing results.jsonl (default refuses).")
     return parser
 
 
@@ -609,6 +652,12 @@ def main(argv: list[str] | None = None) -> int:
     judge_models = list(args.judge_model)
     if not judge_models and os.environ.get("EVAL_JUDGE_MODEL"):
         judge_models = [os.environ["EVAL_JUDGE_MODEL"]]
+    if args.judge and len(judge_models) % 2 == 0:
+        print(
+            f"WARNING: {len(judge_models)} judges configured; with an even panel a split vote counts as NOT resolved. "
+            "Use an odd number of judges.",
+            file=sys.stderr,
+        )
     judge_base = args.judge_base or os.environ.get("EVAL_JUDGE_BASE_URL") or api_base
     judge_key = args.judge_key or os.environ.get("EVAL_JUDGE_API_KEY") or api_key
     if args.judge and not (judge_models and judge_base and judge_key):
@@ -624,12 +673,32 @@ def main(argv: list[str] | None = None) -> int:
     run_dir = args.out_dir or (REPO_ROOT / "eval-reports" / "bench" / day / f"inference-v1-{run_name}")
     run_dir.mkdir(parents=True, exist_ok=True)
     results_jsonl = run_dir / "results.jsonl"
+    if results_jsonl.is_file() and results_jsonl.read_text(encoding="utf-8").strip() and not args.append:
+        print(
+            f"ERROR: {results_jsonl} already has records; re-running would append duplicates. "
+            "Pass a different --out-dir, or --append to continue the same run.",
+            file=sys.stderr,
+        )
+        return 2
+    run_meta = build_run_meta(
+        model=args.model if args.backend == "openai-api" else f"cmd:{args.cmd}",
+        temperature=0.0 if args.backend == "openai-api" else None,
+        judge_models=judge_models if args.judge else [],
+        system_prompt=None if args.no_system_prompt or args.backend == "cmd" else NEUTRAL_SYSTEM_PROMPT,
+        pack_dir=pack_dir,
+        entries=entries,
+        sleuth_root=args.sleuth_root if args.truncate_sleuth else None,
+        sandbox="asof-sleuth" if args.truncate_sleuth else ("repos" if (args.mirrors_dir or repo_paths) else "none"),
+    )
+    run_meta_sha = hashlib.sha256(json.dumps(run_meta, sort_keys=True).encode("utf-8")).hexdigest()
+    (run_dir / "run_meta.json").write_text(json.dumps(run_meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     write_lock = threading.Lock()
     outcomes_map: dict[str, dict[str, Any]] = {}
 
     def _run_one(entry: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
         sid = str(entry["id"])
+        alias = asof_sandbox.opaque_alias(sid)
         case_dir = run_dir / "cases" / sid
         sandbox = prepare_case_sandbox(
             entry,
@@ -685,10 +754,13 @@ def main(argv: list[str] | None = None) -> int:
             outcome = score_objective.aggregate_case_verdicts(
                 verdicts,
                 provider_refusal=(res.exit_code != 0 and not res.answer.strip()),
+                judge_error=bool(res.answer.strip()) and not verdicts and bool(judge_errors),
             )
 
         rec = {
             "id": sid,
+            "alias": alias,
+            "run_meta_sha256": run_meta_sha,
             "tier": entry.get("tier", "standard"),
             "root_cause_axis": entry["root_cause_axis"],
             "category": entry["category"],
@@ -708,11 +780,12 @@ def main(argv: list[str] | None = None) -> int:
         with write_lock:
             with results_jsonl.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            verdict_note = (
-                f" resolved={outcome['resolved']} rc={outcome['rc_full']} harm={outcome['harmful']}"
-                if outcome is not None
-                else ""
-            )
+            if outcome is None:
+                verdict_note = ""
+            elif outcome.get("judge_error"):
+                verdict_note = " judge_error=1"
+            else:
+                verdict_note = f" resolved={outcome['resolved']} rc={outcome['rc_full']} harm={outcome['harmful']}"
             print(
                 f"  [done] {sid} [{entry.get('tier', 'standard')}/{entry['root_cause_axis']}] "
                 f"exit={res.exit_code} t={res.elapsed_s:.1f}s{verdict_note}",
@@ -724,21 +797,21 @@ def main(argv: list[str] | None = None) -> int:
         futs = [pool.submit(_run_one, e) for e in entries]
         for fut in as_completed(futs):
             sid, outcome = fut.result()
-            if outcome is not None:
+            if outcome is not None:  # judge_error outcomes are kept so `score` can count them
                 outcomes_map[sid] = outcome
 
     print(f"Completed {len(entries)} cases. Results: {results_jsonl}", flush=True)
     if args.judge and outcomes_map:
-        (run_dir / "outcomes.json").write_text(
-            json.dumps(outcomes_map, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        score_objective.write_outcomes_file(run_dir / "outcomes.json", outcomes_map, run_meta)
         summary = score_objective.summarize_results(outcomes_map, manifest)
+        summary["run_meta"] = run_meta
+        (run_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(summary["overall"], ensure_ascii=False, indent=2))
+    else:
         (run_dir / "summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+            json.dumps({"run_meta": run_meta, "scored": False, "n_cases": len(entries)}, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        print(json.dumps(summary["overall"], ensure_ascii=False, indent=2))
     return 0
 
 

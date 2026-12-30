@@ -82,6 +82,12 @@ python3 eval/bench/expert-qa-v1/scripts/run_qa_eval.py \
   --judge
 ```
 
+### 3.3 被测调用参数、运行记录与退出码
+
+被测模型的 `/chat/completions` 请求固定带 `temperature: 0.0`（`--temperature` 可改，传负数表示不发送该字段、用服务端默认值），评委调用同样是 `temperature: 0.0`。同一模型两次运行的答案因此可比；实际用值写进运行记录。
+
+每次运行在输出目录写 `run_meta.json`，并把同一份内容放进 `summary.json`：`runner_version`、被测模型、temperature、评委模型、系统提示与题库的哈希、运行时间。退出码：0 正常结束；2 参数错误、`--ids` 没有命中任何题、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）；1 预检失败。`cmd` 后端只从 stdin 收题面原文（`--cmd-json` 时是 `{"id", "question", "asof_cutoff_utc"}`），不透出任何环境变量。
+
 ## 4 相关文档
 
 - 能力评测总览与运行协议：[eval/bench/README.md](../README.md)

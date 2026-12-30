@@ -1,11 +1,11 @@
-# eval/pr-lookup-v1 数据与预测契约（SCHEMA）
+# eval/bench/pr-lookup-v1 数据与预测契约（SCHEMA）
 
 ## 1 目录与文件布局
 
 ```text
-eval/pr-lookup-v1/
+eval/bench/pr-lookup-v1/
 ├── manifest.json                 # 总清单、分组计数、audit_invariants 与 ood_seal SHA-256
-├── blacklist_inference_v1.json   # eval/inference-v1 全部 90 Issue + 100 fixing_pr_refs 黑名单
+├── blacklist_inference_v1.json   # eval/bench/inference-v1 全部 90 Issue + 100 fixing_pr_refs 黑名单
 ├── excluded_audit.json           # 候选剔除透明审计记录
 ├── cases/<case_id>/
 │   ├── case_meta.json            # 盲化元数据（严禁含 expected_* / tag_matrix）
