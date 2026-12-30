@@ -13,13 +13,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
-PACK_DIR = Path(__file__).resolve().parents[1]
+PACK_DIR = Path(__file__).resolve().parents[2] / "eval" / "bench" / "expert-qa-v1"
 SCRIPTS_DIR = PACK_DIR / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
 
-import run_qa_eval  # noqa: E402
-import validate_dataset  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = str(ROOT / "scripts")
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
+
+from eval_bench import __version__ as eval_bench_version  # noqa: E402
+
+from eval_bench import pack  # noqa: E402
+
+run_qa_eval = pack.load(SCRIPTS_DIR / "run_qa_eval.py")
+validate_dataset = pack.load(SCRIPTS_DIR / "validate_dataset.py")
 
 
 class ExpertQADatasetTest(unittest.TestCase):
@@ -192,7 +199,7 @@ class ExpertQACleanupRulesTest(unittest.TestCase):
             run = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
             self.assertEqual(run.returncode, 0, msg=run.stderr)
             summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual(summary["run_meta"]["runner_version"], "eval-bench-runner-A")
+            self.assertEqual(summary["run_meta"]["runner_version"], eval_bench_version)
             self.assertIn("pack_sha256", summary["run_meta"])
             again = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
             self.assertEqual(again.returncode, 2)

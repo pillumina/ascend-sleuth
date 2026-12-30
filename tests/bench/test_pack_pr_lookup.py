@@ -18,14 +18,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
-DATASET_ROOT = Path(__file__).resolve().parent.parent
+DATASET_ROOT = Path(__file__).resolve().parents[2] / "eval" / "bench" / "pr-lookup-v1"
 SCRIPTS_DIR = DATASET_ROOT / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
 
-import run_pr_lookup_eval as runner  # noqa: E402
-import score_objective as scorer  # noqa: E402
-import validate_dataset as validator  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = str(ROOT / "scripts")
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
+
+from eval_bench import __version__ as eval_bench_version  # noqa: E402
+
+from eval_bench import pack  # noqa: E402
+
+runner = pack.load(SCRIPTS_DIR / "run_pr_lookup_eval.py")
+scorer = pack.load(SCRIPTS_DIR / "score_objective.py")
+validator = pack.load(SCRIPTS_DIR / "validate_dataset.py")
 
 
 class TestDatasetValidation(unittest.TestCase):
@@ -339,7 +346,7 @@ class TestCleanupRules(unittest.TestCase):
             view = json.loads((out_dir / "meta_views" / "dev_t4_01.json").read_text(encoding="utf-8"))
             self.assertNotIn("track", view)
             summary = json.loads((out_dir / "score_summary.json").read_text(encoding="utf-8"))
-            self.assertEqual(summary["run_meta"]["runner_version"], "eval-bench-runner-A")
+            self.assertEqual(summary["run_meta"]["runner_version"], eval_bench_version)
             self.assertIn("pack_sha256", summary["run_meta"])
             again = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
             self.assertEqual(again.returncode, 2)
@@ -354,6 +361,61 @@ class TestCleanupRules(unittest.TestCase):
             capture_output=True, text=True, encoding="utf-8", check=False,
         )
         self.assertNotIn("unsealed", proc.stdout)
+
+    def test_repo_path_exports_asof_snapshot_and_rejects_fix_leak(self) -> None:
+        import subprocess as sp
+
+        def _init_repo(repo_dir: Path, commits: list[tuple[str, str, str]]) -> list[str]:
+            repo_dir.mkdir(parents=True)
+            sp.run(["git", "-C", str(repo_dir), "init", "-q"], check=True)
+            shas = []
+            for fname, content, dt in commits:
+                (repo_dir / fname).write_text(content, encoding="utf-8")
+                sp.run(["git", "-C", str(repo_dir), "add", fname], check=True)
+                env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+                       "GIT_AUTHOR_DATE": dt, "GIT_COMMITTER_DATE": dt}
+                sp.run(["git", "-C", str(repo_dir), "commit", "-q", "-m", "add"], env=env, check=True)
+                shas.append(sp.run(["git", "-C", str(repo_dir), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
+            return shas
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            oracle = json.loads((DATASET_ROOT / "oracles" / "dev_t4_01.oracle.json").read_text(encoding="utf-8"))
+            self.assertEqual(oracle["expected_fixes"], [])  # negative sample: nothing to forbid
+            # A clean snapshot: the fake mirror predates the cutoff, so the export succeeds.
+            shas = _init_repo(tmp_dir / "mirror", [("a.py", "v = 1\n", "2026-01-01T00:00:00Z")])
+            fake_agent = tmp_dir / "agent.py"
+            fake_agent.write_text(
+                "import json, os, pathlib\n"
+                "d = os.environ.get('EVAL_REPOS_DIR', '')\n"
+                "ok = bool(d) and pathlib.Path(d, 'vllm-project/vllm-ascend/a.py').is_file()\n"
+                "print(json.dumps({'case_id': os.environ['EVAL_CASE_ID'], 'predicted_status': 'NO_EXISTING_FIX',"
+                " 'predicted_fixes': [], 'predicted_tag_verdicts': {}, 'predicted_arm_verdicts': {}, 'snapshot_ok': ok}))\n",
+                encoding="utf-8",
+            )
+            out_dir = tmp_dir / "run-ok"
+            argv = [sys.executable, str(SCRIPTS_DIR / "run_pr_lookup_eval.py"), "--ids", "dev_t4_01", "--backend", "cmd",
+                    "--cmd", f"{shlex.quote(sys.executable)} {shlex.quote(str(fake_agent))}",
+                    "--repo-path", f"vllm-project/vllm-ascend={tmp_dir / 'mirror'}", "--out-dir", str(out_dir)]
+            run = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(run.returncode, 0, msg=run.stderr)
+            rec = json.loads((out_dir / "raw_runs.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertTrue(rec["repos_exported"])
+            self.assertTrue(json.loads(rec["raw_answer"])["snapshot_ok"])
+            self.assertFalse((out_dir / "repos" / "dev_t4_01").exists())  # per-case snapshot cleaned up
+            self.assertEqual(json.loads((out_dir / "run_meta.json").read_text(encoding="utf-8"))["sandbox"], "asof-repos")
+            # A mirror whose HEAD already contains a fix commit must be refused, not handed over.
+            oracle_with_fix = {**oracle, "expected_fixes": [{"repo": "vllm-project/vllm-ascend", "pr": 1, "sha": shas[0]}]}
+            patch_root = tmp_dir / "pack"
+            shutil.copytree(DATASET_ROOT, patch_root)
+            (patch_root / "oracles" / "dev_t4_01.oracle.json").write_text(json.dumps(oracle_with_fix), encoding="utf-8")
+            out_bad = tmp_dir / "run-bad"
+            run_bad = subprocess.run(argv + ["--dataset-root", str(patch_root), "--out-dir", str(out_bad)], capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(run_bad.returncode, 0, msg=run_bad.stderr)
+            rec_bad = json.loads((out_bad / "raw_runs.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertTrue(rec_bad["error"].startswith("sandbox setup failed"))
+            self.assertIn("Time-travel leak", rec_bad["error"])
 
 
 if __name__ == "__main__":

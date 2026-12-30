@@ -9,7 +9,6 @@ this script never prints OOD prompts, subtopics, anchors, or rubric answers to s
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import subprocess
@@ -18,6 +17,11 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from eval_bench import seal  # noqa: E402
 
 PACK_DIR = Path(__file__).resolve().parents[1]
 
@@ -445,7 +449,7 @@ def verify_manifest_seals(pack_dir: Path) -> list[str]:
             if not fp.is_file():
                 errors.append(f"Missing sealed file for {split}: {rel_path}")
                 continue
-            actual = hashlib.sha256(fp.read_bytes()).hexdigest()
+            actual = seal.sha256_file(fp)
             if actual != expected_sha:
                 errors.append(f"SHA-256 seal mismatch for {rel_path}: expected {expected_sha}, got {actual}")
     return errors

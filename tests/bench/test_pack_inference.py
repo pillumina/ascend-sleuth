@@ -13,14 +13,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
-PACK_DIR = Path(__file__).resolve().parents[1]
+PACK_DIR = Path(__file__).resolve().parents[2] / "eval" / "bench" / "inference-v1"
 SCRIPTS_DIR = PACK_DIR / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
 
-import asof_sandbox  # noqa: E402
-import run_inference_eval  # noqa: E402
-import score_objective  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = str(ROOT / "scripts")
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
+
+from eval_bench import __version__ as eval_bench_version  # noqa: E402
+
+from eval_bench import pack  # noqa: E402
+
+asof_sandbox = pack.load(SCRIPTS_DIR / "asof_sandbox.py")
+run_inference_eval = pack.load(SCRIPTS_DIR / "run_inference_eval.py")
+score_objective = pack.load(SCRIPTS_DIR / "score_objective.py")
 
 REPO_ROOT = asof_sandbox.REPO_ROOT
 
@@ -471,7 +478,7 @@ class CleanupRulesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             ok = score_objective.aggregate_case_verdicts([_verdict()])
             new_file = Path(td) / "new.json"
-            score_objective.write_outcomes_file(new_file, {"c1": ok}, {"runner_version": "eval-bench-runner-A"})
+            score_objective.write_outcomes_file(new_file, {"c1": ok}, {"runner_version": eval_bench_version})
             legacy_file = Path(td) / "legacy.json"
             legacy_file.write_text(json.dumps({"c1": ok}), encoding="utf-8")
             proc = subprocess.run(
@@ -510,7 +517,7 @@ class CleanupRulesTest(unittest.TestCase):
             summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary["overall"]["judge_error_n"], 1)  # unreachable judge -> judge_error, not zero
             meta = summary["run_meta"]
-            self.assertEqual(meta["runner_version"], "eval-bench-runner-A")
+            self.assertEqual(meta["runner_version"], eval_bench_version)
             self.assertEqual(meta["judge_models"], ["a", "b"])
             self.assertIn("pack_sha256", meta)
             rec = json.loads((out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()[0])
@@ -541,6 +548,48 @@ class CleanupRulesTest(unittest.TestCase):
             for case in asof_sandbox.REPO_ROOT.glob("knowledge/inference/vllm-ascend/*/VLLM-ASC-8427.yaml"):
                 self.assertFalse((late / case.relative_to(REPO_ROOT)).exists())
                 self.assertNotIn("VLLM-ASC-8427", index_text)
+
+    def test_kb_mode_default_is_current_stripped_and_compare_refuses_mixed_sandbox(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_dir = Path(td)
+            fake_agent = tmp_dir / "fake_agent.py"
+            fake_agent.write_text(
+                "import os, pathlib, sys\n"
+                "d = os.environ.get('EVAL_SLEUTH_DIR', '')\n"
+                "n = sum(1 for _ in pathlib.Path(d, 'knowledge').rglob('*.yaml')) if d and pathlib.Path(d).is_dir() else -1\n"
+                "print(f'kb_files={n}')\n",
+                encoding="utf-8",
+            )
+            out_dir = tmp_dir / "run"
+            argv = [
+                sys.executable, str(SCRIPTS_DIR / "run_inference_eval.py"), "--ids", "vllm-ascend-8427",
+                "--truncate-sleuth", "--backend", "cmd", "--cmd", f"{shlex.quote(sys.executable)} {shlex.quote(str(fake_agent))}",
+                "--out-dir", str(out_dir),
+            ]
+            run = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(run.returncode, 0, msg=run.stderr)
+            meta = json.loads((out_dir / "run_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["sandbox"], "asof-sleuth:current-stripped")
+            answer = (out_dir / "cases" / "vllm-ascend-8427" / "answer.md").read_text(encoding="utf-8").strip()
+            self.assertTrue(answer.startswith("kb_files="), answer)
+            self.assertGreater(int(answer.split("=")[1]), 100)  # today's KB is present, not the empty asof-git sandbox
+            # compare: same score_version but different sandbox -> refuse
+            ok = score_objective.aggregate_case_verdicts([_verdict()])
+            a, b = tmp_dir / "a.json", tmp_dir / "b.json"
+            score_objective.write_outcomes_file(a, {"c1": ok}, {"runner_version": "x", "sandbox": "asof-sleuth:current-stripped"})
+            score_objective.write_outcomes_file(b, {"c1": ok}, {"runner_version": "x", "sandbox": "asof-sleuth:asof-git"})
+            mixed = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare", "--baseline", str(a), "--candidate", str(b)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(mixed.returncode, 2)
+            self.assertIn("sandbox differs", mixed.stderr)
+            same = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare", "--baseline", str(a), "--candidate", str(a)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(same.returncode, 0, msg=same.stderr)
+            self.assertEqual(json.loads(same.stdout)["sandbox"], "asof-sleuth:current-stripped")
 
 
 if __name__ == "__main__":

@@ -11,9 +11,7 @@ runs (e.g., Ascend-Sleuth vs bare model) with exact McNemar p-values.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import math
 import re
 import sys
 from collections import defaultdict
@@ -37,6 +35,12 @@ def _find_repo_root(start: Path) -> Path:
 
 
 REPO_ROOT = _find_repo_root(PACK_DIR)
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from eval_bench import seal, stats as _stats  # noqa: E402
 
 ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
 PATCH_USABLE_ENUM = (
@@ -186,25 +190,13 @@ def points_to_grade(points: float) -> str:
 
 
 def wilson_ci95(successes: int, total: int) -> list[float] | None:
-    """Compute the two-sided 95% Wilson score interval for a binomial proportion."""
-    if total <= 0:
-        return None
-    z = 1.959963984540054
-    p = successes / total
-    denom = 1.0 + (z * z) / total
-    center = (p + (z * z) / (2.0 * total)) / denom
-    half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
-    return [round(max(0.0, center - half), 4), round(min(1.0, center + half), 4)]
+    """Two-sided 95% Wilson score interval for a binomial proportion (shared primitive)."""
+    return _stats.wilson_ci95(successes, total)
 
 
 def mcnemar_exact_p(n10: int, n01: int) -> float:
-    """Compute the exact two-sided McNemar p-value for paired binary outcomes."""
-    n = n10 + n01
-    if n == 0:
-        return 1.0
-    k = min(n10, n01)
-    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2**n)
-    return min(1.0, round(2.0 * tail, 6))
+    """Exact two-sided McNemar p-value for paired binary outcomes (shared primitive)."""
+    return _stats.mcnemar_exact_two_sided(n10, n01)
 
 
 def summarize_results(
@@ -439,7 +431,7 @@ def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             continue
         yaml_files.discard(sample_path.name)
 
-        actual_sha = hashlib.sha256(sample_path.read_bytes()).hexdigest()
+        actual_sha = seal.sha256_file(sample_path)
         if actual_sha != entry.get("sample_sha256"):
             errors.append(f"SHA-256 mismatch for {sid}: expected {entry.get('sample_sha256')}, got {actual_sha}")
 
@@ -475,10 +467,12 @@ def write_outcomes_file(path: Path, outcomes: dict[str, dict[str, Any]], run_met
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | None]:
+def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | None, str | None]:
     """Load an outcomes file written by the runner (envelope) or a bare `{case_id: {...}}` map.
 
-    Returns `(outcomes, score_version)`; the version is None for the legacy bare format.
+    Returns `(outcomes, score_version, sandbox)`; version and sandbox are None for the legacy
+    bare format. `sandbox` comes from the envelope's `run_meta` (`none` / `repos` /
+    `asof-sleuth:<kb_mode>`), because scores from different sandboxes measure different things.
     Raises `ValueError` with a readable message for JSONL run records or unparsable input.
     """
     text = path.read_text(encoding="utf-8")
@@ -497,8 +491,11 @@ def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | Non
         msg = f"{path}: expected a JSON object at the top level, got {type(raw).__name__}."
         raise ValueError(msg)
     version: str | None = None
+    sandbox: str | None = None
     if "outcomes" in raw and isinstance(raw["outcomes"], dict):
         version = raw.get("score_version")
+        meta = raw.get("run_meta") or {}
+        sandbox = meta.get("sandbox") if isinstance(meta, dict) else None
         raw = raw["outcomes"]
     out: dict[str, dict[str, Any]] = {}
     for cid, payload in raw.items():
@@ -516,7 +513,7 @@ def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | Non
             )
         else:
             out[cid] = payload
-    return out, version
+    return out, version, sandbox
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -539,14 +536,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.cmd == "score":
-            outcomes, _version = load_outcomes_file(args.results_json)
+            outcomes, _version, _sandbox = load_outcomes_file(args.results_json)
             manifest = json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest.is_file() else None
             summary = summarize_results(outcomes, manifest)
             print(json.dumps(summary, ensure_ascii=False, indent=2))
             return 0
         if args.cmd == "compare":
-            baseline, base_version = load_outcomes_file(args.baseline)
-            candidate, cand_version = load_outcomes_file(args.candidate)
+            baseline, base_version, base_sandbox = load_outcomes_file(args.baseline)
+            candidate, cand_version, cand_sandbox = load_outcomes_file(args.candidate)
             if base_version != SCORE_VERSION or cand_version != SCORE_VERSION:
                 print(
                     f"Refusing to compare: score_version mismatch or missing "
@@ -556,8 +553,17 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
+            if base_sandbox != cand_sandbox:
+                print(
+                    f"Refusing to compare: sandbox differs (baseline={base_sandbox!r}, candidate={cand_sandbox!r}). "
+                    "asof-git measures the repository at the cutoff, current-stripped measures today's "
+                    "ascend-sleuth with this case removed; scores from different sandboxes are not comparable.",
+                    file=sys.stderr,
+                )
+                return 2
             diff = compare_paired(baseline, candidate)
             diff["score_version"] = SCORE_VERSION
+            diff["sandbox"] = cand_sandbox
             print(json.dumps(diff, ensure_ascii=False, indent=2))
             return 0
     except (ValueError, OSError) as exc:
