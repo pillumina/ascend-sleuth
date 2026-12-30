@@ -20,7 +20,7 @@
 
 - **不承诺全局唯一**。抓取是必要的，但不充分；平台侧不要求基线最新时，本机制不能阻止旧评估合入。
 - **不自动合并、不自动升格、不删除草稿**。agent 的建议不是决定；升格仍走既有检查条件与人审。
-- **不新建数据库或集中服务**。状态是本地 YAML，唯一进 git 的是 PR body 里的来源标记。
+- **不新建数据库或集中服务**。评估与提交记录留在本地，PR 正文只写给评审者看的内容。
 - **不恢复确定性语义指纹方案**。根因改写、缺失中间步骤、AND/OR、多物理实例这些反例说明结构规范化不能单独承担语义身份；本机制把它们当作 agent 比对的对抗输入。
 
 ## 2 最小可执行模型
@@ -35,7 +35,7 @@ python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --out <work
 python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-orders.json> --results-dir <results/>
 ```
 
-产物是 `postmortems/inbox/.groom/assessments/<key>.yaml` 一份本地评估状态。人用 `groom_status.py` 看一屏，用 `groom_decide.py` 写决定；提 PR 时把 `groom_record.py --pr-marker` 的输出贴进 body。终态决定写盘、PR 合入后跑 `python3 scripts/groom_close_after_merge.py --pr-body-file <body> --merge <merge> --apply`，核对证据、回写来源记录的沉淀状态、把草稿移出队列并清理。没有 PR 的部署在评估写盘后跑 `groom_close_draft.py --no-pr --apply`。
+产物是 `postmortems/inbox/.groom/assessments/<key>.yaml` 中的本地评估。用 `python3 scripts/groom_status.py` 查看本次判断和待核对项。列明改动与目标后，用户可一次同意处理并提 PR。仅确认分类时不推送。提交与合入后的核对方法见第 3.6 和 3.7 节。
 
 三个概念贯穿全文：
 
@@ -66,9 +66,9 @@ groom 只在一个**抓取后解析出的提交**上比对；不 pull、不 merg
 
 复用前核对三件事：`HEAD` 必须等于目标提交；检出范围必须与当前期望一致；除 `knowledge/_index*` 之外不能有任何已跟踪或未跟踪改动。源 Case 被改过的快照不复用，整棵重建。
 
-收尾清理按草稿删。PR 合入后跑 `groom_close_after_merge.py --pr-body-file <body> --merge <merge>`（默认只打印计划，`--apply` 才写）。它先确认这份提交在基准分支上：`git merge-base --is-ancestor <merge> <基准 ref>`。基准取本机提 PR 的目标，取不到退到 `main`、`master`；两者都没有就拒绝，用 `--base-ref <ref>` 指定或先 `git fetch`。`--allow-unmerged` 显式跳过这一步，等于不核对合入状态。
+收尾清理按草稿删。PR 合入后跑 `groom_sweep.py --fetch`（默认只打印计划，`--apply` 才写）。它先确认这份提交在基准分支上：`git merge-base --is-ancestor <merge> <基准 ref>`。基准取本机提 PR 的目标，取不到退到 `main`、`master`；两者都没有就拒绝，用 `--base-ref <ref>` 指定或先 `git fetch`。`--allow-unmerged` 显式跳过这一步，等于不核对合入状态。
 
-通过后它核对 PR body 里那段来源标记（marker）与本地评估是同一次评估（`assessment_id`、内容哈希、人决定），再从合入提交读产物并比对内容。之后写 trace、把草稿移进 `.done/`，最后调用 `groom_cleanup.py --post-merge` 清理。清理阶段持目录级清理锁；对得上的评估文件直接删除，快照只在「没有任何现存评估再引用该提交、且不是 30 分钟内刚建的那份」时才删。
+通过后它核对本地登记的提交与当前草稿、评估和批准是否一致，再从合入提交读产物并比对内容。之后写 trace、把草稿移进 `.done/`，最后调用 `groom_cleanup.py --post-merge` 清理。清理阶段持目录级清理锁；对得上的评估文件直接删除，快照只在「没有任何现存评估再引用该提交、且不是 30 分钟内刚建的那份」时才删。
 
 读不出评估视为引用未知、不删快照；非终态决定与 `approval_stale` 一律保留。单条失败只保留该项并继续；非预期异常折成 `internal-error`，退出 2。
 
@@ -149,39 +149,26 @@ history: [...]
 - **过期检测**：`groom_status.py` 按每份评估的 `target_ref` 解析当前目标提交，再检查 `knowledge/` 是否前进、草稿指纹是否变化。评估是目标祖先且知识确有前进时，报「知识库在评估后前进了 N 个文件」。
 - **目标问题也标 STALE，但原因分开**：ref 不可用、评估 ref 与当前配置目标不一致、目标落后于评估基准、两边无法比较，都会阻塞升格，报告分别写原因。目标未配置或 ref 不可用时显式说明，不用 `origin/main` 静默替换。
 
-### 3.6 PR 来源标记与合入前复核
+### 3.6 提交前复核与本地登记
 
-评估必须跟着 PR 走到 CI，合入前检查它是否还对着当前基线。`groom_record.py --pr-marker` 生成一段 HTML 注释，含 `assessed_commit`、`assessment_id`、`assessed_content_sha256`、`proposed_novelty`、`candidate_case`、`human_decision` 与 `approval_stale`。
+用 `groom_recheck.py --draft-key <key> --base <目标分支> --head HEAD` 核对本地批准、评估基准、候选、草稿和实际提交差异。可重复传 `--draft-key`。案例改名时写 `--draft-key <key>=<最终案例编号>`。复核失败时停止推送。
 
-`groom_recheck.py` 在 PR 上做五类确定性检查：
+创建 PR 后，在同一条命令里把 `--head` 换成实际推送的提交号并加 `--pr-url <链接>`。复核通过后，脚本把 PR、提交号、最终案例编号和评估及草稿的指纹、案例和季度复盘的改动指纹写入已有的 `.groom/pr-state.json`。PR 正文无需机器标记。处理评审意见并推送后，Agent 执行 `groom_recheck.py --refresh-pr <原PR链接> --base <远端>/<目标分支> --head <已推送提交号>`。脚本按原链接取回整批草稿，复核通过才更新登记。草稿、评估或决定有变时重新确认，并按完整清单登记。
 
-1. 标记字段齐全、枚举合法、重复字段拒绝；`assessment_id` 与内容哈希是 64 位十六进制，人的两项必须与本次评估一致。`reject`、`defer` 不授权任何内容提交。
-2. `assessed_commit` 在本仓库、是基线的祖先。
-3. 从 `assessed_commit` 到基线，相关 `knowledge/` 是否变了（按草稿 category、`common/`、候选文件过滤）。变了就是过期，退出 2。
-4. 每个被新增或修改的 Case 都要有标记；提交 Case 的规范化内容哈希必须等于标记的 `assessed_content_sha256`，否则 `content-mismatch`。`new_pattern` 只能授权新增文件；`variant` 只能授权修改已有 Case，且提交内容必须是草稿的完整最终内容；`covered` 不授权新增或修改。
-5. PR 新增 case 与基线前进期间新增 case 是否有共同字面量；有就报 `possible-duplicate-after-merge`，要求人复核。它不判重复，只拦「看都没看」。
-
-退出码：0 通过；2 需要重跑或复核；3 参数或 git 不可用。`--advisory` 只报告、不改变退出码。`--base` 省略时读主检出 `.local/settings.json` 的 `target`，与提 PR 目标一致；没有配置目标时退回 `origin/main` 并说明。
+手动推送漏登记时，`groom_sweep.py --fetch --apply` 在平台确认合入后尝试补登记。它核对原 PR 链接、本地草稿和决定，按合入前的基准复核最新提交，并比对实际合入的案例和季度复盘。无法取到最新提交或核对失败时保留原登记和草稿。仅预览、跳过平台查询或指定旧预览版本时都不补登记。
 
 ### 3.7 收尾、撤销与合入后
+> 加入[诊断打包](../../dsh-plugins/dsh-sleuth-autoclose/README.md)后，DSH 原「自动收尾」页改名为「自动沉淀」。「自动沉淀」只写本地复盘和草稿，手动运行 Groom 才会与知识库比对。只需要本地 `traces.zip` 时，关闭沉淀和收尾，点「立即打包」或开启「每日自动打包」。打包不会触发复盘、Groom、PR 查询或收尾，也不会修改来源诊断。
 
-PR 合入后由 `groom_close_after_merge.py` 一次完成合入状态核对、证据核对、trace 回写、草稿出队与清理。提 PR 时不移草稿、不删评估记录，trace 停在 `submitted`。
-
-```bash
-MERGE=$(gh pr view <n> --json mergeCommit --jq .mergeCommit.oid)   # GitHub
-git fetch <remote> <base>                                          # 本地没 fetch 时先补
-python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "$MERGE" --apply
-```
-
-它先确认这份提交在基准分支上（`git merge-base --is-ancestor`），再核对 PR body 里的来源标记（marker）与本地评估（评估 id、内容指纹、人决定），最后从合入提交读取产物并比对内容。通过后才写 trace（`knowledge` / `archived`）、把草稿移进 `.done/`、写成功 close-log，最后调用 `groom_cleanup.py --post-merge`。任一步证据不足都保留待收尾，不写状态。
+`groom_sweep.py --fetch` 预览，`--apply` 执行。平台提供合入状态、PR 最新提交和合入提交。脚本核对本地登记版本、草稿和批准，检查合入提交属于目标分支，并核对案例和季度复盘的实际改动。证据不足时保留草稿。核对通过后回写诊断状态，移动草稿并清理。旧 PR 仍可用 `groom_close_after_merge.py --pr-body-file <原正文文件> --merge <合入提交>` 核对旧标记。
 
 | 决定 | 核对内容 | 成功后写入 |
 |---|---|---|
 | `covered`（含 agent 判 `duplicate`） | 转正后的 postmortem 在合入提交里存在；全文哈希写进 close-log 的 `content_sha256` 备查 | `archived` + 覆盖它的 case |
-| `new_pattern` | 从提交产物的 `cases:` 按最终 id 取单条，`canonical_content_sha` 与标记一致 | `knowledge` + 最终 case id（改过 id 用 `--case-id`） |
+| `new_pattern` | 从提交产物的 `cases:` 按最终 id 取单条，`canonical_content_sha` 与本地记录一致 | `knowledge` + 最终 case id（改过 id 用 `--case-id`） |
 | `variant` | 同 `new_pattern`，内容是修改后的 case | `knowledge` + 被并入的 case |
 
-`covered` 只核对「文件在合入提交里」，不比全文哈希：转正后的 postmortem 是在 PR 里新写的，评估阶段没有它的指纹可比。它的全文哈希与路径随收尾写进 close-log（`content_sha256`、`target_path`），供事后与合入内容对账。
+评估记录保留本地草稿与配套复盘的内容指纹。季度复盘可以在 PR 中重新撰写，文件名须与草稿键一致。同一批可以更新案例并提交引用该案例的其他复盘。登记时核对提交清单，收尾时核对实际合入的改动。复盘的全文哈希与路径写入收尾日志（`content_sha256`、`target_path`）。
 
 没有 PR 的本地沉淀部署走 `groom_close_draft.py --no-pr --apply`。记录是 `merged` 的草稿默认也被它拦下；确实要按本地证据收尾时加 `--allow-close-merged`，那一步跳过合入提交的内容核对。两条旁路的收尾都在 close-log 里记 `mode`（`no-pr` / `merged-local`，正常收尾是 `after-merge`）。
 
@@ -189,7 +176,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
 几条边界：写状态走 `trace_transition.py`（按 `trace-status.yaml` 校验状态词表）；草稿移进 `postmortems/inbox/.done/`，移动不删除、移回即复活；外部来源没有记录时只出队、不回写；记录文件不存在时只出队并记 `trace-missing`；`reject` 与 `defer` 不是终态，不动记录、不出队。`reject` 没有对应的 `sedimented` 状态——草稿确实提交过、没有转正，改回 `none` 等于抹掉事实。开场收尾与 Copilot 查到 merged 后的收尾走同一入口，`--allow-open-pr` 已废弃。
 
-不放进 PR 检查的原因：`traces/` 与 `postmortems/inbox/` 是不进 git 的运行时件，PR 与 CI 的检出里没有它们，标记也不带会话号。放进 `groom_recheck.py` 只能读到空目录，检查会退化成永远通过。
+不放进 PR 检查的原因：`traces/` 与 `postmortems/inbox/` 是不进 git 的运行时件，PR 与 CI 的检出里没有它们。放进 `groom_recheck.py` 只能读到空目录，检查会退化成永远通过。
 
 这道检查只能落在本地，靠收尾顺序保证：先 `groom_recheck`，开 PR，合入后跑本步（它内含 `groom_cleanup.py --post-merge`）。`--post-merge` 跳过过期判定，合入后无法再对旧基线重跑 groom。
 
@@ -213,8 +200,9 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 | 子 agent 无结果、非 JSON、漏候选，或结果与工作单、快照、草稿指纹不一致 | 结果无效或绑定失败，退出 2，修复后重跑 | 否：写明原因 |
 | 评估后知识前进、或草稿在评估后被改 | `STALE`；复核退出 2，草稿字节不被覆盖 | 否 |
 | PR 提交内容与评估内容不一致 | `content-mismatch` | 否 |
-| PR 的 Case 没有来源标记 | `case-without-provenance` | 否 |
-| 人的批准绑定旧评估，或决定是 reject、defer、covered 但 PR 提交了内容 | `approval-stale`（标记输出 pending）；`decision-does-not-authorize` | 否 |
+| 提交的案例没有对应的评估记录 | `case-without-provenance` | 否 |
+| 批准已失效 | 需要重新确认本次提交 | 否 |
+| 决定为 pending、reject、defer 或 covered，但 PR 新增或修改了案例 | `decision-does-not-authorize` | 否 |
 | 写入中断 | 旧文件仍完整；临时文件被忽略 | 否 |
 | 两个 PR 并发 | 后合入方基线前进导致复核报过期；新 case 撞字面量报可能重复 | 不保证语义判重 |
 | 离线 | 非权威快照；`promotion_gate` 阻塞 `stale-snapshot` | 否 |
@@ -235,7 +223,7 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 
 ### 5.2 蓝图
 
-- 平台侧若要把复核变成强制：在 ruleset 里增加一个跑 `groom_recheck.py` 的检查并设为必需，同时要求基线最新；本仓不新增 CI job。
+- 本地评估与批准不随 PR 上传。平台 CI 无法代替提交端的复核。
 - 打开 PR 候选（`pr_radar` 类能力）：当前只比 main，在途 PR 的 case 仍可能互相撞车。
 - 在真实（已脱敏）case 上做离线验证，再决定阈值与是否需要独立复核 agent；合并队列作为吞吐优化，不作为正确性前提。
 
@@ -257,7 +245,9 @@ python3 scripts/groom_close_after_merge.py --pr-body-file <pr-body.md> --merge "
 | `scripts/groom_recheck.py` | PR 合入前复核 |
 | `scripts/groom_close_after_merge.py` | PR 合入后的统一收尾：核对证据、回写记录、草稿出队，再调清理 |
 | `scripts/groom_close_draft.py` | 单步收尾：记录回写加草稿出队（无 PR 的本地沉淀部署） |
-| `scripts/groom_sweep.py` | 后台轮次：查合入、取证、调收尾入口，写 sweep-log |
+| `scripts/groom_sweep.py` | 查询合入状态、核对证据、调用收尾入口并写入 sweep-log |
+| `scripts/draft_traces.py` | 检查诊断来源，校验并保存复盘和案例草稿 |
+| `scripts/pack_traces.py` | 将已解决的诊断和报告打包到本机 |
 | `scripts/groom_cleanup.py` | 合入后的快照与评估文件清理 |
 | `scripts/sediment_undo.py` | 撤销一次不成立的沉淀（支持批量） |
 | `scripts/groom_common.py` | 草稿发现、状态读写、git 工具 |

@@ -153,7 +153,8 @@ def save_ledger(root, data: dict, expect_sha=None) -> str:
             if not locked:
                 raise LedgerError(f"记录写锁不可用：{path}")
             actual = file_sha256(path)
-            if expect_sha is not None and actual != expect_sha:
+            # 空串要求记录尚未创建。None 保留给不指定版本的调用方。
+            if expect_sha is not None and (actual or "") != expect_sha:
                 raise CasConflict(expect_sha, actual or "")
             atomic_write_text(path, text)
             written = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -1280,6 +1281,12 @@ def cmd_set(root, args) -> int:
     if values["remote"]:
         entry["remote"] = values["remote"]
     data = load_ledger(root)
+    previous = data["prs"].get(values["draft"]) or {}
+    if "groom" in previous:
+        if previous.get("url") != entry["url"]:
+            return _arg_fail("草稿已有提交记录，不能直接改绑其他 PR")
+        entry["groom"] = previous["groom"]
+        entry["submission_id"] = previous.get("submission_id")
     data["prs"][values["draft"]] = entry
     try:
         digest = save_ledger(root, data, expect_sha=args.expect_sha256)

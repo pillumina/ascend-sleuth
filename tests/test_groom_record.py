@@ -18,6 +18,16 @@ from groom_decide import apply_decision  # noqa: E402
 
 
 class RecommendationTest(unittest.TestCase):
+    def test_knowledge_pr_templates_only_request_the_review_brief(self):
+        templates = Path(__file__).resolve().parents[1] / ".github" / "PULL_REQUEST_TEMPLATE"
+        for name in ("knowledge_intake.md", "knowledge_modification.md"):
+            with self.subTest(name=name):
+                text = (templates / name).read_text(encoding="utf-8")
+                for section in ("## 审核简报", "### 逐项推荐", "### 待评审的疑点"):
+                    self.assertIn(section, text)
+                for obsolete in ("## Groom 评估", "groom-assessment", "--pr-marker"):
+                    self.assertNotIn(obsolete, text)
+
     def assess(self, items, reviews=None, **extra):
         order = {"candidates": [{"id": c["candidate_case"]} for c in items]}
         result = {"comparisons": items, **extra}
@@ -201,6 +211,64 @@ class RecordTest(unittest.TestCase):
     def load_sidecar(self):
         import yaml
         return yaml.safe_load(self.sidecar().read_text(encoding="utf-8"))
+
+    def test_local_recheck_binds_original_report_and_limits_quarterly_changes(self):
+        report = self.draft.parent / "draft-a.md"
+        report.write_text("复盘原稿", encoding="utf-8")
+        self.write_result(self.result())
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "covered", "--candidate", "CASE-LINK")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        dest = self.repo / "postmortems/2026-Q4/draft-a.md"
+        dest.parent.mkdir()
+        dest.write_text("脱敏后的复盘", encoding="utf-8")
+        commit_all(self.repo)
+        cmd = ["scripts/groom_recheck.py", "--draft-key", self.key,
+               "--base", self.meta_doc["commit"], "--head", "HEAD"]
+        p = run_py(self.repo, *cmd)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        report.write_text("结论已改变", encoding="utf-8")
+        p = run_py(self.repo, *cmd, "--pr-url", "https://github.com/owner/repo/pull/7")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("请重评", p.stderr)
+        self.assertFalse((self.draft.parent / ".groom/pr-state.json").exists())
+        report.write_text("复盘原稿", encoding="utf-8")
+        (dest.parent / "other.md").write_text("无关复盘", encoding="utf-8")
+        commit_all(self.repo)
+        p = run_py(self.repo, *cmd)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("other.md", p.stderr)
+
+    def test_variant_and_covered_can_share_a_target(self):
+        import yaml
+        self.write_result(self.result())
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "variant", "--candidate", "CASE-LINK")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        inbox = self.draft.parent
+        (inbox / "draft-b.case.yaml").write_bytes(self.draft.read_bytes())
+        other = self.load_sidecar()
+        other["draft"] = "draft-b"
+        other["human_decision"]["decision"] = "covered"
+        assessment_path(inbox, "draft-b").write_text(yaml.safe_dump(other), encoding="utf-8")
+        dest = self.repo / "postmortems/2026-Q4/draft-b.md"
+        dest.parent.mkdir()
+        dest.write_text("另一份复盘", encoding="utf-8")
+        case = self.repo / "knowledge/inference/vllm-ascend/interrupt/CASE-LINK.yaml"
+        case.write_text(self.draft.read_text(encoding="utf-8").replace("DRAFT-A", "CASE-LINK"),
+                        encoding="utf-8")
+        commit_all(self.repo)
+        cmd = ["scripts/groom_recheck.py", "--base", self.meta_doc["commit"], "--head", "HEAD",
+               "--draft-key", "draft-b=CASE-LINK"]
+        p = run_py(self.repo, *cmd, "--draft-key", "draft-a=CASE-LINK")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = run_py(self.repo, *cmd)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("不授权", p.stdout + p.stderr)
 
     def test_fenced_agent_json_is_accepted(self):
         data = self.result()
@@ -584,10 +652,22 @@ class RecordTest(unittest.TestCase):
         for phrase in ("FINAL", target, "恢复方式不同", "最终选择新增独立案例",
                        "日志未记录端口号", "不同端口需分开记录", "两个端口是否相同？"):
             self.assertIn(phrase, p.stdout)
-        self.assertNotIn("groom-assessment", p.stdout)
-        from groom_recheck import check
-        findings, _ = check(p.stdout + pr_marker(doc, "FINAL"), self.repo, base, "HEAD", True)
-        self.assertEqual(findings, [])
+        for private in ("groom-assessment", "human_decision", doc["assessment_id"],
+                        doc["content_binding"]["sha256"]):
+            self.assertNotIn(private, p.stdout)
+        # 只传本地草稿键。复核和开单后登记都不读取审核简报或 PR 正文。
+        check = ["scripts/groom_recheck.py", "--base", base, "--head", "HEAD",
+                 "--draft-key", f"{self.key}=FINAL"]
+        p = run_py(self.repo, *check)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        url = "https://github.com/owner/repo/pull/7"
+        p = run_py(self.repo, *check, "--pr-url", url)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        from pr_status import load_ledger
+        entry = load_ledger(self.repo)["prs"][self.key]
+        self.assertEqual(entry["groom"]["case_id"], "FINAL")
+        self.assertEqual(entry["url"], url)
+        self.assertNotIn("body", entry)
         p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
                    "--decision", "covered", "--candidate", target)
         self.assertNotEqual(p.returncode, 0)

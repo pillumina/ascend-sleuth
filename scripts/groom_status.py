@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 from groom_common import (
-    case_fingerprint, draft_cases, dump_json, find_drafts, is_ancestor, knowledge_changes,
+    case_fingerprint, draft_cases, draft_source_sha, dump_json, find_drafts, is_ancestor, knowledge_changes,
     load_assessment, load_json, normalize_commit, now_iso, repo_root, run_git,
     sanitize_key, shared_inbox, short_sha,
 )
@@ -175,6 +175,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         try:
             doc = load_assessment(inbox, d.key)
             load_error = None
+            if doc.get("source_sha256") and draft_source_sha(d) != doc["source_sha256"]:
+                load_error = "草稿或配套复盘在评估后有变化，请重评"
         except Exception as exc:
             doc = {}
             load_error = f"评估状态解析失败：{exc}"

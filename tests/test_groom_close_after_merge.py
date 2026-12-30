@@ -120,6 +120,49 @@ class AfterMergeTest(unittest.TestCase):
         return doc["sedimented"]["state"]
 
     # ── 用例 ──────────────────────────────────────────────────────────────
+    def test_legacy_partial_cleanup_validates_whole_pr_but_only_cleans_selected_draft(self):
+        b = self.repo / CASE_REL.replace("DRAFT-A", "DRAFT-B")
+        b.write_text((self.repo / CASE_REL).read_text(encoding="utf-8").replace("DRAFT-A", "DRAFT-B"),
+                     encoding="utf-8")
+        sha = canonical_content_sha(yaml.safe_load(b.read_bytes())["cases"][0])
+        # 两份评估各用一个基准，避免共享同一快照掩盖部分收尾的完成状态。
+        from pr_status import empty_ledger, save_ledger
+        git(self.repo, "restore", "--staged", "--source=HEAD^", "--", CASE_REL)
+        git(self.repo, "commit", "--amend", "--allow-empty", "-qm", "second base")
+        base = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        earlier = git(self.repo, "rev-parse", "HEAD^").stdout.strip()
+        self.merge = commit_all(self.repo, "both cases")
+        a = assessment_path(self.inbox, KEY)
+        a.write_text(yaml.safe_dump(dict(yaml.safe_load(a.read_bytes()),
+                     provenance={"compared_against_commit": base})), encoding="utf-8")
+        sidecar = assessment_path(self.inbox, "draft-b")
+        sidecar.write_text(a.read_text(encoding="utf-8").replace("DRAFT-A", "DRAFT-B")
+                           .replace(self.case_sha, sha).replace(base, earlier), encoding="utf-8")
+        other = self.inbox / "draft-b.case.yaml"
+        other.write_bytes(b.read_bytes())
+        path = self.base / "pr-body.md"
+        marker = self.body(sha=sha, assessed=earlier).replace("draft-a", "draft-b").replace("DRAFT-A", "DRAFT-B")
+        body = self.body(assessed=base) + marker
+        path.write_text(body, encoding="utf-8")
+        ledger = empty_ledger()
+        for key in (KEY, "draft-b"):
+            ledger["prs"][key] = {"platform": "github", "repo": "owner/repo", "number": 7,
+                                  "url": "https://github.com/owner/repo/pull/7", "state": "merged",
+                                  "body": body, "merge_commit": self.merge}
+        save_ledger(self.repo, ledger)
+        p = run_py(self.repo, "scripts/groom_close_after_merge.py", "--pr-body-file", str(path),
+                   "--draft-key", KEY, "--merge", self.merge, "--apply", "--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertFalse(json.loads(p.stdout)["cleanup"]["complete"])
+        self.assertFalse(a.exists())
+        self.assertTrue(other.exists())
+        self.assertTrue(sidecar.exists())
+        p = run_py(self.repo, "scripts/groom_sweep.py", "--no-check", "--apply", "--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(json.loads(p.stdout)["results"][0]["status"], "closed", p.stdout)
+        self.assertFalse(other.exists())
+        self.assertFalse(sidecar.exists())
+
     def test_closes_after_merge(self):
         p = self.run_after_merge(self.body(), "--apply")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -193,7 +236,6 @@ class AfterMergeTest(unittest.TestCase):
         import io
         from unittest import mock
 
-        from groom_recheck import parse_markers
         import groom_close_after_merge as gam
 
         args = argparse.Namespace(pr_body_file=None, draft_key=[KEY], merge=self.merge,
@@ -202,7 +244,8 @@ class AfterMergeTest(unittest.TestCase):
         seen = {}
 
         def _fake(body, repo, base, head, **kw):
-            seen["markers"] = parse_markers(body)
+            self.assertIsInstance(body, list)
+            seen["markers"] = body
             return {"ok": True, "complete": True}
 
         out = io.StringIO()
@@ -236,24 +279,6 @@ class AfterMergeTest(unittest.TestCase):
         payload = json.loads(p.stdout)
         self.assertTrue(payload["cleanup"]["ok"], payload["cleanup"])
         self.assertFalse(assessment_path(self.inbox, KEY).exists())
-
-    def test_synthetic_body_is_parseable(self):
-        from groom_close_after_merge import _render_marker_body
-        from groom_recheck import parse_markers
-        markers = [{
-            "schema": "groom-pr/v2", "draft": KEY, "case_id": "DRAFT-A",
-            "submitted_case_id": "DRAFT-A", "category": "interrupt",
-            "assessed_commit": self.merge, "assessment_id": AID,
-            "assessed_content_sha256": self.case_sha,
-            "proposed_novelty": "new_pattern", "candidate_case": "",
-            "human_decision": "new_pattern",
-            "human_decision_assessment_id": AID,
-            "human_decision_content_sha256": self.case_sha,
-            "review_required": "false",
-        }]
-        parsed = parse_markers(_render_marker_body(markers))
-        self.assertEqual(len(parsed), 1)
-        self.assertEqual(parsed[0]["draft"], KEY)
 
     def test_markers_fall_back_to_close_log(self):
         from groom_close_after_merge import _markers_from_sidecars, append_log

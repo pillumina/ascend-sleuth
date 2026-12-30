@@ -1,43 +1,18 @@
 #!/usr/bin/env python3
 # groom_recheck.py —— 合入前复核：评估是不是还对着**当前集成状态**
 #
+# 新 PR 用 --draft-key 从本地复核，开单后加 --pr-url 登记。旧 PR 仍能读正文。
 # 一条本地 groom 不可能看见所有并发草稿。本脚本不假装能看见；它保证的确定性事实：
-#   1. marker 字段齐全、枚举合法、没有重复字段；人的批准绑定到同一次评估与同一份内容；
+#   1. 评估记录字段齐全、枚举合法、没有重复字段；人的批准绑定到同一次评估与同一份内容；
 #   2. assessed_commit 存在且是 base 祖先；从它到 base 的相关知识变化 → 过期；
-#   3. 每个新增/修改的 Case 都必须有 marker，且提交内容的规范化哈希等于评估内容哈希；
+#   3. 每个新增/修改的 Case 都必须有评估记录，且提交内容的规范化哈希等于评估内容哈希；
 #   4. 人的决定要能授权该动作（reject/defer/covered 不授权新增或修改）；
 #   5. PR 新增 case 与 base 前进期间新增 case 有显著词法重叠 → 报可能重复，要求人复核。
 #
-# 这就是 PR-A 先合入、PR-B 仍带着对基线 commit 的评估那个场景的确定性处置：B 的 base 前进后，
-# 本检查会报 stale，要求 B 对新的 main 重跑。它不能替代分支保护（base 必须最新 + 必须
-# 跑这条检查），后者是部署前提，见 docs/mechanism/agent-groom.md。
-#
-# provenance marker（由 groom_record.py --pr-marker 生成，放进 PR body）：
-#   <!-- groom-assessment
-#   schema: groom-pr/v2
-#   draft: <key>
-#   case_id: <draft suggested id>
-#   submitted_case_id: <final id>
-#   category: interrupt
-#   assessed_commit: <sha>
-#   target_ref: refs/remotes/<remote>/<branch>
-#   assessment_id: <sha>
-#   assessed_content_sha256: <sha>
-#   proposed_novelty: covered
-#   candidate_case: CASE-001
-#   human_decision: covered
-#   human_decision_assessment_id: <sha>
-#   human_decision_content_sha256: <sha>
-#   review_required: true
-#   approval_stale: false
-#   -->
-#
 # 用法：
-#   python3 scripts/groom_recheck.py --pr-body-file /tmp/pr.md --base origin/main --head HEAD
-#   python3 scripts/groom_recheck.py --pr-body-file /tmp/pr.md            # --base 省略：用配置目标
-#   python3 scripts/groom_recheck.py --pr-body-file /tmp/pr.md --enforce   # 缺 marker 也算失败
-#   python3 scripts/groom_recheck.py --pr-body-file /tmp/pr.md --advisory  # 只报不拦（CI 过渡）
-#   python3 scripts/groom_recheck.py --post-merge --pr-body-file /tmp/pr.md
+#   python3 scripts/groom_recheck.py --draft-key <key> --base origin/main --head HEAD
+#   python3 scripts/groom_recheck.py --draft-key <key> --base origin/main --head <sha> --pr-url <url>
+#   python3 scripts/groom_recheck.py --pr-body-file /tmp/pr.md --base origin/main  # 旧 PR
 #
 # 退出码：0 = 无需动作；2 = 过期/未决/可能撞车；3 = 参数或 git 不可用。
 
@@ -52,7 +27,8 @@ from pathlib import Path
 from _lexical import tokens_of
 from groom_common import (
     SET_LIKE_FIELDS, canonical_case_content, canonical_content_sha, dump_json,
-    is_ancestor, normalize_commit, now_iso, repo_root, run_git,
+    case_fingerprint, draft_cases, find_drafts, is_ancestor, load_assessment, normalize_commit,
+    now_iso, repo_root, run_git, shared_inbox, stable_sha,
 )
 from _cli import main_entry
 
@@ -398,7 +374,7 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
         else:
             add("info", "post-merge-index-ok", "合入后索引覆盖检查通过。")
 
-    markers = parse_markers(body)
+    markers = [dict(m) for m in body] if isinstance(body, list) else parse_markers(body)
     if not markers:
         add("warning" if not enforce_marker else "error", "missing-marker",
             "PR 正文没有 groom-assessment provenance。本地 groom 的结论没有随 PR 走到 CI。"
@@ -440,19 +416,22 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
             if original and _case_values(original) == _case_values(case["case"]):
                 add("error", "no-increment", f"{path}：案例字段没有变化", path=path)
         matching = [m for m in valid_markers if _marker_matches_case(m, case)]
+        # 多条复盘可以引用同一案例。只有实际改动该案例的决定参与匹配。
+        if len(matching) > 1:
+            matching = [m for m in matching if m["human_decision"] != "covered"]
         if not matching:
             add("error", "case-without-provenance",
-                f"PR 提交/修改了 {case['id']}，但找不到覆盖它的 groom provenance marker。",
+                f"找不到与 {case['id']} 对应的 Groom 评估记录。",
                 case=case["id"], path=case["path"])
             continue
         if len(matching) > 1:
             add("error", "duplicate-provenance",
-                f"{case['id']} 有多份 provenance marker（{len(matching)} 份）——先删掉旧的，不要叠放。",
+                f"{case['id']} 有多份评估记录（{len(matching)} 份）——先删掉旧的，不要叠放。",
                 case=case["id"])
         marker = matching[0]
         if marker["category"] != case["case"].get("category"):
             add("error", "category-mismatch",
-                f"{case['id']} 的 marker 分类与提交内容不一致，不能据此缩小复核范围。",
+                f"{case['id']} 的评估分类与提交内容不一致，不能据此缩小复核范围。",
                 case=case["id"])
         covered_ids.add(id(marker))
         if marker.get("assessed_content_sha256") != case["content_sha256"]:
@@ -472,7 +451,7 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
         human = marker.get("human_decision")
         if human in ("new_pattern", "variant"):
             add("error", "authorization-without-content",
-                f"marker 授权 {human}，但 PR 没有对应的新增/修改 Case。")
+                f"评估授权 {human}，但 PR 没有对应的新增/修改 Case。")
         elif human in ("reject", "defer"):
             add("error", "decision-does-not-authorize",
                 f"人的决定是 {human}，不授权任何内容提交。")
@@ -549,9 +528,134 @@ def default_base(root: Path) -> str:
         return "origin/main"
 
 
+def local_record(inbox, draft, final_id=""):
+    """按批准时的内容复核，记录原始草稿及配套材料，避免旧 PR 清掉新版草稿。"""
+    from groom_record import assessment_record
+    doc = load_assessment(inbox, draft.key)
+    human = doc.get("human_decision") or {}
+    if human.get("decision") in ("variant", "covered"):
+        final_id = final_id or human.get("candidate_case")
+    record = assessment_record(doc, final_id)
+    if (record["draft"] != draft.key or record["human_decision"] not in ("new_pattern", "variant", "covered")
+            or (doc.get("promotion_gate") or {}).get("blocked_reason")):
+        raise ValueError(f"{draft.key} 没有有效的提交批准")
+    files = [p.read_text(encoding="utf-8") if p else None
+             for p in (draft.case_path, draft.postmortem_path, draft.sources_path)]
+    cases = draft_cases(draft)
+    if (len(cases) != 1 or case_fingerprint(cases[0]) != doc.get("draft_sha256")
+            or canonical_content_sha(cases[0]) != record["assessed_content_sha256"]
+            or (doc.get("source_sha256") and doc["source_sha256"] != stable_sha(files[:2]))):
+        raise ValueError(f"{draft.key} 草稿或配套复盘在评估后有变化，请重评")
+    record["files_sha256"] = stable_sha(files)
+    return record
+
+
+def local_records(root, specs):
+    inbox = shared_inbox(root)
+    drafts = {d.key: d for d in find_drafts(inbox)}
+    records = {}
+    for spec in specs:
+        key, _, final_id = spec.partition("=")
+        if key not in drafts or key in records:
+            raise ValueError(f"草稿不存在或重复指定：{key}")
+        records[key] = local_record(inbox, drafts[key], final_id)
+    return list(records.values())
+
+
+def submission_delta(root, base, head, records):
+    """只比知识和季度复盘的路径、动作及前后 Git 对象，普通合并和压缩合并共用。"""
+    diff = run_git(["diff", "--raw", "--no-abbrev", "--no-renames", "-z", base, head,
+                    "--", "knowledge", "postmortems"], cwd=root, check=False)
+    if diff.returncode:
+        raise GitReadError(f"读取提交差异失败：{diff.stderr.strip()}")
+    fields = diff.stdout.split("\0")
+    changed = {path: meta for meta, path in zip(fields[::2], fields[1::2])
+               if (path.startswith("knowledge/") and path.endswith(".yaml") and "_index" not in path)
+               or re.fullmatch(r"postmortems/\d{4}-Q[1-4]/[^/]+\.md", path)}
+    keys = {r["draft"] for r in records}
+    reports = set()
+    for path, meta in changed.items():
+        if meta[-1] not in "AM":
+            raise ValueError(f"本批不能删除或移动原有案例或复盘：{path}")
+        if path.startswith("postmortems/"):
+            key = Path(path).stem
+            if key not in keys or key in reports:
+                raise ValueError(f"季度复盘不在本批草稿清单中或重复提交：{path}")
+            reports.add(key)
+    for record in records:
+        if record["human_decision"] == "covered" and record["draft"] not in reports:
+            raise ValueError(f"{record['draft']} 缺少对应的季度复盘改动")
+    return stable_sha([sorted(keys), changed])
+
+
+def submission_id(url, head, record):
+    return stable_sha([url, head, record])
+
+
+def _register(entry, head, record, delta):
+    entry["groom"] = {"head": head, "case_id": record["submitted_case_id"], "delta": delta}
+    entry["submission_id"] = submission_id(entry["url"], head, record)
+
+
+def refresh_registration(root, url, head, base, *, merged=None, expected=None):
+    """同一 PR 返工后整批复核。收尾补登记还须核对原记录和实际合入的改动。"""
+    import _pr_status as pr
+    version = pr.ledger_sha256(root) or ""
+    ledger = pr.load_ledger(root)
+    batch = {k: v for k, v in ledger["prs"].items() if isinstance(v, dict) and v.get("url") == url}
+    if not batch or any(not isinstance(v.get("groom"), dict) or not v["groom"].get("case_id")
+                        or not v["groom"].get("head") for v in batch.values()):
+        raise ValueError("没有该 PR 的完整本地登记，首次登记请指定全部 --draft-key")
+    if merged and (batch != expected or any(v.get("state") != "merged" for v in batch.values())):
+        raise ValueError("PR 状态或登记已变化，请重新检查")
+    if not merged and any(v.get("state") not in ("open", "unknown") for v in batch.values()):
+        raise ValueError("PR 已结束，不能按开放中的 PR 更新")
+    records = local_records(root, [f"{k}={v['groom']['case_id']}" for k, v in batch.items()])
+    for record in records:
+        old = batch[record["draft"]]
+        if submission_id(url, old["groom"]["head"], record) != old.get("submission_id"):
+            raise ValueError("草稿、评估或决定已变化，请重新确认并按完整清单登记")
+    findings, ctx = check(records, root, base, head, True)
+    errors = [f["message"] for f in findings if f["severity"] == "error"]
+    if errors:
+        raise ValueError("；".join(errors))
+    delta = submission_delta(root, ctx["base"], ctx["head"], records)
+    if merged and delta != submission_delta(root, ctx["base"], merged, records):
+        raise ValueError("最新提交与实际合入的案例或季度复盘不一致")
+    for record in records:
+        _register(batch[record["draft"]], ctx["head"], record, delta)
+    pr.save_ledger(root, ledger, expect_sha=version)
+    return batch
+
+
+def save_pr(root, url, head, records, delta):
+    """同批草稿一次写入已有的 pr-state.json，保留同一 PR 已查询到的状态。"""
+    import _pr_status as pr
+    args = argparse.Namespace(draft=records[0]["draft"], url=url, state="open", repo=None, platform=None)
+    values, error = pr._validate_pr_args(args)
+    if error:
+        raise ValueError(error)
+    version = pr.ledger_sha256(root) or ""
+    ledger = pr.load_ledger(root)
+    for record in records:
+        key = record["draft"]
+        entry = ledger["prs"].get(key)
+        if entry is None:
+            entry = {k: values[k] for k in ("url", "platform", "repo", "number", "state")}
+            entry.update(created_at=now_iso(), source="ledger")
+        elif entry.get("url") != url or entry.get("state") in ("closed", "merged"):
+            raise ValueError(f"{key} 已关联其他 PR 或 PR 已结束，请核对后再登记")
+        _register(entry, head, record, delta)
+        ledger["prs"][key] = entry
+    pr.save_ledger(root, ledger, expect_sha=version)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Groom 合入前复核（stale assessment / 并发 PR）")
     ap.add_argument("--repo", default=None)
+    ap.add_argument("--draft-key", action="append", help="草稿键，可重复。改编号时用 草稿键=最终案例编号")
+    ap.add_argument("--refresh-pr", help="返工推送后，按原 PR 链接复核并更新整批草稿的本地登记")
+    ap.add_argument("--pr-url", help="复核通过后，把已推送的提交和 PR 链接一起记入本地")
     ap.add_argument("--pr-body-file", default=None)
     ap.add_argument("--pr-body", default=None)
     ap.add_argument("--base", default=None,
@@ -566,7 +670,30 @@ def main():
     args = ap.parse_args()
 
     root = repo_root(Path(args.repo).resolve() if args.repo else Path.cwd())
-    if args.pr_body_file:
+    if args.refresh_pr is not None:
+        if (args.draft_key or args.pr_url is not None or args.pr_body_file or args.pr_body is not None
+                or args.advisory or args.post_merge or not args.refresh_pr.strip()):
+            ap.error("--refresh-pr 只用于已登记的 PR，不能指定新清单或正文")
+        try:
+            batch = refresh_registration(root, args.refresh_pr, args.head, args.base or default_base(root))
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"未更新 PR 登记：{exc}", file=sys.stderr)
+            return 2
+        head = next(iter(batch.values()))["groom"]["head"]
+        print(dump_json({"ok": True, "head": head, "drafts": sorted(batch)}) if args.json
+              else f"已更新 {len(batch)} 份草稿的登记，提交 {head[:12]}")
+        return 0
+    if args.pr_url is not None and (not args.pr_url.strip() or not args.draft_key or args.advisory):
+        ap.error("--pr-url 需要 --draft-key，不能与 --advisory 同用")
+    if args.draft_key:
+        if args.pr_body_file or args.pr_body is not None or args.post_merge:
+            ap.error("--draft-key 用于本地提交复核，不和 PR 正文或 --post-merge 混用")
+        try:
+            body = local_records(root, args.draft_key)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"本地复核失败：{exc}", file=sys.stderr)
+            return 2
+    elif args.pr_body_file:
         body = Path(args.pr_body_file).read_text(encoding="utf-8")
     elif args.pr_body is not None:
         body = args.pr_body
@@ -578,6 +705,14 @@ def main():
         print(f"未传 --base，使用配置目标 {base}", file=sys.stderr)
     findings, ctx = check(body, root, base, args.head, args.enforce, args.post_merge)
     blocking = [f for f in findings if f["severity"] == "error"]
+    if args.draft_key and not blocking:
+        try:
+            delta = submission_delta(root, ctx["base"], ctx["head"], body)
+            if args.pr_url:
+                save_pr(root, args.pr_url, ctx["head"], body, delta)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"PR 记录未写入：{exc}", file=sys.stderr)
+            return 2
     markers = ctx.get("markers") or []
     result = {
         "schema": "groom-recheck/v1",

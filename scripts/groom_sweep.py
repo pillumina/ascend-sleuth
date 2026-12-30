@@ -7,9 +7,7 @@
 # 幂等：已收尾的草稿由 `groom_close_after_merge` 跳过，cleanup 只删匹配记录；
 # 连续跑两次不会重复写 trace 或 close-log。
 #
-# 取证来源按顺序：记录 entry 的 `body` / `body_path` / `merge_commit`，
-# 其次平台适配器的 `fetch()`（如 GitHub 的 `gh pr view --json body,mergeCommit`）。
-# 两者都没有就报缺失，不猜。
+# 新 PR 对照平台的最新提交号与本地记录，正文仅用于兼容旧 PR。
 #
 # 用法：
 #   python3 scripts/groom_sweep.py --repo <主检出绝对路径>              # 计划模式
@@ -121,7 +119,7 @@ def _pr_ident(entry: dict) -> tuple:
 
 
 def _groups(merged: dict) -> list:
-    """按主机、仓库、PR 编号归组；同一 PR 的多份草稿只执行一次整份 body。"""
+    """按主机、仓库、PR 编号归组；同一 PR 的草稿一起核对和收尾。"""
     groups = {}
     for key, entry in sorted(merged.items()):
         groups.setdefault(_pr_ident(entry), []).append(key)
@@ -289,12 +287,37 @@ def _git_merge(root: Path, entry: dict) -> tuple:
     return "", "git 里找不到合入提交（可能还没 fetch，或 PR 号匹配不到）"
 
 
-def _evidence(root: Path, entry: dict) -> tuple:
+def _evidence(root: Path, entry: dict, *, refresh_batch=None) -> tuple:
     """返回 (body, merge_commit, 原因, 来源)。body 可空（本地评估就是标记），merge 必须有。
 
     来源决定能否自动写：ledger（记录已有 SHA）与 platform（适配器确认 merged 并返回
     SHA）可信；git 只能推断，默认停在疑似状态。
     """
+    if "groom" in entry:
+        fetched, why = _adapter_fetch(entry)
+        if not fetched or not fetched.get("ok") or fetched.get("state") != "merged":
+            return "", "", why or "平台未确认合入，保留草稿", ""
+        merge = fetched.get("merge_commit")
+        head = fetched.get("head")
+        if not head or head != entry["groom"].get("head"):
+            reason = "PR 最新提交与本地记录不一致"
+            if (not refresh_batch or not merge or not head or fetched.get("url") != entry.get("url")
+                    or not all(re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", str(sha)) for sha in (merge, head))):
+                return "", "", reason + "，保留草稿", ""
+            # 手动推送漏登记时，只认平台确认的同一 PR。旧预览授权不能用于新版本。
+            from groom_close_after_merge import default_base_ref, verify_merged
+            from groom_recheck import refresh_registration
+            ok, why = verify_merged(root, merge, default_base_ref(root))
+            if not ok:
+                return "", "", reason + "，" + why, ""
+            try:
+                updated = refresh_registration(root, entry["url"], head, merge + "^1",
+                                               merged=merge, expected=refresh_batch)
+            except (OSError, ValueError, RuntimeError) as exc:
+                return "", "", f"{reason}，补登记失败：{exc}", ""
+            for key, item in updated.items():
+                refresh_batch[key].update(item)
+        return "", merge, None if merge else "平台缺少合入提交", "platform"
     body = str(entry.get("body") or "")
     body_path = entry.get("body_path")
     if body_path:
@@ -405,7 +428,23 @@ def run(args) -> dict:
     groups = _groups(merged)
     cleaned = _cleaned_heads(inbox)
     results = []
+
+    def report(keys, status, **details):
+        # 面板按提交标识过滤旧结果。待核对、失败和成功都要带上同一份标识。
+        if any("groom" in prs[k] for k in keys):
+            results.extend({"draft": k, "status": status, "submission_id": prs[k].get("submission_id"),
+                            **details} for k in keys)
+        else:
+            results.append({"draft": keys[0], "drafts": keys, "status": status, **details})
+
+    selected = set(getattr(args, "submission_id", None) or [])
     for ident, keys in groups.items():
+        ids = {prs[k].get("submission_id") for k in keys}
+        if selected and ids.isdisjoint(selected):
+            continue
+        if selected and (not ids <= selected or not all(prs[k].get("groom") for k in keys)):
+            report(keys, "identity-mismatch", reason="同一 PR 的草稿未全部确认，请重新预览")
+            continue
         # 同一个 PR 的所有记录（含已 closed 的保护记录）都要参与身份校验；
         # 只看 merged 的 keys 会漏掉被拆出去的那条。
         group_keys = [key for key, entry in prs.items()
@@ -416,46 +455,56 @@ def run(args) -> dict:
             if error and error not in identity_errors:
                 identity_errors.append(error)
         if identity_errors:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "identity-mismatch",
-                            "reason": "；".join(identity_errors)})
+            report(keys, "identity-mismatch", reason="；".join(identity_errors))
             continue
         if ident in blocked_idents:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "skipped-not-merged",
-                            "reason": "同一 PR 有未合入的草稿结论（open/closed），整组不写"})
+            report(keys, "skipped-not-merged", reason="同一 PR 有未合入的草稿结论（open/closed），整组不写")
             continue
         entry = merged[keys[0]]
-        body, merge, why, source = _evidence(root, entry)
+        if any("groom" in prs[k] for k in group_keys):
+            heads = {(prs[k].get("groom") or {}).get("head") for k in group_keys}
+            if (not entry.get("groom") or None in ids or None in heads
+                    or len(heads) != 1 or set(group_keys) != set(keys)):
+                report(keys, "identity-mismatch", reason="同一 PR 的草稿未全部核实或提交版本不一致")
+                continue
+        refresh_batch = None
+        if (args.fetch and args.apply and not selected and not args.no_check
+                and "groom" in entry and all(prs[k].get("state") == "merged" for k in keys)):
+            refresh_batch = {k: prs[k] for k in keys}
+        body, merge, why, source = _evidence(root, entry, refresh_batch=refresh_batch)
         if not merge:
             status = "identity-mismatch" if "不一致" in why else "missing-evidence"
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": status, "reason": why})
+            report(keys, status, reason=why)
             continue
         if source == "git" and not getattr(args, "allow_git_only", False):
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "git-suspected",
-                            "reason": "git 推断的合入提交没有平台确认；"
-                                      "加 --allow-git-only 才自动写"})
+            report(keys, "git-suspected", reason="git 推断的合入提交没有平台确认；加 --allow-git-only 才自动写")
             continue
         if merge in cleaned:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "already-done", "merge": merge[:12]})
+            report(keys, "already-done", merge=merge[:12])
             continue
+        if not args.apply and "groom" in entry:
+            from groom_close_after_merge import submitted_records
+            try:
+                submitted_records(root, inbox, keys, prs, entry["url"], entry["groom"]["head"], merge)
+            except (OSError, ValueError, RuntimeError) as exc:
+                report(keys, "missing-evidence", reason=str(exc))
+                continue
         if not args.apply:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "ready", "merge": merge[:12]})
+            report(keys, "ready", merge=merge[:12])
             continue
-        tmp_dir = inbox / ".groom" / "tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
         cmd = [sys.executable, str(root / "scripts" / "groom_close_after_merge.py"),
                "--repo", str(root), "--merge", merge, "--apply", "--json"]
         if body:
+            tmp_dir = inbox / ".groom" / "tmp"
+            tmp_dir.mkdir(parents=True, exist_ok=True)
             body_file = tmp_dir / f"sweep-{keys[0]}.md"
             body_file.write_text(body, encoding="utf-8")
             cmd += ["--pr-body-file", str(body_file)]
         else:
-            # A 方案：没有 PR body 时用本地评估记录收尾。
+            if "groom" in entry:
+                cmd += ["--pr-head", entry["groom"]["head"], "--pr-url", entry["url"]]
+                for key in keys:
+                    cmd += ["--submission-id", prs[key]["submission_id"]]
             for key in keys:
                 cmd += ["--draft-key", key]
         if args.no_cleanup:
@@ -463,8 +512,7 @@ def run(args) -> dict:
         try:
             proc = _run(cmd, root)
         except subprocess.TimeoutExpired:
-            results.append({"draft": keys[0], "drafts": keys,
-                            "status": "failed", "reason": "收尾超时"})
+            report(keys, "failed", reason="收尾超时")
             continue
         payload = {}
         try:
@@ -484,8 +532,7 @@ def run(args) -> dict:
             reason = (proc.stderr or proc.stdout or "").strip()[:300] or None
             if not reason and isinstance(cleanup, dict):
                 reason = cleanup.get("error")
-        results.append({"draft": keys[0], "drafts": keys, "status": status,
-                        "merge": merge[:12], "reason": reason})
+        report(keys, status, merge=merge[:12], reason=reason)
     failed = [r for r in results if r["status"] in ("failed", "cleanup-failed")]
     payload = {"ok": not failed, "applied": bool(args.apply), "checked": check,
                "merged": len(groups), "results": results,
@@ -496,6 +543,7 @@ def run(args) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="每日自动收尾：查合入、取证、收尾并清理")
+    ap.add_argument("--submission-id", action="append", help="只收尾预览时已确认的提交，可重复")
     ap.add_argument("--repo", default=None, help="主检出绝对路径（默认当前目录）")
     ap.add_argument("--apply", action="store_true", help="真正收尾；不给只打印计划")
     ap.add_argument("--fetch", action="store_true", help="先 git fetch 再查")

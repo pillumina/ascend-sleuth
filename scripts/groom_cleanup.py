@@ -553,12 +553,18 @@ def cleanup(body: str, repo: Path, base: str, head: str, apply: bool = False,
             pr_label: str = None, runs_keep_days: float = RUNS_KEEP_DAYS,
             lock_keep_days: float = LOCK_KEEP_DAYS,
             snapshot_orphan_hours: float = SNAPSHOT_ORPHAN_HOURS,
-            temp_keep_hours: float = TEMP_KEEP_HOURS, post_merge: bool = False):
+            temp_keep_hours: float = TEMP_KEEP_HOURS, post_merge: bool = False, draft_keys=None):
     repo = Path(repo).resolve()
     inbox = shared_inbox(repo)
     findings, ctx = check_fn(body, repo, base, head, False, post_merge=post_merge)
     blocking = [f for f in findings if f.get("severity") == "error"]
     markers = ctx.get("markers") or []
+    # 旧 PR 可只收尾部分草稿。先核对整份提交，再限制实际清理范围。
+    partial = False
+    if draft_keys is not None:
+        selected = set(draft_keys)
+        partial = any(m["draft"] not in selected for m in markers)
+        markers = [m for m in markers if m["draft"] in selected]
     report = {
         "schema": "groom-cleanup/v1",
         "checked_at": now_iso(),
@@ -640,7 +646,8 @@ def cleanup(body: str, repo: Path, base: str, head: str, apply: bool = False,
                 "severity": "error", "code": "internal-error",
                 "message": f"{exc.__class__.__name__}: {exc}"})
 
-    report["complete"] = bool(report["ok"] and not report["findings"]
+    # 定时收尾按合入提交跳过已完成项，部分成功不能让其余草稿被跳过。
+    report["complete"] = bool(not partial and report["ok"] and not report["findings"]
                               and not report["deleted"]["kept"]
                               and not report["skipped_snapshots"])
 

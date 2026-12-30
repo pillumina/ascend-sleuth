@@ -39,15 +39,6 @@ PR body 正文从首个 "## " 区块开始。
 - 证据：
 - 建议处置：升格 Tier 2 / 并入已有 case（扩 compat）/ 仅 postmortem 转正
 
-## Groom 评估
-
-<!-- 供机器读取的来源记录。由 groom 产出：把 `python3 scripts/groom_record.py --pr-marker --draft-key <key>` 的输出原样贴在下面。
-     不要手改 assessed_commit / candidate_case / human_decision；合入前核对与 CI 读这段注释。 -->
-
-```text
-（粘贴 groom-assessment 注释）
-```
-
 ## Agent 预核意见
 
 <!-- 可选。由与作者不同的会话产出，作者不代填；低风险改动可留空。
@@ -75,11 +66,11 @@ PR body 正文从首个 "## " 区块开始。
 ## 完整性
 
 <!-- 机器校验：生成文件不随本 PR 提交（CI 先生成再检查 `build_index.py --check`，索引由主干 job 重建）；
-     postmortem 放在 `postmortems/YYYY-QN/`（covered 也转正，不丢弃）；
+     如提交复盘，放在 `postmortems/YYYY-QN/`；
      新 case 照 `examples/sample-case.yaml` 模板，category 形态不要混用。 -->
 
 - [ ] 自动生成的文件不随本 PR 提交：CI 先生成再检查（`build_index.py --check`），索引由主干 job 重建
-- [ ] postmortem 落位 `postmortems/YYYY-QN/`（covered 也转正，不是丢弃）
+- [ ] 如提交复盘，放在 `postmortems/YYYY-QN/`
 - [ ] 新 case 照 `examples/sample-case.yaml` 模板，category 形态未混用
 
 ## 高风险检查

@@ -14,7 +14,7 @@
 # 用法：
 #   python3 scripts/groom_record.py --snapshot snapshot.json --work-orders work.json --results-dir results/
 #   python3 scripts/groom_record.py ... --json
-#   python3 scripts/groom_record.py --pr-marker --draft-key <key>
+# 旧 PR 的兼容选项见 --help。新 PR 通过 groom_recheck.py --draft-key 在本地复核。
 #
 # 退出码：0 = 记录完成（可以含 review_required）；2 = 工作单、快照或比对结果不可用；3 = 缺少评估。
 
@@ -28,7 +28,7 @@ from pathlib import Path
 from groom_common import (
     SCHEMA_ASSESSMENT, VALID_AXIS_VERDICTS, VALID_AXES, VALID_CLASSIFICATIONS,
     VALID_CONFIDENCE, CANONICAL_CONTENT_FIELDS, assessment_path, canonical_content_sha,
-    case_fingerprint, compute_assessment_id, dump_json, load_assessment,
+    case_fingerprint, compute_assessment_id, draft_source_sha, dump_json, find_drafts, load_assessment,
     load_json, load_yaml, now_iso, shared_inbox, work_order_id, write_assessment,
 )
 from _cli import main_entry
@@ -550,6 +550,7 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         assessment_id = compute_assessment_id(
             commit=meta.get("commit"), draft_key=key,
             draft_sha=binding.get("draft_sha256") or "",
+            source_sha=binding.get("source_sha256") or "",
             content_sha=binding.get("content_sha256") or "",
             candidate_bindings=binding.get("candidate_bindings") or [],
             result_hashes=result_hashes, reviewer_hashes=reviewer_hashes,
@@ -601,6 +602,7 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         "draft_case_id": draft.get("case_id"),
         "draft_category": draft.get("category"),
         "draft_file": draft.get("case_file"),
+        "source_sha256": binding.get("source_sha256"),
         "draft_sha256": draft.get("case_sha256"),
         "assessment_id": assessment_id,
         "content_binding": {
@@ -689,12 +691,8 @@ def print_report(doc, path):
         print("  可用整份草稿替换候选案例（先合并到草稿再评估）、单独保留，或稍后处理。")
 
 
-def pr_marker(doc, submitted_case_id=None, target_ref=None):
-    """PR body 里的 provenance marker。
-
-    `target_ref` 是这次评估对着的目标 ref（快照 meta 的 `ref`）；没给就用 sidecar 里
-    已记录的 provenance.target_ref。meta 没有这个字段时不输出该行。
-    """
+def assessment_record(doc, submitted_case_id=None, target_ref=None):
+    """复核和收尾共用这份本地评估数据。"""
     a = doc.get("assessment") or {}
     human = doc.get("human_decision") or {}
     binding = doc.get("content_binding") or {}
@@ -707,27 +705,28 @@ def pr_marker(doc, submitted_case_id=None, target_ref=None):
     )
     decision = human.get("decision") if human_valid else "pending"
     candidate = human.get("candidate_case") if human_valid else a.get("candidate_case")
-    ref_line = f"target_ref: {target_ref}\n" if target_ref else ""
-    return (
-        "<!-- groom-assessment\n"
-        "schema: groom-pr/v2\n"
-        f"draft: {doc.get('draft')}\n"
-        f"case_id: {doc.get('draft_case_id') or ''}\n"
-        f"submitted_case_id: {submitted_case_id or doc.get('draft_case_id') or ''}\n"
-        f"category: {doc.get('draft_category') or ''}\n"
-        f"assessed_commit: {doc.get('provenance', {}).get('compared_against_commit')}\n"
-        f"{ref_line}"
-        f"assessment_id: {doc.get('assessment_id') or ''}\n"
-        f"assessed_content_sha256: {binding.get('sha256') or ''}\n"
-        f"proposed_novelty: {a.get('proposed_novelty')}\n"
-        f"candidate_case: {candidate or ''}\n"
-        f"human_decision: {decision}\n"
-        f"human_decision_assessment_id: {human.get('assessment_id') if human_valid else ''}\n"
-        f"human_decision_content_sha256: {human.get('content_sha256') if human_valid else ''}\n"
-        f"review_required: {'true' if a.get('review_required') else 'false'}\n"
-        f"approval_stale: {'true' if human and not human_valid else 'false'}\n"
-        "-->\n"
-    )
+    return {
+        "schema": "groom-pr/v2", "draft": doc.get("draft"),
+        "case_id": doc.get("draft_case_id") or "",
+        "submitted_case_id": submitted_case_id or doc.get("draft_case_id") or "",
+        "category": doc.get("draft_category") or doc.get("category") or "",
+        "assessed_commit": (doc.get("provenance") or {}).get("compared_against_commit"),
+        **({"target_ref": target_ref} if target_ref else {}),
+        "assessment_id": doc.get("assessment_id") or "",
+        "assessed_content_sha256": binding.get("sha256") or "",
+        "proposed_novelty": a.get("proposed_novelty") or "",
+        "candidate_case": candidate or "", "human_decision": decision,
+        "human_decision_assessment_id": human.get("assessment_id") if human_valid else "",
+        "human_decision_content_sha256": human.get("content_sha256") if human_valid else "",
+        "review_required": "true" if a.get("review_required") else "false",
+        "approval_stale": "true" if human and not human_valid else "false",
+    }
+
+
+def pr_marker(doc, submitted_case_id=None, target_ref=None):
+    """仅供旧 PR 与旧工具使用。"""
+    record = assessment_record(doc, submitted_case_id, target_ref)
+    return "\n".join(["<!-- groom-assessment", *(f"{k}: {v}" for k, v in record.items()), "-->"])
 
 
 def main():
@@ -738,7 +737,7 @@ def main():
     ap.add_argument("--draft-key", default=None, help="--pr-marker 时指定草稿 key")
     ap.add_argument("--submitted-case-id", default=None,
                     help="--pr-marker 时最终提交的 case id（升格时改了 id 就填这里）")
-    ap.add_argument("--pr-marker", action="store_true", help="输出可贴进 PR body 的 provenance marker")
+    ap.add_argument("--pr-marker", action="store_true", help="仅供旧 PR 工具使用。新 PR 用 groom_recheck.py --draft-key 在本地复核")
     ap.add_argument("--json", action="store_true", help="输出机器可读摘要")
     ap.add_argument("--report", action="store_true", help="打印逐草稿的人读报告")
     args = ap.parse_args()
@@ -781,6 +780,7 @@ def main():
 
     summaries, written, unchanged = [], [], []
     any_failure = False
+    drafts = {d.key: d for d in find_drafts(inbox)}
     for key, order in by_key.items():
         doc = prim.get(key)
         # 只把与本草稿有关的读取错误带进来：结果目录里别的草稿坏了，不应污染这一份。
@@ -792,6 +792,8 @@ def main():
             errors += validate_primary(order, doc)
         review_docs = revs.get(key, [])
         binding = validate_binding(order, meta, doc, snapshot_root)
+        if binding["ok"] and key in drafts:
+            binding["source_sha256"] = draft_source_sha(drafts[key])
         expected_work = work_order_id(order)
         for result in [doc or {}, *review_docs]:
             if result.get("error") or result.get("ok") is False:
