@@ -1,0 +1,55 @@
+2025-07-25 02:00:00,941 hardware-scan INFO node-c npu-smi health check OK, ECC error count 0, temperature 45C
+2025-07-25 02:00:03,236 hardware-scan INFO node-c npu-smi health check OK, ECC error count 0, temperature 53C
+2025-07-25 02:00:06,029 hardware-scan DEBUG node-b sensor poll done, pcie link speed nominal
+2025-07-25 02:00:09,264 hardware-scan INFO node-c no RAS event in current window, memory row remap count 0
+2025-07-25 02:00:12,017 hardware-scan INFO node-c no RAS event in current window, memory row remap count 0
+2025-07-25 02:00:15,956 hardware-scan INFO node-a npu-smi power draw nominal at 244W, board status OK
+2025-07-25 02:00:18,064 hardware-scan DEBUG node-b sensor poll done, pcie link speed nominal
+2025-07-25 02:00:21,008 hardware-scan INFO node-c driver version 25.6.0, no device reset recorded in last 24 hours
+2025-07-25 02:00:24,073 hardware-scan INFO node-a no RAS event in current window, memory row remap count 0
+2025-07-25 02:00:27,990 hardware-scan INFO node-a npu-smi power draw nominal at 209W, board status OK
+2025-07-25 02:00:30,989 hardware-scan INFO node-c driver version 25.4.0, no device reset recorded in last 24 hours
+2025-07-25 02:00:33,197 hardware-scan INFO node-c driver version 25.0.0, no device reset recorded in last 24 hours
+2025-07-25 02:00:36,666 hardware-scan INFO node-a npu-smi health check OK, ECC error count 0, temperature 56C
+2025-07-25 02:00:39,858 hardware-scan INFO node-b no RAS event in current window, memory row remap count 0
+2025-07-25 02:00:42,065 hardware-scan DEBUG node-b sensor poll done, pcie link speed nominal
+2025-07-25 02:00:45,832 hardware-scan INFO node-a npu-smi power draw nominal at 177W, board status OK
+2025-07-25 02:00:48,028 hardware-scan INFO node-a npu-smi health check OK, ECC error count 0, temperature 42C
+2025-07-25 02:00:51,531 hardware-scan DEBUG node-a sensor poll done, pcie link speed nominal
+2025-07-25 02:00:54,139 hardware-scan INFO node-b npu-smi power draw nominal at 249W, board status OK
+2025-07-25 02:00:57,865 hardware-scan INFO node-b no RAS event in current window, memory row remap count 0
+2025-07-25 02:01:00,853 hardware-scan INFO node-c driver version 25.1.0, no device reset recorded in last 24 hours
+2025-07-25 02:01:03,771 hardware-scan INFO node-a no RAS event in current window, memory row remap count 0
+2025-07-25 02:01:06,031 hardware-scan INFO node-c npu-smi power draw nominal at 222W, board status OK
+2025-07-25 02:01:09,729 hardware-scan INFO node-c no RAS event in current window, memory row remap count 0
+2025-07-25 02:15:00 hardware-scan INFO node-a device memory health OK, no ECC event in last 24 hours
+2025-07-25 02:01:15,065 hardware-scan INFO node-b npu-smi power draw nominal at 157W, board status OK
+2025-07-25 02:01:18,860 hardware-scan INFO node-a driver version 25.1.0, no device reset recorded in last 24 hours
+2025-07-25 02:01:21,658 hardware-scan DEBUG node-b sensor poll done, pcie link speed nominal
+2025-07-25 02:01:24,511 hardware-scan INFO node-a no RAS event in current window, memory row remap count 0
+2025-07-25 02:01:27,465 hardware-scan INFO node-b npu-smi power draw nominal at 160W, board status OK
+2025-07-25 02:01:30,739 hardware-scan INFO node-a no RAS event in current window, memory row remap count 0
+2025-07-25 02:01:33,046 hardware-scan INFO node-b npu-smi health check OK, ECC error count 0, temperature 52C
+2025-07-25 02:01:36,723 hardware-scan INFO node-a npu-smi power draw nominal at 192W, board status OK
+2025-07-25 02:01:39,422 hardware-scan INFO node-b no RAS event in current window, memory row remap count 0
+2025-07-25 02:01:42,547 hardware-scan DEBUG node-a sensor poll done, pcie link speed nominal
+2025-07-25 02:01:45,760 hardware-scan INFO node-a no RAS event in current window, memory row remap count 0
+2025-07-25 02:01:48,661 hardware-scan DEBUG node-c sensor poll done, pcie link speed nominal
+2025-07-25 02:01:51,112 hardware-scan INFO node-c no RAS event in current window, memory row remap count 0
+2025-07-25 02:01:54,375 hardware-scan INFO node-b npu-smi health check OK, ECC error count 0, temperature 53C
+2025-07-25 02:01:57,073 hardware-scan DEBUG node-a sensor poll done, pcie link speed nominal
+2025-07-25 02:02:00,983 hardware-scan INFO node-c driver version 25.4.0, no device reset recorded in last 24 hours
+2025-07-25 02:02:03,275 hardware-scan INFO node-a npu-smi health check OK, ECC error count 0, temperature 42C
+2025-07-25 02:02:06,334 hardware-scan INFO node-c npu-smi health check OK, ECC error count 0, temperature 47C
+2025-07-25 02:02:09,551 hardware-scan DEBUG node-c sensor poll done, pcie link speed nominal
+2025-07-25 02:02:12,887 hardware-scan INFO node-b no RAS event in current window, memory row remap count 0
+2025-07-25 02:02:15,925 hardware-scan INFO node-c npu-smi health check OK, ECC error count 0, temperature 54C
+2025-07-25 02:02:18,100 hardware-scan INFO node-c npu-smi power draw nominal at 259W, board status OK
+2025-07-25 02:02:21,354 hardware-scan INFO node-a npu-smi health check OK, ECC error count 0, temperature 58C
+2025-07-25 02:02:24,698 hardware-scan DEBUG node-a sensor poll done, pcie link speed nominal
+2025-07-25 02:02:27,971 hardware-scan INFO node-b driver version 25.0.0, no device reset recorded in last 24 hours
+2025-07-25 02:02:30,427 hardware-scan INFO node-c no RAS event in current window, memory row remap count 0
+2025-07-25 02:02:33,374 hardware-scan INFO node-b npu-smi health check OK, ECC error count 0, temperature 53C
+2025-07-25 02:02:36,819 hardware-scan INFO node-c npu-smi health check OK, ECC error count 0, temperature 45C
+2025-07-25 02:02:39,567 hardware-scan INFO node-c driver version 25.0.0, no device reset recorded in last 24 hours
+2025-07-25 02:02:42,554 hardware-scan INFO node-b npu-smi power draw nominal at 237W, board status OK

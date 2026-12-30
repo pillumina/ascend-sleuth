@@ -6,15 +6,16 @@
 > - **这是 capability bench，不是性能压测**：度量 Agent / 知识库在源码根因排障、专家问答与已有 PR 盲查上的正确率与抗幻觉能力，**不度量**吞吐、首字时延或推理算力（避免与 `vllm-ascend` 的推理性能 benchmark 混淆）。
 > - **当前状态：`experimental`**：不参与仓库主干的 `golden` / `holdout` / `scorecard` 准入门禁，不阻塞常规知识库或 skill 变更 PR。
 
-## 1 三套互补子集与数据来源
+## 1 四套互补子集与数据来源
 
-总计 **246 题**，三套子集任务形态完全正交、彼此零重叠，脚本均基于 Python 3.11+ 标准库（`inference-v1` 额外仅复用主干已有的 `pyyaml`）：
+总计 **260 题**，四套子集任务形态彼此独立，脚本均基于 Python 3.11+ 标准库（`inference-v1` 与 `field-scene-v1` 额外仅复用主干已有的 `pyyaml`）。`field-scene-v1` 是试点包，显式复用 `inference-v1` 的 `standard` 层故障内核，与其余三套的差异见该包 README：
 
 | 子目录 | 题量 | 核心评测能力 | 来源分支与 Commit（`Delva0/ascend-sleuth`） | 成熟度 |
 |---|---:|---|---|---|
 | [inference-v1/](inference-v1/README.md) | 90（50 基线 + 40 高难跨仓） | **修前零日排障与补丁**：`asof_cutoff < pr.merged_at`，测源码级根因定位、安全补丁与零同情分 `Resolve %` | `eval/inference-v1` @ `e4667450` | `experimental` |
 | [expert-qa-v1/](expert-qa-v1/README.md) | 96（48 Dev + 48 OOD 封存） | **全栈专家问答与 KB 覆盖体检**：6 域 × 8 形态 × 4 代硬件、673 条源码锚点，测 `/ask` 准确度与抗错前提诱导 | `eval/expert-qa-v1` @ `fed61f9e` | `experimental` |
 | [pr-lookup-v1/](pr-lookup-v1/README.md) | 60（20 Dev + 40 OOD 封存） | **已有 PR 盲查与上线前排雷**：Post-Merge PR 召回/F1、76 个发布 Tag 判准、未修负样本与纯安全对照误报率（FPR） | `eval/pr-lookup-v1` @ `14d48c15` | `experimental` |
+| [field-scene-v1/](field-scene-v1/README.md) | 14（dev 试点） | **多轮受限现场诊断**：大日志去噪 6、中途证伪 4、受限现场 4；确定性状态机 + 4 条机械一票否决，不用 LLM 模拟器 | 复用 `inference-v1` standard 层故障内核 | `experimental` |
 
 ## 2 运行协议（防泄题与公平性底线）
 
@@ -31,21 +32,25 @@
 
 ## 4 快速验证（First Success）
 
-在仓库根目录执行三套离线校验（校验全部 246 题契约、OOD SHA-256 封存与跨集零重叠）与自带单元测试：
+在仓库根目录执行四套离线校验（校验全部 260 题契约、既有 OOD SHA-256 封存与跨集零重叠）与自带单元测试：
 
 ```bash
 # 1) 校验三套数据集完整性与 OOD 封存
 python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
 python3 eval/bench/expert-qa-v1/scripts/validate_dataset.py
 python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
+python3 eval/bench/field-scene-v1/scripts/validate_dataset.py
 
-# 2) 运行三套包与公共模块的单元测试（放 tests/bench/ 才会被 CI 的 unit-tests 选中）
+# 2) 运行单元测试。tests/bench/ 放三套既有包与公共模块的测试，CI 的 unit-tests 会选中；
+#    field-scene-v1 的测试仍在它自己的 tests/ 下，迁到公共模块时再搬
 python3 -m unittest discover -s tests/bench -p 'test_*.py' -v
+python3 -m unittest discover -s eval/bench/field-scene-v1/tests -p 'test_*.py' -v
 
 # 3) 零 API 开销预检三套黑盒 Runner
 python3 eval/bench/inference-v1/scripts/run_inference_eval.py --mini-dev --backend cmd --preflight-only
 python3 eval/bench/expert-qa-v1/scripts/run_qa_eval.py --split mini-dev --backend cmd --preflight-only
 python3 eval/bench/pr-lookup-v1/scripts/run_pr_lookup_eval.py --split mini-dev --backend cmd --preflight-only
+python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backend mock --preflight-only
 ```
 
 三套运行器的公共部分（调模型、开运行目录、写记录、as-of 沙箱、统计、哈希、解析）在 `scripts/eval_bench/`。被测对象的接入协议（环境变量、stdin/stdout 契约、`EVAL_TRACE`、运行记录）见 [PROTOCOL.md](PROTOCOL.md)。用 stage runner 的 agent 跑 bench 可用 [examples/adapter_bridge.sh](examples/adapter_bridge.sh)。
@@ -54,4 +59,5 @@ python3 eval/bench/pr-lookup-v1/scripts/run_pr_lookup_eval.py --split mini-dev -
 - [inference-v1/README.md](inference-v1/README.md)
 - [expert-qa-v1/README.md](expert-qa-v1/README.md)
 - [pr-lookup-v1/README.md](pr-lookup-v1/README.md)
+- [field-scene-v1/README.md](field-scene-v1/README.md)
 - 上层评测门禁总览：[eval/README.md](../README.md)

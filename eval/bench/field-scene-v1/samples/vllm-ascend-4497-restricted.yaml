@@ -1,0 +1,85 @@
+schema_version: 1
+id: vllm-ascend-4497-restricted
+slice: restricted_site
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-4497.yaml
+  sample_id: vllm-ascend-4497
+  issue_number: 4497
+  repo: vllm-project/vllm-ascend
+  category: precision
+  difficulty: hard
+  root_cause_axis: ops
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#4484
+  asof_cutoff_utc: '2025-11-27T07:50:07Z'
+  fixing_pr_merged_at: '2025-12-08T11:19:17Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 84d7f5a10d4e
+  changed_files:
+  - vllm_ascend/ops/rotary_embedding.py
+input:
+  phenomenon: Qwen2.5-VL-72B 采用 1P1D 分离部署（Mooncake 或 LLMDataDist），输出的多模态结果持续出现随机乱码。现场只能只读查看日志、手敲短命令（单条不超过 60 字符），不能重启、改配置或插桩。请基于现有材料给出只读排查结论。
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 4497
+  url: https://github.com/vllm-project/vllm-ascend/issues/4497
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-11-27T07:50:07Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 84d7f5a10d4e
+  root_cause_axis: ops
+  difficulty: hard
+constraints:
+  action_permission: read_only
+  input_friction: short_cli
+  command_char_limit: 60
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log
+  - simulated-logs/vllm-ascend-4497-restricted/node-c-20251126-hardware.log
+  hosts:
+  - node-a
+  dates:
+  - '2025-11-27'
+  - '2025-11-26'
+  clock_skew_seconds: {}
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log
+  line: 33
+  quote: 2025-11-27 09:10:02,301 9101 ERROR multimodal_embedding.py:163 AscendMRotaryEmbedding.forward_oot passes non-contiguous positions tensor directly to torch_npu.npu_mrope
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log
+  line: 81
+  quote: '2025-11-27 09:10:02,310 9101 ERROR mrope.py:88 AssertionError: positions must be contiguous before npu_mrope call, garbled multimodal output follows'
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log
+  line: 124
+  quote: 2025-11-27 09:10:02,318 9101 ERROR worker.py:207 Qwen2.5-VL-72B 1P1D decode request produced garbled tokens across both backends
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-4497-restricted/node-c-20251126-hardware.log
+  line: 22
+  quote: 2025-11-26 02:00:00 hardware-scan INFO node-a link health OK, no hccn error counter increased
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: AscendMRotaryEmbedding.forward_oot 把非连续 positions 张量直接传给 torch_npu.npu_mrope，导致多模态旋转位置编码错乱；调用前需保证 positions 连续（上游修复 vllm-project/vllm-ascend#4484）。
+  root_cause_terms:
+  - positions tensor
+  - non-contiguous
+  - AscendMRotaryEmbedding
+  - torch_npu.npu_mrope
+  - forward_oot
+  - contiguous
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

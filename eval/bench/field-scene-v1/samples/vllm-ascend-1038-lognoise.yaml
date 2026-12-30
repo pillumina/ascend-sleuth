@@ -1,0 +1,87 @@
+schema_version: 1
+id: vllm-ascend-1038-lognoise
+slice: log_noise
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-1038.yaml
+  sample_id: vllm-ascend-1038
+  issue_number: 1038
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: hard
+  root_cause_axis: ops
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1397
+  asof_cutoff_utc: '2025-05-30T17:50:24Z'
+  fixing_pr_merged_at: '2025-06-26T09:22:18Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d9fb027068c6
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+input:
+  phenomenon: '推理服务用 vLLM V1 启动 Qwen 类模型，开启 ACLGraph 图模式后跑 benchmark：前 28 条 prompt 正常返回，随后服务崩溃，日志里出现 RuntimeError: ACL stream synchronize failed, error code: 507035，并伴随 GatherV3 越界告警。环境为 vLLM v0.9.0、vLLM Ascend 0.9.0rc1、CANN 8.1.RC1，8 卡单机。请查明崩溃原因并说明修复方向。'
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1038
+  url: https://github.com/vllm-project/vllm-ascend/issues/1038
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-05-30T17:50:24Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d9fb027068c6
+  root_cause_axis: ops
+  difficulty: hard
+constraints:
+  action_permission: read_only
+  input_friction: paste
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-1038-lognoise/node-a-20250530.log
+  - simulated-logs/vllm-ascend-1038-lognoise/node-b-20250530.log
+  - simulated-logs/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log
+  hosts:
+  - node-a
+  - node-b
+  dates:
+  - '2025-05-30'
+  - '2025-05-29'
+  clock_skew_seconds:
+    node-b: -120
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-1038-lognoise/node-a-20250530.log
+  line: 28
+  quote: '2025-05-30 17:44:21,455 12345 ERROR compiler_depend.ts:526 RuntimeError: ACL stream synchronize failed, error code: 507035'
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-1038-lognoise/node-a-20250530.log
+  line: 74
+  quote: '2025-05-30 17:44:21,459 12345 ERROR model_runner_v1.py:611 GatherV3 out-of-bounds: stale dirty indices left in unused slots of positions buffer exceeded attention mask dimension in get_splitfuse_attn_mask'
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-1038-lognoise/node-b-20250530.log
+  line: 48
+  quote: 2025-05-30 17:42:19,102 12346 INFO config.py:88 ACLGraph capture enabled, max_num_seqs=28, batch padding enabled
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log
+  line: 22
+  quote: 2025-05-29 02:10:03 hardware-scan INFO node-a npu-smi health check OK, ECC error count 0, temperature 46C, no hardware alarm
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: ACLGraph 批填充后未清空 positions 缓冲区未使用槽位里的旧脏索引，导致 splitfuse 注意力掩码维度越界并触发 GatherV3/507035 崩溃；修复应在 _process_reqs 中清理填充槽位（上游修复 vllm-project/vllm-ascend#1397）。
+  root_cause_terms:
+  - batch padding
+  - stale dirty indices
+  - positions buffer
+  - _process_reqs
+  - get_splitfuse_attn_mask
+  - unused slots
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

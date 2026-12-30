@@ -1,0 +1,135 @@
+2025-09-19 10:00:00,221 46585 DEBUG runtime.py:346 stream sync ok, device=4, mem_free_mb=64271
+2025-09-19 10:00:03,457 32788 DEBUG tokenizer.py:212 tokenized input length=4009, queued=8
+2025-09-19 10:00:06,704 7502 DEBUG runtime.py:48 stream sync ok, device=5, mem_free_mb=54540
+2025-09-19 10:00:09,250 64544 INFO worker.py:377 step finished, prefill_tokens=3924, decode_tokens=1149, elapsed_ms=96
+2025-09-19 10:00:12,020 58513 WARN listener.py:189 slow health check 660ms on port 9000
+2025-09-19 10:00:15,316 71108 INFO model_runner.py:536 request=req-55494 seq_len=2005, sampling params ready
+2025-09-19 10:00:18,432 80319 INFO cache.py:389 prefix cache hit blocks=1, total_blocks=3
+2025-09-19 10:00:21,345 2150 DEBUG runtime.py:780 stream sync ok, device=1, mem_free_mb=20958
+2025-09-19 10:00:24,028 73622 DEBUG runtime.py:569 stream sync ok, device=6, mem_free_mb=63409
+2025-09-19 10:00:27,946 43508 INFO cache.py:663 prefix cache hit blocks=26, total_blocks=84
+2025-09-19 10:00:30,299 95832 INFO cache.py:405 prefix cache hit blocks=3, total_blocks=68
+2025-09-19 10:00:33,833 46852 INFO model_runner.py:424 request=req-89387 seq_len=607, sampling params ready
+2025-09-19 10:00:36,733 77615 INFO cache.py:246 prefix cache hit blocks=16, total_blocks=43
+2025-09-19 10:00:39,227 88127 INFO cache.py:497 prefix cache hit blocks=29, total_blocks=110
+2025-09-19 10:00:42,410 37953 INFO cache.py:50 prefix cache hit blocks=27, total_blocks=40
+2025-09-19 10:00:45,533 87217 DEBUG runtime.py:494 stream sync ok, device=5, mem_free_mb=5265
+2025-09-19 10:00:48,768 78367 INFO worker.py:581 step finished, prefill_tokens=2401, decode_tokens=1180, elapsed_ms=887
+2025-09-19 10:00:51,387 52021 INFO cache.py:733 prefix cache hit blocks=64, total_blocks=77
+2025-09-19 10:00:54,611 90070 INFO model_runner.py:680 request=req-29802 seq_len=3088, sampling params ready
+2025-09-19 10:00:57,941 38543 INFO cache.py:642 prefix cache hit blocks=53, total_blocks=18
+2025-09-19 10:01:00,597 50363 DEBUG tokenizer.py:52 tokenized input length=2140, queued=7
+2025-09-19 10:01:03,684 34427 DEBUG runtime.py:156 stream sync ok, device=4, mem_free_mb=28408
+2025-09-19 10:01:06,846 83171 INFO scheduler.py:390 batch scheduled, waiting=9, running=17, kv_cache_usage=24%
+2025-09-19 10:01:09,374 73726 INFO scheduler.py:199 batch scheduled, waiting=6, running=8, kv_cache_usage=19%
+2025-09-19 10:01:12,182 61985 INFO worker.py:767 step finished, prefill_tokens=1350, decode_tokens=936, elapsed_ms=180
+2025-09-19 10:01:15,459 4200 WARN listener.py:249 slow health check 584ms on port 8000
+2025-09-19 10:01:18,446 39160 DEBUG runtime.py:245 stream sync ok, device=7, mem_free_mb=18088
+2025-09-19 10:01:21,612 13730 WARN listener.py:777 slow health check 296ms on port 9000
+2025-09-19 10:01:24,537 44649 DEBUG tokenizer.py:171 tokenized input length=1095, queued=1
+2025-09-19 10:01:27,260 29521 INFO cache.py:306 prefix cache hit blocks=43, total_blocks=94
+2025-09-19 10:01:30,716 27286 INFO worker.py:706 step finished, prefill_tokens=1822, decode_tokens=722, elapsed_ms=590
+2025-09-19 03:00:12,000 5001 WARN proposer.py:88 draft model accuracy spot check used a crude sample only (unverified)
+2025-09-19 10:01:36,756 15138 INFO worker.py:285 step finished, prefill_tokens=784, decode_tokens=1579, elapsed_ms=870
+2025-09-19 10:01:39,550 5992 INFO cache.py:360 prefix cache hit blocks=62, total_blocks=69
+2025-09-19 10:01:42,729 59507 WARN listener.py:689 slow health check 404ms on port 9000
+2025-09-19 10:01:45,622 65335 DEBUG tokenizer.py:733 tokenized input length=1106, queued=3
+2025-09-19 10:01:48,306 22435 INFO worker.py:141 step finished, prefill_tokens=2774, decode_tokens=201, elapsed_ms=102
+2025-09-19 10:01:51,884 78064 INFO cache.py:279 prefix cache hit blocks=9, total_blocks=71
+2025-09-19 10:01:54,235 15866 INFO scheduler.py:44 batch scheduled, waiting=2, running=20, kv_cache_usage=70%
+2025-09-19 10:01:57,803 32629 INFO model_runner.py:510 request=req-26125 seq_len=3731, sampling params ready
+2025-09-19 10:02:00,369 23113 INFO model_runner.py:99 request=req-12170 seq_len=347, sampling params ready
+2025-09-19 10:02:03,037 1660 INFO scheduler.py:673 batch scheduled, waiting=15, running=4, kv_cache_usage=69%
+2025-09-19 10:02:06,432 7596 INFO cache.py:462 prefix cache hit blocks=61, total_blocks=96
+2025-09-19 10:02:09,538 89256 DEBUG runtime.py:418 stream sync ok, device=4, mem_free_mb=57046
+2025-09-19 10:02:12,551 19563 INFO cache.py:334 prefix cache hit blocks=14, total_blocks=128
+2025-09-19 10:02:15,059 32869 WARN listener.py:632 slow health check 131ms on port 9000
+2025-09-19 10:02:18,709 71179 DEBUG runtime.py:328 stream sync ok, device=5, mem_free_mb=9471
+2025-09-19 10:02:21,963 81036 DEBUG runtime.py:216 stream sync ok, device=6, mem_free_mb=63160
+2025-09-19 10:02:24,859 98195 INFO cache.py:63 prefix cache hit blocks=28, total_blocks=11
+2025-09-19 10:02:27,884 19656 INFO worker.py:627 step finished, prefill_tokens=1990, decode_tokens=84, elapsed_ms=878
+2025-09-19 10:02:30,894 45394 INFO worker.py:582 step finished, prefill_tokens=801, decode_tokens=90, elapsed_ms=738
+2025-09-19 10:02:33,251 20248 INFO worker.py:351 step finished, prefill_tokens=3166, decode_tokens=1223, elapsed_ms=433
+2025-09-19 10:02:36,083 96488 DEBUG tokenizer.py:477 tokenized input length=2885, queued=3
+2025-09-19 10:02:39,693 70036 DEBUG runtime.py:793 stream sync ok, device=6, mem_free_mb=42105
+2025-09-19 10:02:42,542 70880 INFO cache.py:340 prefix cache hit blocks=51, total_blocks=69
+2025-09-19 10:02:45,169 18822 INFO cache.py:718 prefix cache hit blocks=63, total_blocks=54
+2025-09-19 10:02:48,895 44736 INFO worker.py:717 step finished, prefill_tokens=2961, decode_tokens=724, elapsed_ms=433
+2025-09-19 10:02:51,952 72664 WARN listener.py:622 slow health check 424ms on port 8000
+2025-09-19 10:02:54,263 23546 DEBUG tokenizer.py:407 tokenized input length=1072, queued=7
+2025-09-19 10:02:57,694 43876 DEBUG runtime.py:124 stream sync ok, device=6, mem_free_mb=26612
+2025-09-19 10:03:00,197 73128 INFO worker.py:52 step finished, prefill_tokens=1267, decode_tokens=474, elapsed_ms=243
+2025-09-19 10:03:03,491 3482 DEBUG tokenizer.py:796 tokenized input length=1490, queued=1
+2025-09-19 10:03:06,857 3248 WARN listener.py:357 slow health check 243ms on port 8000
+2025-09-19 10:03:09,593 97710 INFO model_runner.py:320 request=req-28295 seq_len=2526, sampling params ready
+2025-09-19 10:03:12,081 38188 INFO worker.py:115 step finished, prefill_tokens=3088, decode_tokens=1367, elapsed_ms=367
+2025-09-19 10:03:15,891 8308 WARN listener.py:689 slow health check 141ms on port 8080
+2025-09-19 10:03:18,750 38958 WARN listener.py:197 slow health check 21ms on port 8000
+2025-09-19 10:03:21,398 76781 DEBUG tokenizer.py:276 tokenized input length=656, queued=5
+2025-09-19 10:03:24,263 86784 INFO scheduler.py:800 batch scheduled, waiting=29, running=10, kv_cache_usage=50%
+2025-09-19 10:03:27,957 23265 INFO model_runner.py:714 request=req-85493 seq_len=2413, sampling params ready
+2025-09-19 10:03:30,300 9136 DEBUG runtime.py:668 stream sync ok, device=5, mem_free_mb=37360
+2025-09-19 10:03:33,786 89301 WARN listener.py:435 slow health check 262ms on port 9000
+2025-09-19 10:03:36,886 45050 DEBUG tokenizer.py:194 tokenized input length=2449, queued=7
+2025-09-19 10:03:39,729 90473 WARN listener.py:305 slow health check 215ms on port 8000
+2025-09-19 10:03:42,612 28808 DEBUG runtime.py:639 stream sync ok, device=3, mem_free_mb=11142
+2025-09-19 10:03:45,268 14593 DEBUG tokenizer.py:362 tokenized input length=2611, queued=8
+2025-09-19 10:03:48,454 65360 INFO model_runner.py:467 request=req-22306 seq_len=1707, sampling params ready
+2025-09-19 02:40:07,411 5001 ERROR attention_mask.py:142 IndexError: index out of range in self in get_splitfuse_attn_mask
+2025-09-19 10:03:54,598 33998 WARN listener.py:155 slow health check 436ms on port 9000
+2025-09-19 10:03:57,252 82203 INFO model_runner.py:346 request=req-47783 seq_len=880, sampling params ready
+2025-09-19 10:04:00,634 60172 DEBUG tokenizer.py:652 tokenized input length=2839, queued=0
+2025-09-19 10:04:03,659 41477 WARN listener.py:290 slow health check 836ms on port 8000
+2025-09-19 10:04:06,109 34188 INFO worker.py:373 step finished, prefill_tokens=3278, decode_tokens=1961, elapsed_ms=534
+2025-09-19 10:04:09,152 76341 INFO worker.py:178 step finished, prefill_tokens=2539, decode_tokens=1176, elapsed_ms=373
+2025-09-19 10:04:12,506 45207 DEBUG tokenizer.py:775 tokenized input length=1418, queued=5
+2025-09-19 10:04:15,488 19964 INFO worker.py:751 step finished, prefill_tokens=3612, decode_tokens=226, elapsed_ms=726
+2025-09-19 10:04:18,268 2732 DEBUG tokenizer.py:297 tokenized input length=808, queued=1
+2025-09-19 10:04:21,737 76257 DEBUG runtime.py:695 stream sync ok, device=1, mem_free_mb=55768
+2025-09-19 10:04:24,698 13007 DEBUG runtime.py:752 stream sync ok, device=1, mem_free_mb=37612
+2025-09-19 10:04:27,852 60861 INFO worker.py:203 step finished, prefill_tokens=1178, decode_tokens=1502, elapsed_ms=286
+2025-09-19 10:04:30,377 27577 DEBUG tokenizer.py:242 tokenized input length=3679, queued=6
+2025-09-19 10:04:33,270 95555 DEBUG runtime.py:382 stream sync ok, device=3, mem_free_mb=59137
+2025-09-19 10:04:36,767 98153 WARN listener.py:171 slow health check 158ms on port 9000
+2025-09-19 10:04:39,643 88585 DEBUG tokenizer.py:385 tokenized input length=2843, queued=3
+2025-09-19 10:04:42,788 79699 DEBUG tokenizer.py:710 tokenized input length=2683, queued=5
+2025-09-19 10:04:45,235 6342 INFO model_runner.py:743 request=req-70524 seq_len=9, sampling params ready
+2025-09-19 10:04:48,844 70092 INFO scheduler.py:599 batch scheduled, waiting=9, running=18, kv_cache_usage=73%
+2025-09-19 10:04:51,439 7740 INFO worker.py:656 step finished, prefill_tokens=4091, decode_tokens=971, elapsed_ms=868
+2025-09-19 10:04:54,728 66070 WARN listener.py:694 slow health check 441ms on port 8000
+2025-09-19 10:04:57,040 25439 INFO scheduler.py:185 batch scheduled, waiting=32, running=16, kv_cache_usage=59%
+2025-09-19 10:05:00,239 74428 INFO cache.py:128 prefix cache hit blocks=45, total_blocks=6
+2025-09-19 10:05:03,622 31734 INFO model_runner.py:157 request=req-11610 seq_len=249, sampling params ready
+2025-09-19 10:05:06,104 26265 DEBUG tokenizer.py:129 tokenized input length=2171, queued=5
+2025-09-19 10:05:09,285 22448 WARN listener.py:676 slow health check 204ms on port 9000
+2025-09-19 10:05:12,258 60804 INFO model_runner.py:131 request=req-12492 seq_len=2664, sampling params ready
+2025-09-19 10:05:15,750 62432 INFO model_runner.py:265 request=req-87652 seq_len=565, sampling params ready
+2025-09-19 10:05:18,655 29371 DEBUG tokenizer.py:587 tokenized input length=3055, queued=0
+2025-09-19 10:05:21,251 26189 INFO cache.py:566 prefix cache hit blocks=34, total_blocks=35
+2025-09-19 10:05:24,583 18529 DEBUG tokenizer.py:125 tokenized input length=4058, queued=0
+2025-09-19 10:05:27,012 11896 INFO scheduler.py:730 batch scheduled, waiting=13, running=13, kv_cache_usage=64%
+2025-09-19 10:05:30,272 5335 DEBUG runtime.py:186 stream sync ok, device=5, mem_free_mb=7075
+2025-09-19 10:05:33,298 33347 INFO model_runner.py:383 request=req-67248 seq_len=2727, sampling params ready
+2025-09-19 10:05:36,348 91345 WARN listener.py:661 slow health check 684ms on port 8080
+2025-09-19 10:05:39,139 25643 INFO worker.py:228 step finished, prefill_tokens=2595, decode_tokens=148, elapsed_ms=673
+2025-09-19 10:05:42,840 6928 INFO scheduler.py:242 batch scheduled, waiting=24, running=2, kv_cache_usage=81%
+2025-09-19 10:05:45,308 79354 WARN listener.py:555 slow health check 719ms on port 8080
+2025-09-19 10:05:48,393 43156 INFO scheduler.py:411 batch scheduled, waiting=31, running=15, kv_cache_usage=59%
+2025-09-19 10:05:51,093 60756 INFO model_runner.py:456 request=req-51886 seq_len=2830, sampling params ready
+2025-09-19 10:05:54,273 98412 DEBUG tokenizer.py:241 tokenized input length=1008, queued=2
+2025-09-19 02:40:07,414 5001 ERROR eagle_proposer.py:97 attn_mask_len capped by PAGED_ATTENTION_MASK_LEN=10000 below max_model_len=16384
+2025-09-19 10:06:00,474 72427 INFO worker.py:208 step finished, prefill_tokens=3136, decode_tokens=1016, elapsed_ms=65
+2025-09-19 10:06:03,446 72708 INFO worker.py:530 step finished, prefill_tokens=1588, decode_tokens=855, elapsed_ms=823
+2025-09-19 10:06:06,187 33375 INFO scheduler.py:415 batch scheduled, waiting=29, running=15, kv_cache_usage=32%
+2025-09-19 10:06:09,105 91010 INFO scheduler.py:152 batch scheduled, waiting=31, running=21, kv_cache_usage=92%
+2025-09-19 10:06:12,004 18693 DEBUG tokenizer.py:621 tokenized input length=1104, queued=6
+2025-09-19 10:06:15,440 45863 INFO cache.py:673 prefix cache hit blocks=19, total_blocks=103
+2025-09-19 10:06:18,442 86342 INFO model_runner.py:574 request=req-80940 seq_len=1724, sampling params ready
+2025-09-19 10:06:21,177 3598 INFO scheduler.py:671 batch scheduled, waiting=7, running=15, kv_cache_usage=60%
+2025-09-19 10:06:24,341 34997 DEBUG runtime.py:518 stream sync ok, device=2, mem_free_mb=38916
+2025-09-19 10:06:27,551 39470 WARN listener.py:666 slow health check 834ms on port 8080
+2025-09-19 10:06:30,193 84607 INFO model_runner.py:649 request=req-92534 seq_len=1706, sampling params ready
+2025-09-19 10:06:33,988 78179 DEBUG runtime.py:452 stream sync ok, device=1, mem_free_mb=48938
+2025-09-19 10:06:36,503 88018 INFO model_runner.py:685 request=req-37378 seq_len=1451, sampling params ready
+2025-09-19 10:06:39,698 42323 INFO scheduler.py:796 batch scheduled, waiting=7, running=18, kv_cache_usage=92%
+2025-09-19 10:06:42,072 48545 DEBUG tokenizer.py:655 tokenized input length=3979, queued=2

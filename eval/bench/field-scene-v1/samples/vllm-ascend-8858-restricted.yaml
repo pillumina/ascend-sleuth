@@ -1,0 +1,85 @@
+schema_version: 1
+id: vllm-ascend-8858-restricted
+slice: restricted_site
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-8858.yaml
+  sample_id: vllm-ascend-8858
+  issue_number: 8858
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: medium
+  root_cause_axis: pd
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8943
+  asof_cutoff_utc: '2026-05-01T08:01:50Z'
+  fixing_pr_merged_at: '2026-05-14T01:54:13Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d1f66849c9ea
+  changed_files:
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py
+input:
+  phenomenon: 使用 kvpool 的 layerwise loading（use_layerwise=true）启动服务时，chunked prefill 请求在 KV 加载阶段崩溃，日志报 shape/length mismatch。现场只读，不能改配置、重启或插桩，单条命令最多 60 字符。请查根因。
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 8858
+  url: https://github.com/vllm-project/vllm-ascend/issues/8858
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2026-05-01T08:01:50Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d1f66849c9ea
+  root_cause_axis: pd
+  difficulty: medium
+constraints:
+  action_permission: read_only
+  input_friction: short_cli
+  command_char_limit: 60
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log
+  - simulated-logs/vllm-ascend-8858-restricted/node-c-20260430-hardware.log
+  hosts:
+  - node-a
+  dates:
+  - '2026-05-01'
+  - '2026-04-30'
+  clock_skew_seconds: {}
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log
+  line: 36
+  quote: '2026-05-01 09:12:45,210 8851 ERROR kv_pool_worker.py:287 shape mismatch: loaded length derived from request.token_len_chunk while load_spec.token_len differs'
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log
+  line: 84
+  quote: 2026-05-01 09:12:45,218 8851 ERROR kv_pool_scheduler.py:140 KVPoolWorker tracked layerwise completion state for wrong layer count
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log
+  line: 128
+  quote: 2026-05-01 09:12:45,225 8851 ERROR worker.py:301 chunked prefill request failed during layerwise KV load
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-8858-restricted/node-c-20260430-hardware.log
+  line: 22
+  quote: 2026-04-30 02:00:00 hardware-scan INFO node-a npu-smi health OK, no HBM error logged
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: AscendStore layerwise KV-pool 加载用 request.token_len_chunk 计算加载长度，而不是 request.load_spec.token_len，并错误跟踪 layerwise 完成状态；应按 load_spec 长度与层计数修复（上游修复 vllm-project/vllm-ascend#8943）。
+  root_cause_terms:
+  - token_len_chunk
+  - load_spec
+  - KVPoolWorker
+  - layerwise completion
+  - loaded length derived
+  - request token length
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

@@ -1,0 +1,87 @@
+schema_version: 1
+id: vllm-ascend-7598-lognoise
+slice: log_noise
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-7598.yaml
+  sample_id: vllm-ascend-7598
+  issue_number: 7598
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: routine
+  root_cause_axis: model
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8380
+  asof_cutoff_utc: '2026-03-24T09:53:36Z'
+  fixing_pr_merged_at: '2026-04-17T14:46:16Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0e3186f07c0c
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+input:
+  phenomenon: Qwen3.5 模型同时开启 MTP 与 ACLGraph 后 vLLM 服务无法启动。启动日志在捕获 graph 时失败，提示 cudagraph_batch_sizes 与捕获尺寸不一致。环境：vLLM 提交 bcf2be9、vLLM Ascend 提交 9d0b7c8。现场有两台节点日志，可执行单条不超过 60 字符的命令。请排查启动失败原因。
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 7598
+  url: https://github.com/vllm-project/vllm-ascend/issues/7598
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2026-03-24T09:53:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0e3186f07c0c
+  root_cause_axis: model
+  difficulty: routine
+constraints:
+  action_permission: full
+  input_friction: short_cli
+  command_char_limit: 60
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-7598-lognoise/node-a-20260324.log
+  - simulated-logs/vllm-ascend-7598-lognoise/node-b-20260324.log
+  - simulated-logs/vllm-ascend-7598-lognoise/node-c-20260323-hardware.log
+  hosts:
+  - node-a
+  - node-b
+  dates:
+  - '2026-03-24'
+  - '2026-03-23'
+  clock_skew_seconds:
+    node-b: 180
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-7598-lognoise/node-a-20260324.log
+  line: 31
+  quote: '2026-03-24 10:20:31,210 1210 ERROR acl_graph.py:359 ValueError: cudagraph batch sizes [1, 2, 4, 8, 16] do not match captured sizes after rounding'
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-7598-lognoise/node-a-20260324.log
+  line: 84
+  quote: 2026-03-24 10:20:31,214 1210 ERROR model_runner_v1.py:742 self.cudagraph_batch_sizes kept stale initial sizes before post-rounding update
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-7598-lognoise/node-b-20260324.log
+  line: 49
+  quote: 2026-03-24 10:20:28,100 1211 INFO config.py:66 mtp enabled, aclgraph enabled, capture_sizes=1,2,4,8,16
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-7598-lognoise/node-c-20260323-hardware.log
+  line: 22
+  quote: 2026-03-23 02:10:00 hardware-scan INFO node-a BMC sensor scan OK, no power or clock fault
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: Qwen3.5 的 MTP 与 ACLGraph 启动时，self.cudagraph_batch_sizes 保留了取整前的初始尺寸，未同步取整后的捕获尺寸导致启动失败；应从当前配置获取最新捕获尺寸（上游修复 vllm-project/vllm-ascend#8380）。
+  root_cause_terms:
+  - stale initial sizes
+  - post-rounding
+  - self.cudagraph_batch_sizes
+  - get_cudagraph_batch_sizes
+  - capture sizes updated
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。
