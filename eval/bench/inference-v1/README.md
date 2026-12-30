@@ -168,6 +168,31 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py import-to-sleuth --targe
 
 `openai-api` 后端默认 `temperature: 0.0`，`--seed` 给了才发送 `seed` 字段（默认不发），两者都记进运行记录。退出码：0 正常结束；2 参数错误、筛选为空、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）、`score`/`compare` 的输入不是 outcomes 格式或评分版本不一致；1 数据集体检失败。
 
+### 3.6 弱基线
+
+三份确定性弱基线预测放在 [tests/bench/fixtures/inference-weak-baselines/](../../../tests/bench/fixtures/inference-weak-baselines/)，格式是 `score_objective.py score` 可直接读取的 outcomes 文件（含 `score_version`、`run_meta` 与逐题 `verdicts`）。放在 `tests/bench` 下是因为这三份文件只用于检查题目区分度，不属于题目数据；`manifest.json` 的样本哈希与封存字段都不包含它们。
+
+判分口径按评委规则固定，不调用模型：恒答「已修复」与恒答「未修复」都不给根因证据也不给补丁，逐题记为 `root_cause_accuracy=WRONG`、`patch_usable=NONE`；随机选 PR 的基线从 manifest 去重后的 100 个真实修复 PR 中按序循环取下一个并跳过本题自身的修复 PR，预测的是有效但错误的 PR，逐题记为 `WRONG` 加 `DEFECTIVE_NO_HARM`。
+
+在仓库根目录重算三份文件的分数：
+
+```bash
+for f in always_already_fixed always_unfixed random_valid_pr; do
+  python3 eval/bench/inference-v1/scripts/score_objective.py score \
+    tests/bench/fixtures/inference-weak-baselines/$f.json
+done
+```
+
+90 题全量 `overall` 的固定结果：
+
+| 弱基线 | `Resolve %` | 得分 | 评级 | `Exact RC %` | `patched` | `Harm / Patched` |
+|---|---:|---:|---|---:|---:|---:|
+| `always_already_fixed` | 0.0% | 0.0 | Failed | 0.0% | 0 | `null` |
+| `always_unfixed` | 0.0% | 0.0 | Failed | 0.0% | 0 | `null` |
+| `random_valid_pr` | 0.0% | 0.0 | Failed | 0.0% | 90 | 0.0 |
+
+三份文件都满足 `n=90`、`resolved=0`、`harmful=0`、`judge_error_n=0`。前两个基线没有提交补丁，`harm_per_patched` 按约定为 `null`；随机 PR 基线每题都交了错误补丁，`patched=90` 且 `harm_per_patched=0.0`，但两者得分同为 0.0。
+
 ## 4 相关文档
 
 - 能力评测总览与运行协议：[eval/bench/README.md](../README.md)
