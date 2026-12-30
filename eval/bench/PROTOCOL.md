@@ -32,7 +32,8 @@ stdin 默认是题面原文（pr-lookup-v1 会在末尾追加结构化输出要�
 | `EVAL_CASE_META` | 盲化元数据文件路径。inference-v1 不含分层标签；pr-lookup-v1 是脱敏视图，不含 `track`、`symptom_type` | ✓ | ✓ | 不透出 |
 | `EVAL_ASOF_CUTOFF` | 截止时间 | ✓ | ✓ | 不透出 |
 | `EVAL_REPOS_DIR` | as-of 源码快照目录；没启用时为空串 | ✓ | ✓（给了 `--repo-path` 才有） | 不透出 |
-| `EVAL_SLEUTH_DIR` | 截断后的 ascend-sleuth 知识库目录；没启用时为空串 | ✓ | 不透出 | 不透出 |
+| `EVAL_SLEUTH_DIR` | 截断后的 ascend-sleuth 知识库目录；没启用时为空串 | ✓ | ✓（`--truncate-sleuth` 时为逐题剥离沙箱，否则为空串） | 不透出 |
+| `EVAL_MODEL_ID` | `cmd` 后端 `--model-id` 的值（未给时为空串），与 `run_meta.contestant_backend_model` 同值 | ✓（cmd） | ✓（cmd） | ✓（cmd） |
 | `EVAL_WORK_DIR` | 本题工作目录 | ✓ | 不透出 | 不透出 |
 | `EVAL_TARGET_TAGS` | 待判定的版本 Tag 列表（JSON 数组） | 不透出 | ✓ | 不透出 |
 | `EVAL_TRACE` | 可选的 trace 输出路径 | ✓ | ✓ | ✓ |
@@ -40,6 +41,8 @@ stdin 默认是题面原文（pr-lookup-v1 会在末尾追加结构化输出要�
 field-scene-v1 的 `cmd` 后端额外透出 `FIELD_SCENE_SAMPLE_ID`、`FIELD_SCENE_PROBLEM_MD`、`FIELD_SCENE_LOGS_DIR`、`FIELD_SCENE_ASOF_CUTOFF`、`EVAL_MODEL_ID`、`EVAL_SLEUTH_DIR`（`--truncate-sleuth` 时为逐题剥离沙箱，否则空串）与 `EVAL_TRACE`；桥可在 `$(dirname "$EVAL_TRACE")/run_meta_partial.json` 回传 `harness_session` 或 `bridge_failed`，退出码 125 或 `bridge_failed` 为真时该题记 `measurement_failed`、`flags=[]`。
 
 inference-v1 的 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{case_meta}`、`{work_dir}`、`{repos_dir}`、`{sleuth_dir}` 占位符，运行器会替换成实际值。
+
+pr-lookup-v1 加 `--truncate-sleuth` 时按题 staging 剥离后的 ascend-sleuth 沙箱（`current-stripped` 或 `asof-git`），把它的路径透出到 `EVAL_SLEUTH_DIR`，单题结束即回收（`--keep-sandbox` 保留）；沙箱只含读侧目录，没有 `scripts/` 与 `.git`。未启用或准备失败按同一口径处理：准备失败该题记 `measurement_failed`，不交给被测对象。
 
 ### `EVAL_TRACE`（可选）
 
@@ -54,14 +57,15 @@ inference-v1 的 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{
 | pr-lookup-v1 | 末尾一个 ```json 块，字段见 `pr-lookup-v1/SCHEMA.md` 第 4 节 | 依次尝试：整段是 JSON → 最后一个能解析的围栏块 → 最后一个括号配对的对象；都没有记为空答卷（`parse_ok=false`） |
 | field-scene-v1 | 整段结果 JSON（`turns` 与 `final`） | 整段解析为 JSON 对象；空输出记 `blank`，解析失败记 `parse_failed`，均为 `measurement=valid` |
 
-退出码：被测对象退非 0 且 stdout 为空，inference-v1 记为 `refusal`；超时记 124；其他情况照常解析 stdout。pr-lookup-v1 的沙箱准备失败（例如镜像里已经包含修复 commit）记为 `sandbox setup failed`，不交给被测对象。
+退出码：被测对象退非 0 且 stdout 为空，inference-v1 记为 `refusal`；超时记 124；其他情况照常解析 stdout。pr-lookup-v1 的沙箱准备失败（例如镜像里已经包含修复 commit 或逐题知识库沙箱准备失败）记为 `sandbox setup failed`，不交给被测对象。被测对象退出码 125 是接入桥自身失败的保留码（避开 124 超时）：inference-v1 与 pr-lookup-v1 在 `refusal` / `parse_failed` 判定之前先记该题 `measurement_failed`、`flags=[]`。
 
 ## 4 运行记录
 
 每次运行一个目录，默认在 `eval-reports/bench/<日期>/<包>-<run-name>/`（`--out-dir` 可改）。目录里固定有：
 
 - `results.jsonl`（expert-qa-v1、inference-v1）或 `predictions.jsonl` + `raw_runs.jsonl`（pr-lookup-v1）：逐题一行，含答卷、退出码、耗时、token 用量、评委原始输出。
-- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
+- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `asof-repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
+- 逐题记录的 `harness_session` 与 `model_id`（桥回传的模型标识）来自桥写回的 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（逐题 JSON 文件，不合并进 `run_meta.json`，因此 `run_meta_sha256` 不变）。正常为 `{"harness_session": "<会话号>", "model_id": "<--model-id>"}`；桥退出码 0 而文件缺失时两字段写 `null`（未记录）；文件带 `{"bridge_failed": true, "reason": "..."}` 或子进程退出码 125 时该题记 `measurement=measurement_failed`、`flags=[]`，不先判成 `valid` 加 `blank`。
 
   `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退 2），组别相同也拒绝。`env_arm` 只比结构（同为 dict、键集合相同且都在 `{kb_mode, repos, trace, budget}`、取值在允许枚举/取值域，`budget: null` 合法），不要求不同组别的值相同；有任务声明时还要求 `env_arm` 与该臂声明全等，逐题记录若带 `arm`/`env` 也要与任务声明逐值核对，启用后不一致或缺失退 2。结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）。采样参数（`temperature`、`seed`）只在两侧 `contestant_backend` 相同且非 `mock` 时要求相等；跨后端不拒绝，根因结果带 `same_backend` / `cross_backend` 与并排的 `sampling_pair`。`mock` 不是被测对象，与任何一侧混合或自身的比较都拒绝。`model_id` 两侧必须字符串完全相同（openai-api 取 `--model` 或 `--model-id`，cmd 取 `--model-id`；不给记 `unknown` 并拒绝，不猜别名）；命令串只记在 `cmd_sha256` 作溯源。沙箱随组别不同不拒绝，原样写进 `sandbox_pair`。旧运行的 `run_meta` 缺这些新键，一律 `unknown`，因此旧结果与新结果不可比较。
 
@@ -81,7 +85,20 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 
 `scripts/agent_adapter.py` 是 stage runner 用的适配器：读 `SLEUTH_OUTPUT`、`SLEUTH_TRACE`、`SLEUTH_OUT`、`SLEUTH_ROOT`、`SLEUTH_SAMPLE_ID`，从 `tasks.json` 取样本，把报告写到 `SLEUTH_OUT`。bench 用的是本文的 `EVAL_*` 协议。两套不合并，但可以对接：
 
-- `eval/bench/examples/adapter_bridge.sh` 是一个 20 行的桥：它在 bench 的 `cmd` 后端里被调用，把 `EVAL_*` 换算成 `SLEUTH_*`，再把 stdin 题面写成一个临时 `tasks.json` 交给 `agent_adapter.py`。适合想用 stage runner 的 agent 跑 bench 的场合。
+- `eval/bench/examples/adapter_bridge.sh` 在 bench 的 `cmd` 后端里被调用，把 `EVAL_*` 换算成 `SLEUTH_*`，再把题面与建单命令写进 `$WORK/prompt.md`，经临时 `tasks.json` 的 `input` 进入 `agent_adapter.py` 拼出的提示词（不改 `agent_adapter.py`）。适合想用 stage runner 的 agent 跑完整 `/diagnose` 的场合。
+- 桥用到的环境变量：
+  - `EVAL_SLEUTH_DIR`（必需）：逐题剥离沙箱根；未设或空串即退 125，不回退到桥所在检出。沙箱只含读侧目录、没有 `scripts/`。
+  - `EVAL_MODEL_ID`（必需）：`cmd` 后端的 `--model-id` 值，写进建单命令的 `--model`，与 `run_meta.contestant_backend_model` 同值；空串退 125。
+  - `EVAL_TRACE`：过程记录路径，也透出为 `SLEUTH_TRACE`。
+- 建单命令：桥取 `$MAIN_CHECKOUT`（`git -C <桥脚本目录> rev-parse --show-toplevel`，不看 cwd；取不到就报错退出 125），把展开后的绝对路径命令写进 `$WORK/prompt.md`：
+
+  ```bash
+  python3 "$MAIN_CHECKOUT/scripts/trace_begin.py" --slug <日期-eval-题号> \\
+    --repo "$EVAL_SLEUTH_DIR" --no-sync --traces-dir "$(dirname "$EVAL_TRACE")" --model "$EVAL_MODEL_ID"
+  ```
+
+  提示词同时写明「本环境没有 scripts/，只用下面这一条命令建单，不要手写 trace header」。`--traces-dir` 必须传：不传时 `resolve_traces` 经 `git-common-dir` 向上写进主检出 `traces/`，污染面板与周批指标。`--no-sync` 保证不联网；沙箱没有 `scripts/kb_rev.py` 时 `kb_rev` 按脚本回退写 `unknown`。命令不带 `--harness-session`（会话号在起 agent 前还不知道），trace header 里的 `harness_session` 留空，会话号只走下面的回传路径。
+- 会话号与回传：桥在起 agent 前后记录 `$DSH_HOME/sessions`（缺省 `$HOME/.dsh/sessions`）下的目录集合，取差集里唯一的 `session-<uuid>` 目录名作为本次会话号；拿不到就退 125。桥把 `{"harness_session": ..., "model_id": ...}` 写到 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（退出后仍在；失败写 `{"bridge_failed": true, "reason": "..."}` 且 stdout 为空、退 125）。运行器在写逐题记录前读它：inference-v1 写入 `results.jsonl`，pr-lookup-v1 写入 `raw_runs.jsonl`（`predictions.jsonl` 是纯预测不写）；`run_meta.json` 与 `run_meta_sha256` 不变。
 - trace 文件格式两边相同，所以 `verify_evidence.py` 对两边都能用。
 
 ## 7 迁移与抽取时的约束

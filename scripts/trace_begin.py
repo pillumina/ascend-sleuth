@@ -15,12 +15,14 @@
 
   python3 scripts/trace_begin.py --slug 2026-10-30-welink-sr16520588 --framework vllm-ascend --platform A2-910B --category interrupt
   python3 scripts/trace_begin.py --slug … --origin retrospective  # 事后按多轮对话整理的记录（缺省 diagnose）
+  python3 scripts/trace_begin.py --slug … --traces-dir <目录>      # 写到指定目录（离线评测沙箱用）
   python3 scripts/trace_begin.py --slug … --print-only     # 只打印，不落盘
   python3 scripts/trace_begin.py --selftest                # 四条环境用例
   python3 scripts/trace_begin.py --dry-run-env             # 看这台机器能取到哪些派生值
 
-写入位置：`python3 scripts/shared_dir.py traces` 解析到的那份（主检出的 `traces/`）——同一克隆的
-worktree 共读共写，从 worktree 干活也不会写进一个清理后就消失的地方。同时建 `traces/evidence/<slug>/`。
+写入位置：默认是 `python3 scripts/shared_dir.py traces` 解析到的那份（主检出的 `traces/`）——同一克隆的
+worktree 共读共写，从 worktree 干活也不会写进一个清理后就消失的地方；给 `--traces-dir` 时写进该目录。
+同时建 `<写入目录>/evidence/<slug>/`。
 
 $DSH_SESSION_ID 取不到时（Claude Code / pi 等）**留空并说明**，不猜：写一个猜的会话号会让账单与
 面板记号挂到别的会话上，比留空更坏。
@@ -344,6 +346,11 @@ def main() -> int:
     ap.add_argument("--model", default="", help="非 DSH agent 显式给模型名；DSH 下省略，从会话记录取")
     ap.add_argument("--tokens-start", type=int, default=None, help="建单时累计 token；DSH 下省略，从会话记录取")
     ap.add_argument("--repo", default=str(Path(__file__).resolve().parent.parent), help="仓库根")
+    ap.add_argument(
+        "--traces-dir",
+        default=None,
+        help="轨迹写入目录；不给时走 resolve_traces（主检出的 traces/）。离线沙箱必须显式给，避免向上写进主检出",
+    )
     ap.add_argument("--print-only", action="store_true", help="只打印 YAML，不落盘")
     ap.add_argument("--no-sync", action="store_true", help="不联网：不 fetch、不合并，只读本机状态")
     ap.add_argument("--selftest", action="store_true", help="跑四条环境用例")
@@ -364,11 +371,13 @@ def main() -> int:
         print("--origin 只能是 " + " / ".join(ORIGIN_CHOICES) + "：" + str(args.origin), file=sys.stderr)
         return 2
 
+    traces_dir = Path(args.traces_dir).resolve() if args.traces_dir else resolve_traces(root)
+
     if args.dry_run_env:
         kb, _dirty = kb_rev_of(root)
         if kb_sync is None:
             print("kb_sync: unavailable（缺少 PyYAML；不联网）")
-            print("traces 目录: " + str(resolve_traces(root)))
+            print("traces 目录: " + str(traces_dir))
             return 0
         settings, config, _problem = kb_sync.load_settings(root)
         cfg = settings["sync"]
@@ -378,7 +387,7 @@ def main() -> int:
                                       else (tokens_of(session) if session else None)))
         print("kb_rev: " + kb)
         print(f"kb_sync: {cfg['remote']}/{cfg['branch']}（配置：{config}；不联网）")
-        print("traces 目录: " + str(resolve_traces(root)))
+        print("traces 目录: " + str(traces_dir))
         return 0
 
     if args.selftest:
@@ -393,7 +402,7 @@ def main() -> int:
 
     # 顺序：参数校验与同名检查 → 确认 traces 可写 → 同步（可能改 HEAD）→ 写文件。
     # 同名时不动工作区；写不了 trace 时也不合并——同步会改 HEAD，白改一次没有意义。
-    traces = resolve_traces(root)
+    traces = traces_dir
     target = traces / (args.slug + ".yaml")
     if target.exists():
         print("已存在，不覆盖：" + str(target), file=sys.stderr)
