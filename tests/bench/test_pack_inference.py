@@ -44,6 +44,30 @@ def _verdict(**overrides: object) -> dict[str, object]:
     return base
 
 
+def _compare_meta(*, arm: str = "bare", sandbox: str = "none", **overrides: object) -> dict[str, object]:
+    meta: dict[str, object] = {
+        "runner_version": eval_bench_version,
+        "score_version": score_objective.SCORE_VERSION,
+        "dataset": "inference-v1",
+        "case_ids_sha256": "a" * 64,
+        "arm": arm,
+        "env_arm": {"kb_mode": "none", "repos": "none", "trace": "not_applicable", "budget": None},
+        "scorers": [{"name": "inference_resolve", "version": score_objective.SCORE_VERSION}],
+        "model_id": "m",
+        "contestant_backend": "cmd",
+        "contestant_backend_model": "m",
+        "temperature": 0.0,
+        "seed": None,
+        "judge_models": [],
+        "sleuth_commit": "c" * 40,
+        "kb_digest": "d" * 64,
+        "task_fingerprint": "e" * 64,
+        "sandbox": sandbox,
+    }
+    meta.update(overrides)
+    return meta
+
+
 class InferenceEvalDatasetTest(unittest.TestCase):
     """Verify dataset integrity, native Sample schema compliance, and zero KB/eval overlap."""
 
@@ -478,7 +502,9 @@ class CleanupRulesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             ok = score_objective.aggregate_case_verdicts([_verdict()])
             new_file = Path(td) / "new.json"
-            score_objective.write_outcomes_file(new_file, {"c1": ok}, {"runner_version": eval_bench_version})
+            score_objective.write_outcomes_file(new_file, {"c1": ok}, _compare_meta(arm="full"))
+            new_bare = Path(td) / "new-bare.json"
+            score_objective.write_outcomes_file(new_bare, {"c1": ok}, _compare_meta(arm="bare"))
             legacy_file = Path(td) / "legacy.json"
             legacy_file.write_text(json.dumps({"c1": ok}), encoding="utf-8")
             proc = subprocess.run(
@@ -490,7 +516,7 @@ class CleanupRulesTest(unittest.TestCase):
             self.assertIn("score_version", proc.stderr)
             proc_ok = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare",
-                 "--baseline", str(new_file), "--candidate", str(new_file)],
+                 "--baseline", str(new_file), "--candidate", str(new_bare)],
                 capture_output=True, text=True, encoding="utf-8", check=False,
             )
             self.assertEqual(proc_ok.returncode, 0, msg=proc_ok.stderr)
@@ -573,23 +599,30 @@ class CleanupRulesTest(unittest.TestCase):
             answer = (out_dir / "cases" / "vllm-ascend-8427" / "answer.md").read_text(encoding="utf-8").strip()
             self.assertTrue(answer.startswith("kb_files="), answer)
             self.assertGreater(int(answer.split("=")[1]), 100)  # today's KB is present, not the empty asof-git sandbox
-            # compare: same score_version but different sandbox -> refuse
+            # compare: sandbox differs, but the unified keys match -> allow and mark sandbox_pair
             ok = score_objective.aggregate_case_verdicts([_verdict()])
             a, b = tmp_dir / "a.json", tmp_dir / "b.json"
-            score_objective.write_outcomes_file(a, {"c1": ok}, {"runner_version": "x", "sandbox": "asof-sleuth:current-stripped"})
-            score_objective.write_outcomes_file(b, {"c1": ok}, {"runner_version": "x", "sandbox": "asof-sleuth:asof-git"})
+            score_objective.write_outcomes_file(
+                a, {"c1": ok}, _compare_meta(arm="bare", sandbox="asof-sleuth:current-stripped")
+            )
+            score_objective.write_outcomes_file(
+                b, {"c1": ok}, _compare_meta(arm="full", sandbox="asof-sleuth:asof-git")
+            )
             mixed = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare", "--baseline", str(a), "--candidate", str(b)],
                 capture_output=True, text=True, encoding="utf-8", check=False,
             )
-            self.assertEqual(mixed.returncode, 2)
-            self.assertIn("sandbox differs", mixed.stderr)
+            self.assertEqual(mixed.returncode, 0, msg=mixed.stderr)
+            out = json.loads(mixed.stdout)
+            self.assertEqual(out["sandbox_pair"], ["asof-sleuth:current-stripped", "asof-sleuth:asof-git"])
+            self.assertEqual(out["sandbox"], "asof-sleuth:asof-git")
+            # arm same still refuses (no contrast)
             same = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare", "--baseline", str(a), "--candidate", str(a)],
                 capture_output=True, text=True, encoding="utf-8", check=False,
             )
-            self.assertEqual(same.returncode, 0, msg=same.stderr)
-            self.assertEqual(json.loads(same.stdout)["sandbox"], "asof-sleuth:current-stripped")
+            self.assertEqual(same.returncode, 2)
+            self.assertIn("arm", same.stderr)
 
 
 if __name__ == "__main__":

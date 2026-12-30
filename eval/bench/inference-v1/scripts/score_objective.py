@@ -40,7 +40,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from eval_bench import seal, stats as _stats  # noqa: E402
+from eval_bench import seal, stats as _stats, tasks as _tasks  # noqa: E402
 
 ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
 PATCH_USABLE_ENUM = (
@@ -409,6 +409,7 @@ def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
     if not manifest_path.is_file():
         return [f"Missing manifest: {manifest_path}"]
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    errors.extend(_tasks.validate_pack_tasks(pack_dir))
     entries = manifest.get("cases") or []
     if len(entries) != manifest.get("case_count"):
         errors.append(f"manifest case_count mismatch: {manifest.get('case_count')} vs {len(entries)}")
@@ -516,6 +517,19 @@ def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | Non
     return out, version, sandbox
 
 
+def load_compare_meta(file_path: Path, explicit: Path | None = None) -> dict[str, Any]:
+    """读比较用 run_meta：显式文件优先，其次同目录 run_meta.json，最后回退 outcomes 信封。"""
+    if explicit is not None:
+        return json.loads(explicit.read_text(encoding="utf-8"))
+    sibling = file_path.resolve().parent / "run_meta.json"
+    if sibling.is_file():
+        return json.loads(sibling.read_text(encoding="utf-8"))
+    raw = json.loads(file_path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and isinstance(raw.get("run_meta"), dict):
+        return raw["run_meta"]
+    return {}
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for dataset auditing, objective scoring, and paired ablation."""
     parser = argparse.ArgumentParser(description="Zero-sympathy objective evaluator for eval/bench/inference-v1.")
@@ -532,6 +546,8 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp = sub.add_parser("compare", help="Run paired ablation (e.g., Sleuth vs Vanilla) on common cases.")
     p_cmp.add_argument("--baseline", type=Path, required=True)
     p_cmp.add_argument("--candidate", type=Path, required=True)
+    p_cmp.add_argument("--baseline-meta", type=Path, default=None)
+    p_cmp.add_argument("--candidate-meta", type=Path, default=None)
 
     args = parser.parse_args(argv)
     try:
@@ -553,17 +569,24 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            if base_sandbox != cand_sandbox:
+            base_meta = load_compare_meta(args.baseline, args.baseline_meta)
+            cand_meta = load_compare_meta(args.candidate, args.candidate_meta)
+            check = _stats.compare_runs(base_meta, cand_meta)
+            if not check["ok"]:
                 print(
-                    f"Refusing to compare: sandbox differs (baseline={base_sandbox!r}, candidate={cand_sandbox!r}). "
-                    "asof-git measures the repository at the cutoff, current-stripped measures today's "
-                    "ascend-sleuth with this case removed; scores from different sandboxes are not comparable.",
+                    f"Refusing to compare: differing comparison keys: {', '.join(check['differing_keys'])} "
+                    f"(sandbox_pair={check['sandbox_pair']}). Missing keys are not comparable; "
+                    "re-run both sides with the current runner.",
                     file=sys.stderr,
                 )
                 return 2
             diff = compare_paired(baseline, candidate)
             diff["score_version"] = SCORE_VERSION
-            diff["sandbox"] = cand_sandbox
+            diff["sandbox"] = cand_meta.get("sandbox", cand_sandbox)
+            diff["sandbox_pair"] = list(check["sandbox_pair"])
+            diff["same_backend"] = check["same_backend"]
+            diff["cross_backend"] = check["cross_backend"]
+            diff["sampling_pair"] = [dict(x) for x in check["sampling_pair"]]
             print(json.dumps(diff, ensure_ascii=False, indent=2))
             return 0
     except (ValueError, OSError) as exc:

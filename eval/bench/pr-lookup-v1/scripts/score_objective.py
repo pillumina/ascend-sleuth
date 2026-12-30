@@ -454,7 +454,7 @@ def _rounded_p(p: float | None) -> float:
     return 1.0 if p is None else round(p, 6)
 
 
-def compare_runs(
+def compare_predictions(
     dataset_root: Path,
     base_preds: dict[str, dict[str, Any]],
     cand_preds: dict[str, dict[str, Any]],
@@ -565,6 +565,16 @@ def print_summary(res: dict[str, Any]) -> None:
         )
 
 
+def _load_compare_meta(pred_path: Path, explicit: Path | None = None) -> dict[str, Any]:
+    """predictions.jsonl 是纯预测，没有信封；只能读同目录 run_meta.json 或显式 meta。"""
+    if explicit is not None:
+        return json.loads(explicit.read_text(encoding="utf-8"))
+    meta_path = pred_path.resolve().parent / "run_meta.json"
+    if meta_path.is_file():
+        return json.loads(meta_path.read_text(encoding="utf-8"))
+    return {}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Zero-dependency objective scorer for eval/bench/pr-lookup-v1 (PR-Bench v1.0).",
@@ -591,6 +601,8 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path(__file__).resolve().parent.parent,
     )
+    p_cmp.add_argument("--baseline-meta", type=Path, default=None)
+    p_cmp.add_argument("--candidate-meta", type=Path, default=None)
     p_cmp.add_argument("--json", action="store_true", help="Emit JSON output.")
 
     args = parser.parse_args(argv)
@@ -610,7 +622,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "compare":
         base_preds = load_predictions(args.baseline)
         cand_preds = load_predictions(args.candidate)
-        res = compare_runs(droot, base_preds, cand_preds, split=args.split)
+        base_meta = _load_compare_meta(args.baseline, args.baseline_meta)
+        cand_meta = _load_compare_meta(args.candidate, args.candidate_meta)
+        check = _stats.compare_runs(base_meta, cand_meta)
+        if not check["ok"]:
+            print(
+                f"Refusing to compare: differing comparison keys: {', '.join(check['differing_keys'])} "
+                f"(sandbox_pair={check['sandbox_pair']}). Missing keys are not comparable; "
+                "re-run both sides with the current runner.",
+                file=sys.stderr,
+            )
+            return 2
+        res = compare_predictions(droot, base_preds, cand_preds, split=args.split)
+        res["same_backend"] = check["same_backend"]
+        res["cross_backend"] = check["cross_backend"]
+        res["sampling_pair"] = [dict(x) for x in check["sampling_pair"]]
         if args.json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:

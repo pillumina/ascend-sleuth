@@ -27,7 +27,7 @@
 
 ## 3 结果落盘约定
 
-- 所有运行日志、答卷与客观评分汇总默认写入仓库根目录下的 **`eval-reports/bench/<YYYY-MM-DD>/`**（三套 Runner 的默认 `--out-dir` 已自动对齐该路径）。
+- 所有运行日志、答卷与客观评分汇总默认写入仓库根目录下的 **`eval-reports/bench/<YYYY-MM-DD>/`**（四套 Runner 的默认 `--out-dir` 已自动对齐该路径）。
 - `eval-reports/` 已在仓库 [.gitignore](../../.gitignore) 中忽略，**评测结果严禁提交进仓，也不作为主干门禁记录**；阶段性结论如需沉淀，按主干约定摘录至变更说明或 EV 卡。
 
 ## 4 快速验证（First Success）
@@ -35,7 +35,7 @@
 在仓库根目录执行四套离线校验（校验全部 260 题契约、既有 OOD SHA-256 封存与跨集零重叠）与自带单元测试：
 
 ```bash
-# 1) 校验三套数据集完整性与 OOD 封存
+# 1) 校验四套数据集完整性与 OOD 封存
 python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
 python3 eval/bench/expert-qa-v1/scripts/validate_dataset.py
 python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
@@ -46,14 +46,14 @@ python3 eval/bench/field-scene-v1/scripts/validate_dataset.py
 python3 -m unittest discover -s tests/bench -p 'test_*.py' -v
 python3 -m unittest discover -s eval/bench/field-scene-v1/tests -p 'test_*.py' -v
 
-# 3) 零 API 开销预检三套黑盒 Runner
+# 3) 零 API 开销预检四套黑盒 Runner
 python3 eval/bench/inference-v1/scripts/run_inference_eval.py --mini-dev --backend cmd --preflight-only
 python3 eval/bench/expert-qa-v1/scripts/run_qa_eval.py --split mini-dev --backend cmd --preflight-only
 python3 eval/bench/pr-lookup-v1/scripts/run_pr_lookup_eval.py --split mini-dev --backend cmd --preflight-only
 python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backend mock --preflight-only
 ```
 
-三套运行器的公共部分（调模型、开运行目录、写记录、as-of 沙箱、统计、哈希、解析）在 `scripts/eval_bench/`。被测对象的接入协议（环境变量、stdin/stdout 契约、`EVAL_TRACE`、运行记录）见 [PROTOCOL.md](PROTOCOL.md)。用 stage runner 的 agent 跑 bench 可用 [examples/adapter_bridge.sh](examples/adapter_bridge.sh)。
+四套运行器的公共部分（调模型、开运行目录、写记录、as-of 沙箱、统计、哈希、解析）在 `scripts/eval_bench/`。任务声明与评分器注册表在 `scripts/eval_bench/tasks.py` 与 `scripts/eval_bench/scorers/`：包内 runner 只产原生逐题结果，统一入口 `scripts/eval_bench/run_task.py` 按任务声明调用评分器，把逐题分数写入 `dimension_scores.jsonl`、把分列维度汇总写入 summary 的 `dimensions`（`measurement_failed` 不进分母，`applicable=false` / `recorded=false` 单列计数）。加一个维度只改三处：新建评分器模块、新建对应测试、在任务声明加一行，不碰 `run_*.py`。被测对象的接入协议（环境变量、stdin/stdout 契约、`EVAL_TRACE`、运行记录）见 [PROTOCOL.md](PROTOCOL.md)。用 stage runner 的 agent 跑 bench 可用 [examples/adapter_bridge.sh](examples/adapter_bridge.sh)。
 
 各子集的完整 Runner 参数、客观评分细则与配对消融命令，请分别查看：
 - [inference-v1/README.md](inference-v1/README.md)

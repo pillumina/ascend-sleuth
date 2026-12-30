@@ -425,6 +425,10 @@ def run_preflight(
     if not entries:
         print("PREFLIGHT_STATUS=FAIL (no cases matched filters)")
         return False
+    if backend == "mock":
+        print("mock_smoke_ok=True")
+        print("PREFLIGHT_STATUS=PASS")
+        return True
     first = entries[0]
     with tempfile.TemporaryDirectory() as td:
         sandbox = prepare_case_sandbox(
@@ -496,7 +500,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Keep exported per-case repos/sleuth snapshots after each case finishes (default cleans up).",
     )
-    parser.add_argument("--backend", choices=("cmd", "openai-api"), default="cmd")
+    parser.add_argument("--backend", choices=("cmd", "openai-api", "mock"), default="cmd")
     parser.add_argument("--cmd", default=f"{sys.executable} -c 'import sys; print(sys.stdin.read()[:200])'")
     parser.add_argument("--cmd-json", action="store_true", help="Pipe JSON payload instead of raw markdown to --cmd.")
     parser.add_argument("--model", default="", help="Contestant model ID for backend=openai-api.")
@@ -584,7 +588,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(exc.code or 2)
     results_jsonl = run_dir / "results.jsonl"
     run_meta = build_run_meta(
-        model=args.model if args.backend == "openai-api" else f"cmd:{args.cmd}",
+        model=args.model if args.backend == "openai-api" else ("mock" if args.backend == "mock" else f"cmd:{args.cmd}"),
         temperature=0.0 if args.backend == "openai-api" else None,
         judge_models=judge_models if args.judge else [],
         system_prompt=None if args.no_system_prompt or args.backend == "cmd" else NEUTRAL_SYSTEM_PROMPT,
@@ -617,7 +621,9 @@ def main(argv: list[str] | None = None) -> int:
             manifest_cases=list(manifest.get("cases", [])),  # all cases, not just the selected ones
         )
         try:
-            if args.backend == "cmd":
+            if args.backend == "mock":
+                res = ContestantResult(answer="MOCK_ANSWER", exit_code=0, elapsed_s=0.0)
+            elif args.backend == "cmd":
                 res = run_cmd_contestant(entry, sandbox, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s)
             else:
                 res = run_openai_api_contestant(

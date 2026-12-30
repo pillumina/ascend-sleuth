@@ -21,7 +21,7 @@ from typing import Any
 _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from eval_bench import seal  # noqa: E402
+from eval_bench import seal, tasks as _tasks  # noqa: E402
 
 PACK_DIR = Path(__file__).resolve().parents[1]
 
@@ -472,6 +472,7 @@ def audit_dataset(
         Structured audit dict with `ok`, `seal_errors`, `splits`, and `overlaps`.
     """
     seal_errors = verify_manifest_seals(pack_dir)
+    task_errors = _tasks.validate_pack_tasks(pack_dir)
     loaded: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {}
     split_stats: dict[str, dict[str, Any]] = {}
 
@@ -488,10 +489,11 @@ def audit_dataset(
         )
 
     overlaps = check_cross_split_overlap(loaded["dev"][0], loaded["ood"][0])
-    all_ok = not seal_errors and not overlaps and all(not s["errors"] for s in split_stats.values())
+    all_ok = not seal_errors and not task_errors and not overlaps and all(not s["errors"] for s in split_stats.values())
     return {
         "ok": all_ok,
         "seal_errors": seal_errors,
+        "task_errors": task_errors,
         "splits": split_stats,
         "overlaps": overlaps,
     }
@@ -527,6 +529,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     for err in report["seal_errors"]:
         print(f"SEAL ERROR: {err}", file=sys.stderr)
+    for err in report.get("task_errors") or []:
+        print(f"TASK ERROR: {err}", file=sys.stderr)
 
     for split in ("dev", "ood"):
         st = report["splits"][split]

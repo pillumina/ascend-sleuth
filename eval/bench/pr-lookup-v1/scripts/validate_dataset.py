@@ -25,7 +25,7 @@ from typing import Any
 _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from eval_bench import pack as _pack, seal  # noqa: E402
+from eval_bench import pack as _pack, seal, tasks as _tasks  # noqa: E402
 
 runner = _pack.load_sibling("run_pr_lookup_eval", __file__)
 
@@ -183,6 +183,7 @@ def validate_dataset(
     if not isinstance(cases, list) or not cases:
         errors.append("manifest.json: 'cases' must be a non-empty list")
         return {"ok": False, "errors": errors}
+    errors.extend(_tasks.validate_pack_tasks(dataset_root))
 
     # 1. Load blacklist (portable JSON bundled inside dataset_root)
     bl_rel = manifest.get("blacklist_file", "blacklist_inference_v1.json")

@@ -441,6 +441,10 @@ def run_preflight(
     if not cases:
         print("PREFLIGHT_STATUS=FAIL (no cases matched filters)")
         return False
+    if backend == "mock":
+        print("mock_smoke_ok=True")
+        print("PREFLIGHT_STATUS=PASS")
+        return True
     if backend == "cmd":
         if not cmd:
             print("PREFLIGHT_STATUS=FAIL (--cmd is required for backend=cmd)")
@@ -483,7 +487,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--track", action="append", default=None, help="Filter by track (repeatable).")
     parser.add_argument("--ids", default="", help="Comma-separated case IDs to run.")
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N selected cases.")
-    parser.add_argument("--backend", choices=("cmd", "openai-api"), default="cmd")
+    parser.add_argument("--backend", choices=("cmd", "openai-api", "mock"), default="cmd")
     parser.add_argument("--cmd", default=f"{sys.executable} -c 'import sys; print(sys.stdin.read()[:200])'")
     parser.add_argument("--cmd-json", action="store_true", help="Pipe JSON payload instead of raw text to --cmd.")
     parser.add_argument("--model", default="", help="Contestant model ID for backend=openai-api.")
@@ -546,7 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     raw_jsonl = run_dir / "raw_runs.jsonl"
     repo_paths = _parse_repo_paths(args.repo_path) if args.repo_path else {}
     run_meta = build_run_meta(
-        model=args.model if args.backend == "openai-api" else f"cmd:{args.cmd}",
+        model=args.model if args.backend == "openai-api" else ("mock" if args.backend == "mock" else f"cmd:{args.cmd}"),
         temperature=0.0 if args.backend == "openai-api" else None,
         system_prompt=None if args.no_system_prompt or args.backend == "cmd" else NEUTRAL_SYSTEM_PROMPT,
         cases=cases,
@@ -563,6 +567,15 @@ def main(argv: list[str] | None = None) -> int:
     parse_ok_count = 0
 
     def _contestant(case: dict[str, Any], meta_view: Path, repos_dir: Path | None) -> ContestantResult:
+        if args.backend == "mock":
+            payload = {
+                "case_id": case["case_id"],
+                "predicted_status": "NO_EXISTING_FIX",
+                "predicted_fixes": [],
+                "predicted_tag_verdicts": {},
+                "predicted_arm_verdicts": {},
+            }
+            return ContestantResult(answer=json.dumps(payload, ensure_ascii=False), exit_code=0, elapsed_s=0.0)
         if args.backend == "cmd":
             return run_cmd_contestant(
                 case, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s, meta_view_path=meta_view,
