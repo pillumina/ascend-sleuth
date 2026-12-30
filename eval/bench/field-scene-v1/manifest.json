@@ -866,6 +866,11 @@
           "dimension": "correctness",
           "name": "field_scene",
           "version": "field-scene-v1"
+        },
+        {
+          "dimension": "efficiency",
+          "name": "usage",
+          "version": "usage-v1"
         }
       ]
     }

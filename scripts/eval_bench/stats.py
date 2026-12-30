@@ -411,3 +411,186 @@ def validate_record_envs(
 
 
 check_record_envs = validate_record_envs
+
+# 效率维度：usage.json / 逐题 usage 字段的映射、差值、标记与中位数。
+EFFICIENCY_FIELDS = ("tokens_in", "tokens_out", "tool_calls", "bytes_read", "elapsed_s")
+USAGE_FIELD_MAP = {
+    "tokens_in": "tokens_in_uncached",
+    "tokens_out": "tokens_out",
+    "tool_calls": "tool_calls",
+    "bytes_read": "bytes_read",
+    "elapsed_s": "elapsed_s",
+}
+DEFAULT_EFFICIENCY_THRESHOLDS: dict[str, float] = {
+    "tokens_in": 0.25,
+    "tool_calls": 0.25,
+    "elapsed_s": 0.5,
+}
+_THRESHOLDED_FIELDS = ("tokens_in", "tool_calls", "elapsed_s")
+
+
+def normalize_thresholds(thresholds: Mapping[str, float] | None = None) -> dict[str, float]:
+    """阈值参数归一化：未给的键用默认值（输入 token / 工具调用 +25%，墙钟 +50%）。"""
+    out = dict(DEFAULT_EFFICIENCY_THRESHOLDS)
+    if isinstance(thresholds, Mapping):
+        aliases = {"tokens": "tokens_in", "tokens_in_uncached": "tokens_in", "wall": "elapsed_s", "wall_s": "elapsed_s"}
+        for key, value in thresholds.items():
+            target = aliases.get(key, key)
+            if target in out and isinstance(value, (int, float)) and not isinstance(value, bool):
+                out[target] = float(value)
+    return out
+
+
+def usage_source(usage: Mapping[str, object] | None) -> str | None:
+    if not isinstance(usage, Mapping):
+        return None
+    source = usage.get("source")
+    return source if isinstance(source, str) and source else None
+
+
+def usage_value(usage: Mapping[str, object] | None, field: str) -> int | float | None:
+    """取一项效率值：未记录（None）与结构性不适用（applicable=false 的 0）都返回 None。"""
+    if not isinstance(usage, Mapping):
+        return None
+    usage_field = USAGE_FIELD_MAP[field]
+    applicable = usage.get("applicable")
+    if isinstance(applicable, Mapping) and applicable.get(usage_field) is False:
+        return None
+    value = usage.get(usage_field)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def delta_efficiency(
+    base_usage: Mapping[str, object] | None,
+    cand_usage: Mapping[str, object] | None,
+) -> dict[str, int | float | None] | None:
+    """逐题效率差值 {tokens_in, tokens_out, tool_calls, bytes_read, elapsed_s}；缺则 null。
+
+    任一侧没有 usage、或两侧 usage.source 不同（来源不同只并排输出、不算差值）时返回 None。
+    """
+    base_source = usage_source(base_usage)
+    cand_source = usage_source(cand_usage)
+    if base_source is None or cand_source is None or base_source != cand_source:
+        return None
+    out: dict[str, int | float | None] = {}
+    for field in EFFICIENCY_FIELDS:
+        base_val = usage_value(base_usage, field)
+        cand_val = usage_value(cand_usage, field)
+        if base_val is None or cand_val is None:
+            out[field] = None
+            continue
+        delta = cand_val - base_val
+        if isinstance(delta, float):
+            delta = round(delta, 4)
+        out[field] = delta
+    return out
+
+
+def efficiency_direction(
+    base_usage: Mapping[str, object] | None,
+    cand_usage: Mapping[str, object] | None,
+    *,
+    thresholds: Mapping[str, float] | None = None,
+) -> str:
+    """比较两侧效率：down（触涨阈值）、up（按同阈值下降）、same、unrecorded。
+
+    阈值只作用于输入 token、工具调用与墙钟；来源不同或没有可比值记 unrecorded。
+    """
+    base_source = usage_source(base_usage)
+    cand_source = usage_source(cand_usage)
+    if base_source is None or cand_source is None or base_source != cand_source:
+        return "unrecorded"
+    thr = normalize_thresholds(thresholds)
+    compared = 0
+    down = False
+    up = False
+    for field in _THRESHOLDED_FIELDS:
+        base_val = usage_value(base_usage, field)
+        cand_val = usage_value(cand_usage, field)
+        if base_val is None or cand_val is None:
+            continue
+        compared += 1
+        limit = thr[field]
+        if base_val == 0:
+            if cand_val > 0:
+                down = True
+            continue
+        if cand_val > base_val * (1.0 + limit):
+            down = True
+        elif cand_val < base_val * (1.0 - limit):
+            up = True
+    if compared == 0:
+        return "unrecorded"
+    if down:
+        return "down"
+    if up:
+        return "up"
+    return "same"
+
+
+def combined_efficiency_flag(capability_flag: str, efficiency_dir: str) -> str:
+    """能力标记与效率方向合成逐题 flag；效率未记录时保留原能力标记。"""
+    if efficiency_dir == "unrecorded":
+        return capability_flag
+    cap_map = {"gained": "up", "regressed": "down", "both_pass": "same", "both_fail": "same"}
+    cap = cap_map.get(capability_flag, "same")
+    return f"capability_{cap}_efficiency_{efficiency_dir}"
+
+
+def efficiency_medians(usages: Mapping[str, Mapping[str, object] | None] | list[Mapping[str, object] | None]) -> dict[str, int | float | None]:
+    """一组逐题 usage 的五个效率字段中位数；某项没有可比值写 null。"""
+    rows = list(usages.values()) if isinstance(usages, Mapping) else list(usages)
+    out: dict[str, int | float | None] = {}
+    for field in EFFICIENCY_FIELDS:
+        values = [v for v in (usage_value(row, field) for row in rows) if v is not None]
+        if not values:
+            out[field] = None
+            continue
+        values.sort()
+        n = len(values)
+        mid = n // 2
+        if n % 2:
+            med = values[mid]
+        else:
+            med = (values[mid - 1] + values[mid]) / 2.0
+        if isinstance(med, float):
+            med = round(med, 4)
+        out[field] = med
+    return out
+
+
+def _usage_map_source(usage_map: Mapping[str, Mapping[str, object] | None]) -> str | None:
+    sources = {usage_source(usage) for usage in usage_map.values()}
+    sources.discard(None)
+    if len(sources) == 1:
+        return next(iter(sources))
+    return None
+
+
+def efficiency_shell_output(
+    base_usage: Mapping[str, Mapping[str, object] | None],
+    cand_usage: Mapping[str, Mapping[str, object] | None],
+    *,
+    thresholds: Mapping[str, float] | None = None,
+) -> dict[str, object]:
+    """薄壳 compare 的效率输出：两侧中位数、逐题差值与方向、来源对与阈值。"""
+    thr = normalize_thresholds(thresholds)
+    case_ids = sorted(set(base_usage) | set(cand_usage))
+    base_source = _usage_map_source(base_usage)
+    cand_source = _usage_map_source(cand_usage)
+    return {
+        "baseline_median": efficiency_medians(base_usage),
+        "candidate_median": efficiency_medians(cand_usage),
+        "delta": {cid: delta_efficiency(base_usage.get(cid), cand_usage.get(cid)) for cid in case_ids},
+        "direction": {
+            cid: efficiency_direction(base_usage.get(cid), cand_usage.get(cid), thresholds=thr) for cid in case_ids
+        },
+        "usage_source_pair": {
+            "baseline": base_source,
+            "candidate": cand_source,
+            "comparable": base_source is not None and base_source == cand_source,
+        },
+        "thresholds": thr,
+    }

@@ -549,6 +549,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cmd", default=f"{sys.executable} -c 'import sys; print(sys.stdin.read()[:200])'")
     parser.add_argument("--cmd-json", action="store_true", help="Pipe JSON payload instead of raw markdown to --cmd.")
     parser.add_argument("--model", default="", help="Contestant model ID for backend=openai-api.")
+    parser.add_argument(
+        "--model-id",
+        default="",
+        help="Explicit contestant model identity for backend=cmd; omitted records unknown and refuses compare.",
+    )
     parser.add_argument("--api-base", default="", help="Contestant API base URL (or env CONTESTANT_BASE_URL).")
     parser.add_argument("--api-key", default="", help="Contestant API key (or env CONTESTANT_API_KEY).")
     parser.add_argument("--no-system-prompt", action="store_true")
@@ -570,7 +575,6 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=None, help="Sampling seed for the contestant model (default: not sent).")
     parser.add_argument("--arm", choices=("bare", "kb-only", "full"), default=None, help="Evaluation arm from the task declaration.")
     parser.add_argument("--task-id", default=None, help="Task declaration id from manifest tasks (default: first declaring the arm).")
-    parser.add_argument("--model-id", default="", help="Explicit model identity; cmd omitted records unknown.")
     return parser
 
 
@@ -664,6 +668,7 @@ def main(argv: list[str] | None = None) -> int:
 
     write_lock = threading.Lock()
     outcomes_map: dict[str, dict[str, Any]] = {}
+    usage_map: dict[str, dict[str, Any]] = {}
 
     def _run_one(entry: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
         sid = str(entry["id"])
@@ -714,6 +719,7 @@ def main(argv: list[str] | None = None) -> int:
         (case_dir / "answer.md").write_text(res.answer + "\n", encoding="utf-8")
 
         trace_candidate = (sandbox["work_dir"] / "trace.yaml") if args.backend == "cmd" else None
+        usage = runner.collect_backend_usage(args.backend, res, trace_path=trace_candidate).as_dict()
         trace_path = runner.existing_trace_path(trace_candidate)
         trace_text = trace_candidate.read_text(encoding="utf-8", errors="ignore") if trace_path else None
         required_trace_missing = trace_requirement == "required" and trace_path is None
@@ -722,6 +728,7 @@ def main(argv: list[str] | None = None) -> int:
             budget=env_arm.get("budget"),
             required_trace_missing=required_trace_missing,
             trace_text=trace_text,
+            usage=usage,
             backend_kind=args.backend,
         )
         if measurement == "valid" and not res.answer.strip() and "budget_exhausted" not in flags:
@@ -775,6 +782,7 @@ def main(argv: list[str] | None = None) -> int:
             "scorers": run_meta["scorers"],
             "judge_models": run_meta["judge_models"],
             "trace_path": trace_path,
+            "usage": usage,
             "measurement": measurement,
             "flags": flags,
             "tier": entry.get("tier", "standard"),
@@ -794,6 +802,7 @@ def main(argv: list[str] | None = None) -> int:
             "outcome": outcome,
         }
         with write_lock:
+            usage_map[sid] = usage
             runner.write_jsonl(results_jsonl, [rec])
             if outcome is None:
                 verdict_note = ""
@@ -815,6 +824,7 @@ def main(argv: list[str] | None = None) -> int:
             if outcome is not None:  # judge_error outcomes are kept so `score` can count them
                 outcomes_map[sid] = outcome
 
+    runner.write_usage(run_dir, usage_map)
     print(f"Completed {len(entries)} cases. Results: {results_jsonl}", flush=True)
     if args.judge and outcomes_map:
         score_objective.write_outcomes_file(run_dir / "outcomes.json", outcomes_map, run_meta)

@@ -40,7 +40,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from eval_bench import seal, stats as _stats, tasks as _tasks  # noqa: E402
+from eval_bench import runner as _runner, seal, stats as _stats, tasks as _tasks  # noqa: E402
 
 ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
 PATCH_USABLE_ENUM = (
@@ -615,6 +615,9 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp.add_argument("--candidate", type=Path, required=True)
     p_cmp.add_argument("--baseline-meta", type=Path, default=None)
     p_cmp.add_argument("--candidate-meta", type=Path, default=None)
+    p_cmp.add_argument("--tokens-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["tokens_in"])
+    p_cmp.add_argument("--tool-calls-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["tool_calls"])
+    p_cmp.add_argument("--wall-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["elapsed_s"])
 
     args = parser.parse_args(argv)
     try:
@@ -654,6 +657,15 @@ def main(argv: list[str] | None = None) -> int:
             diff["same_backend"] = check["same_backend"]
             diff["cross_backend"] = check["cross_backend"]
             diff["sampling_pair"] = [dict(x) for x in check["sampling_pair"]]
+            diff["efficiency"] = _stats.efficiency_shell_output(
+                _runner.read_usage(args.baseline),
+                _runner.read_usage(args.candidate),
+                thresholds={
+                    "tokens_in": args.tokens_threshold,
+                    "tool_calls": args.tool_calls_threshold,
+                    "elapsed_s": args.wall_threshold,
+                },
+            )
             print(json.dumps(diff, ensure_ascii=False, indent=2))
             return 0
     except (ValueError, OSError) as exc:

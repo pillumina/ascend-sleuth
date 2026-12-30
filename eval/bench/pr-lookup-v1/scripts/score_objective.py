@@ -34,7 +34,7 @@ from typing import Any
 _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from eval_bench import stats as _stats  # noqa: E402
+from eval_bench import runner as _runner, stats as _stats  # noqa: E402
 
 SCORE_VERSION = "pr-lookup-score-v1"
 
@@ -723,6 +723,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_cmp.add_argument("--baseline-meta", type=Path, default=None)
     p_cmp.add_argument("--candidate-meta", type=Path, default=None)
+    p_cmp.add_argument("--tokens-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["tokens_in"])
+    p_cmp.add_argument("--tool-calls-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["tool_calls"])
+    p_cmp.add_argument("--wall-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["elapsed_s"])
     p_cmp.add_argument("--json", action="store_true", help="Emit JSON output.")
 
     args = parser.parse_args(argv)
@@ -766,6 +769,15 @@ def main(argv: list[str] | None = None) -> int:
         res["same_backend"] = check["same_backend"]
         res["cross_backend"] = check["cross_backend"]
         res["sampling_pair"] = [dict(x) for x in check["sampling_pair"]]
+        res["efficiency"] = _stats.efficiency_shell_output(
+            _runner.read_usage(args.baseline),
+            _runner.read_usage(args.candidate),
+            thresholds={
+                "tokens_in": args.tokens_threshold,
+                "tool_calls": args.tool_calls_threshold,
+                "elapsed_s": args.wall_threshold,
+            },
+        )
         if args.json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:
@@ -784,6 +796,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"  Gained ({mc['gained_count']}): {mc['gained_cases']}")
             print(f"  Regressed ({mc['regressed_count']}): {mc['regressed_cases']}")
+            eff = res["efficiency"]
+            print(f"  Usage source pair: {eff['usage_source_pair']}")
+            print(f"  Efficiency median (baseline): {eff['baseline_median']}")
+            print(f"  Efficiency median (candidate): {eff['candidate_median']}")
         return 0
 
     return 2

@@ -486,6 +486,7 @@ def main(argv: list[str] | None = None) -> int:
     trace_requirement = runner.trace_requirement(env_arm, args.arm)
 
     records: list[dict[str, Any]] = []
+    usage_map: dict[str, dict[str, Any]] = {}
     write_lock = threading.Lock()
 
     def _run_one(task: dict[str, Any]) -> dict[str, Any]:
@@ -530,12 +531,14 @@ def main(argv: list[str] | None = None) -> int:
 
         trace_path = runner.existing_trace_path(trace_candidate)
         trace_text = trace_candidate.read_text(encoding="utf-8", errors="ignore") if trace_path and trace_candidate else None
+        usage = runner.collect_backend_usage(args.backend, res, trace_path=trace_candidate).as_dict()
         required_trace_missing = trace_requirement == "required" and trace_path is None
         measurement, flags = runner.classify_measurement(
             res,
             budget=env_arm.get("budget"),
             required_trace_missing=required_trace_missing,
             trace_text=trace_text,
+            usage=usage,
             backend_kind=args.backend,
         )
         if measurement == "valid" and not res.answer.strip() and "budget_exhausted" not in flags:
@@ -555,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
             "scorers": run_meta["scorers"],
             "judge_models": run_meta["judge_models"],
             "trace_path": trace_path,
+            "usage": usage,
             "measurement": measurement,
             "flags": flags,
             "split": task["split"],
@@ -574,6 +578,7 @@ def main(argv: list[str] | None = None) -> int:
             "grade": grade,
         }
         with write_lock:
+            usage_map[tid] = usage
             runner.write_jsonl(results_jsonl, [rec])
             score_str = f" score={grade['score']:.2f}" if isinstance(grade, dict) and "score" in grade else ""
             extra = "" if sealed else f" subtopic={task['subtopic']}"
@@ -584,6 +589,7 @@ def main(argv: list[str] | None = None) -> int:
         futs = [pool.submit(_run_one, task) for task in tasks]
         records.extend(fut.result() for fut in as_completed(futs))
 
+    runner.write_usage(run_dir, usage_map)
     summary = summarize_records(records, run_name=run_name, split=args.split, backend=args.backend)
     summary["run_meta"] = run_meta
     runner.write_json(run_dir / "summary.json", summary)

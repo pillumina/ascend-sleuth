@@ -536,6 +536,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cmd", default=f"{sys.executable} -c 'import sys; print(sys.stdin.read()[:200])'")
     parser.add_argument("--cmd-json", action="store_true", help="Pipe JSON payload instead of raw text to --cmd.")
     parser.add_argument("--model", default="", help="Contestant model ID for backend=openai-api.")
+    parser.add_argument(
+        "--model-id",
+        default="",
+        help="Explicit contestant model identity for backend=cmd; omitted records unknown and refuses compare.",
+    )
     parser.add_argument("--api-base", default="", help="Contestant API base URL (or env CONTESTANT_BASE_URL).")
     parser.add_argument("--api-key", default="", help="Contestant API key (or env CONTESTANT_API_KEY).")
     parser.add_argument("--no-system-prompt", action="store_true")
@@ -552,7 +557,6 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--arm", choices=("bare", "kb-only", "full"), default=None, help="Evaluation arm from the task declaration.")
     parser.add_argument("--task-id", default=None, help="Task declaration id from manifest tasks (default: first declaring the arm).")
     parser.add_argument("--sleuth-root", type=Path, default=None, help="源检出根（剥离前）；默认运行器所在仓库根，不用 EVAL_SLEUTH_DIR。")
-    parser.add_argument("--model-id", default="", help="Explicit model identity; cmd omitted records unknown.")
     return parser
 
 
@@ -626,6 +630,7 @@ def main(argv: list[str] | None = None) -> int:
     write_lock = threading.Lock()
     predictions_map: dict[str, dict[str, Any]] = {}
     measurements_map: dict[str, dict[str, Any]] = {}
+    usage_map: dict[str, dict[str, Any]] = {}
     parse_ok_count = 0
 
     def _contestant(case: dict[str, Any], meta_view: Path, repos_dir: Path | None) -> ContestantResult:
@@ -677,6 +682,7 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.rmtree(repos_dir, ignore_errors=True)
         pred, parse_ok = extract_prediction(cid, res.answer)
         trace_path = runner.existing_trace_path(trace_candidate)
+        usage = runner.collect_backend_usage(args.backend, res, trace_path=trace_candidate).as_dict()
         trace_text = trace_candidate.read_text(encoding="utf-8", errors="ignore") if trace_path and trace_candidate else None
         if sandbox_error is not None:
             measurement, flags = runner.MEASUREMENT_FAILED, []
@@ -687,6 +693,7 @@ def main(argv: list[str] | None = None) -> int:
                 budget=env_arm.get("budget"),
                 required_trace_missing=required_trace_missing,
                 trace_text=trace_text,
+                usage=usage,
                 backend_kind=args.backend,
             )
             if measurement == "valid" and not parse_ok:
@@ -703,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
             "scorers": run_meta["scorers"],
             "judge_models": run_meta["judge_models"],
             "trace_path": trace_path,
+            "usage": usage,
             "measurement": measurement,
             "flags": flags,
             "split": case["split"],
@@ -721,6 +729,7 @@ def main(argv: list[str] | None = None) -> int:
             "raw_answer": res.answer,
         }
         with write_lock:
+            usage_map[cid] = usage
             runner.write_jsonl(preds_jsonl, [pred])
             runner.write_jsonl(raw_jsonl, [raw_rec])
             # Sealed-OOD console guard: print only opaque case_id and execution status.
@@ -739,6 +748,7 @@ def main(argv: list[str] | None = None) -> int:
             if ok:
                 parse_ok_count += 1
 
+    runner.write_usage(run_dir, usage_map)
     print(
         f"Completed {len(cases)} cases (parse_ok={parse_ok_count}/{len(cases)}). "
         f"Predictions: {preds_jsonl}",

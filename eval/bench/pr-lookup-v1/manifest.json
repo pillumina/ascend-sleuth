@@ -1802,6 +1802,11 @@
           "dimension": "correctness",
           "name": "pr_lookup_strict",
           "version": "pr-lookup-score-v1"
+        },
+        {
+          "dimension": "efficiency",
+          "name": "usage",
+          "version": "usage-v1"
         }
       ]
     }

@@ -144,6 +144,8 @@ def _build_dispatch_argv(
             argv += ["--cmd", args.cmd]
         if args.model:
             argv += ["--model", args.model]
+        if args.model_id:
+            argv += ["--model-id", args.model_id]
         if args.api_base:
             argv += ["--api-base", args.api_base]
         if args.api_key:
@@ -162,8 +164,6 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(args.timeout_s)]
-        if args.model_id:
-            argv += ["--model-id", args.model_id]
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
@@ -180,6 +180,8 @@ def _build_dispatch_argv(
             argv += ["--cmd", args.cmd]
         if args.model:
             argv += ["--model", args.model]
+        if args.model_id:
+            argv += ["--model-id", args.model_id]
         if args.api_base:
             argv += ["--api-base", args.api_base]
         if args.api_key:
@@ -190,8 +192,6 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(args.timeout_s)]
-        if args.model_id:
-            argv += ["--model-id", args.model_id]
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
@@ -451,6 +451,14 @@ def _case_ids_for_run(dataset: str, run_dir: Path) -> list[str]:
     return []
 
 
+def _native_with_usage(native: dict[str, Any], usage: object) -> dict[str, Any]:
+    """把逐题 usage 附进 native，供 efficiency 评分器读取（不改包内原生字段）。"""
+    out = dict(native)
+    if usage is not None:
+        out["usage"] = usage
+    return out
+
+
 def _postprocess_run(
     args: argparse.Namespace,
     pack_dir: Path,
@@ -509,6 +517,7 @@ def _postprocess_run(
             answer = answer_path.read_text(encoding="utf-8") if answer_path.is_file() else ""
             trace = case_dir / "trace.yaml"
             native = rec.get("outcome") if isinstance(rec.get("outcome"), dict) else {}
+            usage = rec.get("usage") if isinstance(rec.get("usage"), dict) else None
             initial = rec.get("measurement") if isinstance(rec.get("measurement"), str) else "valid"
             scores = _call_case_scorers(
                 scorer_decls,
@@ -519,7 +528,7 @@ def _postprocess_run(
                 sandbox_root=case_dir if case_dir.is_dir() else None,
                 arm=arm,
                 run_meta=effective_meta,
-                native=dict(native),
+                native=_native_with_usage(native, usage),
                 backend_kind=backend_kind,
                 initial_measurement=initial,
             )
@@ -558,6 +567,7 @@ def _postprocess_run(
             raw = raw_by_id.get(cid, {})
             native = score_by_id.get(cid, {})
             answer = raw.get("raw_answer") if isinstance(raw.get("raw_answer"), str) else ""
+            usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else None
             trace = run_dir / "traces" / f"{cid}.yaml"
             repos = run_dir / "repos" / cid
             initial = raw.get("measurement") if isinstance(raw.get("measurement"), str) else "valid"
@@ -570,7 +580,7 @@ def _postprocess_run(
                 sandbox_root=repos if repos.is_dir() else None,
                 arm=arm,
                 run_meta=effective_meta,
-                native=dict(native),
+                native=_native_with_usage(native, usage),
                 backend_kind=backend_kind,
                 initial_measurement=initial,
             )
@@ -609,6 +619,7 @@ def _postprocess_run(
         for rec in recs:
             cid = str(rec.get("id"))
             answer = rec.get("answer") if isinstance(rec.get("answer"), str) else ""
+            usage = rec.get("usage") if isinstance(rec.get("usage"), dict) else None
             trace = run_dir / "traces" / f"{cid}.yaml"
             native = rec.get("grade") if isinstance(rec.get("grade"), dict) else {}
             initial = rec.get("measurement") if isinstance(rec.get("measurement"), str) else "valid"
@@ -621,7 +632,7 @@ def _postprocess_run(
                 sandbox_root=None,
                 arm=arm,
                 run_meta=effective_meta,
-                native=dict(native),
+                native=_native_with_usage(native, usage),
                 backend_kind=backend_kind,
                 initial_measurement=initial,
             )
@@ -643,6 +654,7 @@ def _postprocess_run(
             scored = json.loads(score_path.read_text(encoding="utf-8"))
             result_path = score_path.parent / "result.json"
             answer = result_path.read_text(encoding="utf-8") if result_path.is_file() else json.dumps(scored, ensure_ascii=False)
+            usage = scored.get("usage") if isinstance(scored.get("usage"), dict) else None
             initial = scored.get("measurement") if isinstance(scored.get("measurement"), str) else "valid"
             scores = _call_case_scorers(
                 scorer_decls,
@@ -653,7 +665,7 @@ def _postprocess_run(
                 sandbox_root=score_path.parent if score_path.parent.is_dir() else None,
                 arm=arm,
                 run_meta=effective_meta,
-                native=dict(scored),
+                native=_native_with_usage(scored, usage),
                 backend_kind=backend_kind,
                 initial_measurement=initial,
             )
@@ -1062,13 +1074,15 @@ def _side_summary(records: dict[str, dict[str, Any]]) -> dict[str, Any]:
     resolved_values = [r["resolved"] for r in records.values() if r["resolved"] is not None]
     n = len(resolved_values)
     successes = sum(1 for v in resolved_values if v)
+    usages = {cid: rec.get("efficiency") for cid, rec in records.items()}
     return {
         "n": n,
+        "denominator": n,
         "resolved": successes,
         "resolve_rate": round(successes / n, 4) if n else None,
         "resolve_ci95": stats.wilson_ci95(successes, n),
         "small_sample": n < 10,
-        "efficiency_median": EFFICIENCY_MEDIAN_PLACEHOLDER,
+        "efficiency_median": stats.efficiency_medians(usages),
     }
 
 
@@ -1088,10 +1102,31 @@ def _delta_capability(base_rec: dict[str, Any] | None, cand_rec: dict[str, Any] 
     return int(rounded) if rounded.is_integer() and abs(rounded) <= 1 and isinstance(base_rec.get("resolved"), bool) else rounded
 
 
+def _usage_source_of(records: dict[str, dict[str, Any]]) -> str | None:
+    sources = {stats.usage_source(rec.get("efficiency")) for rec in records.values()}
+    sources.discard(None)
+    if len(sources) == 1:
+        return next(iter(sources))
+    return None
+
+
+def _empty_quadrants() -> dict[str, int]:
+    return {
+        "capability_up_efficiency_up": 0,
+        "capability_up_efficiency_down": 0,
+        "capability_down_efficiency_up": 0,
+        "capability_down_efficiency_down": 0,
+        "unrecorded": 0,
+    }
+
+
 def _build_union_table(
     base_records: dict[str, dict[str, Any]],
     cand_records: dict[str, dict[str, Any]],
+    *,
+    thresholds: dict[str, float] | None = None,
 ) -> dict[str, Any]:
+    thr = stats.normalize_thresholds(thresholds)
     base_map = {cid: rec["resolved"] for cid, rec in base_records.items()}
     cand_map = {cid: rec["resolved"] for cid, rec in cand_records.items()}
     paired = stats.paired_compare(base_map, cand_map)
@@ -1112,31 +1147,48 @@ def _build_union_table(
             b = base_records[cid]["resolved"]
             c = cand_records[cid]["resolved"]
             flags_by_id[cid] = "both_pass" if b and c else "both_fail"
+    quadrants = _empty_quadrants()
     cases = []
     for cid in sorted(flags_by_id):
+        base_rec = base_records.get(cid)
+        cand_rec = cand_records.get(cid)
+        base_usage = base_rec.get("efficiency") if isinstance(base_rec, dict) else None
+        cand_usage = cand_rec.get("efficiency") if isinstance(cand_rec, dict) else None
+        delta_eff = stats.delta_efficiency(base_usage, cand_usage)
+        eff_dir = stats.efficiency_direction(base_usage, cand_usage, thresholds=thr)
+        cap_flag = flags_by_id[cid]
+        flag = stats.combined_efficiency_flag(cap_flag, eff_dir)
+        if eff_dir == "unrecorded":
+            quadrants["unrecorded"] += 1
+        elif cap_flag in ("gained", "regressed") and eff_dir in ("up", "down"):
+            cap_key = "up" if cap_flag == "gained" else "down"
+            quadrants[f"capability_{cap_key}_efficiency_{eff_dir}"] += 1
         cases.append(
             {
                 "case_id": cid,
-                "delta_capability": _delta_capability(base_records.get(cid), cand_records.get(cid)),
-                "delta_efficiency": None,
-                "flag": flags_by_id[cid],
+                "delta_capability": _delta_capability(base_rec, cand_rec),
+                "delta_efficiency": delta_eff,
+                "flag": flag,
             }
         )
     base_side = _side_summary(base_records)
     cand_side = _side_summary(cand_records)
+    base_source = _usage_source_of(base_records)
+    cand_source = _usage_source_of(cand_records)
     return {
         "summary": {
             "baseline": base_side,
             "candidate": cand_side,
-            "quadrants": {
-                "gained": len(paired.gained),
-                "regressed": len(paired.regressed),
-                "both_pass": paired.both_pass,
-                "both_fail": paired.both_fail,
-            },
+            "quadrants": quadrants,
             "mcnemar_p": paired.mcnemar_p,
             "skipped": paired.skipped,
             "common_n": paired.common_n,
+            "thresholds": thr,
+            "usage_source_pair": {
+                "baseline": base_source,
+                "candidate": cand_source,
+                "comparable": base_source is not None and base_source == cand_source,
+            },
             "efficiency_median": {
                 "baseline": base_side["efficiency_median"],
                 "candidate": cand_side["efficiency_median"],
@@ -1181,6 +1233,42 @@ def _resolve_compare_task_decl(
                 continue
     return None
 
+def _usage_map_for_path(path: Path, kind: str) -> dict[str, dict[str, Any] | None]:
+    resolved = path.resolve()
+    run_dir = resolved if resolved.is_dir() else resolved.parent
+    usage = runner.read_usage(run_dir)
+    if usage:
+        return usage
+    out: dict[str, dict[str, Any] | None] = {}
+    file_name = None
+    id_key = "id"
+    if kind == "inference-v1":
+        file_name, id_key = "results.jsonl", "id"
+    elif kind == "pr-lookup-v1":
+        file_name, id_key = "raw_runs.jsonl", "case_id"
+    elif kind == "expert-qa-v1":
+        file_name, id_key = "results.jsonl", "id"
+    if file_name is not None:
+        record_path = run_dir / file_name
+        if record_path.is_file():
+            for line in record_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                cid = rec.get(id_key) if isinstance(rec, dict) else None
+                if isinstance(cid, str) and isinstance(rec.get("usage"), dict):
+                    out[cid] = dict(rec["usage"])
+    return out
+
+
+def _attach_usage(records: dict[str, dict[str, Any]], usage_map: dict[str, dict[str, Any] | None]) -> None:
+    for cid, rec in records.items():
+        if isinstance(usage_map.get(cid), dict):
+            rec["efficiency"] = usage_map[cid]
+
 
 def _compare_command(args: argparse.Namespace) -> int:
     try:
@@ -1224,11 +1312,18 @@ def _compare_command(args: argparse.Namespace) -> int:
             mismatches = (base_record_env["mismatches"] or []) + (cand_record_env["mismatches"] or [])
             print(f"Refusing to compare: per-record arm/env mismatch: {mismatches[:5]}", file=sys.stderr)
             return 2
+        _attach_usage(base_records, _usage_map_for_path(args.baseline, kind))
+        _attach_usage(cand_records, _usage_map_for_path(args.candidate, kind))
     except (ValueError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
-    table = _build_union_table(base_records, cand_records)
+    thresholds = {
+        "tokens_in": args.tokens_threshold,
+        "tool_calls": args.tool_calls_threshold,
+        "elapsed_s": args.wall_threshold,
+    }
+    table = _build_union_table(base_records, cand_records, thresholds=thresholds)
     record_env_payload: dict[str, Any] = {
         "enabled": record_env_enabled,
         "baseline": base_record_env,
@@ -1294,6 +1389,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--candidate-meta", type=Path, default=None, help="Explicit candidate run_meta.json.")
     p_cmp.add_argument("--task", default=None, help="Optional task id to verify task definition fingerprint/env.")
     p_cmp.add_argument("--pack-dir", type=Path, default=None)
+    p_cmp.add_argument("--tokens-threshold", type=float, default=stats.DEFAULT_EFFICIENCY_THRESHOLDS["tokens_in"],
+                       help="Relative increase in input tokens that flags efficiency degradation (default 0.25).")
+    p_cmp.add_argument("--tool-calls-threshold", type=float, default=stats.DEFAULT_EFFICIENCY_THRESHOLDS["tool_calls"],
+                       help="Relative increase in tool calls that flags efficiency degradation (default 0.25).")
+    p_cmp.add_argument("--wall-threshold", type=float, default=stats.DEFAULT_EFFICIENCY_THRESHOLDS["elapsed_s"],
+                       help="Relative increase in wall clock seconds that flags efficiency degradation (default 0.50).")
     return parser
 
 
