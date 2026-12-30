@@ -193,7 +193,21 @@ class SweepTest(unittest.TestCase):
         commit_all(self.repo)
         p = run_py(self.repo, "scripts/groom_recheck.py", "--base", base, "--refresh-pr", old["url"])
         self.assertNotEqual(p.returncode, 0)
+        for step in ("仅对以下草稿", KEY, "groom_record.py", "用户重新批准", "groom_decide.py",
+                     "--pr-url", f"--draft-key {KEY}=DRAFT-A"):
+            self.assertIn(step, p.stderr)
         self.assertEqual(pr_status.load_ledger(self.repo), current)
+
+    def test_reapproval_cannot_leave_another_draft_on_the_old_head(self):
+        from groom_recheck import save_pr
+        _, _, ledger = self.register_local_pr()
+        entry = ledger["prs"][KEY]
+        ledger["prs"]["second"] = dict(entry)
+        pr_status.save_ledger(self.repo, ledger)
+        with self.assertRaisesRegex(ValueError, "缺少草稿：second"):
+            save_pr(self.repo, entry["url"], "b" * 40,
+                    [{"draft": KEY, "submitted_case_id": "DRAFT-A"}], "delta")
+        self.assertEqual(pr_status.load_ledger(self.repo), ledger)
 
     def test_sweep_recovers_missed_review_push_only_for_confirmed_merge(self):
         _, draft, ledger = self.register_local_pr()

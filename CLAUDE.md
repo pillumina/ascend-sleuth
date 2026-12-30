@@ -45,7 +45,7 @@ ascend-sleuth 是昇腾 NPU 训练/推理问题的 Agent Skills 诊断系统。�
 
 完整约定见 `docs/guide/git-workflow.md`。
 
-**返工知识 PR**。处理评审意见并成功推送后，即使本轮没运行 Groom，也要为已在本机登记的知识 PR 执行 `python3 scripts/groom_recheck.py --refresh-pr <原PR链接> --base <远端>/<目标分支> --head <已推送提交号>`。脚本按原清单复核并更新本地登记。失败时告诉用户已推送、未更新登记及原因，保留原 PR 和草稿。分类、目标或评估内容有变时先按 `skills/knowledge-groom/SKILL.md` 重新确认。
+**返工知识 PR**。处理评审意见并成功推送后，即使本轮没运行 Groom，也要为已在本机登记的知识 PR 执行 `python3 scripts/groom_recheck.py --refresh-pr <原PR链接> --base <远端>/<目标分支> --head <已推送提交号>`。失败时说明已推送、登记未更新及原因，保留原 PR 和草稿。若案例内容变化（含诊断文字纠错），按 `skills/knowledge-groom/SKILL.md` 第 5 节只重评受影响的草稿。请用户重新确认变更项后，用完整清单和 `--pr-url` 更新同一 PR 的登记。
 
 ## Key constraints
 

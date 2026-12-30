@@ -610,15 +610,33 @@ def refresh_registration(root, url, head, base, *, merged=None, expected=None):
         raise ValueError("PR 状态或登记已变化，请重新检查")
     if not merged and any(v.get("state") not in ("open", "unknown") for v in batch.values()):
         raise ValueError("PR 已结束，不能按开放中的 PR 更新")
-    records = local_records(root, [f"{k}={v['groom']['case_id']}" for k, v in batch.items()])
+    specs = [f"{k}={v['groom']['case_id']}" for k, v in batch.items()]
+    retry = ("确认变更项已获新批准后，用完整清单更新同一 PR 的登记。\n"
+             "python3 scripts/groom_recheck.py --base <目标分支> --head <已推送提交号> "
+             "--pr-url <原PR链接> " + " ".join(f"--draft-key {spec}" for spec in specs))
+    try:
+        records = local_records(root, specs)
+    except ValueError as exc:
+        if merged:
+            raise
+        raise ValueError(f"{exc}。仅对有变化的草稿重评。{retry}") from exc
     for record in records:
         old = batch[record["draft"]]
         if submission_id(url, old["groom"]["head"], record) != old.get("submission_id"):
-            raise ValueError("草稿、评估或决定已变化，请重新确认并按完整清单登记")
+            reason = f"{record['draft']} 的草稿、评估或决定已变化。"
+            raise ValueError(reason + ("请核对合入记录" if merged else retry))
     findings, ctx = check(records, root, base, head, True)
     errors = [f["message"] for f in findings if f["severity"] == "error"]
     if errors:
-        raise ValueError("；".join(errors))
+        message = "；".join(errors)
+        changed = {f["case"] for f in findings if f["code"] == "content-mismatch"}
+        if changed and not merged:
+            affected = [r["draft"] for r in records if r["submitted_case_id"] in changed
+                        and r["human_decision"] != "covered"]
+            message += ("\n请先让用户确认返工内容，仅对以下草稿同步改动、重新比对和独立复核："
+                        + "、".join(affected) + "。用 groom_record.py 更新评估，"
+                        "用户重新批准后用 groom_decide.py 记录决定。" + retry)
+        raise ValueError(message)
     delta = submission_delta(root, ctx["base"], ctx["head"], records)
     if merged and delta != submission_delta(root, ctx["base"], merged, records):
         raise ValueError("最新提交与实际合入的案例或季度复盘不一致")
@@ -637,6 +655,10 @@ def save_pr(root, url, head, records, delta):
         raise ValueError(error)
     version = pr.ledger_sha256(root) or ""
     ledger = pr.load_ledger(root)
+    missing = {k for k, v in ledger["prs"].items() if isinstance(v, dict)
+               and v.get("url") == url and v.get("groom")} - {r["draft"] for r in records}
+    if missing:
+        raise ValueError("请按原 PR 完整清单登记，缺少草稿：" + "、".join(sorted(missing)))
     for record in records:
         key = record["draft"]
         entry = ledger["prs"].get(key)
