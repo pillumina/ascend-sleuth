@@ -9,6 +9,7 @@
 
 import argparse
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -45,24 +46,121 @@ KEY = "draft-a"
 AID = "a" * 64
 
 
+class PRIdentityTest(unittest.TestCase):
+    def test_platform_identity_mismatch_ignores_query_number(self):
+        entry = {"repo": "owner/repo", "number": 8,
+                 "url": "https://github.com/owner/repo/pull/7?redirect=/pulls/8"}
+
+        class GitHub:
+            hosts = ["github.com"]
+
+            def fetch(self, _entry):
+                return {"ok": True, "state": "merged", "merge_commit": "b" * 40}
+
+        adapters = [{"id": "github", "hosts": ["github.com"], "module": GitHub()}]
+        with mock.patch.object(pr_status, "load_adapters", return_value=adapters):
+            fetched, why = groom_sweep._adapter_fetch(entry)
+        self.assertIsNone(fetched)
+        self.assertIn("不一致", why)
+
+    def test_adapter_fetch_rejects_number_mismatch(self):
+        entry = {"repo": "owner/repo", "number": 8,
+                 "url": "https://github.com/owner/repo/pull/7"}
+        fetched, why = groom_sweep._adapter_fetch(entry)
+        self.assertIsNone(fetched)
+        self.assertIn("不一致", why)
+
+    def test_adapter_fetch_rejects_evidence_other_number(self):
+        entry = {"repo": "owner/repo", "number": 7,
+                 "url": "https://gitlab.com/owner/repo/-/merge_requests/7"}
+
+        class GitLab:
+            hosts = ["gitlab.com"]
+
+            def fetch(self, _entry):
+                return {"ok": True, "state": "merged", "merge_commit": "b" * 40,
+                        "url": "https://gitlab.com/owner/repo/-/merge_requests/8"}
+
+        adapters = [{"id": "gitlab", "hosts": ["gitlab.com"], "module": GitLab()}]
+        with mock.patch.object(pr_status, "load_adapters", return_value=adapters):
+            fetched, why = groom_sweep._adapter_fetch(entry)
+        self.assertIsNone(fetched)
+        self.assertIn("不属于同一 PR", why)
+
+    def test_adapter_fetch_uses_parsed_host(self):
+        entry = {"platform": "gitlab", "repo": "owner/repo", "number": 7,
+                 "url": "https://gitlab.com/owner/repo/-/merge_requests/7?redirect=github.com"}
+
+        class GitLab:
+            hosts = ["gitlab.com"]
+
+            def fetch(self, _entry):
+                return {"ok": True, "state": "merged", "merge_commit": "b" * 40}
+
+        class GitHub:
+            hosts = ["github.com"]
+
+            def fetch(self, _entry):
+                return {"ok": True, "state": "merged", "merge_commit": "a" * 40}
+
+        adapters = [{"id": "github", "hosts": ["github.com"], "module": GitHub()},
+                    {"id": "gitlab", "hosts": ["gitlab.com"], "module": GitLab()}]
+        with mock.patch.object(pr_status, "load_adapters", return_value=adapters):
+            fetched, why = groom_sweep._adapter_fetch(entry)
+        self.assertIsNone(why)
+        self.assertEqual(fetched["merge_commit"], "b" * 40)
+
+    def test_adapter_fetch_rejects_other_pr_evidence(self):
+        entry = {"repo": "owner/repo", "number": 7,
+                 "url": "https://gitlab.com/owner/repo/-/merge_requests/7"}
+
+        class GitLab:
+            hosts = ["gitlab.com"]
+
+            def fetch(self, _entry):
+                return {"ok": True, "state": "merged", "merge_commit": "b" * 40,
+                        "url": "https://github.com/other/repo/pull/7"}
+
+        adapters = [{"id": "gitlab", "hosts": ["gitlab.com"], "module": GitLab()}]
+        with mock.patch.object(pr_status, "load_adapters", return_value=adapters):
+            fetched, why = groom_sweep._adapter_fetch(entry)
+        self.assertIsNone(fetched)
+        self.assertIn("不属于同一 PR", why)
+
+    def test_pr_ident_ignores_platform_alias(self):
+        first = {"platform": "gitlab", "repo": "owner/repo", "number": 7,
+                 "url": "https://gitlab.com/owner/repo/-/merge_requests/7"}
+        second = dict(first, platform="glab")
+        self.assertEqual(groom_sweep._pr_ident(first), groom_sweep._pr_ident(second))
+
+
 class SweepTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory(prefix="groom-sweep-base-")
+        cls.addClassCleanup(tmp.cleanup)
+        cls.template = init_repo(Path(tmp.name) / "repo")
+        git(cls.template, "remote", "add", "origin", "https://github.com/owner/repo.git")
+        case_path = write_case(cls.template, CASE_REL, cid="DRAFT-A", title="HCCL timeout",
+                               symptoms=("HCCL timeout",), root_cause="link failure",
+                               fix="restore link", tags=("hccl",))
+        cls.case_sha = canonical_content_sha(
+            yaml.safe_load(case_path.read_text(encoding="utf-8"))["cases"][0])
+        cls.merge = commit_all(cls.template, "case")
+        # 把数百个松散的 Git 对象打包，减少每次复制和清理的文件数。
+        git(cls.template, "repack", "-adq")
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="groom-sweep-")
-        self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
-        self.repo = init_repo(self.base / "repo")
-        git(self.repo, "remote", "add", "origin", "https://github.com/owner/repo.git")
+        tmp = tempfile.TemporaryDirectory(prefix="groom-sweep-")
+        self.addCleanup(tmp.cleanup)
+        # 每例复制整个仓库（含 .git），分支、索引、远端和工作区互相独立。
+        self.repo = Path(tmp.name) / "repo"
+        shutil.copytree(self.template, self.repo)
         self.inbox = self.repo / "postmortems" / "inbox"
         self.sid = "2026-11-01-sweep"
         (self.repo / "traces").mkdir(parents=True, exist_ok=True)
         (self.repo / "traces" / f"{self.sid}.yaml").write_text(
             TRACE_TMPL.format(sid=self.sid), encoding="utf-8")
-        case_path = write_case(self.repo, CASE_REL, cid="DRAFT-A", title="HCCL timeout",
-                               symptoms=("HCCL timeout",), root_cause="link failure",
-                               fix="restore link", tags=("hccl",))
-        self.case_sha = canonical_content_sha(
-            yaml.safe_load(case_path.read_text(encoding="utf-8"))["cases"][0])
-        self.merge = commit_all(self.repo, "case")
         draft = write_draft(self.repo, key=KEY, cid="DRAFT-A", title="HCCL timeout",
                             symptoms=("HCCL timeout",), root_cause="link failure",
                             fix="restore link", tags=("hccl",))
@@ -744,22 +842,6 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(payload["results"][0]["status"], "identity-mismatch")
         self.assertTrue((self.inbox / f"{KEY}.case.yaml").exists())
 
-    def test_platform_identity_mismatch_ignores_query_number(self):
-        entry = {"repo": "owner/repo", "number": 8,
-                 "url": "https://github.com/owner/repo/pull/7?redirect=/pulls/8"}
-
-        class GitHub:
-            hosts = ["github.com"]
-
-            def fetch(self, _entry):
-                return {"ok": True, "state": "merged", "merge_commit": "b" * 40}
-
-        adapters = [{"id": "github", "hosts": ["github.com"], "module": GitHub()}]
-        with mock.patch.object(pr_status, "load_adapters", return_value=adapters):
-            fetched, why = groom_sweep._adapter_fetch(entry)
-        self.assertIsNone(fetched)
-        self.assertIn("不一致", why)
-
     def test_ledger_sha_does_not_bypass_identity(self):
         entry = {"repo": "owner/repo", "number": 8,
                  "url": "https://github.com/owner/repo/pull/7",
@@ -777,76 +859,6 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(merge, "")
         self.assertIn("不一致", why)
         git_merge.assert_not_called()
-
-    def test_adapter_fetch_rejects_number_mismatch(self):
-        entry = {"repo": "owner/repo", "number": 8,
-                 "url": "https://github.com/owner/repo/pull/7"}
-        fetched, why = groom_sweep._adapter_fetch(entry)
-        self.assertIsNone(fetched)
-        self.assertIn("不一致", why)
-
-    def test_adapter_fetch_rejects_evidence_other_number(self):
-        entry = {"repo": "owner/repo", "number": 7,
-                 "url": "https://gitlab.com/owner/repo/-/merge_requests/7"}
-
-        class GitLab:
-            hosts = ["gitlab.com"]
-
-            def fetch(self, _entry):
-                return {"ok": True, "state": "merged", "merge_commit": "b" * 40,
-                        "url": "https://gitlab.com/owner/repo/-/merge_requests/8"}
-
-        adapters = [{"id": "gitlab", "hosts": ["gitlab.com"], "module": GitLab()}]
-        with mock.patch.object(pr_status, "load_adapters", return_value=adapters):
-            fetched, why = groom_sweep._adapter_fetch(entry)
-        self.assertIsNone(fetched)
-        self.assertIn("不属于同一 PR", why)
-
-    def test_adapter_fetch_uses_parsed_host(self):
-        entry = {"platform": "gitlab", "repo": "owner/repo", "number": 7,
-                 "url": "https://gitlab.com/owner/repo/-/merge_requests/7?redirect=github.com"}
-
-        class GitLab:
-            hosts = ["gitlab.com"]
-
-            def fetch(self, _entry):
-                return {"ok": True, "state": "merged", "merge_commit": "b" * 40}
-
-        class GitHub:
-            hosts = ["github.com"]
-
-            def fetch(self, _entry):
-                return {"ok": True, "state": "merged", "merge_commit": "a" * 40}
-
-        adapters = [{"id": "github", "hosts": ["github.com"], "module": GitHub()},
-                    {"id": "gitlab", "hosts": ["gitlab.com"], "module": GitLab()}]
-        with mock.patch.object(pr_status, "load_adapters", return_value=adapters):
-            fetched, why = groom_sweep._adapter_fetch(entry)
-        self.assertIsNone(why)
-        self.assertEqual(fetched["merge_commit"], "b" * 40)
-
-    def test_adapter_fetch_rejects_other_pr_evidence(self):
-        entry = {"repo": "owner/repo", "number": 7,
-                 "url": "https://gitlab.com/owner/repo/-/merge_requests/7"}
-
-        class GitLab:
-            hosts = ["gitlab.com"]
-
-            def fetch(self, _entry):
-                return {"ok": True, "state": "merged", "merge_commit": "b" * 40,
-                        "url": "https://github.com/other/repo/pull/7"}
-
-        adapters = [{"id": "gitlab", "hosts": ["gitlab.com"], "module": GitLab()}]
-        with mock.patch.object(pr_status, "load_adapters", return_value=adapters):
-            fetched, why = groom_sweep._adapter_fetch(entry)
-        self.assertIsNone(fetched)
-        self.assertIn("不属于同一 PR", why)
-
-    def test_pr_ident_ignores_platform_alias(self):
-        first = {"platform": "gitlab", "repo": "owner/repo", "number": 7,
-                 "url": "https://gitlab.com/owner/repo/-/merge_requests/7"}
-        second = dict(first, platform="glab")
-        self.assertEqual(groom_sweep._pr_ident(first), groom_sweep._pr_ident(second))
 
     def test_same_pr_url_query_variants_group_together(self):
         self.write_ledger()
