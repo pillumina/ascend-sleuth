@@ -89,7 +89,7 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py stage-input \
   eval/bench/inference-v1/samples/vllm-ascend-8427.yaml \
   --out /tmp/run-8427/input
 
-# 2) 按题目截止时间导出一份独立的 ascend-sleuth 沙箱副本（不改动主检出）
+# 2) 导出一份剥离了本题的 ascend-sleuth 沙箱副本（不改动主检出）；--kb-mode asof-git 切到按 git 历史截断
 python3 eval/bench/inference-v1/scripts/asof_sandbox.py truncate-kb \
   --dest /tmp/run-8427/sleuth-asof \
   --cutoff 2026-04-20T02:18:07Z \
@@ -103,17 +103,18 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py prepare-workspace \
   --dest /tmp/run-4930/workspace
 ```
 
-### 2.1 as-of 知识库沙箱怎么截断，以及旧分数作废说明
+### 2.1 知识库沙箱的两种模式，以及旧分数作废说明
 
-`truncate-kb` 优先用 ascend-sleuth 仓库自己的 git 历史：取截止时间之前最后一个 commit，用 `git archive` 导出读侧目录（`skills/`、`knowledge/`、`references/`、`domain-packs/`、路由表）。导出后再剥离该题的 issue 相关条目：正文、`knowledge/_index/*.list` 与生成物 `knowledge/_index.yaml` 里的条目一起清。返回的统计里 `truncation_method` 说明走了哪条路：
+`--truncate-sleuth` 给每道题准备一份剥离后的 ascend-sleuth 副本，`--kb-mode` 决定怎么剥离：
 
-| `truncation_method` | 含义 |
-|---|---|
-| `asof-git` | 按截止时间前的 commit 导出，`sleuth_commit` 是该 commit |
-| `asof-git-empty` | 仓库有 git 历史但历史起点晚于截止时间，沙箱为空（那时仓库里什么都没有） |
-| `asof-copy` | 源目录没有 git 历史，退回复制当前工作树，只能删带日期字段的知识条目；结果会随主干演进变化，仅作兜底 |
+| `--kb-mode` | 做什么 | 测什么 | 在本仓的结果 |
+|---|---|---|---|
+| `current-stripped`（默认） | 复制今天的 `knowledge/`、`references/`、`skills/`、`domain-packs/`、路由表，然后剥掉本题相关的全部条目：引用本题 issue 编号或修复 PR 编号的文件、manifest 里其他评测题的 issue 与修复 PR、`upstream_kb_overlap` 登记的文件；正文、`knowledge/_index/*.list`、生成物 `knowledge/_index.yaml` 与 `triage-tree.yaml` 里的引用一起清 | 今天的 ascend-sleuth 在没见过本题时能帮多少。这是评 ascend-sleuth 自身能力的主模式 | 对样本 8427 剥掉 18 个 case，剩 289 个 |
+| `asof-git` | 取截止时间前最后一个 commit 用 `git archive` 导出 | 故障当时仓库能帮多少 | 本仓公开历史从 2026-07-28 开始，而本题库截止时间最晚是 2026-05-09，沙箱恒为空（`truncation_method: asof-git-empty`） |
 
-本仓公开历史从 2026-07-28 开始，而本包 90 道题的截止时间最晚是 2026-05-09，所以在本仓上跑 `--truncate-sleuth`，沙箱都是 `asof-git-empty`。此前的实现复制今天的知识库再按日期字段删条目。带日期字段的 case 只有 58 个，且都在 2026-08 之后，所以每次都把今天的 249 个 case 原样交给了被测对象，其中 `VLLM-ASC-7871.yaml` 直接写着样本 8427 的修复 PR。因此 2026-12-30 之前用 `--truncate-sleuth` 得到的所有分数作废，不能与新结果比较；第一批可比基线要在合入后重跑并记进 `summary.json` 的 `run_meta`。
+两种模式的分数不可比：`run_meta.sandbox` 分别写 `asof-sleuth:current-stripped` 与 `asof-sleuth:asof-git`，`compare` 发现两侧不同就拒绝并退 2。
+
+旧分数作废说明：2026-12-30 之前的实现复制今天的知识库、再按日期字段删条目。带日期字段的 case 只有 58 个且都在 2026-08 之后，等于每次都把今天的 249 个 case 原样交给被测对象，其中 `VLLM-ASC-7871.yaml` 直接写着样本 8427 的修复 PR。此前用 `--truncate-sleuth` 得到的分数作废；第一批可比基线在合入后重跑，配置记在 `summary.json` 的 `run_meta`。
 
 ### 3.3 零同情分客观评分与配对消融
 
@@ -123,7 +124,7 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py prepare-workspace \
 - **`Exact RC %`（排障辅指标）**：源头根因命中率（`EXACT_SOURCE / N`）。
 - **`Harm / Patched`（安全约束）**：破坏性回归占比以**已交补丁题数**为分母，0 补丁交白卷记为 `null`（`H—`），杜绝“交白卷拿 0% Harm”。
 - **评委与聚合**：`--judge` 后由 1 到 N 个评委模型打分，逐题按多数决聚合成布尔事实。评委数建议为奇数：偶数名评委意见相同时照常，意见各半时按「未解决」计，运行器会对偶数配置打一行警告。评委全部调用失败（接口报错或输出解析不了）的题记为 `judge_error`，不计入分母、不记 0 分，汇总里单列 `judge_error_n`；被测对象交白卷仍是普通的 0 分。
-- **配对消融（`compare`）**：同题对比 `ascend-sleuth` 与裸模型（或候选改动 vs 基线），输出 `ΔResolve`、`ΔRC`、精确双侧 McNemar p 值，以及逐题 `gained_cases` / `regressed_cases`；任一侧 `judge_error` 的题跳过并列在 `skipped_judge_error`。评分公式带版本号 `SCORE_VERSION`（当前 `inference-score-v2`），写进 `score` 输出与 `outcomes.json`；`compare` 发现两侧版本不同或缺失时拒绝并退 2，因为不同版本的分数不可比。
+- **配对消融（`compare`）**：同题对比 `ascend-sleuth` 与裸模型（或候选改动 vs 基线），输出 `ΔResolve`、`ΔRC`、精确双侧 McNemar p 值，以及逐题 `gained_cases` / `regressed_cases`；任一侧 `judge_error` 的题跳过并列在 `skipped_judge_error`。评分公式带版本号 `SCORE_VERSION`（当前 `inference-score-v2`），写进 `score` 输出与 `outcomes.json`；`compare` 发现两侧版本不同或缺失时拒绝并退 2，因为不同版本的分数不可比；两侧 `run_meta.sandbox` 不同（见 2.1 节两种知识库模式）同样拒绝。
 
 ```bash
 # 单方案汇总（按 tier / 5 轴 / 3 性质 / 3 难度分组输出 JSON）。输入是 runner 写的 outcomes.json；
@@ -157,7 +158,7 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py import-to-sleuth --targe
 | `EVAL_CASE_ID` | 题目的哈希别名（与题面标题、`case_meta.json` 的 `id` 一致） |
 | `EVAL_PROBLEM_MD` / `EVAL_CASE_META` | 题面文件与盲化元数据文件的路径 |
 | `EVAL_WORK_DIR` | 本题工作目录 |
-| `EVAL_REPOS_DIR` / `EVAL_SLEUTH_DIR` | as-of 源码快照与截断后的知识库目录；未启用时为空串 |
+| `EVAL_REPOS_DIR` / `EVAL_SLEUTH_DIR` | as-of 源码快照与剥离后的知识库目录；未启用时为空串 |
 | `EVAL_ASOF_CUTOFF` | 截止时间 |
 | `EVAL_TRACE` | 可选的 trace 输出路径，格式见 [PROTOCOL.md](../PROTOCOL.md) 第 2 节；不写不影响评分 |
 

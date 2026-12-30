@@ -58,7 +58,7 @@ inference-v1 的 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{
 每次运行一个目录，默认在 `eval-reports/bench/<日期>/<包>-<run-name>/`（`--out-dir` 可改）。目录里固定有：
 
 - `results.jsonl`（expert-qa-v1、inference-v1）或 `predictions.jsonl` + `raw_runs.jsonl`（pr-lookup-v1）：逐题一行，含答卷、退出码、耗时、token 用量、评委原始输出。
-- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`contestant_backend_model`、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`、`created_at`。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
+- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`contestant_backend_model`、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
 
 inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）。目录里已有结果文件时运行器拒绝再跑（退 2），续跑同一目录加 `--append`。
 

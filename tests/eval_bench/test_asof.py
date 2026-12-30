@@ -65,6 +65,45 @@ class AsofTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 asof.stage_sleuth_asof(ROOT, Path(td) / "bad", "not-a-date")
 
+    def test_current_stripped_removes_case_and_other_eval_cases(self):
+        manifest = json.loads((ROOT / "eval" / "bench" / "inference-v1" / "manifest.json").read_text(encoding="utf-8"))["cases"]
+        entry = next(c for c in manifest if c["id"] == "vllm-ascend-8427")
+        issues, prs, paths = asof.overlap_strip_set(manifest, "vllm-ascend-8427")
+        self.assertIn(8959, prs)  # the case's own fix PR: VLLM-ASC-7871 cites it without citing the issue
+        self.assertIn(3979, issues)  # another overlap-declaring evaluation case
+        self.assertIn("knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-1767.yaml", paths)
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "kb"
+            stats = asof.stage_sleuth_asof(
+                ROOT, dest, entry["asof_cutoff_utc"], exclude_issue=8427, kb_mode="current-stripped",
+                strip_issues=issues, strip_prs=prs, strip_paths=paths,
+            )
+            self.assertEqual(stats["truncation_method"], "current-stripped")
+            self.assertTrue(stats["sleuth_commit"])
+            self.assertGreater(stats["removed_case_ids"], 10)  # by date alone 0 would go; stripping removes the overlaps
+            index_text = (dest / "knowledge" / "_index.yaml").read_text(encoding="utf-8")
+            for case in manifest:
+                if case.get("upstream_kb_overlap"):
+                    self.assertNotIn(f"id: VLLM-ASC-{case['issue_number']}", index_text)
+                    for rel in case["upstream_kb_overlap"]:
+                        self.assertFalse((dest / rel).exists(), rel)
+            import re as _re
+
+            rx = _re.compile(r"(?:pull/|PR\s*#|#)(\d{3,6})\b")
+            for f in dest.rglob("*.yaml"):
+                if f.is_file() and "knowledge" in f.parts:
+                    self.assertFalse({int(m) for m in rx.findall(f.read_text(encoding="utf-8", errors="ignore"))} & set(prs), f)
+            # synthetic bad sample: put a stripped id back into the generated index, truncate again -> gone
+            index = dest / "knowledge" / "_index.yaml"
+            index.write_text(index.read_text(encoding="utf-8") + "  - id: VLLM-ASC-8808\n    title: smuggled\n", encoding="utf-8")
+            (dest / "knowledge" / "inference" / "vllm-ascend" / "interrupt").mkdir(parents=True, exist_ok=True)
+            (dest / "knowledge" / "inference" / "vllm-ascend" / "interrupt" / "VLLM-ASC-8808.yaml").write_text("id: VLLM-ASC-8808\n", encoding="utf-8")
+            asof.truncate_sleuth_kb_asof(dest, entry["asof_cutoff_utc"], exclude_issue=8427, strip_issues=issues, strip_prs=prs, by_date=False)
+            self.assertNotIn("VLLM-ASC-8808", index.read_text(encoding="utf-8"))
+            self.assertFalse((dest / "knowledge" / "inference" / "vllm-ascend" / "interrupt" / "VLLM-ASC-8808.yaml").exists())
+        with tempfile.TemporaryDirectory() as td2, self.assertRaises(ValueError):
+            asof.stage_sleuth_asof(ROOT, Path(td2) / "bad", entry["asof_cutoff_utc"], kb_mode="bogus")
+
 
 if __name__ == "__main__":
     unittest.main()

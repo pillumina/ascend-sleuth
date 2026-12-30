@@ -120,22 +120,45 @@ def _quarter_after_cutoff(name: str, cutoff_day: str) -> bool:
     return q_start > cutoff_day
 
 
+def _cites_any(text: str, stem: str, issues: tuple[int, ...], prs: tuple[int, ...] = ()) -> bool:
+    if any(_references_issue(text, n) or str(n) in stem for n in issues):
+        return True
+    return any(_PR_CITE_RE.search(text) and n in {int(m) for m in _PR_CITE_RE.findall(text)} for n in prs)
+
+
+_PR_CITE_RE = re.compile(r"(?:pull/|PR\s*#|#)(\d{3,6})\b")
+
+
 def truncate_sleuth_kb_asof(
     workspace: Path,
     cutoff_utc: str,
     *,
     exclude_issue: int | None = None,
+    strip_issues: tuple[int, ...] = (),
+    strip_prs: tuple[int, ...] = (),
+    strip_paths: tuple[str, ...] = (),
+    by_date: bool = True,
 ) -> dict[str, int]:
-    """Truncate a working copy of Ascend-Sleuth to prevent post-cutoff knowledge leakage.
+    """Scrub a working copy of Ascend-Sleuth so the evaluated case cannot be answered from it.
 
-    Preserves static `references/` unless a file explicitly cites `exclude_issue`, removes
-    post-cutoff `knowledge/` cases and `postmortems/`, prunes removed IDs from
-    `triage-tree.yaml`, and deletes mutable ingestion/metrics state files.
+    Two modes share this function. `asof-git` (by_date=True): remove knowledge cases and
+    postmortems dated after `cutoff_utc`, plus everything citing `exclude_issue`.
+    `current-stripped` (by_date=False): keep today's knowledge base but remove (a) the
+    evaluated case's own entries (`exclude_issue`), (b) entries of other evaluation cases
+    (`strip_issues`, their issue numbers) and the files named in `strip_paths`, so one case
+    cannot leak another's answer. In both modes removed IDs are pruned from `triage-tree.yaml`,
+    the `knowledge/_index/*.list` shards and the generated `knowledge/_index.yaml`, and mutable
+    ingestion/metrics state files are deleted.
 
     Args:
         workspace: Mutable working copy of an Ascend-Sleuth checkout (never run on main checkout).
         cutoff_utc: ISO-8601 UTC cutoff timestamp (typically the evaluated issue's `created_at`).
         exclude_issue: Optional GitHub issue number to scrub unconditionally regardless of date.
+        strip_issues: Other issue numbers whose entries must be removed regardless of date.
+        strip_prs: PR numbers whose citing entries must be removed (a case that names the fix PR
+            of an evaluation case gives away its root cause even if it never cites the issue).
+        strip_paths: Repo-relative file paths to remove unconditionally.
+        by_date: Also remove entries dated after `cutoff_utc` (False for `current-stripped`).
 
     Returns:
         Summary counts of kept references, removed post-cutoff files, and removed state artifacts.
@@ -152,7 +175,8 @@ def truncate_sleuth_kb_asof(
             if not path.is_file():
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
-            if exclude_issue is not None and _references_issue(text, exclude_issue):
+            rel = path.relative_to(workspace).as_posix()
+            if (exclude_issue is not None and _references_issue(text, exclude_issue)) or rel in strip_paths:
                 path.unlink()
                 removed_post_cutoff += 1
             else:
@@ -165,10 +189,10 @@ def truncate_sleuth_kb_asof(
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
             entry_day = _extract_entry_date(text)
-            is_excluded = exclude_issue is not None and (
-                _references_issue(text, exclude_issue) or str(exclude_issue) in path.stem
-            )
-            if is_excluded or (entry_day is not None and entry_day > cutoff_day):
+            issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
+            is_excluded = bool(issues) and _cites_any(text, path.stem, issues, strip_prs)
+            rel = path.relative_to(workspace).as_posix()
+            if is_excluded or rel in strip_paths or (by_date and entry_day is not None and entry_day > cutoff_day):
                 removed_ids.add(path.stem)
                 path.unlink()
                 removed_post_cutoff += 1
@@ -182,8 +206,9 @@ def truncate_sleuth_kb_asof(
             elif child.is_file():
                 text = child.read_text(encoding="utf-8", errors="ignore")
                 entry_day = _extract_entry_date(text)
-                is_excluded = exclude_issue is not None and _references_issue(text, exclude_issue)
-                if is_excluded or (entry_day is not None and entry_day > cutoff_day):
+                issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
+                is_excluded = bool(issues) and _cites_any(text, child.stem, issues, strip_prs)
+                if is_excluded or (by_date and entry_day is not None and entry_day > cutoff_day):
                     child.unlink()
                     removed_post_cutoff += 1
 
@@ -220,14 +245,74 @@ def truncate_sleuth_kb_asof(
     }
 
 
+def _copy_read_side(source_root: Path, dest_dir: Path) -> None:
+    for rel in ("skills", "knowledge", "references", "domain-packs", "triage-tree.d"):
+        src = source_root / rel
+        if src.is_dir():
+            shutil.copytree(src, dest_dir / rel, symlinks=False)
+    for rel in ("domains.yaml", "triage-tree.yaml", "AGENTS.md", "CLAUDE.md"):
+        src = source_root / rel
+        if src.is_file():
+            shutil.copy2(src, dest_dir / rel)
+
+
+def git_head(root: Path) -> str | None:
+    proc = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
+
+
+def _pr_numbers(case: dict[str, Any]) -> set[int]:
+    out: set[int] = set()
+    for ref in case.get("fixing_pr_refs") or []:
+        m = re.search(r"#(\d+)$", str(ref))
+        if m:
+            out.add(int(m.group(1)))
+    return out
+
+
+def overlap_strip_set(
+    manifest_cases: list[dict[str, Any]], current_id: str
+) -> tuple[tuple[int, ...], tuple[int, ...], tuple[str, ...]]:
+    """What to strip for `current_id` in `current-stripped` mode.
+
+    Returns `(issues, prs, paths)`: for every evaluation case other than the current one,
+    its issue number and fixing PR numbers (an entry that cites another case's fix gives that
+    case away just as much), plus the files listed in its `upstream_kb_overlap`; and the fixing
+    PR numbers of the current case (an entry that names the fix PR gives away the root cause
+    even when it never cites the issue, e.g. `VLLM-ASC-7871` for case 8427).
+    """
+    issues: set[int] = set()
+    prs: set[int] = set()
+    paths: set[str] = set()
+    for case in manifest_cases:
+        if str(case.get("id")) == str(current_id):
+            prs.update(_pr_numbers(case))
+            continue
+        issues.add(int(case["issue_number"]))
+        prs.update(_pr_numbers(case))
+        paths.update(str(p) for p in case.get("upstream_kb_overlap") or [])
+    return tuple(sorted(issues)), tuple(sorted(prs)), tuple(sorted(paths))
+
+
 def stage_sleuth_asof(
     source_root: Path,
     dest_dir: Path,
     cutoff_utc: str,
     *,
     exclude_issue: int | None = None,
-) -> dict[str, int]:
-    """Export read-side Ascend-Sleuth assets as of `cutoff_utc` into `dest_dir`, then scrub.
+    kb_mode: str = "asof-git",
+    strip_issues: tuple[int, ...] = (),
+    strip_prs: tuple[int, ...] = (),
+    strip_paths: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Export read-side Ascend-Sleuth assets into `dest_dir`, then scrub.
+
+    `kb_mode`:
+    - `current-stripped` (default for the runner): copy today's working tree and strip the
+      evaluated case plus the other evaluation cases listed in `strip_issues` / `strip_paths`.
+      Measures how much today's ascend-sleuth helps when it cannot have seen this case.
+    - `asof-git`: the historical mode below. Measures how much the repository as it existed
+      at `cutoff_utc` helps. Scores from the two modes are not comparable.
 
     Preferred path (`truncation_method: asof-git`): `git archive` the commit that was HEAD
     at `cutoff_utc` in `source_root`'s own history, so the sandbox is exactly what the
@@ -244,13 +329,28 @@ def stage_sleuth_asof(
         dest_dir: Destination directory created cleanly for the sandboxed run.
         cutoff_utc: ISO-8601 UTC cutoff timestamp.
         exclude_issue: Optional GitHub issue number to scrub unconditionally.
+        kb_mode: `current-stripped` or `asof-git` (see above).
+        strip_issues: Other evaluation cases' issue numbers to strip in `current-stripped`.
+        strip_paths: Repo-relative files (other cases' overlap entries) to strip.
 
     Returns:
-        Truncation statistics from `truncate_sleuth_kb_asof`.
+        Truncation statistics with `truncation_method` and `sleuth_commit`.
     """
     if dest_dir.exists():
         shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
+    if kb_mode == "current-stripped":
+        _copy_read_side(source_root, dest_dir)
+        stats = truncate_sleuth_kb_asof(
+            dest_dir, cutoff_utc, exclude_issue=exclude_issue, strip_issues=strip_issues, strip_prs=strip_prs,
+            strip_paths=strip_paths, by_date=False,
+        )
+        stats["truncation_method"] = "current-stripped"
+        stats["sleuth_commit"] = git_head(source_root)
+        return stats
+    if kb_mode != "asof-git":
+        msg = f"kb_mode must be 'current-stripped' or 'asof-git', got {kb_mode!r}"
+        raise ValueError(msg)
     method = "asof-copy"
     resolved_sha = None
     if _is_git_repo(source_root):
@@ -292,14 +392,7 @@ def stage_sleuth_asof(
     if method == "asof-copy" and _is_git_repo(source_root):
         method = "asof-git-empty"  # git history exists but starts after the cutoff
     if method == "asof-copy":
-        for rel in ("skills", "knowledge", "references", "domain-packs", "triage-tree.d"):
-            src = source_root / rel
-            if src.is_dir():
-                shutil.copytree(src, dest_dir / rel, symlinks=False)
-        for rel in ("domains.yaml", "triage-tree.yaml", "AGENTS.md", "CLAUDE.md"):
-            src = source_root / rel
-            if src.is_file():
-                shutil.copy2(src, dest_dir / rel)
+        _copy_read_side(source_root, dest_dir)
     stats = truncate_sleuth_kb_asof(dest_dir, cutoff_utc, exclude_issue=exclude_issue)
     stats["truncation_method"] = method
     stats["sleuth_commit"] = resolved_sha if method == "asof-git" else None

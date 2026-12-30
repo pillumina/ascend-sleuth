@@ -192,15 +192,20 @@ def prepare_case_sandbox(
     mirrors_dir: Path | None = None,
     repo_paths: dict[str, Path] | None = None,
     include_repos: list[str] | None = None,
+    kb_mode: str = "current-stripped",
+    manifest_cases: list[dict[str, Any]] | None = None,
 ) -> dict[str, Path | None]:
-    """Stage per-case blinded input plus optional as-of Ascend-Sleuth KB and repo snapshots.
+    """Stage per-case blinded input plus optional Ascend-Sleuth KB and repo snapshots.
 
     Args:
         entry: Case metadata entry from `eval/bench/inference-v1/manifest.json`.
         pack_dir: Root directory of `eval/bench/inference-v1/`.
         case_work_dir: Isolated working directory created for this case run.
         include_title: Whether to expose upstream GitHub issue title in `problem.md`.
-        truncate_sleuth: When True, stage an as-of truncated copy of `sleuth_root`.
+        truncate_sleuth: When True, stage a scrubbed copy of `sleuth_root`.
+        kb_mode: `current-stripped` (today's KB minus this case and the other evaluation cases)
+            or `asof-git` (the repository as it was at the cutoff; see PROTOCOL.md).
+        manifest_cases: All manifest entries, used to strip other cases' overlap entries.
         sleuth_root: Source Ascend-Sleuth repository root.
         mirrors_dir: Optional local mirrors root (`owner/repo`) for as-of source checkout.
         repo_paths: Optional explicit mapping `owner/repo -> local_git_path`.
@@ -217,11 +222,16 @@ def prepare_case_sandbox(
     sleuth_dir: Path | None = None
     if truncate_sleuth:
         sleuth_dir = case_work_dir / "sleuth-asof"
+        strip_issues, strip_prs, strip_paths = asof_sandbox.overlap_strip_set(manifest_cases or [], str(entry["id"]))
         asof_sandbox.stage_sleuth_asof(
             sleuth_root,
             sleuth_dir,
             str(entry["asof_cutoff_utc"]),
             exclude_issue=int(entry["issue_number"]),
+            kb_mode=kb_mode,
+            strip_issues=strip_issues,
+            strip_prs=strip_prs,
+            strip_paths=strip_paths,
         )
 
     repos_dir: Path | None = None
@@ -463,7 +473,14 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--truncate-sleuth",
         action="store_true",
-        help="Stage an isolated as-of truncated Ascend-Sleuth KB per case.",
+        help="Stage an isolated scrubbed Ascend-Sleuth KB per case.",
+    )
+    parser.add_argument(
+        "--kb-mode",
+        choices=("current-stripped", "asof-git"),
+        default="current-stripped",
+        help="current-stripped: today's KB minus this case and the other evaluation cases (measures ascend-sleuth itself); "
+        "asof-git: the repository as it was at the cutoff (empty on this repo, whose history starts after every cutoff).",
     )
     parser.add_argument("--sleuth-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--mirrors-dir", type=Path, default=None, help="Local mirrors root (`owner/repo`).")
@@ -574,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
         pack_dir=pack_dir,
         entries=entries,
         sleuth_root=args.sleuth_root if args.truncate_sleuth else None,
-        sandbox="asof-sleuth" if args.truncate_sleuth else ("repos" if (args.mirrors_dir or repo_paths) else "none"),
+        sandbox=(f"asof-sleuth:{args.kb_mode}" if args.truncate_sleuth else ("repos" if (args.mirrors_dir or repo_paths) else "none")),
         seed=args.seed,
     )
     run_meta_sha = runner.write_run_meta(run_dir, run_meta)
@@ -596,6 +613,8 @@ def main(argv: list[str] | None = None) -> int:
             mirrors_dir=args.mirrors_dir,
             repo_paths=repo_paths,
             include_repos=args.repo or None,
+            kb_mode=args.kb_mode,
+            manifest_cases=list(manifest.get("cases", [])),  # all cases, not just the selected ones
         )
         try:
             if args.backend == "cmd":
