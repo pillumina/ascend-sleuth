@@ -570,6 +570,10 @@ function makeLayers(mode) {
 
 function makeState(mode) {
   const row = makeRow()
+  if (mode === 'promote') {
+    row.derived.needPromote = true
+    row.sedimented.state = 'submitted'
+  }
   if (mode === 'empty') {
     return { ok: true, tracesDir: '/repo/traces', bound: null, recent: [], all: [], counts: { open: 0, pendingFeedback: 0, toSediment: 0 }, vocab: VOCAB, capabilities: CAPS }
   }
@@ -834,7 +838,7 @@ const SEDIMENT = {
   },
   primary: { kind: 'groom', label: '继续 groom', prompt: '继续 groom 的批次指令' },
   prompts: {
-    groom: '对 postmortems/inbox/ 做本周 groom。\n按 /knowledge-groom 执行，逐条问我，不替我决定。',
+    groom: '对 postmortems/inbox/ 做本周 groom。\n按 /knowledge-groom 执行，1 至 4 题用 ask_user_question，5 题及以上按编号分轮。',
     pr: '对 postmortems/inbox/ 里已决定的 2 份草稿，提到 origin/main（GitCode），按 /knowledge-groom 第 5 步提一个 PR。\n\n边界：先落盘并跑升格检查；recheck 不通过就停。',
     check: '查合入状态的指令',
     close: '合入后收尾的指令',
@@ -1076,6 +1080,7 @@ async function mount(mode, options) {
               }
               if (endpoint === 'copilot-sediment') {
                 if (opts.sedimentError) return { ok: true, value: { ok: false, code: 'E_OUTPUT', message: '沉淀脚本没有产出 JSON' } }
+                if (opts.sedimentFor) return { ok: true, value: opts.sedimentFor(args) }
                 return { ok: true, value: opts.sediment || SEDIMENT }
               }
               if (endpoint === 'copilot-pr-progress') {
@@ -1577,6 +1582,22 @@ process.stdout.write('诊断状态条 · 渲染冒烟\n')
   await t.settle()
   const undo = t.lastTransition()
   expect('撤销：发 reopen 请求', undo && undo.kind === 'reopen', JSON.stringify(undo))
+}
+
+{
+  const t = await mount('promote')
+  click(findToolbar(t.view()))
+  click(findButton(await t.settle(), '更多操作'))
+  click(findButton(await t.settle(), '升格草稿'))
+  const prompt = t.lastDraft()
+  expect('升格草稿：只处理当前诊断并保留升格检查', prompt.includes('只处理 ' + ID)
+    && prompt.includes('/knowledge-groom') && prompt.includes('verify_case_draft.py --gate <草稿绝对路径>'), prompt)
+  expect('升格草稿：逐份推荐并按独立问题数选择问答方式', ['每份草稿标出推荐项', '疑点交给 PR 评审', '按独立问题数',
+    '1 至 4 题用 ask_user_question', '5 题及以上', '按编号分轮', '输入题号和选择', '每个选项都说明理由', '【需要你回答】', '自行改判', '只答部分',
+    '帮我回顾', '暂时查不到'].every((hint) => prompt.includes(hint)), prompt)
+  expect('升格草稿：明确同意提 PR 才能一次提交', ['改动、目标仓库和分支', '同意新增并提 PR', '只对明确同意提 PR 的项',
+    '检查通过后', '不重复确认', '不自动合入', '只确认分类不推送', '范围变化要重问'].every((hint) => prompt.includes(hint))
+    && !prompt.includes('单独确认提交清单'), prompt)
 }
 
 {
@@ -2645,6 +2666,36 @@ if (process.env.SCP_HTML_OUT) {
 }
 
 {
+  const now = Date.now
+  const start = now()
+  try {
+    Date.now = () => start
+    const t = await mount('recent', { prefs: { dockCollapsed: true, paletteFilter: 'all', pins: {} } })
+    const reads = () => t.rpcCalls.filter((item) => item.endpoint === 'copilot-sediment').length
+    click(findToolbar(t.view()))
+    await t.settle()
+    const tabs = () => byClass(inspect(t.tree), 'scp-view-tab')
+    await t.settle()
+    click(tabs()[1])
+    await t.settle()
+    expect('沉淀页：切换时复用工作台刚读到的队列', reads() === 1, String(reads()))
+    click(tabs()[0])
+    await t.settle()
+    Date.now = () => start + 60000
+    await t.fireInterval(10000)
+    await t.settle()
+    expect('沉淀页：诊断轮询不读取已过期的队列', reads() === 1, String(reads()))
+    click(tabs()[1])
+    await t.settle()
+    await t.settle()
+    expect('沉淀页：切回时更新已过期的队列一次', reads() === 2, String(reads()))
+    t.dispose()
+  } finally {
+    Date.now = now
+  }
+}
+
+{
   // 填过指令后重新打开：队列强制刷新一次，不等 60 秒去重。指令在会话里执行，面板收不到
   // 通知；不强制刷新就会让刚撤销的草稿还留在屏幕上。标记只消费一次，之后恢复 60 秒去重。
   const t = await mount('recent', { prefs: { dockCollapsed: false, paletteFilter: 'all', pins: {} } })
@@ -2802,7 +2853,10 @@ if (process.env.SCP_HTML_OUT) {
   expect('已决定未提 PR：已升格不算完成', promotedStep && promotedStep.props['data-state'] !== 'done', JSON.stringify(promotedStep && promotedStep.props['data-state']))
 
   click(findButtonContains(view, '生成提 PR 指令'))
-  view = await t.settle()
+  view = await settleTimes(t, 2)
+  const single = t.rpcCalls.filter((call) => call.endpoint === 'copilot-sediment').pop()
+  expect('提 PR 指令：详情只提交当前草稿', single.args.promptKeys?.length === 1
+    && single.args.promptKeys[0] === SEDIMENT.drafts[2].key && view.text.includes('包含 1 份已决定草稿'), JSON.stringify(single.args))
   expect('提 PR 指令：弹层标题', view.text.includes('生成提 PR 指令'))
   expect('提 PR 指令：默认短指令带 skill', view.text.includes('按 /knowledge-groom'))
   expect('提 PR 指令：有展开细节', !!findButtonContains(view, '展开命令细节'))
@@ -4918,6 +4972,105 @@ function clickWith(node, extra) {
   pressKey('Escape')
   await t.settle()
   expect('选择撤销：选择为空后 Esc 关面板', byClass(t.view(), 'scp-pal').length === 0)
+}
+
+{
+  // 勾选其他行时，详情的「继续 groom」仍只针对正在看的草稿。
+  const t = await mount('recent')
+  let view = await openSedimentView(t)
+  clickWith(rowCheckNodes(view)[1])
+  view = await t.settle()
+  click(findButton(view, '继续 groom'))
+  view = await settleTimes(t, 2)
+  expect('继续 groom：问答前不提示直接执行提 PR 步骤', view.text.includes('ask_user_question')
+    && !view.text.includes('按 skill 第 5 步执行'))
+  const call = t.rpcCalls.filter((item) => item.endpoint === 'copilot-sediment').pop()
+  expect('继续 groom：详情只发当前行的 key', call.args.promptKeys?.length === 1
+    && call.args.promptKeys[0] === SEDIMENT.drafts[0].key, JSON.stringify(call.args))
+}
+
+{
+  // 混合勾选时，所选 groom 只发待整理的两份，不含已经决定的草稿。
+  const a = SEDIMENT.drafts[0]
+  const b = { ...a, key: 'draft-b', title: '草稿 B' }
+  const sediment = { ...SEDIMENT, drafts: [a, b, SEDIMENT.drafts[1]],
+    prompts: { ...SEDIMENT.prompts, groom: '只处理 ' + a.key + ' 和 ' + b.key } }
+  const t = await mount('recent', { sediment })
+  let view = await openSedimentView(t)
+  for (const check of [0, 1, 2]) {
+    clickWith(rowCheckNodes(view)[check])
+    view = await t.settle()
+  }
+  click(findButton(view, '继续 groom 2 份'))
+  view = await settleTimes(t, 2)
+  const call = t.rpcCalls.filter((item) => item.endpoint === 'copilot-sediment').pop()
+  const keys = call.args.promptKeys || []
+  expect('继续 groom：按勾选范围和动作筛选', keys.length === 2 && keys.includes(a.key) && keys.includes(b.key), JSON.stringify(keys))
+  expect('继续 groom：显示范围内的草稿', view.text.includes(sediment.prompts.groom), view.text.slice(-520))
+  click(findButton(view, '填入输入框'))
+  await t.settle()
+  expect('继续 groom：填入两份草稿的指令', t.lastDraft() === sediment.prompts.groom, t.lastDraft())
+  click(findToolbar(t.view()))
+  view = await settleTimes(t, 2)
+  click(findButton(view, '复制名单'))
+  await t.settle()
+  const receipt = copied[copied.length - 1]
+  expect('继续 groom：回执与指令范围一致', receipt.includes(a.key) && receipt.includes(b.key)
+    && !receipt.includes(SEDIMENT.drafts[1].key), receipt)
+}
+
+{
+  const sediment = { ...SEDIMENT }
+  const t = await mount('recent', { sediment })
+  let view = await openSedimentView(t)
+  sediment.drafts = SEDIMENT.drafts.slice(1)
+  click(findButton(view, '继续 groom'))
+  view = await settleTimes(t, 2)
+  expect('继续 groom：草稿已出队时提示刷新，不能填入旧指令', view.text.includes('先刷新再执行')
+    && findButton(view, '填入输入框').props.disabled && !byClass(view, 'scp-prompt').length)
+}
+
+for (const action of ['取消', '保存并生成指令']) {
+  const key = SEDIMENT.drafts[2].key
+  const t = await mount('recent', {
+    sedimentFor: ({ promptKeys }) => promptKeys
+      ? { ...SEDIMENT, prompts: { pr: '仅提交 ' + promptKeys.join(',') } } : SEDIMENT,
+  })
+  let view = await openSedimentView(t)
+  // 勾选 1 份待整理和 1 份待提 PR，另有 1 份待提 PR 未勾选。
+  for (const i of [0, 1]) {
+    clickWith(rowCheckNodes(view)[i])
+    view = await t.settle()
+  }
+  click(findButton(view, '提 PR 1 份'))
+  view = await settleTimes(t, 2)
+  const table = byClass(view, 'scp-sed-table').map(nodeText).join('')
+  expect('所选提 PR：预览只列选中的待提交项', table.includes(key) && !table.includes(SEDIMENT.drafts[1].key)
+    && view.text.includes('包含 1 份已决定草稿'), table)
+  click(findButton(view, '换'))
+  view = await t.settle()
+  if (action !== '取消') {
+    click(findButtonContains(view, 'mirror'))
+    view = await t.settle()
+  }
+  click(findButton(view, action))
+  view = await settleTimes(t, 4)
+  click(findButton(view, '填入输入框'))
+  await t.settle()
+  expect('所选提 PR：更换目标后' + action + '仍只填入所选项', t.lastDraft() === '仅提交 ' + key, t.lastDraft())
+}
+
+{
+  const sediment = { ...SEDIMENT }
+  const t = await mount('recent', { sediment })
+  let view = await openSedimentView(t)
+  clickWith(rowCheckNodes(view)[1])
+  view = await t.settle()
+  sediment.drafts = SEDIMENT.drafts.filter((draft) => draft.key !== SEDIMENT.drafts[2].key)
+  click(findButton(view, '提 PR 1 份'))
+  view = await settleTimes(t, 2)
+  expect('所选提 PR：草稿已出队时不回退到整批', view.text.includes('先刷新再执行')
+    && findButton(view, '填入输入框').props.disabled && findButton(view, '换').props.disabled)
 }
 
 {

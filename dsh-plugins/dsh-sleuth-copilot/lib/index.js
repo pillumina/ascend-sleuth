@@ -1367,8 +1367,13 @@ export function apply(ctx) {
     if (!(await isFile(script))) return { ok: false, code: 'E_NO_HELPER', message: '装进来的包缺少 lib/sediment_state.py' }
     const args = ['--root', shq(root), '--json']
     // 多选后按所选生成批次指令：只收窄指令名单，队列与计数仍取全量。
-    const keys = Array.isArray(promptKeys) ? promptKeys.filter(validDraftKey).slice(0, 500) : []
-    if (keys.length) args.push('--prompt-keys', shq(keys.join(',')))
+    if (promptKeys !== undefined) {
+      if (!Array.isArray(promptKeys) || !promptKeys.length || promptKeys.length > 500
+        || !promptKeys.every((key) => typeof key === 'string' && validDraftKey(key))) {
+        return { ok: false, code: 'E_ARGUMENT', message: '请检查草稿标识，每次选择 1 到 500 份草稿。' }
+      }
+      args.push('--prompt-keys', shq(promptKeys.join(',')))
+    }
     const doc = await runJsonHelper(root, python, script, args, 30000, policy, timeoutMessage('沉淀队列取数', 30000))
     doc.repoRoot = root
     return doc
@@ -2094,7 +2099,7 @@ export function apply(ctx) {
                 value: await computeSediment(
                   typeof payload.cwd === 'string' ? payload.cwd : '',
                   typeof payload.sessionId === 'string' ? payload.sessionId : '',
-                  Array.isArray(payload.promptKeys) ? payload.promptKeys : [],
+                  payload.promptKeys,
                 ),
               }
             } else if (endpoint === 'copilot-pr-progress') {

@@ -1,32 +1,34 @@
       // ── 沉淀视图的渲染件 ────────────────────────────────────────────────
-      // 有选择时，提 PR / groom / 收尾的指令按所选 key 现算（host 只收窄指令名单）。
-      // 旧版本 host 不认 promptKeys 时会退回整批指令，所以这里在正文里也写清名单来源。
-      function openPrompt(kind, resume, scope) {
+      // 单份用当前行，勾选后只用对应动作的草稿。null 表示整批，空数组不能退回整批。
+      function openPrompt(kind, draft, scope) {
         const k = String(kind || '')
         if (k !== 'groom' && k !== 'pr' && k !== 'check' && k !== 'close') return
-        // 单条动作只对焦点行，整批动作对整份队列，只有从所选范围进来的才按 key 收窄（scope 参数）。
-        const wantScope = scope === 'single' || scope === 'whole'
-          ? scope
-          : (selectedCount ? 'selected' : 'whole')
+        let rows = null
+        if (scope === 'single' && (k === 'groom' || k === 'pr')) rows = [draft]
+        if (scope === 'selected') rows = selKindRows(k)
         if (k === 'pr' && !sedTargetLabel) {
-          openTarget('pr', wantScope)
+          openTarget('pr', rows)
           return
         }
+        showPrompt(k, rows)
+      }
+
+      function showPrompt(k, rows) {
         setPromptKind(k)
         setPromptFallback(null)
         setPromptDetailsOpen(false)
         setBatchSed(null)
         setMenuOpen(false)
-        const scopedKinds = { pr: true, groom: true, close: true }
-        const keys = wantScope === 'selected' && scopedKinds[k]
-          ? selDraftRows.map((draft) => String(draft.key || '')).filter(Boolean)
-          : []
-        promptToken.current += 1
-        if (!keys.length) {
+        const token = ++promptToken.current
+        if (!rows) {
           setScopedPrompt(null)
           return
         }
-        const token = promptToken.current
+        if (!rows.length) {
+          setScopedPrompt({ kind: k, loading: false, error: tr('sel.scopedEmpty'), prompts: null })
+          return
+        }
+        const keys = rows.map((row) => String(row.key || ''))
         setScopedPrompt({ kind: k, loading: true, error: '', prompts: null })
         rpcCall('copilot-sediment', {
           cwd: s.cwd, sessionId: s.sessionId, promptKeys: keys,
@@ -36,7 +38,15 @@
             setScopedPrompt({ kind: k, loading: false, error: (doc && doc.message) || '', prompts: null })
             return
           }
-          setScopedPrompt({ kind: k, loading: false, error: '', prompts: doc.prompts || {} })
+          if (k === 'groom' || k === 'pr') {
+            const wanted = new Set(keys)
+            rows = (doc.drafts || []).filter((row) => wanted.has(row.key) && sedPrimaryKey(row) === k)
+            if (rows.length !== keys.length) {
+              setScopedPrompt({ kind: k, loading: false, error: tr('sel.stale'), prompts: null })
+              return
+            }
+          }
+          setScopedPrompt({ kind: k, loading: false, error: '', prompts: doc.prompts || {}, rows })
         }, (error) => {
           if (token !== promptToken.current) return
           setScopedPrompt({ kind: k, loading: false, error: String((error && error.message) || error), prompts: null })
@@ -123,7 +133,7 @@
         openPromptFallback(tr('sediment.undo.batchTitle'), text, tr('sediment.undo.batchSub'), list)
       }
 
-      function openTarget(resume, scope) {
+      function openTarget(resume, rows) {
         const remotes = sedRemotes
         const savedName = sedTarget && sedTarget.remote ? String(sedTarget.remote) : ''
         const recName = sedTargetDoc && sedTargetDoc.recommendation && sedTargetDoc.recommendation.remote
@@ -137,7 +147,7 @@
         setTargetRemote(current ? current.name : '')
         setTargetBase(String(base))
         setTargetResume(String(resume || ''))
-        setTargetScope(scope === 'single' || scope === 'selected' ? scope : 'whole')
+        setTargetScope(rows)
         setTargetOpen(true)
         closePrompt()
       }
@@ -183,7 +193,7 @@
           const resume = targetResume
           setTargetResume('')
           await refreshSediment(true)
-          if (resume) openPrompt(resume, undefined, targetScope)
+          if (resume && store.sediment.phase === 'ready') showPrompt(resume, targetScope)
         } catch (error) {
           flash(String((error && error.message) || error))
         } finally {
@@ -195,7 +205,7 @@
         const resume = targetResume
         setTargetOpen(false)
         setTargetResume('')
-        if (resume && sedTargetLabel) openPrompt(resume, undefined, targetScope)
+        if (resume && sedTargetLabel) showPrompt(resume, targetScope)
       }
 
       async function checkPr(key) {
@@ -519,7 +529,7 @@
           checkPr(draft.key)
           return
         }
-        openPrompt(kind, undefined, 'single')
+        openPrompt(kind, draft, 'single')
       }
 
       const sedDecidedRows = sedDrafts.filter((draft) => draft.state === 'decided')
