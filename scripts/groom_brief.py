@@ -18,6 +18,8 @@ def _inline(value):
 
 
 def _choice(kind, target):
+    if kind in ("defer", "reject"):
+        return "暂缓" if kind == "defer" else "拒绝"
     if kind == "new_pattern":
         return "新增独立案例"
     labels = {"duplicate": "判为重复，沿用", "covered": "沿用已有案例", "variant": "作为变体并入"}
@@ -48,13 +50,23 @@ def render_brief(cases, docs):
                 or kind != ("new_pattern" if case["is_new"] else "variant")
                 or (kind == "variant" and target != cid)):
             raise ValueError(f"{cid} 的提交与批准不符，请核对目标、内容和决定")
-        choice = _choice(a["proposed_novelty"], a.get("candidate_case"))
         final = _choice(kind, target)
-        accepted = a["proposed_novelty"] == kind and a.get("candidate_case") == target
-        result = "采纳推荐" if accepted else f"最终选择{final}"
         label = _inline(cid)
-        reason = _inline(a["rationale"]).rstrip("。")
-        items.append(f"- {label} · 推荐{choice}。{reason}（{result}）。")
+        shown = human.get("recommendation")
+        if shown:
+            choice = _choice(shown["decision"], shown.get("candidate_case"))
+            reason = _inline(shown["reason"]).rstrip("。")
+            result = f"最终选择{final}"
+            if choice != final:
+                result = f"用户改判，{result}"
+                if human.get("override_reason"):
+                    result += "。改判理由为" + _inline(human["override_reason"]).rstrip("。")
+            items.append(f"- {label} · 原推荐{choice}。{reason}。{result}。")
+        else:
+            # 旧记录只有技术分类，不能由此推断用户看到了什么或是否采纳。
+            choice = _choice(a["proposed_novelty"], a.get("candidate_case"))
+            reason = _inline(a["rationale"]).rstrip("。")
+            items.append(f"- {label} · 比对建议{choice}。{reason}。最终选择{final}。")
         for gap in a.get("uncertainties", []):
             reason = _inline(gap["reason"]).rstrip("。")
             impact = _inline(gap["impact"]).rstrip("。")

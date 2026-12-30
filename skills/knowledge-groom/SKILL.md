@@ -215,6 +215,10 @@ python3 scripts/groom_decide.py --draft-key <key> --decision <choice> \
 - 旧批准失效但评估本身未过期（`revalidation-needed`）→ 仍用 `--decision-prompt` 重新确认；只有评估过期才重跑 groom。
 - 决定被记录为绑定 `applies_to_commit`；新评估与人决定冲突时保留人决定并标 `revalidation-needed`。
 
+记录决定时，在上面的 `groom_decide.py` 命令中加 `--recommended <原推荐> --recommendation-reason "<给用户看过的一句理由>"`。按用户实际看到的选项填写，不能用技术分类代替。推荐暂缓、用户选择新增时，传 `--recommended defer --decision new_pattern`。推荐重复、覆盖或变体时，用 `--recommended-candidate` 指定原目标，`--candidate` 只填最终决定需要的目标。
+
+用户说明改判原因且内容可公开时，另加 `--override-reason "<改判理由>"`。推荐理由和改判理由都会写入审核简报，先脱敏。未说明原因就省略，不从本地备注推断。
+
 ### 5. 提交前复核与本地登记
 
 新 PR 只在本地登记。季度复盘可以另写正文，文件名沿用对应的草稿键。本批仅新增或修改案例和复盘，不夹带删除或其他草稿的改动。
@@ -239,7 +243,7 @@ python3 scripts/groom_recheck.py --draft-key <key> --base <远端>/<目标分支
 python3 scripts/groom_recheck.py --refresh-pr <原PR链接> --base <远端>/<目标分支> --head <已推送提交号>
 ```
 
-若复核指出提交内容与评估不符，即使只改了诊断文字，也要说明哪些案例需要重评。先核对返工差异和用户授权，只把确认的改动同步到对应草稿，保留来源诊断编号。按第 2 至 4 节只重评这些草稿，重新比对、独立复核并运行 `groom_record.py`。请用户确认新内容和决定后再运行 `groom_decide.py`。未变化且批准仍有效的草稿无需重评。
+若复核指出提交内容与评估不符，即使只改了诊断文字，也要说明哪些案例需要重评。先核对返工差异和用户授权，只把确认的改动同步到对应草稿，保留来源诊断编号。取得最新快照后，按第 1 至 4 节只为这些草稿生成候选工作单，重新比对、独立复核并运行 `groom_record.py`。请用户确认新内容和决定后再运行 `groom_decide.py`。未变化且批准仍有效的草稿无需重评。
 
 用原 PR 的完整清单、目标分支和已推送提交号运行上面的 `--pr-url` 命令，核对整批登记。用户未确认或整批复核失败时保留旧登记，不能直接改登记文件。
 

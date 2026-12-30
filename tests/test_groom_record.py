@@ -129,6 +129,8 @@ class RecommendationTest(unittest.TestCase):
         body = render_brief(cases, docs)
         self.assertRegex(body, "NET .*OLD.*丢包率升高.*最终选择新增")
         self.assertRegex(body, "MEM .*OLD.*显存不足.*最终选择作为变体并入 MEM")
+        self.assertIn("比对建议", body)
+        self.assertNotIn("采纳推荐", body)
         self.assertNotIn("OTHER", body)
         self.assertNotIn("无关内容", body)
         self.assertTrue(body.endswith("### 待评审的疑点\n\n无"))
@@ -137,6 +139,22 @@ class RecommendationTest(unittest.TestCase):
         docs["NET"]["human_decision_valid"] = False
         with self.assertRaises(ValueError):
             render_brief(cases, docs)
+
+    def test_brief_uses_shown_recommendation_even_when_classification_matches_decision(self):
+        doc = {"assessment": {"proposed_novelty": "new_pattern", "rationale": "仅技术比对"},
+               "assessment_id": "id", "content_binding": {"sha256": "digest"},
+               "provenance": {"snapshot_authoritative": True}}
+        shown = {"decision": "defer", "candidate_case": None, "reason": "缺少故障日志"}
+        args = ("new_pattern", None, "owner", "本地备注")
+        doc, _ = apply_decision(doc, *args, recommendation=shown, override_reason="用户确认复现")
+        self.assertTrue(doc["human_decision"]["overrides_agent"])
+        self.assertFalse(apply_decision(doc, *args)[1])
+        case = {"id": "NET", "is_new": True, "content_sha256": "digest"}
+        body = render_brief([case], {"NET": doc})
+        self.assertIn("原推荐暂缓。缺少故障日志。用户改判，最终选择新增独立案例", body)
+        self.assertIn("用户确认复现", body)
+        for private in ("本地备注", "仅技术比对", "采纳推荐"):
+            self.assertNotIn(private, body)
 
 
 
@@ -637,8 +655,15 @@ class RecordTest(unittest.TestCase):
                                   "question": "两个端口是否相同？"}]
         self.write_result(data)
         self.assertEqual(self.run_record().returncode, 0)
+        invalid = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                         "--decision", "new_pattern", "--recommended", "variant",
+                         "--recommendation-reason", "缺少目标")
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("--recommended-candidate", invalid.stderr)
         p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
-                   "--decision", "new_pattern")
+                   "--decision", "new_pattern", "--recommended", "variant",
+                   "--recommended-candidate", target, "--recommendation-reason", "恢复方式不同",
+                   "--override-reason", "现场已确认另一故障", "--note", "本地记录不公开")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         doc = self.load_sidecar()
         self.assertTrue(doc["human_decision"]["overrides_agent"])
@@ -649,10 +674,10 @@ class RecordTest(unittest.TestCase):
         base = self.meta_doc["commit"]
         p = run_py(self.repo, "scripts/groom_brief.py", "--base", base, "--draft-key", f"{self.key}=FINAL")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        for phrase in ("FINAL", target, "恢复方式不同", "最终选择新增独立案例",
+        for phrase in ("FINAL", target, "恢复方式不同", "最终选择新增独立案例", "现场已确认另一故障",
                        "日志未记录端口号", "不同端口需分开记录", "两个端口是否相同？"):
             self.assertIn(phrase, p.stdout)
-        for private in ("groom-assessment", "human_decision", doc["assessment_id"],
+        for private in ("groom-assessment", "human_decision", "本地记录不公开", doc["assessment_id"],
                         doc["content_binding"]["sha256"]):
             self.assertNotIn(private, p.stdout)
         # 只传本地草稿键。复核和开单后登记都不读取审核简报或 PR 正文。
