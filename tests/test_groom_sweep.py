@@ -74,7 +74,8 @@ class SweepTest(unittest.TestCase):
         doc = {
             "assessment_id": AID,
             "content_binding": {"sha256": self.case_sha},
-            "category": "interrupt",
+            "draft_category": "interrupt",
+            "assessment": {"proposed_novelty": "new_pattern"},
             "human_decision": {"decision": "new_pattern", "assessment_id": AID,
                                "content_sha256": self.case_sha, "by": "owner",
                                "decided_at": "2026-11-01T10:00:00+08:00",
@@ -209,6 +210,50 @@ class SweepTest(unittest.TestCase):
                     [{"draft": KEY, "submitted_case_id": "DRAFT-A"}], "delta")
         self.assertEqual(pr_status.load_ledger(self.repo), ledger)
 
+    def test_hidden_extra_cases_block_brief_registration_and_refresh(self):
+        from groom_recheck import submission_delta
+        path, draft, ledger = self.register_local_pr()
+        doc = yaml.safe_load(path.read_bytes())
+        doc["assessment"]["rationale"] = "链路故障"
+        doc["promotion_gate"] = {"allowed": True}
+        doc["provenance"].update(snapshot_authoritative=True, snapshot_fresh=True)
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        base = git(self.repo, "rev-parse", "HEAD^").stdout.strip()
+        case = self.repo / CASE_REL
+        first = case.read_text(encoding="utf-8")
+        extra = first.replace("DRAFT-A", "EXTRA_index")
+        entry = ledger["prs"][KEY]
+        for separate in (False, True):
+            with self.subTest(separate=separate):
+                if separate:
+                    case.write_text(first, encoding="utf-8")
+                    case.with_name("EXTRA_index.yaml").write_text(extra, encoding="utf-8")
+                else:
+                    case.write_text(first + extra.split("cases:", 1)[1], encoding="utf-8")
+                head = commit_all(self.repo)
+                for script, flags in (
+                    ("groom_brief", ["--draft-key", KEY]),
+                    ("groom_recheck", ["--draft-key", KEY, "--pr-url", entry["url"]]),
+                    ("groom_recheck", ["--refresh-pr", entry["url"]]),
+                ):
+                    p = run_py(self.repo, f"scripts/{script}.py", "--base", base, "--head", head, *flags)
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertIn("EXTRA_index", p.stderr + p.stdout)
+                self.assertNotEqual(submission_delta(self.repo, base, head, [{"draft": KEY,
+                                    "human_decision": "new_pattern"}]), entry["groom"]["delta"])
+                self.assertEqual(pr_status.load_ledger(self.repo), ledger)
+                self.assertTrue(draft.exists())
+
+    def test_old_ambiguous_assessment_cannot_authorize_new_registration(self):
+        from groom_recheck import local_records
+        path, _, _ = self.register_local_pr()
+        doc = yaml.safe_load(path.read_bytes())
+        for proposal in ("ambiguous", None):
+            doc["assessment"]["proposed_novelty"] = proposal
+            path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "缺少具体推荐"):
+                local_records(self.repo, [KEY])
+
     def test_sweep_recovers_missed_review_push_only_for_confirmed_merge(self):
         _, draft, ledger = self.register_local_pr()
         old = ledger["prs"][KEY]
@@ -273,6 +318,56 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(entry["groom"]["head"], updated)
         self.assertEqual(entry["state"], "merged")
         self.assertFalse(draft.exists())
+
+    def test_close_rechecks_isolated_files_and_recovers_from_log_failure(self):
+        import groom_close_after_merge as close
+        import contextlib
+        import io
+
+        path, draft, ledger = self.register_local_pr()
+        entry = ledger["prs"][KEY]
+        entry["state"] = "merged"
+        pr_status.save_ledger(self.repo, ledger)
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        args = ["--repo", str(self.repo), "--merge", self.merge, "--pr-head", self.merge,
+                "--pr-url", entry["url"], "--draft-key", KEY, "--apply", "--json"]
+
+        def run_close():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                status = close.main(args)
+            return status, json.loads(out.getvalue())
+
+        original = draft.read_bytes()
+        changed = original.replace(b"restore link", b"restart system")
+        plan_marker = close.plan_marker
+
+        def change_after_plan(*args):
+            plan = plan_marker(*args)
+            draft.write_bytes(changed)
+            return plan
+
+        with mock.patch.object(close, "plan_marker", side_effect=change_after_plan):
+            status, result = run_close()
+        self.assertEqual(status, 2, result)
+        self.assertEqual(draft.read_bytes(), changed)
+        self.assertTrue(path.exists())
+        self.assertEqual(self.trace_state(), "submitted")
+        self.assertFalse((self.inbox / ".done" / KEY).exists())
+
+        draft.write_bytes(original)
+        with mock.patch.object(close, "append_log", side_effect=RuntimeError("log locked")):
+            status, result = run_close()
+        self.assertEqual(status, 2, result)
+        self.assertIn("log locked", result["results"][0]["reason"])
+        self.assertEqual(draft.read_bytes(), original)
+        self.assertTrue(path.exists())
+        status, result = run_close()
+        self.assertEqual(status, 0, result)
+        self.assertFalse(path.exists())
+        self.assertFalse(draft.exists())
+        self.assertEqual(self.trace_state(), "knowledge")
+        self.assertEqual(len((self.inbox / ".groom" / "close-log.jsonl").read_bytes().splitlines()), 1)
 
     def test_local_pr_checks_version_and_merged_delta_without_body(self):
         path, draft, ledger = self.register_local_pr()

@@ -130,11 +130,23 @@ def _show(repo: Path, commit: str, rel: str, required: bool = False):
         return None
 
 
-def _case_of(data):
-    if isinstance(data, dict) and isinstance(data.get("cases"), list) and data["cases"]:
-        c = data["cases"][0]
-        return c if isinstance(c, dict) else None
-    return None
+def _file_cases(repo, commit, path):
+    data = _show(repo, commit, path, required=True)
+    cases = data.get("cases") if isinstance(data, dict) else None
+    if not isinstance(cases, list) or not cases:
+        raise GitReadError(f"已改动文件 {commit}:{path} 缺少可读取的 Case 或 id")
+    by_id = {}
+    for case in cases:
+        cid = str(case.get("id") or "") if isinstance(case, dict) else ""
+        if not cid or cid in by_id:
+            raise GitReadError(f"{path} 缺少案例编号或编号重复：{cid}")
+        by_id[cid] = case
+    return by_id
+
+
+def _knowledge_file(path):
+    return (path.startswith("knowledge/") and path.endswith(".yaml")
+            and path != "knowledge/_index.yaml" and not path.startswith("knowledge/_index/"))
 
 
 def _case_text(case):
@@ -150,25 +162,18 @@ def _case_text(case):
     return "\n".join(parts)
 
 
-def _diff_cases(repo: Path, older: str, newer: str, diff_filter=None):
-    args = ["diff", "--name-status"]
-    if diff_filter and diff_filter != "A":
-        args.append(f"--diff-filter={diff_filter}")
-    args += [f"{older}..{newer}", "--", "knowledge"]
+def _diff_cases(repo: Path, older: str, newer: str):
+    args = ["diff", "--name-status", "-z", "--no-renames", f"{older}..{newer}", "--", "knowledge"]
     proc = run_git(args, cwd=repo, check=False)
     out = []
     if proc.returncode != 0:
         raise GitReadError(f"git diff {older}..{newer} 失败：{proc.stderr.strip()}")
-    for line in proc.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) < 2:
-            continue
-        status, path = parts[0], parts[-1]
-        if not path.endswith(".yaml") or "_index" in path:
-            continue
-        if diff_filter == "A" and not (status.startswith("A") or status.startswith("R")):
-            # git 可能把"删一条 + 加一条内容相近的 case"识别成 rename（R060）。
-            # 对"新增"的判定来说，rename 的目标路径同样是新增，不能漏。
+    fields = iter(proc.stdout.split("\0"))
+    for status in fields:
+        if not status:
+            break
+        path = next(fields)
+        if not _knowledge_file(path):
             continue
         out.append((status, path))
     return out
@@ -188,20 +193,16 @@ def find_case_file(repo: Path, commit: str, case_id: str):
 
 def compare_new_cases(repo: Path, assessed: str, base: str, head: str):
     """PR 新增 case vs base 前进期间新增 case 的词法重叠（只报候选，不判重）。"""
-    added_main = [(st, p) for st, p in _diff_cases(repo, assessed, base, "A")]
-    added_pr = [(st, p) for st, p in _diff_cases(repo, base, head, "A")]
-    if not added_main or not added_pr:
+    if assessed == base:
         return []
-    main_cases = []
-    for _st, path in added_main:
-        case = _case_of(_show(repo, base, path, required=True))
-        if case and case.get("id"):
-            main_cases.append((case.get("id"), path, _case_text(case)))
+    added_pr = [c for c in _changed_cases(repo, base, head) if c["is_new"]]
+    if not added_pr:
+        return []
+    main_cases = [(c["id"], c["path"], _case_text(c["case"]))
+                  for c in _changed_cases(repo, assessed, base, allow_removal=True) if c["is_new"]]
     out = []
-    for _st, path in added_pr:
-        case = _case_of(_show(repo, head, path, required=True))
-        if not case or not case.get("id"):
-            continue
+    for item in added_pr:
+        case = item["case"]
         pr_tokens = tokens_of(_case_text(case))
         for cid, cpath, ctext in main_cases:
             main_tokens = tokens_of(ctext)
@@ -229,24 +230,26 @@ def _same_sig(case, other_text):
     return False
 
 
-def _path_in_commit(repo: Path, commit: str, rel: str) -> bool:
-    return run_git(["cat-file", "-e", f"{commit}:{rel}"], cwd=repo, check=False).returncode == 0
-
-
-def _changed_cases(repo: Path, base: str, head: str):
-    """PR 新增/修改的 Case（只认 A/M/R；删除不在本流程授权范围内）。"""
+def _changed_cases(repo: Path, base: str, head: str, *, allow_removal=False):
+    """逐条读取新增或修改的案例。重命名按删除和新增分别处理。"""
     out = []
+    seen = set()
     for status, path in _diff_cases(repo, base, head):
-        if status[0] not in ("A", "M", "R"):
+        if status[0] not in ("A", "M"):
             continue
-        case = _case_of(_show(repo, head, path, required=True))
-        if not case or not case.get("id"):
-            raise GitReadError(f"已改动文件 {head}:{path} 缺少可读取的 Case 或 id")
-        if case and case.get("id"):
-            out.append({"status": status[0], "path": path, "case": case,
-                        "id": str(case.get("id")),
-                        "is_new": status[0] == "A" or (status[0] == "R"
-                                                        and not _path_in_commit(repo, base, path)),
+        current = _file_cases(repo, head, path)
+        original = _file_cases(repo, base, path) if status[0] == "M" else {}
+        if not allow_removal and original.keys() - current.keys():
+            raise GitReadError(f"本批不能删除或改名原有案例：{path}")
+        changed = [cid for cid, case in current.items() if case != original.get(cid)]
+        # 仅改排版时也交给下游判定「无增量」，不能悄悄跳过整份文件。
+        for cid in changed or current:
+            if cid in seen:
+                raise GitReadError(f"本批重复修改案例 {cid}，请核对 {path}")
+            seen.add(cid)
+            case = current[cid]
+            out.append({"status": status[0], "path": path, "case": case, "id": cid,
+                        "is_new": cid not in original, "original": original.get(cid),
                         "content_sha256": canonical_content_sha(case)})
     return out
 
@@ -412,7 +415,7 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
     for case in changed_cases:
         if not post_merge and not case["is_new"]:
             path = case["path"]
-            original = _case_of(_show(repo, base, path, required=True))
+            original = case["original"]
             if original and _case_values(original) == _case_values(case["case"]):
                 add("error", "no-increment", f"{path}：案例字段没有变化", path=path)
         matching = [m for m in valid_markers if _marker_matches_case(m, case)]
@@ -463,12 +466,11 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
         assessed_resolved = marker["_assessed_resolved"]
         category = marker.get("category") or ""
         candidate = marker.get("candidate_case") or ""
-        diff = run_git(["diff", "--name-only", f"{assessed_resolved}..{base}", "--", "knowledge"],
+        diff = run_git(["diff", "--name-only", "-z", f"{assessed_resolved}..{base}", "--", "knowledge"],
                        cwd=repo, check=False)
         if diff.returncode != 0:
             raise GitReadError(f"读取评估后的知识变更失败：{diff.stderr.strip()}")
-        changed = [p for p in diff.stdout.splitlines()
-                   if p.strip() and "knowledge/_index" not in p.replace("\\", "/")]
+        changed = [p for p in diff.stdout.split("\0") if _knowledge_file(p)]
         relevant = changed
         if category:
             relevant = [p for p in changed
@@ -536,6 +538,8 @@ def local_record(inbox, draft, final_id=""):
     if human.get("decision") in ("variant", "covered"):
         final_id = final_id or human.get("candidate_case")
     record = assessment_record(doc, final_id)
+    if record["proposed_novelty"] not in CLASSIFICATIONS - {"ambiguous"}:
+        raise ValueError(f"{draft.key} 缺少具体推荐，请重新评估后再登记")
     if (record["draft"] != draft.key or record["human_decision"] not in ("new_pattern", "variant", "covered")
             or (doc.get("promotion_gate") or {}).get("blocked_reason")):
         raise ValueError(f"{draft.key} 没有有效的提交批准")
@@ -570,7 +574,7 @@ def submission_delta(root, base, head, records):
         raise GitReadError(f"读取提交差异失败：{diff.stderr.strip()}")
     fields = diff.stdout.split("\0")
     changed = {path: meta for meta, path in zip(fields[::2], fields[1::2])
-               if (path.startswith("knowledge/") and path.endswith(".yaml") and "_index" not in path)
+               if _knowledge_file(path)
                or re.fullmatch(r"postmortems/\d{4}-Q[1-4]/[^/]+\.md", path)}
     keys = {r["draft"] for r in records}
     reports = set()

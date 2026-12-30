@@ -260,7 +260,7 @@ python3 scripts/groom_close_after_merge.py --draft-key <key> --pr-url <PR链接>
 只有历史 PR 使用 `--pr-body-file <原正文文件> --merge <合入提交号>` 核对旧标记。无 PR 的本地部署继续使用 `groom_close_draft.py --no-pr --apply`。收尾成功后回写诊断、将草稿移入 `.done/`，再清理已核对的评估和没有其他引用的快照。
 
 - **为什么按 key 删而不是删整个 `.groom/`**：inbox 与 `.groom/` 是主检出共享的，同一克隆里可能有别的 session 正在处理别的草稿；整目录删会把它们未完成的评估一起清掉。
-- **顺序**：建快照 → 候选 → 比对 → 记录 → 决定 → **复核** → 开 PR → 本地登记 → 合入 → 收尾并清理（`groom_close_after_merge.py`：核对、回写 trace、出队，再调 `groom_cleanup.py --post-merge`）。`groom_record` 与 `groom_recheck --post-merge` 还要用快照目录，收尾要读 sidecar，所以清理不能提前。
+- **顺序**：建快照 → 候选 → 比对 → 记录 → 决定 → **复核** → 开 PR → 本地登记 → 合入 → 收尾并清理。`groom_close_after_merge.py` 隔离并核对本次草稿，回写记录后再调 `groom_cleanup.py --post-merge`。`groom_record` 与 `groom_recheck --post-merge` 还要用快照目录，收尾要读本地评估，所以清理不能提前。
 - **执行阶段持目录级清理锁**（`assessment_guard`，与 `write_assessment` 共用）：清理期间走 `write_assessment` 的写入会等锁；Windows 上等不到锁时**写侧报错、不落盘**（不再无锁写入）。
 - **失败即停、退出 2，报告照出；但可能部分完成**：单条失败只保留该项、继续处理其余；非预期异常折成 `internal-error`，报告与清理日志照写。sidecar 与快照是**先删、日志最后写**——日志写失败时删除已经发生且不可回滚（报告标 `log-write-failed`）。要「零删除」的保证只有一条：复核不通过时整轮直接返回。
 - 清理的 `--dry-run` 只是**计划**：执行时某条 sidecar 删不掉（unlink 被占用）会让对应快照也保留，所以实际删的只会比计划少，不会多。
