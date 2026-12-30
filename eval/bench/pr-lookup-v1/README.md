@@ -35,7 +35,7 @@ python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py --mirrors-dir /path/
 本包的测试与另两套包、公共模块 `scripts/eval_bench/` 的测试放在一起：
 
 ```bash
-python3 -m unittest discover -s tests/eval_bench -p 'test_*.py' -v
+python3 -m unittest discover -s tests/bench -p 'test_*.py' -v
 ```
 
 ---

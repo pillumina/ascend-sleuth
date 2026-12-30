@@ -27,7 +27,7 @@ DATASET PASS: 96 tasks (48 Dev + 48 OOD), 673 source anchors, 0 seal errors, 0 c
 运行单元测试（与另两套包、公共模块 `scripts/eval_bench/` 的测试放在一起）：
 
 ```bash
-python3 -m unittest discover -s tests/eval_bench -p 'test_*.py' -v
+python3 -m unittest discover -s tests/bench -p 'test_*.py' -v
 ```
 
 ## 2 数据集构成（48 Dev + 48 OOD 镜像对称）

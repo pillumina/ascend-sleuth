@@ -128,10 +128,13 @@ def cmd_contestant(
     if trace_path is not None:
         trace_path.parent.mkdir(parents=True, exist_ok=True)
         env["EVAL_TRACE"] = str(trace_path)
+    # On Windows keep backslashes in paths (POSIX mode would eat them); drop the quotes
+    # that shlex.quote() from tests or callers may have added around single tokens.
+    argv = [tok.strip("'\"") for tok in shlex.split(cmd, posix=(os.name != "nt"))]
     t0 = time.monotonic()
     try:
         proc = subprocess.run(
-            shlex.split(cmd),
+            argv,
             input=stdin_text.encode("utf-8"),
             capture_output=True,
             cwd=str(cwd) if cwd is not None else None,

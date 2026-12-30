@@ -39,8 +39,8 @@ python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
 python3 eval/bench/expert-qa-v1/scripts/validate_dataset.py
 python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
 
-# 2) 运行三套包与公共模块的单元测试（放 tests/eval_bench/ 才会被 CI 的 unit-tests 选中）
-python3 -m unittest discover -s tests/eval_bench -p 'test_*.py' -v
+# 2) 运行三套包与公共模块的单元测试（放 tests/bench/ 才会被 CI 的 unit-tests 选中）
+python3 -m unittest discover -s tests/bench -p 'test_*.py' -v
 
 # 3) 零 API 开销预检三套黑盒 Runner
 python3 eval/bench/inference-v1/scripts/run_inference_eval.py --mini-dev --backend cmd --preflight-only

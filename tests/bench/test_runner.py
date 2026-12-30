@@ -42,7 +42,7 @@ class RunnerTest(unittest.TestCase):
             case_id, trace, cwd = lines[0].split(" ")
             self.assertEqual(case_id, "case-abc")
             self.assertEqual(trace, str(work / "traces" / "t.yaml"))
-            self.assertEqual(cwd, os.path.realpath(work))
+            self.assertTrue(os.path.samefile(cwd, work), f"{cwd} vs {work}")
             self.assertEqual(lines[1], "HELLO")
             self.assertTrue((work / "traces").is_dir())
             bad = runner.cmd_contestant("x", cmd=f"{__import__('sys').executable} -c 'import sys; sys.stderr.write(\"boom\"); sys.exit(3)'")
