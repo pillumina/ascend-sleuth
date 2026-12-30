@@ -13,14 +13,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
-PACK_DIR = Path(__file__).resolve().parents[1]
+PACK_DIR = Path(__file__).resolve().parents[2] / "eval" / "bench" / "inference-v1"
 SCRIPTS_DIR = PACK_DIR / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
 
-import asof_sandbox  # noqa: E402
-import run_inference_eval  # noqa: E402
-import score_objective  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = str(ROOT / "scripts")
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
+
+from eval_bench import __version__ as eval_bench_version  # noqa: E402
+
+from eval_bench import pack  # noqa: E402
+
+asof_sandbox = pack.load(SCRIPTS_DIR / "asof_sandbox.py")
+run_inference_eval = pack.load(SCRIPTS_DIR / "run_inference_eval.py")
+score_objective = pack.load(SCRIPTS_DIR / "score_objective.py")
 
 REPO_ROOT = asof_sandbox.REPO_ROOT
 
@@ -471,7 +478,7 @@ class CleanupRulesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             ok = score_objective.aggregate_case_verdicts([_verdict()])
             new_file = Path(td) / "new.json"
-            score_objective.write_outcomes_file(new_file, {"c1": ok}, {"runner_version": "eval-bench-runner-A"})
+            score_objective.write_outcomes_file(new_file, {"c1": ok}, {"runner_version": eval_bench_version})
             legacy_file = Path(td) / "legacy.json"
             legacy_file.write_text(json.dumps({"c1": ok}), encoding="utf-8")
             proc = subprocess.run(
@@ -510,7 +517,7 @@ class CleanupRulesTest(unittest.TestCase):
             summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary["overall"]["judge_error_n"], 1)  # unreachable judge -> judge_error, not zero
             meta = summary["run_meta"]
-            self.assertEqual(meta["runner_version"], "eval-bench-runner-A")
+            self.assertEqual(meta["runner_version"], eval_bench_version)
             self.assertEqual(meta["judge_models"], ["a", "b"])
             self.assertIn("pack_sha256", meta)
             rec = json.loads((out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()[0])

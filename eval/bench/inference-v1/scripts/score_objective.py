@@ -11,9 +11,7 @@ runs (e.g., Ascend-Sleuth vs bare model) with exact McNemar p-values.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import math
 import re
 import sys
 from collections import defaultdict
@@ -37,6 +35,12 @@ def _find_repo_root(start: Path) -> Path:
 
 
 REPO_ROOT = _find_repo_root(PACK_DIR)
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from eval_bench import seal, stats as _stats  # noqa: E402
 
 ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
 PATCH_USABLE_ENUM = (
@@ -186,25 +190,13 @@ def points_to_grade(points: float) -> str:
 
 
 def wilson_ci95(successes: int, total: int) -> list[float] | None:
-    """Compute the two-sided 95% Wilson score interval for a binomial proportion."""
-    if total <= 0:
-        return None
-    z = 1.959963984540054
-    p = successes / total
-    denom = 1.0 + (z * z) / total
-    center = (p + (z * z) / (2.0 * total)) / denom
-    half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
-    return [round(max(0.0, center - half), 4), round(min(1.0, center + half), 4)]
+    """Two-sided 95% Wilson score interval for a binomial proportion (shared primitive)."""
+    return _stats.wilson_ci95(successes, total)
 
 
 def mcnemar_exact_p(n10: int, n01: int) -> float:
-    """Compute the exact two-sided McNemar p-value for paired binary outcomes."""
-    n = n10 + n01
-    if n == 0:
-        return 1.0
-    k = min(n10, n01)
-    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2**n)
-    return min(1.0, round(2.0 * tail, 6))
+    """Exact two-sided McNemar p-value for paired binary outcomes (shared primitive)."""
+    return _stats.mcnemar_exact_two_sided(n10, n01)
 
 
 def summarize_results(
@@ -439,7 +431,7 @@ def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             continue
         yaml_files.discard(sample_path.name)
 
-        actual_sha = hashlib.sha256(sample_path.read_bytes()).hexdigest()
+        actual_sha = seal.sha256_file(sample_path)
         if actual_sha != entry.get("sample_sha256"):
             errors.append(f"SHA-256 mismatch for {sid}: expected {entry.get('sample_sha256')}, got {actual_sha}")
 

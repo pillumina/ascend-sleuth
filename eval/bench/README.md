@@ -39,16 +39,16 @@ python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
 python3 eval/bench/expert-qa-v1/scripts/validate_dataset.py
 python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
 
-# 2) 运行三套自带单元测试（共 28 项）
-python3 -m unittest discover -s eval/bench/inference-v1/tests -p 'test_*.py' -v
-python3 -m unittest discover -s eval/bench/expert-qa-v1/tests -p 'test_*.py' -v
-python3 -m unittest discover -s eval/bench/pr-lookup-v1/tests -p 'test_*.py' -v
+# 2) 运行三套包与公共模块的单元测试（放 tests/eval_bench/ 才会被 CI 的 unit-tests 选中）
+python3 -m unittest discover -s tests/eval_bench -p 'test_*.py' -v
 
 # 3) 零 API 开销预检三套黑盒 Runner
 python3 eval/bench/inference-v1/scripts/run_inference_eval.py --mini-dev --backend cmd --preflight-only
 python3 eval/bench/expert-qa-v1/scripts/run_qa_eval.py --split mini-dev --backend cmd --preflight-only
 python3 eval/bench/pr-lookup-v1/scripts/run_pr_lookup_eval.py --split mini-dev --backend cmd --preflight-only
 ```
+
+三套运行器的公共部分（调模型、开运行目录、写记录、as-of 沙箱、统计、哈希、解析）在 `scripts/eval_bench/`。被测对象的接入协议（环境变量、stdin/stdout 契约、`EVAL_TRACE`、运行记录）见 [PROTOCOL.md](PROTOCOL.md)。用 stage runner 的 agent 跑 bench 可用 [examples/adapter_bridge.sh](examples/adapter_bridge.sh)。
 
 各子集的完整 Runner 参数、客观评分细则与配对消融命令，请分别查看：
 - [inference-v1/README.md](inference-v1/README.md)

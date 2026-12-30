@@ -14,7 +14,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import subprocess
@@ -23,8 +22,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import run_pr_lookup_eval as runner  # noqa: E402
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from eval_bench import pack as _pack, seal  # noqa: E402
+
+runner = _pack.load_sibling("run_pr_lookup_eval", __file__)
 
 VALID_SPLITS = {"dev", "ood"}
 VALID_TRACKS = {
@@ -54,9 +57,8 @@ FORBIDDEN_PATH_RE = re.compile(
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    h.update(path.read_bytes())
-    return h.hexdigest()
+    """SHA-256 of a file's bytes (shared primitive: scripts/eval_bench/seal.py)."""
+    return seal.sha256_file(path)
 
 
 def norm_pr_ref(repo: str, pr: int | str) -> str:
@@ -427,10 +429,7 @@ def validate_dataset(
             f"[SEAL] ood_seal.files mismatch (expected {len(sealed_files)} files, got {len(computed_ood_files)})",
         )
         seal_errors += 1
-    bh = hashlib.sha256()
-    for rel_path in sorted(computed_ood_files):
-        bh.update(f"{rel_path}:{computed_ood_files[rel_path]}\n".encode())
-    computed_bundle = bh.hexdigest()
+    computed_bundle = seal.bundle_sha256(computed_ood_files)
     if computed_bundle != ood_seal.get("ood_bundle_sha256"):
         expected_bundle = ood_seal.get("ood_bundle_sha256")
         errors.append(

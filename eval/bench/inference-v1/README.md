@@ -23,10 +23,10 @@ python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
 DATASET PASS: 90 native Sample YAMLs verified (40 hard_cross_repo + 50 standard, 0 schema errors, 0 time-travel leaks, 0 undeclared KB/eval overlaps).
 ```
 
-运行本包自带单元测试：
+运行本包的单元测试（与另两套包、公共模块 `scripts/eval_bench/` 的测试放在一起）：
 
 ```bash
-python3 -m unittest discover -s eval/bench/inference-v1/tests -p 'test_*.py' -v
+python3 -m unittest discover -s tests/eval_bench -p 'test_*.py' -v
 ```
 
 ## 2 数据集构成
@@ -159,12 +159,13 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py import-to-sleuth --targe
 | `EVAL_WORK_DIR` | 本题工作目录 |
 | `EVAL_REPOS_DIR` / `EVAL_SLEUTH_DIR` | as-of 源码快照与截断后的知识库目录；未启用时为空串 |
 | `EVAL_ASOF_CUTOFF` | 截止时间 |
+| `EVAL_TRACE` | 可选的 trace 输出路径，格式见 [PROTOCOL.md](../PROTOCOL.md) 第 2 节；不写不影响评分 |
 
 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{case_meta}`、`{work_dir}`、`{repos_dir}`、`{sleuth_dir}` 占位符。原样本 id 到别名的映射写在 `results.jsonl` 每条记录的 `id` 与 `alias` 字段里。
 
 每次运行在输出目录写 `run_meta.json`，并把同一份内容放进 `summary.json`：`runner_version`、`score_version`、被测模型、temperature、评委模型、系统提示与题库的哈希、被截断的 ascend-sleuth commit、沙箱方式、时间。`results.jsonl` 每条记录带 `run_meta_sha256`，用来核对两份结果是否在同一配置下产生。
 
-退出码：0 正常结束；2 参数错误、筛选为空、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）、`score`/`compare` 的输入不是 outcomes 格式或评分版本不一致；1 数据集体检失败。
+`openai-api` 后端默认 `temperature: 0.0`，`--seed` 给了才发送 `seed` 字段（默认不发），两者都记进运行记录。退出码：0 正常结束；2 参数错误、筛选为空、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）、`score`/`compare` 的输入不是 outcomes 格式或评分版本不一致；1 数据集体检失败。
 
 ## 4 相关文档
 
