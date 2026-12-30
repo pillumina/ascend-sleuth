@@ -3046,6 +3046,16 @@
           "version": "inference-score-v2"
         },
         {
+          "dimension": "evidence",
+          "name": "evidence",
+          "version": "evidence-v1"
+        },
+        {
+          "dimension": "compliance",
+          "name": "compliance",
+          "version": "compliance-v1"
+        },
+        {
           "dimension": "efficiency",
           "name": "usage",
           "version": "usage-v1"

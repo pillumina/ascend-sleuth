@@ -329,6 +329,8 @@ class IdentityFieldsTest(unittest.TestCase):
                 meta["scorers"],
                 [
                     {"name": "inference_resolve", "version": "inference-score-v2"},
+                    {"name": "evidence", "version": "evidence-v1"},
+                    {"name": "compliance", "version": "compliance-v1"},
                     {"name": "usage", "version": "usage-v1"},
                 ],
             )
@@ -427,6 +429,8 @@ class IdentityFieldsTest(unittest.TestCase):
                 meta["scorers"],
                 [
                     {"name": "pr_lookup_strict", "version": "pr-lookup-score-v1"},
+                    {"name": "evidence", "version": "evidence-v1"},
+                    {"name": "compliance", "version": "compliance-v1"},
                     {"name": "usage", "version": "usage-v1"},
                 ],
             )

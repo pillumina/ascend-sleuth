@@ -232,6 +232,8 @@ class RunMetaFieldsTest(unittest.TestCase):
                 meta["scorers"],
                 [
                     {"name": "field_scene", "version": "field-scene-v1"},
+                    {"name": "evidence", "version": "evidence-v1"},
+                    {"name": "compliance", "version": "compliance-v1"},
                     {"name": "usage", "version": "usage-v1"},
                 ],
             )
@@ -889,6 +891,8 @@ def score(inp: ScoreInput) -> ScoreRecord:
                 # 第二处：评分器测试文件（预检只检查存在）
                 (tests_root / "test_scorer_field_scene.py").write_text("", encoding="utf-8")
                 (tests_root / "test_scorer_usage.py").write_text("", encoding="utf-8")
+                (tests_root / "test_scorer_evidence.py").write_text("", encoding="utf-8")
+                (tests_root / "test_scorer_compliance.py").write_text("", encoding="utf-8")
                 (tests_root / f"test_scorer_{fixture_name}.py").write_text("", encoding="utf-8")
                 pack_dir = tmp / "pack"
                 shutil.copytree(ROOT / "eval" / "bench" / "field-scene-v1", pack_dir)
