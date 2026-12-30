@@ -29,6 +29,11 @@ from eval_bench import __version__
 
 RUNNER_VERSION = __version__
 DEFAULT_TEMPERATURE = 0.0
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+MEASUREMENT_VALID = "valid"
+MEASUREMENT_FAILED = "measurement_failed"
+TRACE_MODES = ("not_applicable", "optional", "required")
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,7 @@ class ContestantResult:
     cached_tokens: int = 0
     completion_tokens: int = 0
     error: str | None = None
+    timed_out: bool = False
 
 
 def call_chat_completions(base_url: str, api_key: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any]:
@@ -103,7 +109,15 @@ def openai_contestant(
             completion_tokens=int(usage.get("completion_tokens") or 0),
         )
     except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
-        return ContestantResult(answer="", exit_code=1, elapsed_s=round(time.monotonic() - t0, 2), error=f"{type(exc).__name__}: {exc}")
+        detail = f"{type(exc).__name__}: {exc}"
+        timed_out = isinstance(exc, TimeoutError) or "timed out" in detail.lower() or "timeout" in detail.lower()
+        return ContestantResult(
+            answer="",
+            exit_code=1,
+            elapsed_s=round(time.monotonic() - t0, 2),
+            error=detail,
+            timed_out=timed_out,
+        )
 
 
 def cmd_contestant(
@@ -150,7 +164,13 @@ def cmd_contestant(
             error=(stderr.strip()[:500] if proc.returncode != 0 and stderr.strip() else None),
         )
     except subprocess.TimeoutExpired:
-        return ContestantResult(answer="", exit_code=124, elapsed_s=round(time.monotonic() - t0, 2), error="timeout")
+        return ContestantResult(
+            answer="",
+            exit_code=124,
+            elapsed_s=round(time.monotonic() - t0, 2),
+            error="timeout",
+            timed_out=True,
+        )
     except OSError as exc:
         return ContestantResult(answer="", exit_code=1, elapsed_s=round(time.monotonic() - t0, 2), error=str(exc))
 
@@ -177,6 +197,221 @@ def git_head(root: Path | None) -> str | None:
         return None
     proc = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
+
+
+def source_root(explicit: Path | None = None) -> Path:
+    """身份字段的源检出根：给了 `--sleuth-root` 用它，否则运行器所在仓库根。
+
+    `EVAL_SLEUTH_DIR` 常常是逐题剥离沙箱（没有 `.git`、内容已剥），不能当源检出。
+    """
+    return Path(explicit) if explicit is not None else REPO_ROOT
+
+
+def source_checkout_identity(sleuth_root: Path | None = None) -> dict[str, Any]:
+    """剥离前源检出的版本身份：HEAD 与知识库读侧摘要。"""
+    from eval_bench import asof
+
+    root = source_root(sleuth_root)
+    return {"sleuth_commit": git_head(root), "kb_digest": asof.kb_digest(root)}
+
+
+def trace_requirement(env_arm: Mapping[str, Any] | None, arm: str | None = None) -> str:
+    """按组别读任务声明的 trace 要求；bare 结构性不适用。"""
+    if arm == "bare":
+        return "not_applicable"
+    if isinstance(env_arm, Mapping):
+        req = env_arm.get("trace")
+        if req in TRACE_MODES:
+            return str(req)
+    if arm in ("kb-only", "full"):
+        return "optional"
+    return "not_applicable"
+
+
+def trace_applicable(arm: str | None, env_arm: Mapping[str, Any] | None = None) -> bool:
+    """该组别是否需要过程记录维度（bare 为结构性不适用）。"""
+    return trace_requirement(env_arm, arm) != "not_applicable"
+
+
+def merge_measurement(
+    initial_measurement: str,
+    initial_flags: Iterable[str] = (),
+    record_measurement: str = MEASUREMENT_VALID,
+    record_flags: Iterable[str] = (),
+) -> tuple[str, list[str]]:
+    """合并运行器初值与评分器结果：评分器可追加 flags，不能把 measurement_failed 改回 valid。"""
+    failed = initial_measurement == MEASUREMENT_FAILED or record_measurement == MEASUREMENT_FAILED
+    measurement = MEASUREMENT_FAILED if failed else MEASUREMENT_VALID
+    flags: list[str] = []
+    for flag in (*initial_flags, *record_flags):
+        if isinstance(flag, str) and flag and flag not in flags:
+            flags.append(flag)
+    return measurement, flags
+
+
+def resolve_model_identity(backend: str, *, model: str = "", model_id: str = "") -> tuple[str, str]:
+    """按后端解析 `(model_id 比较键, contestant_backend_model 后端原始值)`。
+
+    `openai-api` 从 `--model` 或 `--model-id` 取，`cmd` 从 `--model-id` 取，`mock` 未给时记
+    `mock`；两边比较键必须完全同字符串，不猜别名。命令串不进任何模型字段，只留 `cmd_sha256`。
+    """
+    if backend == "openai-api":
+        return (model or model_id or "unknown", model or "unknown")
+    if backend == "cmd":
+        value = model_id or "unknown"
+        return (value, value)
+    if backend == "mock":
+        value = model_id or "mock"
+        return (value, value)
+    return ("unknown", "unknown")
+
+
+def strip_yaml_comments(text: str) -> str:
+    """去掉 YAML 行尾/整行注释（引号外的 `#`），供预算标记字面搜索避免命中 header 注释。"""
+    if not text:
+        return text
+    out_lines: list[str] = []
+    for line in text.splitlines(keepends=True):
+        in_single = False
+        in_double = False
+        escaped = False
+        cut: int | None = None
+        idx = 0
+        while idx < len(line):
+            ch = line[idx]
+            if in_double:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_double = False
+            elif in_single:
+                if ch == "'":
+                    if idx + 1 < len(line) and line[idx + 1] == "'":
+                        idx += 2
+                        continue
+                    in_single = False
+            else:
+                if ch == '"':
+                    in_double = True
+                elif ch == "'":
+                    in_single = True
+                elif ch == "#" and (idx == 0 or line[idx - 1].isspace()):
+                    cut = idx
+                    break
+            idx += 1
+        if cut is not None:
+            newline = "\n" if line.endswith("\n") else ""
+            out_lines.append(line[:cut].rstrip() + newline)
+        else:
+            out_lines.append(line)
+    return "".join(out_lines)
+
+
+def has_budget_exhausted_marker(text: str | None) -> bool:
+    """在去注释后的文本里找 `budget_exhausted` 标记（trace header 注释不算）。"""
+    if not text:
+        return False
+    return "budget_exhausted" in strip_yaml_comments(text)
+
+
+def _usage_get(usage: Any, key: str) -> Any:
+    if isinstance(usage, Mapping):
+        return usage.get(key)
+    return getattr(usage, key, None)
+
+
+def usage_turns(usage: Any, backend_kind: str | None = None) -> int | None:
+    """从用量记录取可参与预算判定的轮次数；缺失或结构性不适用返回 None。"""
+    if backend_kind == "openai-api" or usage is None:
+        return None
+    if _usage_get(usage, "applicable") is False:
+        return None
+    if _usage_get(usage, "structural") is True:
+        return None
+    if _usage_get(usage, "source") in ("openai-usage", "openai-api"):
+        return None
+    turns = _usage_get(usage, "turns")
+    if isinstance(turns, bool):
+        return None
+    if isinstance(turns, int) and turns >= 0:
+        return turns
+    if isinstance(turns, (list, tuple)):
+        return len(turns)
+    return None
+
+
+def budget_exhausted_signal(
+    result: ContestantResult,
+    budget: Mapping[str, Any] | None,
+    trace_text: str | None = None,
+    *,
+    usage: Any = None,
+    backend_kind: str | None = None,
+) -> bool:
+    """预算耗尽的公共判据：字面标记先去 YAML 注释，轮次预算只看可得且非结构性的 usage。"""
+    if not isinstance(budget, Mapping) or not budget:
+        return False
+    marker_blob = "\n".join(part for part in (result.answer or "", result.error or "") if part)
+    if has_budget_exhausted_marker(marker_blob) or has_budget_exhausted_marker(trace_text):
+        return True
+    wall_s = budget.get("wall_s")
+    if isinstance(wall_s, (int, float)) and not isinstance(wall_s, bool) and wall_s > 0:
+        if not result.timed_out and float(result.elapsed_s) >= float(wall_s):
+            return True
+    turns_budget = budget.get("turns")
+    if isinstance(turns_budget, int) and not isinstance(turns_budget, bool) and turns_budget > 0:
+        turns = usage_turns(usage, backend_kind)
+        if turns is not None and turns >= turns_budget:
+            return True
+    return False
+
+
+def _budget_exhausted_signal(
+    result: ContestantResult,
+    budget: Mapping[str, Any] | None,
+    trace_text: str | None = None,
+    usage: Any = None,
+    backend_kind: str | None = None,
+) -> bool:
+    return budget_exhausted_signal(result, budget, trace_text, usage=usage, backend_kind=backend_kind)
+
+
+def classify_measurement(
+    result: ContestantResult,
+    *,
+    budget: Mapping[str, Any] | None = None,
+    required_trace_missing: bool = False,
+    trace_text: str | None = None,
+    usage: Any = None,
+    backend_kind: str | None = None,
+) -> tuple[str, list[str]]:
+    """运行器写 measurement / flags 初值。
+
+    超时两支：运行器子进程超时（`timed_out` 或退出码 124 且无法判为预算耗尽）与声明为必需
+    却缺过程记录都是 `measurement_failed`；任务声明了 budget 且被测对象自己停下（`wall_s`
+    到点、输出/trace 在去注释后带 `budget_exhausted` 标记，或 `turns` 预算且可得 usage 的
+    轮次到点）是 `valid` + `budget_exhausted`。拿不到 usage 不判轮次预算耗尽、保持 `valid`；
+    判不出的归基础设施（`measurement_failed`）。
+    """
+    if result.timed_out:
+        return MEASUREMENT_FAILED, []
+    if required_trace_missing:
+        return MEASUREMENT_FAILED, []
+    if budget_exhausted_signal(result, budget, trace_text, usage=usage, backend_kind=backend_kind):
+        return MEASUREMENT_VALID, ["budget_exhausted"]
+    if result.exit_code == 124:
+        return MEASUREMENT_FAILED, []
+    return MEASUREMENT_VALID, []
+
+
+def existing_trace_path(path: Path | None) -> str | None:
+    """逐题记录的 `trace_path`：文件不存在写 null。"""
+    if path is None:
+        return None
+    path = Path(path)
+    return str(path) if path.is_file() else None
 
 
 def meta_sha256(meta: Mapping[str, Any]) -> str:

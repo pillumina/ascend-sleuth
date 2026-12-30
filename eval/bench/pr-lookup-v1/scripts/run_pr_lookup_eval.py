@@ -47,22 +47,53 @@ def sanitize_meta(meta: dict[str, Any]) -> dict[str, Any]:
     return {k: meta[k] for k in CONTESTANT_META_KEYS if k in meta}
 
 
-def build_run_meta(*, model: str, temperature: float | None, system_prompt: str | None, cases: list[dict[str, Any]],
-                   dataset_root: Path, seed: int | None = None, sandbox: str = "none") -> dict[str, Any]:
+def build_run_meta(
+    *,
+    model: str,
+    temperature: float | None,
+    system_prompt: str | None,
+    cases: list[dict[str, Any]],
+    dataset_root: Path,
+    seed: int | None = None,
+    sandbox: str = "none",
+    arm: str = "bare",
+    task_id: str | None = None,
+    sleuth_root: Path | None = None,
+    cmd: str | None = None,
+    contestant_backend: str = "cmd",
+    model_id: str | None = None,
+) -> dict[str, Any]:
     """Collect everything needed to decide later whether two runs are comparable."""
     h = hashlib.sha256()
     for case in sorted(cases, key=lambda c: str(c["case_id"])):
         h.update(hashlib.sha256(case["prompt_text"].encode("utf-8")).hexdigest().encode("ascii"))
+    task_fields = _tasks.run_meta_task_fields(dataset_root, arm=arm, task_id=task_id)
+    source_root = runner.source_root(sleuth_root)
+    identity = runner.source_checkout_identity(source_root)
     return {
         "runner_version": RUNNER_VERSION,
+        "score_version": scorer.SCORE_VERSION,
+        "dataset": "pr-lookup-v1",
+        "contestant_backend": contestant_backend,
+        "model_id": model_id if model_id is not None else model,
         "contestant_backend_model": model,
         "temperature": temperature,
         "seed": seed,
+        "judge_models": [],
         "system_prompt_sha256": hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest(),
         "pack_sha256": h.hexdigest(),
-        "sleuth_commit": runner.git_head(dataset_root),
+        "sleuth_commit": identity["sleuth_commit"],
+        "kb_digest": identity["kb_digest"],
+        "strip_set_sha256": asof.strip_set_sha256(),
         "sandbox": sandbox,
         "created_at": runner.now_iso(),
+        "task_id": task_fields["task_id"],
+        "arm": arm,
+        "env_arm": task_fields["env_arm"],
+        "case_ids_sha256": _tasks.case_ids_sha256(c["case_id"] for c in cases),
+        "scorers": task_fields["scorers"],
+        "task_fingerprint": task_fields["task_fingerprint"],
+        "cmd_sha256": hashlib.sha256(cmd.encode("utf-8")).hexdigest() if cmd else None,
     }
 
 
@@ -92,7 +123,7 @@ from eval_bench import pack as _pack  # noqa: E402
 
 scorer = _pack.load_sibling("score_objective", __file__)
 
-from eval_bench import parse, runner  # noqa: E402
+from eval_bench import asof, parse, runner, tasks as _tasks  # noqa: E402
 
 RUNNER_VERSION = runner.RUNNER_VERSION
 
@@ -287,6 +318,7 @@ def run_cmd_contestant(
     meta_view_path: Path | None = None,
     trace_path: Path | None = None,
     repos_dir: Path | None = None,
+    model_id: str = "",
 ) -> ContestantResult:
     """Invoke an arbitrary CLI agent/harness against one blinded PR-lookup case (shared runner).
 
@@ -315,6 +347,7 @@ def run_cmd_contestant(
         "EVAL_ASOF_CUTOFF": str(meta.get("asof_cutoff_utc") or ""),
         "EVAL_TARGET_TAGS": json.dumps(meta.get("target_tags") or [], ensure_ascii=False),
         "EVAL_REPOS_DIR": str(repos_dir) if repos_dir is not None else "",
+        "EVAL_MODEL_ID": model_id,
     }
     try:
         return runner.cmd_contestant(stdin_text, cmd=cmd, env_extra=env_extra, timeout_s=timeout_s, trace_path=trace_path)
@@ -384,6 +417,7 @@ def score_subset(
     *,
     case_ids: list[str],
     split_label: str,
+    measurements: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate predictions strictly over `case_ids` using `score_objective.py` primitives.
 
@@ -404,14 +438,25 @@ def score_subset(
             if split_label == "all" or c["split"] == split_label
         ]
         if set(case_ids) == set(full_ids):
-            return scorer.evaluate_predictions(dataset_root, predictions, split=split_label)
+            return scorer.evaluate_predictions(
+                dataset_root, predictions, split=split_label, measurements=measurements
+            )
 
     records: list[dict[str, Any]] = []
     by_track: dict[str, list[dict[str, Any]]] = {}
     by_domain: dict[str, list[dict[str, Any]]] = {}
+    status_by_id = measurements or {}
     for cid in case_ids:
         oracle = json.loads((dataset_root / "oracles" / f"{cid}.oracle.json").read_text(encoding="utf-8"))
-        rec = scorer.score_single_case(oracle, predictions.get(cid))
+        status = status_by_id.get(str(cid)) or {}
+        rec = scorer.score_single_case(
+            oracle,
+            predictions.get(cid),
+            measurement=str(status.get("measurement") or "valid"),
+            flags=list(status.get("flags") or []),
+            arm=status.get("arm") if isinstance(status.get("arm"), str) else None,
+            env=status.get("env") if isinstance(status.get("env"), dict) else None,
+        )
         records.append(rec)
         by_track.setdefault(oracle["track"], []).append(rec)
         by_domain.setdefault(oracle["domain"], []).append(rec)
@@ -504,6 +549,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=None, help="Sampling seed for the contestant model (default: not sent).")
     parser.add_argument("--repo-path", action="append", default=[], help="Explicit repo mapping `owner/repo=/abs/path` (repeatable); exports an as-of snapshot per case and exposes EVAL_REPOS_DIR.")
     parser.add_argument("--keep-sandbox", action="store_true", help="Keep exported per-case repo snapshots after each case (default cleans up).")
+    parser.add_argument("--arm", choices=("bare", "kb-only", "full"), default=None, help="Evaluation arm from the task declaration.")
+    parser.add_argument("--task-id", default=None, help="Task declaration id from manifest tasks (default: first declaring the arm).")
+    parser.add_argument("--sleuth-root", type=Path, default=None, help="源检出根（剥离前）；默认运行器所在仓库根，不用 EVAL_SLEUTH_DIR。")
+    parser.add_argument("--model-id", default="", help="Explicit model identity; cmd omitted records unknown.")
     return parser
 
 
@@ -524,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
             split=args.split,
             backend=args.backend,
             cmd=args.cmd,
-            model=args.model,
+            model=args.model or args.model_id,
             api_base=api_base,
             api_key=api_key,
             cases=cases,
@@ -534,8 +583,8 @@ def main(argv: list[str] | None = None) -> int:
     if not cases:
         print("No cases matched filters.", file=sys.stderr)
         return 2
-    if args.backend == "openai-api" and not (args.model and api_base and api_key):
-        print("--backend openai-api requires --model and CONTESTANT_BASE_URL / CONTESTANT_API_KEY.", file=sys.stderr)
+    if args.backend == "openai-api" and not ((args.model or args.model_id) and api_base and api_key):
+        print("--backend openai-api requires --model (or --model-id) and CONTESTANT_BASE_URL / CONTESTANT_API_KEY.", file=sys.stderr)
         return 2
 
     run_name = args.run_name or f"{args.split}-{args.backend}-{runner.now_iso()[:19].replace('-', '').replace(':', '')}Z"
@@ -549,21 +598,34 @@ def main(argv: list[str] | None = None) -> int:
     preds_jsonl = run_dir / "predictions.jsonl"
     raw_jsonl = run_dir / "raw_runs.jsonl"
     repo_paths = _parse_repo_paths(args.repo_path) if args.repo_path else {}
+    arm = args.arm or "bare"
+    model_identity, backend_model = runner.resolve_model_identity(
+        args.backend, model=args.model, model_id=args.model_id
+    )
     run_meta = build_run_meta(
-        model=args.model if args.backend == "openai-api" else ("mock" if args.backend == "mock" else f"cmd:{args.cmd}"),
+        model=backend_model,
         temperature=0.0 if args.backend == "openai-api" else None,
         system_prompt=None if args.no_system_prompt or args.backend == "cmd" else NEUTRAL_SYSTEM_PROMPT,
         cases=cases,
         dataset_root=dataset_root,
         seed=args.seed,
         sandbox="asof-repos" if repo_paths else "none",
+        arm=arm,
+        task_id=args.task_id,
+        sleuth_root=args.sleuth_root,
+        cmd=args.cmd if args.backend == "cmd" else None,
+        contestant_backend=args.backend,
+        model_id=model_identity,
     )
     meta_views_dir = run_dir / "meta_views"
     meta_views_dir.mkdir(exist_ok=True)
     run_meta_sha = runner.write_run_meta(run_dir, run_meta)
+    env_arm = run_meta["env_arm"]
+    trace_requirement = runner.trace_requirement(env_arm, arm)
 
     write_lock = threading.Lock()
     predictions_map: dict[str, dict[str, Any]] = {}
+    measurements_map: dict[str, dict[str, Any]] = {}
     parse_ok_count = 0
 
     def _contestant(case: dict[str, Any], meta_view: Path, repos_dir: Path | None) -> ContestantResult:
@@ -580,10 +642,11 @@ def main(argv: list[str] | None = None) -> int:
             return run_cmd_contestant(
                 case, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s, meta_view_path=meta_view,
                 trace_path=run_dir / "traces" / f"{case['case_id']}.yaml", repos_dir=repos_dir,
+                model_id=args.model_id,
             )
         return run_openai_api_contestant(
             case,
-            model=args.model,
+            model=model_identity,
             api_base=api_base,
             api_key=api_key,
             no_system_prompt=args.no_system_prompt,
@@ -591,7 +654,7 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
         )
 
-    def _run_one(case: dict[str, Any]) -> tuple[str, dict[str, Any], bool]:
+    def _run_one(case: dict[str, Any]) -> tuple[str, dict[str, Any], bool, dict[str, Any]]:
         cid = case["case_id"]
         meta_view = meta_views_dir / f"{cid}.json"
         repos_dir = None
@@ -603,6 +666,7 @@ def main(argv: list[str] | None = None) -> int:
                 stage_repo_snapshot(case, oracle, dest=repos_dir, repo_paths=repo_paths)
             except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
                 sandbox_error = f"sandbox setup failed: {exc}"
+        trace_candidate = (run_dir / "traces" / f"{cid}.yaml") if args.backend == "cmd" else None
         try:
             if sandbox_error is not None:
                 res = ContestantResult(answer="", exit_code=1, elapsed_s=0.0, error=sandbox_error)
@@ -612,9 +676,35 @@ def main(argv: list[str] | None = None) -> int:
             if repos_dir is not None and not args.keep_sandbox and repos_dir.exists():
                 shutil.rmtree(repos_dir, ignore_errors=True)
         pred, parse_ok = extract_prediction(cid, res.answer)
+        trace_path = runner.existing_trace_path(trace_candidate)
+        trace_text = trace_candidate.read_text(encoding="utf-8", errors="ignore") if trace_path and trace_candidate else None
+        if sandbox_error is not None:
+            measurement, flags = runner.MEASUREMENT_FAILED, []
+        else:
+            required_trace_missing = trace_requirement == "required" and trace_path is None
+            measurement, flags = runner.classify_measurement(
+                res,
+                budget=env_arm.get("budget"),
+                required_trace_missing=required_trace_missing,
+                trace_text=trace_text,
+                backend_kind=args.backend,
+            )
+            if measurement == "valid" and not parse_ok:
+                flags = [*flags, "parse_failed"]
         raw_rec = {
             "case_id": cid,
             "run_meta_sha256": run_meta_sha,
+            "arm": arm,
+            "env": env_arm,
+            "task_fingerprint": run_meta["task_fingerprint"],
+            "sleuth_commit": run_meta["sleuth_commit"],
+            "kb_digest": run_meta["kb_digest"],
+            "strip_set_sha256": run_meta["strip_set_sha256"],
+            "scorers": run_meta["scorers"],
+            "judge_models": run_meta["judge_models"],
+            "trace_path": trace_path,
+            "measurement": measurement,
+            "flags": flags,
             "split": case["split"],
             "track": case["meta"]["track"],
             "domain": case["meta"]["domain"],
@@ -638,13 +728,14 @@ def main(argv: list[str] | None = None) -> int:
                 f"  [done] {cid} exit={res.exit_code} parse_ok={parse_ok} t={res.elapsed_s:.1f}s",
                 flush=True,
             )
-        return cid, pred, parse_ok
+        return cid, pred, parse_ok, {"measurement": measurement, "flags": flags, "arm": arm, "env": env_arm}
 
     with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
         futs = [pool.submit(_run_one, c) for c in cases]
         for fut in as_completed(futs):
-            cid, pred, ok = fut.result()
+            cid, pred, ok, status = fut.result()
             predictions_map[cid] = pred
+            measurements_map[cid] = status
             if ok:
                 parse_ok_count += 1
 
@@ -659,6 +750,7 @@ def main(argv: list[str] | None = None) -> int:
             predictions_map,
             case_ids=[c["case_id"] for c in cases],
             split_label=args.split,
+            measurements=measurements_map,
         )
         summary["run_meta"] = run_meta
         runner.write_json(run_dir / "score_summary.json", summary)

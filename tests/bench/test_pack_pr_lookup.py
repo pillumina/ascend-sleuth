@@ -416,6 +416,13 @@ class TestCleanupRules(unittest.TestCase):
             rec_bad = json.loads((out_bad / "raw_runs.jsonl").read_text(encoding="utf-8").splitlines()[0])
             self.assertTrue(rec_bad["error"].startswith("sandbox setup failed"))
             self.assertIn("Time-travel leak", rec_bad["error"])
+            # P4 口径变更：沙箱准备失败是测量失败，不进分母。
+            self.assertEqual(rec_bad["measurement"], "measurement_failed")
+            self.assertEqual(rec_bad["flags"], [])
+            bad_summary = json.loads((out_bad / "score_summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(bad_summary["overall"]["n"], 0)
+            self.assertEqual(bad_summary["overall"]["measurement_failed_n"], 1)
+            self.assertIsNone(bad_summary["overall"]["strict_resolve_rate"])
 
 
 if __name__ == "__main__":
