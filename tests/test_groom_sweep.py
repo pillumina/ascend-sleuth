@@ -9,6 +9,7 @@
 
 import argparse
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -134,23 +135,32 @@ class PRIdentityTest(unittest.TestCase):
 
 
 class SweepTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory(prefix="groom-sweep-base-")
+        cls.addClassCleanup(tmp.cleanup)
+        cls.template = init_repo(Path(tmp.name) / "repo")
+        git(cls.template, "remote", "add", "origin", "https://github.com/owner/repo.git")
+        case_path = write_case(cls.template, CASE_REL, cid="DRAFT-A", title="HCCL timeout",
+                               symptoms=("HCCL timeout",), root_cause="link failure",
+                               fix="restore link", tags=("hccl",))
+        cls.case_sha = canonical_content_sha(
+            yaml.safe_load(case_path.read_text(encoding="utf-8"))["cases"][0])
+        cls.merge = commit_all(cls.template, "case")
+        # 把数百个松散的 Git 对象打包，减少每次复制和清理的文件数。
+        git(cls.template, "repack", "-adq")
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="groom-sweep-")
-        self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
-        self.repo = init_repo(self.base / "repo")
-        git(self.repo, "remote", "add", "origin", "https://github.com/owner/repo.git")
+        tmp = tempfile.TemporaryDirectory(prefix="groom-sweep-")
+        self.addCleanup(tmp.cleanup)
+        # 每例复制整个仓库（含 .git），分支、索引、远端和工作区互相独立。
+        self.repo = Path(tmp.name) / "repo"
+        shutil.copytree(self.template, self.repo)
         self.inbox = self.repo / "postmortems" / "inbox"
         self.sid = "2026-11-01-sweep"
         (self.repo / "traces").mkdir(parents=True, exist_ok=True)
         (self.repo / "traces" / f"{self.sid}.yaml").write_text(
             TRACE_TMPL.format(sid=self.sid), encoding="utf-8")
-        case_path = write_case(self.repo, CASE_REL, cid="DRAFT-A", title="HCCL timeout",
-                               symptoms=("HCCL timeout",), root_cause="link failure",
-                               fix="restore link", tags=("hccl",))
-        self.case_sha = canonical_content_sha(
-            yaml.safe_load(case_path.read_text(encoding="utf-8"))["cases"][0])
-        self.merge = commit_all(self.repo, "case")
         draft = write_draft(self.repo, key=KEY, cid="DRAFT-A", title="HCCL timeout",
                             symptoms=("HCCL timeout",), root_cause="link failure",
                             fix="restore link", tags=("hccl",))

@@ -1,6 +1,7 @@
 """Groom 记录：校验、保守聚合、人机分家、幂等、损坏恢复、provenance。"""
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -179,16 +180,34 @@ def prepare_record_inputs(base):
                "--draft", str(draft), "--out", str(work), "--top", "2")
     if p.returncode:
         raise AssertionError(p.stdout + p.stderr)
-    return repo, meta_doc, meta, draft, work
+    return repo, meta_doc, draft, work
 
 
 class _RecordBase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory(prefix="groom-rec-base-")
+        cls.addClassCleanup(tmp.cleanup)
+        cls.template, cls.snapshot, cls.source_draft, cls.source_work = prepare_record_inputs(Path(tmp.name))
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="groom-rec-")
-        self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
-        self.prepare_inputs()
-        self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        tmp = tempfile.TemporaryDirectory(prefix="groom-rec-")
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.repo = self.base / "repo"
+        inbox = self.repo / "postmortems" / "inbox"
+        self.draft = inbox / self.source_draft.name
+        worktree = self.prepare_repo()
+
+        # 工作单和快照含绝对路径。写入只指向本例目录，候选从指定快照读取。
+        self.meta_doc = dict(self.snapshot, repo=str(self.repo), inbox=str(inbox),
+                             worktree=str(worktree))
+        self.meta = write_json(self.base / "meta.json", self.meta_doc)
+        work = json.loads(self.source_work.read_text(encoding="utf-8"))
+        work["snapshot"]["worktree"] = str(worktree)
+        self.order = work["orders"][0]
+        self.order["draft"]["case_file"] = str(self.draft)
+        self.work = write_json(self.base / "work.json", work)
         self.results = self.base / "results"
         self.results.mkdir()
         self.key = self.order["draft"]["draft_key"]
@@ -241,25 +260,12 @@ class _RecordBase(unittest.TestCase):
 class AgentJsonTest(_RecordBase):
     """JSON 用例共用真实候选快照，每条用例各自写草稿、评估和结果。"""
 
-    @classmethod
-    def setUpClass(cls):
-        tmp = tempfile.TemporaryDirectory(prefix="groom-json-")
-        cls.addClassCleanup(tmp.cleanup)
-        _, cls.snapshot, _, cls.source_draft, cls.source_work = prepare_record_inputs(Path(tmp.name))
-
-    def prepare_inputs(self):
-        self.repo = self.base / "repo"
-        inbox = self.repo / "postmortems" / "inbox"
-        inbox.mkdir(parents=True)
+    def prepare_repo(self):
+        self.draft.parent.mkdir(parents=True)
         # 临时目录也可能位于其他 Git 仓库内，防止评估写入外层仓库的 inbox。
         git(self.repo, "init", "-q", "-b", "main")
-        self.meta_doc = dict(self.snapshot, repo=str(self.repo), inbox=str(inbox))
-        self.meta = write_json(self.base / "meta.json", self.meta_doc)
-        self.draft = inbox / self.source_draft.name
         self.draft.write_bytes(self.source_draft.read_bytes())
-        work = json.loads(self.source_work.read_text(encoding="utf-8"))
-        work["orders"][0]["draft"]["case_file"] = str(self.draft)
-        self.work = write_json(self.base / "work.json", work)
+        return self.template
 
     def test_fenced_agent_json_is_accepted(self):
         data = self.result()
@@ -409,8 +415,15 @@ class AgentJsonTest(_RecordBase):
 
 
 class RecordTest(_RecordBase):
-    def prepare_inputs(self):
-        self.repo, self.meta_doc, self.meta, self.draft, self.work = prepare_record_inputs(self.base)
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        git(cls.template, "repack", "-adq")
+
+    def prepare_repo(self):
+        # 这组测试会修改并提交知识文件，连同 Git 历史一起复制。
+        shutil.copytree(self.template, self.repo)
+        return self.repo
 
     def test_local_recheck_binds_original_report_and_limits_quarterly_changes(self):
         report = self.draft.parent / "draft-a.md"
