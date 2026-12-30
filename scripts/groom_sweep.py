@@ -75,16 +75,16 @@ def _check_all(root: Path) -> dict:
 _FATAL_CHECK_CODES = {"E_CAS", "E_LEDGER", "E_ARGS", "E_INTERNAL", "E_NO_SCRIPT"}
 
 
-def _cleaned_heads(inbox: Path) -> set:
-    """cleanup-log.jsonl 里成功清理过的合入提交。"""
+def _cleanup_progress(inbox: Path) -> tuple:
+    """区分全部清完的提交和仅因快照仍被占用而未完成的批次。"""
     path = inbox / ".groom" / "cleanup-log.jsonl"
-    done = set()
+    done, pending = set(), {}
     if not path.is_file():
-        return done
+        return done, pending
     try:
         lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
-        return done
+        return done, pending
     for line in lines:
         try:
             obj = json.loads(line)
@@ -92,17 +92,63 @@ def _cleaned_heads(inbox: Path) -> set:
             continue
         if not isinstance(obj, dict) or not obj.get("head"):
             continue
+        head = str(obj["head"])
+        pending.pop(head, None)
+        deleted = obj.get("deleted") if isinstance(obj.get("deleted"), dict) else {}
         if obj.get("complete") is True:
-            done.add(str(obj["head"]))
+            done.add(head)
             continue
         if "complete" in obj:
+            if (obj.get("applied") and obj.get("ok") and obj.get("skipped_snapshots")
+                    and not deleted.get("kept") and not obj.get("findings")):
+                pending[head] = obj
             continue
         # 旧日志没有 complete 字段：退回保守判断，避免把残留当成已完成。
-        deleted = obj.get("deleted") if isinstance(obj.get("deleted"), dict) else {}
         if (obj.get("ok") and not deleted.get("kept")
                 and not obj.get("skipped_snapshots") and not obj.get("findings")):
             done.add(str(obj["head"]))
-    return done
+    return done, pending
+
+
+def _pending_snapshots(inbox, progress, merge, keys, prs):
+    """仅当整批登记与实际收尾记录一致时，允许跳过重复收尾。"""
+    from groom_close_after_merge import _closelog_last
+    from groom_common import find_drafts
+
+    decisions = progress.get("decisions")
+    if not isinstance(decisions, list) or len(decisions) != len(keys):
+        return set()
+    closed = set()
+    commits = set()
+    for item in decisions:
+        key = item.get("draft") if isinstance(item, dict) else None
+        if (key not in keys or not prs[key].get("submission_id")
+                or not isinstance(item.get("assessed_commit"), str) or not item["assessed_commit"]):
+            return set()
+        prior = _closelog_last(inbox, key) or {}
+        if (prior.get("merge") != merge or prior.get("submission_id") != prs[key]["submission_id"]
+                or not item.get("assessment_id") or item["assessment_id"] != prior.get("assessment_id")):
+            return set()
+        closed.add(key)
+        commits.add(item.get("assessed_commit"))
+    if closed != set(keys) or any(d.key in closed for d in find_drafts(inbox)):
+        return set()
+    return commits
+
+
+def _can_resume_cleanup(root, inbox, commits):
+    from groom_cleanup import _find_snapshots, _scan_references, _snapshot_in_use
+    from groom_common import normalize_commit
+
+    used, unreadable = _scan_references(inbox, root)
+    if unreadable:
+        return False
+    for raw in commits:
+        commit = normalize_commit(root, raw)
+        if commit and commit not in used and any(
+                not _snapshot_in_use(base, commit) for _, base, _, _ in _find_snapshots(inbox, None, commit)):
+            return True
+    return False
 
 
 def _pr_ident(entry: dict) -> tuple:
@@ -426,7 +472,7 @@ def run(args) -> dict:
                 merged[key] = dict(entry, state="merged", merge_commit="")
                 git_suspected.add(key)
     groups = _groups(merged)
-    cleaned = _cleaned_heads(inbox)
+    cleaned, pending = _cleanup_progress(inbox)
     results = []
 
     def report(keys, status, **details):
@@ -482,6 +528,10 @@ def run(args) -> dict:
         if merge in cleaned:
             report(keys, "already-done", merge=merge[:12])
             continue
+        snapshots = _pending_snapshots(inbox, pending[merge], merge, keys, prs) if merge in pending else set()
+        if snapshots and (not args.apply or args.no_cleanup or not _can_resume_cleanup(root, inbox, snapshots)):
+            report(keys, "already-done", merge=merge[:12])
+            continue
         if not args.apply and "groom" in entry:
             from groom_close_after_merge import submitted_records
             try:
@@ -527,6 +577,8 @@ def run(args) -> dict:
                 status = "failed"
         if isinstance(cleanup, dict) and cleanup.get("ok") is False:
             status = "cleanup-failed"
+        if snapshots and status == "closed":
+            status = "already-done"
         reason = None
         if status not in ("closed", "already-done"):
             reason = (proc.stderr or proc.stdout or "").strip()[:300] or None

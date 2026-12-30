@@ -299,12 +299,33 @@ class SweepTest(unittest.TestCase):
         result = sweep(self.merge, self.merge)
         self.assertEqual(result["status"], "closed", result)
         self.assertTrue(path.exists())
+        # 收尾后另一份评估仍占用快照。清理要能续跑，但不得再次预览或出队。
+        base = git(self.repo, "rev-parse", self.merge + "^").stdout.strip()
+        other_path = assessment_path(self.inbox, "other")
+        other_path.write_text(yaml.safe_dump({"provenance": {"compared_against_commit": base}}),
+                              encoding="utf-8")
+        snapshot = self.inbox / ".groom" / "snapshots" / ("main-" + base[:12])
+        snapshot.mkdir(parents=True)
         args.no_cleanup = False
         result = sweep(self.merge, self.merge)
         self.assertEqual(result["status"], "closed", result)
         self.assertEqual(self.trace_state(), "knowledge")
         self.assertFalse(draft.exists())
         self.assertFalse(path.exists())
+        log = self.inbox / ".groom" / "cleanup-log.jsonl"
+        before = log.read_bytes()
+        self.assertFalse(json.loads(before)["complete"])
+        for args.apply in (False, True):
+            result = sweep(self.merge, self.merge)
+            self.assertEqual(result["status"], "already-done", result)
+            self.assertEqual(log.read_bytes(), before)
+            self.assertTrue(snapshot.exists())
+        other_path.unlink()
+        result = sweep(self.merge, self.merge)
+        self.assertEqual(result["status"], "already-done", result)
+        self.assertFalse(snapshot.exists())
+        self.assertTrue(json.loads(log.read_bytes().splitlines()[-1])["complete"])
+        self.assertEqual(len((log.parent / "close-log.jsonl").read_bytes().splitlines()), 1)
 
     def test_delta_rejects_extra_case_and_comment_only_variant(self):
         from groom_recheck import submission_delta
