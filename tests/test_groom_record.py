@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    commit_all, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import assessment_path, sanitize_key, work_order_id  # noqa: E402
 from groom_record import aggregate, pr_marker, validate_primary  # noqa: E402
@@ -158,30 +158,36 @@ class RecommendationTest(unittest.TestCase):
 
 
 
-class RecordTest(unittest.TestCase):
+def prepare_record_inputs(base):
+    repo = init_repo(base / "repo")
+    write_case(repo, "knowledge/inference/vllm-ascend/interrupt/CASE-LINK.yaml",
+               cid="CASE-LINK", title="HCCL timeout caused by link down",
+               symptoms=("HCCL timeout", "link down"),
+               root_cause="network link failure", fix="restore link", tags=("hccl", "link"))
+    write_case(repo, "knowledge/inference/vllm-ascend/interrupt/CASE-OOM.yaml",
+               cid="CASE-OOM", title="KV cache OOM", symptoms=("out of memory",),
+               root_cause="cache too large", fix="reduce cache", tags=("oom",))
+    make_index(repo)
+    meta_doc = snapshot_meta(repo)
+    meta = write_json(base / "meta.json", meta_doc)
+    draft = write_draft(repo, key="draft-a", cid="DRAFT-A",
+                        title="网络链路故障导致 HCCL 超时",
+                        symptoms=("HCCL timeout", "interconnect interruption"),
+                        root_cause="link failure", fix="restore link", tags=("hccl",))
+    work = base / "work.json"
+    p = run_py(repo, "scripts/groom_candidates.py", "--snapshot", str(meta),
+               "--draft", str(draft), "--out", str(work), "--top", "2")
+    if p.returncode:
+        raise AssertionError(p.stdout + p.stderr)
+    return repo, meta_doc, meta, draft, work
+
+
+class _RecordBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="groom-rec-")
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
-        self.repo = init_repo(self.base / "repo")
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-LINK.yaml",
-                   cid="CASE-LINK", title="HCCL timeout caused by link down",
-                   symptoms=("HCCL timeout", "link down"),
-                   root_cause="network link failure", fix="restore link", tags=("hccl", "link"))
-        write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/CASE-OOM.yaml",
-                   cid="CASE-OOM", title="KV cache OOM", symptoms=("out of memory",),
-                   root_cause="cache too large", fix="reduce cache", tags=("oom",))
-        make_index(self.repo)
-        self.meta_doc = snapshot_meta(self.repo)
-        self.meta = write_json(self.base / "meta.json", self.meta_doc)
-        self.draft = write_draft(self.repo, key="draft-a", cid="DRAFT-A",
-                                 title="网络链路故障导致 HCCL 超时",
-                                 symptoms=("HCCL timeout", "interconnect interruption"),
-                                 root_cause="link failure", fix="restore link", tags=("hccl",))
-        self.work = self.base / "work.json"
-        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
-                   "--draft", str(self.draft), "--out", str(self.work), "--top", "2")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.prepare_inputs()
         self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
         self.results = self.base / "results"
         self.results.mkdir()
@@ -220,8 +226,9 @@ class RecordTest(unittest.TestCase):
         return path
 
     def run_record(self, *extra):
-        return run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(self.meta),
-                      "--work-orders", str(self.work), "--results-dir", str(self.results), *extra)
+        return run_py(Path(self.meta_doc["worktree"]), "scripts/groom_record.py",
+                      "--snapshot", str(self.meta), "--work-orders", str(self.work),
+                      "--results-dir", str(self.results), *extra)
 
     def sidecar(self):
         return assessment_path(self.repo / "postmortems" / "inbox", self.key)
@@ -230,63 +237,29 @@ class RecordTest(unittest.TestCase):
         import yaml
         return yaml.safe_load(self.sidecar().read_text(encoding="utf-8"))
 
-    def test_local_recheck_binds_original_report_and_limits_quarterly_changes(self):
-        report = self.draft.parent / "draft-a.md"
-        report.write_text("复盘原稿", encoding="utf-8")
-        self.write_result(self.result())
-        p = self.run_record()
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
-                   "--decision", "covered", "--candidate", "CASE-LINK")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        dest = self.repo / "postmortems/2026-Q4/draft-a.md"
-        dest.parent.mkdir()
-        dest.write_text("脱敏后的复盘", encoding="utf-8")
-        commit_all(self.repo)
-        cmd = ["scripts/groom_recheck.py", "--draft-key", self.key,
-               "--base", self.meta_doc["commit"], "--head", "HEAD"]
-        p = run_py(self.repo, *cmd)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        report.write_text("结论已改变", encoding="utf-8")
-        p = run_py(self.repo, *cmd, "--pr-url", "https://github.com/owner/repo/pull/7")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("请重评", p.stderr)
-        self.assertFalse((self.draft.parent / ".groom/pr-state.json").exists())
-        report.write_text("复盘原稿", encoding="utf-8")
-        (dest.parent / "other.md").write_text("无关复盘", encoding="utf-8")
-        commit_all(self.repo)
-        p = run_py(self.repo, *cmd)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("other.md", p.stderr)
 
-    def test_variant_and_covered_can_share_a_target(self):
-        import yaml
-        self.write_result(self.result())
-        p = self.run_record()
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
-                   "--decision", "variant", "--candidate", "CASE-LINK")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        inbox = self.draft.parent
-        (inbox / "draft-b.case.yaml").write_bytes(self.draft.read_bytes())
-        other = self.load_sidecar()
-        other["draft"] = "draft-b"
-        other["human_decision"]["decision"] = "covered"
-        assessment_path(inbox, "draft-b").write_text(yaml.safe_dump(other), encoding="utf-8")
-        dest = self.repo / "postmortems/2026-Q4/draft-b.md"
-        dest.parent.mkdir()
-        dest.write_text("另一份复盘", encoding="utf-8")
-        case = self.repo / "knowledge/inference/vllm-ascend/interrupt/CASE-LINK.yaml"
-        case.write_text(self.draft.read_text(encoding="utf-8").replace("DRAFT-A", "CASE-LINK"),
-                        encoding="utf-8")
-        commit_all(self.repo)
-        cmd = ["scripts/groom_recheck.py", "--base", self.meta_doc["commit"], "--head", "HEAD",
-               "--draft-key", "draft-b=CASE-LINK"]
-        p = run_py(self.repo, *cmd, "--draft-key", "draft-a=CASE-LINK")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        p = run_py(self.repo, *cmd)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("不授权", p.stdout + p.stderr)
+class AgentJsonTest(_RecordBase):
+    """JSON 用例共用真实候选快照，每条用例各自写草稿、评估和结果。"""
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory(prefix="groom-json-")
+        cls.addClassCleanup(tmp.cleanup)
+        _, cls.snapshot, _, cls.source_draft, cls.source_work = prepare_record_inputs(Path(tmp.name))
+
+    def prepare_inputs(self):
+        self.repo = self.base / "repo"
+        inbox = self.repo / "postmortems" / "inbox"
+        inbox.mkdir(parents=True)
+        # 临时目录也可能位于其他 Git 仓库内，防止评估写入外层仓库的 inbox。
+        git(self.repo, "init", "-q", "-b", "main")
+        self.meta_doc = dict(self.snapshot, repo=str(self.repo), inbox=str(inbox))
+        self.meta = write_json(self.base / "meta.json", self.meta_doc)
+        self.draft = inbox / self.source_draft.name
+        self.draft.write_bytes(self.source_draft.read_bytes())
+        work = json.loads(self.source_work.read_text(encoding="utf-8"))
+        work["orders"][0]["draft"]["case_file"] = str(self.draft)
+        self.work = write_json(self.base / "work.json", work)
 
     def test_fenced_agent_json_is_accepted(self):
         data = self.result()
@@ -433,6 +406,69 @@ class RecordTest(unittest.TestCase):
         p = self.run_record()
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         self.assertIn("顶层必须是 JSON 对象", p.stdout + p.stderr)
+
+
+class RecordTest(_RecordBase):
+    def prepare_inputs(self):
+        self.repo, self.meta_doc, self.meta, self.draft, self.work = prepare_record_inputs(self.base)
+
+    def test_local_recheck_binds_original_report_and_limits_quarterly_changes(self):
+        report = self.draft.parent / "draft-a.md"
+        report.write_text("复盘原稿", encoding="utf-8")
+        self.write_result(self.result())
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "covered", "--candidate", "CASE-LINK")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        dest = self.repo / "postmortems/2026-Q4/draft-a.md"
+        dest.parent.mkdir()
+        dest.write_text("脱敏后的复盘", encoding="utf-8")
+        commit_all(self.repo)
+        cmd = ["scripts/groom_recheck.py", "--draft-key", self.key,
+               "--base", self.meta_doc["commit"], "--head", "HEAD"]
+        p = run_py(self.repo, *cmd)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        report.write_text("结论已改变", encoding="utf-8")
+        p = run_py(self.repo, *cmd, "--pr-url", "https://github.com/owner/repo/pull/7")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("请重评", p.stderr)
+        self.assertFalse((self.draft.parent / ".groom/pr-state.json").exists())
+        report.write_text("复盘原稿", encoding="utf-8")
+        (dest.parent / "other.md").write_text("无关复盘", encoding="utf-8")
+        commit_all(self.repo)
+        p = run_py(self.repo, *cmd)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("other.md", p.stderr)
+
+    def test_variant_and_covered_can_share_a_target(self):
+        import yaml
+        self.write_result(self.result())
+        p = self.run_record()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = run_py(self.repo, "scripts/groom_decide.py", "--draft-key", self.key,
+                   "--decision", "variant", "--candidate", "CASE-LINK")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        inbox = self.draft.parent
+        (inbox / "draft-b.case.yaml").write_bytes(self.draft.read_bytes())
+        other = self.load_sidecar()
+        other["draft"] = "draft-b"
+        other["human_decision"]["decision"] = "covered"
+        assessment_path(inbox, "draft-b").write_text(yaml.safe_dump(other), encoding="utf-8")
+        dest = self.repo / "postmortems/2026-Q4/draft-b.md"
+        dest.parent.mkdir()
+        dest.write_text("另一份复盘", encoding="utf-8")
+        case = self.repo / "knowledge/inference/vllm-ascend/interrupt/CASE-LINK.yaml"
+        case.write_text(self.draft.read_text(encoding="utf-8").replace("DRAFT-A", "CASE-LINK"),
+                        encoding="utf-8")
+        commit_all(self.repo)
+        cmd = ["scripts/groom_recheck.py", "--base", self.meta_doc["commit"], "--head", "HEAD",
+               "--draft-key", "draft-b=CASE-LINK"]
+        p = run_py(self.repo, *cmd, "--draft-key", "draft-a=CASE-LINK")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = run_py(self.repo, *cmd)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("不授权", p.stdout + p.stderr)
 
     def test_duplicate_primary_result_fails_loudly(self):
         data = self.result()
