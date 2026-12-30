@@ -2,9 +2,13 @@
 
 import json
 import os
+import re
+import subprocess
 import tempfile
 import sys
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,6 +75,136 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(runner.meta_sha256(meta), runner.meta_sha256(dict(meta)))
         self.assertNotEqual(runner.meta_sha256(meta), runner.meta_sha256({**meta, "temperature": 1.0}))
         self.assertIsNone(runner.git_head(Path("/definitely/not/here")))
+
+
+class _MockContestantHandler(BaseHTTPRequestHandler):
+    """固定回复的假 /chat/completions 后端，不调用任何模型。"""
+
+    def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler 约定
+        length = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(length)
+        body = {
+            "choices": [{"message": {"content": "mock answer"}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 2},
+        }
+        payload = json.dumps(body).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *args):
+        pass
+
+
+class RunMetaDeterminismTest(unittest.TestCase):
+    """同一题目与配置连跑两次，run_meta.json 除 created_at 外逐字节相同。"""
+
+    PACKS = {
+        "inference-v1": [
+            str(ROOT / "eval" / "bench" / "inference-v1" / "scripts" / "run_inference_eval.py"),
+            "--ids",
+            "vllm-ascend-10001",
+        ],
+        "expert-qa-v1": [
+            str(ROOT / "eval" / "bench" / "expert-qa-v1" / "scripts" / "run_qa_eval.py"),
+            "--split",
+            "dev",
+            "--ids",
+            "DEV-D1-01",
+        ],
+        "pr-lookup-v1": [
+            str(ROOT / "eval" / "bench" / "pr-lookup-v1" / "scripts" / "run_pr_lookup_eval.py"),
+            "--split",
+            "dev",
+            "--ids",
+            "dev_t1_01",
+            "--no-score",
+        ],
+    }
+
+    def _run_pack(self, pack_args, out_dir, *, model, base_url):
+        cmd = [
+            sys.executable,
+            *pack_args,
+            "--out-dir",
+            str(out_dir),
+            "--backend",
+            "openai-api",
+            "--model",
+            model,
+            "--api-base",
+            base_url,
+            "--api-key",
+            "test-key",
+            "--concurrency",
+            "1",
+            "--timeout-s",
+            "10",
+        ]
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(ROOT),
+            timeout=120,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"{pack_args[0]} failed:\nstdout:\n{proc.stdout[-2000:]}\nstderr:\n{proc.stderr[-2000:]}",
+        )
+        return (out_dir / "run_meta.json").read_text(encoding="utf-8")
+
+    def _mask_created_at(self, text):
+        masked, count = re.subn(r'("created_at"\s*:\s*)"[^"]*"', r'\1"<masked>"', text)
+        self.assertEqual(count, 1, f"run_meta.json must have one created_at:\n{text}")
+        return masked, json.loads(masked)
+
+    def test_mask_created_at_preserves_trailing_comma_and_fields(self):
+        text = '{\n  "created_at": "2026-01-01T00:00:00+00:00",\n  "extra": "kept"\n}\n'
+        masked, meta = self._mask_created_at(text)
+        self.assertEqual(masked, '{\n  "created_at": "<masked>",\n  "extra": "kept"\n}\n')
+        self.assertEqual(meta["created_at"], "<masked>")
+        self.assertEqual(meta["extra"], "kept")
+
+    def test_run_meta_is_byte_identical_for_same_config_and_changes_with_model(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _MockContestantHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                for pack_name, pack_args in self.PACKS.items():
+                    with self.subTest(pack=pack_name):
+                        meta_a_text = self._run_pack(
+                            pack_args, root / f"{pack_name}-a", model="model-a", base_url=base_url
+                        )
+                        meta_b_text = self._run_pack(
+                            pack_args, root / f"{pack_name}-b", model="model-a", base_url=base_url
+                        )
+                        meta_c_text = self._run_pack(
+                            pack_args, root / f"{pack_name}-c", model="model-b", base_url=base_url
+                        )
+
+                        masked_a, meta_a = self._mask_created_at(meta_a_text)
+                        masked_b, meta_b = self._mask_created_at(meta_b_text)
+                        masked_c, meta_c = self._mask_created_at(meta_c_text)
+
+                        self.assertEqual(meta_a["contestant_backend_model"], "model-a")
+                        self.assertEqual(meta_b, meta_a)
+                        self.assertEqual(masked_b, masked_a)
+
+                        self.assertEqual(meta_c["contestant_backend_model"], "model-b")
+                        self.assertNotEqual(masked_c, masked_a)
+                        self.assertNotEqual(runner.meta_sha256(meta_c), runner.meta_sha256(meta_a))
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":
