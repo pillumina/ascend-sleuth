@@ -8,7 +8,7 @@
 
 ## 1 四套互补子集与数据来源
 
-总计 **260 题**，四套子集任务形态彼此独立，脚本均基于 Python 3.11+ 标准库（`inference-v1` 与 `field-scene-v1` 额外仅复用主干已有的 `pyyaml`）。`field-scene-v1` 是试点包，显式复用 `inference-v1` 的 `standard` 层故障内核，与其余三套的差异见该包 README：
+总计 **260 题**，四套包的题目与评分口径各自独立，脚本均基于 Python 3.11+ 标准库（`inference-v1` 与 `field-scene-v1` 额外仅复用主干已有的 `pyyaml`）：
 
 | 子目录 | 题量 | 核心评测能力 | 来源分支与 Commit（`Delva0/ascend-sleuth`） | 成熟度 |
 |---|---:|---|---|---|
@@ -29,7 +29,7 @@
 
 ## 3 结果落盘约定
 
-- 所有运行日志、答卷与客观评分汇总默认写入仓库根目录下的 **`eval-reports/bench/<YYYY-MM-DD>/`**（四套 Runner 的默认 `--out-dir` 已自动对齐该路径）。
+- 所有运行日志、答卷与客观评分汇总默认写入仓库根目录下的 **`eval-reports/bench/<YYYY-MM-DD>/`**（经 `run_task.py` 运行时四套任务都自动落到该路径；直接调包内 Runner 时前三套默认对齐该路径，`field-scene-v1` 缺省用临时目录跑完即删，需显式传 `--out-dir`）。
 - `eval-reports/` 已在仓库 [.gitignore](../../.gitignore) 中忽略，**评测结果严禁提交进仓，也不作为主干门禁记录**；阶段性结论如需沉淀，按主干约定摘录至变更说明或 EV 卡。
 
 ## 4 快速验证（First Success）
@@ -63,3 +63,70 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 - [pr-lookup-v1/README.md](pr-lookup-v1/README.md)
 - [field-scene-v1/README.md](field-scene-v1/README.md)
 - 上层评测门禁总览：[eval/README.md](../README.md)
+
+## 5 维度视图
+
+评分器声明在各包 `manifest.json` 的 `tasks[].scorers`，模块在 `scripts/eval_bench/scorers/`。下表按当前树列出四个任务及其组别、五个维度的评分器名与版本；四套任务声明的 `subset` 当前都是 `mini-dev`。
+
+| 任务（包） | 组别 | 正确性 | 证据纪律 | 流程合规 | 效率 | 鲁棒性 | 数据状态 |
+|---|---|---|---|---|---|---|---|
+| `inference-sleuth-vs-bare`（inference-v1） | `bare` / `kb-only` / `full` | `inference_resolve` / `inference-score-v2` | `evidence` / `evidence-v1`（`bare` 不适用） | `compliance` / `compliance-v1`（`bare` 不适用） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
+| `pr-lookup-sleuth-vs-bare`（pr-lookup-v1） | `bare` / `kb-only` / `full` | `pr_lookup_strict` / `pr-lookup-score-v1` | `evidence` / `evidence-v1`（`bare` 不适用） | `compliance` / `compliance-v1`（`bare` 不适用） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
+| `expert-qa-bare`（expert-qa-v1） | `bare` | `qa_rubric` / `qa-rubric-v1` | 未声明（只跑 `bare`，无过程记录） | 未声明（只跑 `bare`，无过程记录） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
+| `field-scene-sleuth-vs-bare`（field-scene-v1） | `bare` / `kb-only` / `full` | `field_scene` / `field-scene-v1` | `evidence` / `evidence-v1`（`bare` 不适用） | `compliance` / `compliance-v1`（`bare` 不适用） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
+
+### 5.1 五个维度怎么读
+
+- 正确性：四套包各用一套口径与评分器，四个分数分列，不合成一个总分；评分器只搬运包内 runner 算出的原生结果（`inference_resolve` 搬 `resolved`，`pr_lookup_strict` 搬 `strict_resolved`，`qa_rubric` 搬 `grade`，`field_scene` 搬 `passed` 与 `flags`），不改分母与判定；评分公式见各包 README。
+- 证据纪律：`evidence-v1` 只在有过程记录的组别评分；`bare` 没有沙箱也不跑流程，记 `applicable=False`，不记 0 也不算未记录。`kb-only` 缺过程记录记未记录，`full` 声明为必需而缺失记 `measurement_failed`。
+- 流程合规：`compliance-v1` 看 trace 事件与字段的机械事实，适用范围与证据纪律相同，`bare` 不适用。
+- 效率：`usage-v1` 只记录用量是否可得，不合成单一分数（评分器 `value` 始终为 `None`；拿不到用量时 `recorded=False`，可得时 `recorded=True`）。逐题用量写入运行目录的 `usage.json` 与记录里的 `usage` 字段，差值与标记由 `run_task.py compare` 的联合表计算；`bare` 与 `kb-only` / `full` 的用量来源不同，只并排输出不比较。输入 token 或工具调用比基线多 25%、墙钟多 50% 只做标记，不设门槛。
+- 鲁棒性：四套 manifest 的 `tasks` 节目前都没有声明 `robustness` 维度，`scripts/eval_bench/scorers/` 下也没有对应评分器，所以这一列保持「未声明」。要评这一维按 5.5 的三处扩展。
+
+### 5.2 三组对照与两个例外
+
+三组被测配置是 `bare`（只给题面的裸模型）、`kb-only`（拿到剥离本题的知识库但不跑流程）、`full`（跑完整 `/diagnose` 的 ascend-sleuth）。`inference-v1`、`pr-lookup-v1`、`field-scene-v1` 都声明三组，可以做同题对照；`expert-qa-v1` 只声明 `bare`。
+
+`compare` 的对照键有七样：数据集名、题目 id 集合、评分器名与版本、`model_id`、评委模型、`sleuth_commit`、`kb_digest`。缺失或为 `unknown` 一律退 2，其余规则如下：
+
+- `model_id` 是唯一的模型比较键；`contestant_backend_model` 只存后端原始模型名，不进比较键。
+- 环境比结构：字段名与取值范围（`kb_mode`、`repos`、`trace`、`budget`）合法且两侧字段集合相同即可，不要求各臂的值相同；`run_meta.env_arm` 还须与任务声明里该臂的 `env` 逐值相等，否则退 2。逐题记录的 `arm` / `env` 与任务声明不符也退 2。
+- 任务定义指纹两侧一致且与任务声明匹配；`arm` 相同退 2；任一侧后端是 `mock` 时拒绝比较。
+- 采样参数只在同后端之间比较：同后端时 `temperature` / `seed` 不同就退 2；跨后端（如 `bare` 与 `kb-only` / `full` 走不同后端）不拒绝，结果里标 `same_backend` / `cross_backend`，并排给出两侧后端与采样参数。跨后端的差值不能单独归因于知识库或流程。
+- 沙箱不同不拒绝，原样写进 `sandbox_pair`。
+
+两个例外：
+
+- `expert-qa-v1` 只声明并运行 `bare` 组，不经 `examples/adapter_bridge.sh`，不进 `bare` / `kb-only` / `full` 三组减法，其单组结果也不与其他组做 `compare` 对照。
+- `field-scene-v1` 走 `--truncate-sleuth --kb-mode` 时由 `run_task` 对 `kb-only` / `full` 自动传入（`bare` 不传），用 `asof.stage_sleuth_asof` 为每道题 stage 逐题剥离沙箱并在题结束后回收，剥离清单取本包 `source_kernel` 与 `inference-v1` 清单的并集。`tests/bench/test_pack_field_scene.py` 现有 27 项测试，靠 `python3 -m unittest discover -s tests/bench -p 'test*.py' -v` 手动跑；改 `eval/bench/field-scene-v1/scripts/*` 不会被 CI 的测试选择脚本选中，进 CI 另立 PR。
+
+### 5.3 待首批数据
+
+当前仓库里没有首批对照结果，`eval-reports/` 不进版本库。以下读数尚未落盘，表里不填数字：裁判五样本预验与同批答卷重复评分的不一致数（待首批数据）；`inference-v1` mini-dev 的 `bare` 对 `full` 首跑（待首批对照数据）；`kb-only` 第三组首跑（待首批对照数据）。数据落盘前不写分数与结论性判断。
+
+### 5.4 执行模型与怎么跑
+
+统一入口是 `scripts/eval_bench/run_task.py`。`run` 先做零 API 开销的预检，核对任务声明、评分器版本与对应测试文件，再按任务声明分派给包内 runner 产出原生逐题结果；包内 runner 只产原生结果，不 import 评分器注册表。runner 正常返回后，`run_task` 按任务声明的 `scorers` 逐题调用评分器，把逐题 `scores` 写进包内记录与运行目录的 `dimension_scores.jsonl`，把维度聚合（分母、测量状态计数、比率或均值、Wilson 区间、小样本标记、`flags` 计数、评分器清单）写进 `summary.json` 的 `dimensions`（`pr-lookup-v1` 写进 `score_summary.json` 的 `dimensions`）。
+
+```bash
+# 预检（只有 bare 的 expert-qa 可省略 --arm）
+python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd --preflight-only
+
+# 跑一组（cmd 后端必须显式给 --model-id；不传 --out-dir 时落到 eval-reports/bench/<日期>/<任务>-<时间>/）
+python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd --cmd /path/to/agent --model-id <model>
+
+# 对照两组并输出联合表；键不一致或同臂比较时退 2
+python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> --candidate <候选运行目录>
+```
+
+### 5.5 扩展指引
+
+新增一个评测维度只改三处，不碰任何 `run_*.py`，也不改包内 runner 或评分器注册表：
+
+1. 新建 `scripts/eval_bench/scorers/<评分器名>.py`，顶层导出 `DIMENSION`、`SCORER_VERSION`、`REQUIRES_TRACE` 与 `score(inp)`。
+2. 新建 `tests/bench/test_scorer_<评分器名>.py`，至少含一个合成坏样本必红用例；跑前预检按评分器 `name` 找这个测试文件。
+3. 在用到的任务声明的 `scorers` 列表加一行 `{dimension, name, version}`，其中 `version` 与 `SCORER_VERSION` 一致。
+
+加一道题（已有包内）：题目文件加进该包数据目录，`manifest.json` 的 `cases` 加一条；封存包按包内校验脚本更新封存字段（如 `sample_sha256`、`splits.dev.files` / `splits.ood.files`、`ood_seal.files`）。
+
+加一套题（新包）按顺序准备五样：数据目录 `eval/bench/<包名>/`（题目、真值、`manifest.json`）；一个校验脚本（调用 `eval_bench.seal` 与 `eval_bench.asof.overlap_strip_set`）；`manifest.json` 的 `tasks` 节；需要模拟日志或状态机等特殊环境时放包内 `scripts/`；测试写到 `tests/bench/test_pack_<包名>.py`。不需要新 Runner，运行入口仍是 `scripts/eval_bench/run_task.py`；CI 的测试选择脚本目前不认 `eval/bench/<包名>/scripts/` 改动，要让 CI 选中需另立 PR。
