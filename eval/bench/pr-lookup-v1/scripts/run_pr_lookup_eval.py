@@ -304,7 +304,9 @@ def run_cmd_contestant(
         stdin_text = rendered_prompt
     cleanup_view = meta_view_path is None
     if meta_view_path is None:
-        meta_view_path = Path(tempfile.mkstemp(suffix=".json", prefix="eval-meta-")[1])
+        fd, tmp_name = tempfile.mkstemp(suffix=".json", prefix="eval-meta-")
+        os.close(fd)  # Windows refuses to delete a file whose handle is still open
+        meta_view_path = Path(tmp_name)
     meta_view_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     env_extra = {
         "EVAL_CASE_ID": str(case["case_id"]),
