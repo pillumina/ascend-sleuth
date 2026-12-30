@@ -241,6 +241,9 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(args.timeout_s)]
+        kb_mode = env_arm.get("kb_mode")
+        if kb_mode in ("current-stripped", "asof-git"):
+            argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
         argv += ["--arm", arm]
     return argv
 
@@ -951,19 +954,30 @@ def _records_field_scene(path: Path) -> dict[str, dict[str, Any]]:
     for score_path in sorted(cases_dir.glob("*/score.json")):
         cid = score_path.parent.name
         scored = json.loads(score_path.read_text(encoding="utf-8"))
-        passed = scored.get("passed")
-        resolved_val = bool(passed) if isinstance(passed, bool) else None
-        flags = []
-        for veto in scored.get("vetoes") or []:
-            if isinstance(veto, dict) and veto.get("rule"):
-                flags.append(str(veto["rule"]))
+        measurement = scored.get("measurement") if isinstance(scored.get("measurement"), str) else "valid"
+        raw_flags = scored.get("flags")
+        if isinstance(raw_flags, list):
+            flags = [str(f) for f in raw_flags]
+        else:
+            flags = []
+            for veto in scored.get("vetoes") or []:
+                if isinstance(veto, dict) and veto.get("rule"):
+                    flags.append(str(veto["rule"]))
+        if measurement == "measurement_failed":
+            resolved_val: bool | None = None
+            value: float | None = None
+        else:
+            passed = scored.get("passed")
+            resolved_val = bool(passed) if isinstance(passed, bool) else None
+            value = (1.0 if resolved_val else 0.0) if resolved_val is not None else None
         records[cid] = {
             "resolved": resolved_val,
-            "value": (1.0 if resolved_val else 0.0) if resolved_val is not None else None,
+            "value": value,
             "flags": flags,
             "efficiency": None,
             "arm": scored.get("arm"),
             "env": scored.get("env"),
+            "measurement": measurement,
         }
     return records
 

@@ -16,7 +16,6 @@ def _flags(native: dict) -> list[str]:
 
 def score(inp: ScoreInput) -> ScoreRecord:
     native = inp.native if isinstance(inp.native, dict) else {}
-    flags = _flags(native)
     if native.get("measurement") == "measurement_failed":
         return ScoreRecord(
             dimension=DIMENSION,
@@ -26,9 +25,10 @@ def score(inp: ScoreInput) -> ScoreRecord:
             applicable=True,
             recorded=True,
             measurement="measurement_failed",
-            flags=flags,
+            flags=[],
             detail={"native": native},
         )
+    flags = _flags(native)
     passed = native.get("passed")
     if not isinstance(passed, bool):
         return ScoreRecord(

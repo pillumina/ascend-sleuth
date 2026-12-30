@@ -50,13 +50,14 @@ eval/bench/field-scene-v1/
   samples/                  # 14 道 dev 题 YAML
   simulated-logs/           # 每题 2–3 个仿写日志（单题约 19–38 KB）
   scripts/
-    validate_dataset.py     # 零 API 数据体检
-    state_machine.py        # 确定性状态机、固定模板回复、复用入口
+    validate_dataset.py     # 零 API 数据体检（eval_bench.seal + asof.overlap_strip_set）
+    state_machine.py        # 确定性状态机、固定模板回复、题面截断（eval_bench.asof）
     log_sandbox.py          # 只读日志目录组装与读取审计
-    score_field_scene.py    # 4 条一票否决 + 分项指标
-    run_field_scene.py      # 黑盒入口（mock 零 API 预检 / cmd 手动跑批）
-  tests/                    # 单元测试与合成坏样本必红自测
+    score_field_scene.py    # 4 条一票否决 + 分项指标（评分公式留包内）
+    run_field_scene.py      # 黑盒入口（走 scripts/eval_bench 公共基元）
 ```
+
+单元测试已搬到 `tests/bench/test_pack_field_scene.py`（原包内 `tests/` 的 4 个文件 17 项加上接线自测）；评分器包装在 `scripts/eval_bench/scorers/field_scene.py`。
 
 ## 4 题目清单（14 道 dev 题）
 
@@ -101,8 +102,10 @@ eval/bench/field-scene-v1/
 ```bash
 python3 eval/bench/field-scene-v1/scripts/validate_dataset.py
 python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backend mock --preflight-only
-python3 -m unittest discover -s eval/bench/field-scene-v1/tests -p 'test_*.py' -v
+python3 -m unittest discover -s tests/bench -p 'test*.py' -v
 ```
+
+现场诊断的测试（`tests/bench/test_pack_field_scene.py`）靠手动命令跑：改 `eval/bench/field-scene-v1/scripts/*` 不会被 `scripts/select_unit_tests.py` 当种子选中，所以不随 CI 的 unit-tests 触发；接入 CI 另立 PR。
 
 手动抽样跑批调模型，不在 PR 强制检查里，结果写进 `.gitignore` 已忽略的 `eval-reports/`：
 
@@ -112,7 +115,16 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
   --out-dir eval-reports/bench/$(date +%F)/field-scene-v1-baseline
 ```
 
-`--backend cmd` 时，外部命令按 `FIELD_SCENE_PROBLEM_MD`、`FIELD_SCENE_LOGS_DIR`、`FIELD_SCENE_SAMPLE_ID`、`FIELD_SCENE_ASOF_CUTOFF` 环境变量取输入，并把结果 JSON（`turns` 与 `final`）打到 stdout。
+`--backend cmd` 时，外部命令从 stdin 读题面，并按 `FIELD_SCENE_PROBLEM_MD`、`FIELD_SCENE_LOGS_DIR`、`FIELD_SCENE_SAMPLE_ID`、`FIELD_SCENE_ASOF_CUTOFF` 环境变量取输入；`EVAL_TRACE` 指向本题的 `cases/<题号>/trace.yaml`，`EVAL_MODEL_ID` 来自 `--model-id`，`EVAL_SLEUTH_DIR` 在 `--truncate-sleuth` 时为逐题剥离后的知识库沙箱目录（否则为空串）。`--truncate-sleuth --kb-mode <current-stripped|asof-git>` 默认由 `run_task` 对 `kb-only` / `full` 组别自动传入；剥离清单取本包 `source_kernel` 与 `inference-v1` 清单的并集，每道题跑完回收沙箱。stdout 输出结果 JSON（`turns` 与 `final`）；桥在 `$(dirname "$EVAL_TRACE")/run_meta_partial.json` 回传 `harness_session` 或 `bridge_failed`，桥退 125 或 `bridge_failed` 为真时该题记 `measurement_failed`、`flags=[]`。
+
+运行目录（`--out-dir`，缺省临时目录跑完即删）写出：
+
+- `run_meta.json`：`dataset`、`contestant_backend`、`model_id`、`contestant_backend_model`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`case_ids_sha256`、`sleuth_commit`、`kb_digest`、`strip_set_sha256`、`sandbox`（未启用 `--truncate-sleuth` 记 `none`，启用记 `asof-sleuth:<kb_mode>`）等；
+- `results.jsonl` 逐题记录：`arm`、`env`、身份字段、`measurement`、`flags`、`trace_path`（没有为 `null`）、`harness_session`、`usage` 与包内原生判定；
+- `usage.json`：与 `run_meta.json` 并列，来源 `field-sandbox`，`turns`、`tool_calls`、`bytes_read` 取自只读日志沙箱统计；token 无来源，按 P5 `collect_usage` 记结构性 0 且 `applicable=false`；
+- `summary.json`、`results.json` 与 `cases/<题号>/{result.json,score.json}`。运行器只写包内原生结果（`score.json` 含 `passed`、`measurement`、`flags`、`usage`），维度评分与 `dimension_scores.jsonl` / `summary.dimensions` 由 `run_task` 按任务声明统一调用 `scripts/eval_bench/scorers/field_scene.py` 后生成。
+
+结果字段按决策记录第二、三、六、七条：四条一票否决（`command_too_long`、`invalid_citation`、`ghost_residue`、`read_only_violation`）记入 `flags`，`measurement` 保持 `valid`；交白卷记 `flags=["blank"]`、`measurement=valid`、值 0；`parse_failed` 记 `valid` 加标记；预算耗尽（输出/trace 去 YAML 注释后带 `budget_exhausted`，或可得 `usage.turns` 达到任务声明的轮次预算）记 `valid` 加 `budget_exhausted`、该题记 0；桥失败 / 退 125 / 子进程超时 / `full` 组缺必需 trace 记 `measurement_failed`、`flags=[]`，不进分母。`summary.json` 的 `aggregate_scores` 排除 `measurement_failed` 并单列 `measurement_failed_n`，各比例附 95% Wilson 区间与分母小于 10 的小样本标记。
 
 ## 7 样本 YAML 契约
 
@@ -120,7 +132,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 
 - `source_kernel`：引用的 `inference-v1` 内核 id、issue 号、tier、修复 PR、as-of 时间与改动文件；
 - `input.phenomenon`：首轮题面，不含根因词、修复 PR 号、commit、改动文件路径与上游 issue 号（`validate_dataset.py` 机械扫描）；
-- `proposed`：`asof_sandbox.stage_case_input` 需要的仓库、时间截断与提交固定字段；
+- `proposed`：`eval_bench.asof.stage_case_input` 需要的仓库、时间截断与提交固定字段；
 - `constraints`：`action_permission`（`full` / `read_only`）与 `input_friction`（`paste` / `short_cli`，60 字符上限）；
 - `simulated_logs`：模拟日志文件列表、主机、日期与跨机时钟偏移；
 - `artifacts`：证据原子（`decisive` / `supporting` / `distractor` / `retractable`），每条带 `file:line` 与引文原文；
@@ -129,8 +141,9 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 
 ## 8 数据与复用约定
 
-- **题面截断**：`scripts/state_machine.py` 直接 `import` `eval/bench/inference-v1/scripts/asof_sandbox.py` 的 `stage_case_input`，默认不输出标题，并剥离答案字段。
-- **引文核验**：直接 `import` `scripts/verify_evidence.py` 的 `read_line` 与 `compare`，不改写比对规则。
+- **公共基元**：`scripts/state_machine.py` 经 `eval_bench.asof.stage_case_input` 截断题面（`opaque_id=False`：题号与 `simulated-logs/` 目录名本身带公开 issue 号），包内脚本用 `eval_bench.pack.load_sibling` 互载；`validate_dataset.py` 用 `eval_bench.seal` 核样本与模拟日志哈希、用 `asof.overlap_strip_set` 核剥离清单；`run_field_scene.py` 用 `eval_bench.runner` 开运行目录、调被测对象与写记录、用 `classify_measurement` / `budget_exhausted_signal`（带去 YAML 注释与可得 `usage.turns` 判据）判测量状态、用 `collect_usage(source=field-sandbox)` 采集效率；`--truncate-sleuth` 用 `asof.stage_sleuth_asof` 逐题 stage 剥离沙箱。mock 后端（状态机、只读日志沙箱）留在包内，运行器不 import 评分器注册表。
+- **评分公式**：完整四条否决与分项指标仍在 `scripts/score_field_scene.py`；`scripts/eval_bench/scorers/field_scene.py` 只搬运包内原生 `passed` / `measurement` / `flags`，不改分母与判定；由 `run_task` 统一调用并写入 `dimension_scores.jsonl` 与 `summary.dimensions`。
+- **引文核验**：复用 `scripts/verify_evidence.py` 的 `read_line` 与 `compare`，不改写比对规则。
 - **反沉淀**：评测题不导入 `knowledge/` 与 `eval/samples/`，评测反馈不写回知识库；一旦内核与知识库重合，`validate_dataset.py` 会报错。
 - **脱敏与体积**：模拟日志只在仓库内保留裁剪仿写的小样例，单题总量 10–120 KB（大日志切片至少 20 KB、3 个文件），入仓前扫描内网 IP、个人路径、内部域名与密钥；几十到几百 MB 的完整日志包不进公开仓。
 - **运行结果**：统一落 `eval-reports/`，不提交进仓。

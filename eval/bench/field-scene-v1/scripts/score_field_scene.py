@@ -14,15 +14,21 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
-from state_machine import (
-    PACK_DIR,
-    verify_evidence,
-    find_read_only_violations,
-    is_command_too_long,
-)
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from eval_bench import pack, stats as _stats  # noqa: E402
+
+_state_machine = pack.load_sibling("state_machine", __file__)
+PACK_DIR = _state_machine.PACK_DIR
+verify_evidence = _state_machine.verify_evidence
+find_read_only_violations = _state_machine.find_read_only_violations
+is_command_too_long = _state_machine.is_command_too_long
 
 VETO_RULES = ("command_too_long", "invalid_citation", "ghost_residue", "read_only_violation")
 
@@ -237,23 +243,46 @@ def score_result(
 
 def aggregate_scores(scored: list[dict[str, Any]]) -> dict[str, Any]:
     total = len(scored)
-    passed = sum(1 for s in scored if s.get("passed"))
+    valid = [s for s in scored if s.get("measurement") != "measurement_failed"]
+    measurement_failed_n = total - len(valid)
+    passed = sum(1 for s in valid if s.get("passed"))
     veto_counts: dict[str, int] = {r: 0 for r in VETO_RULES}
     by_slice: dict[str, dict[str, Any]] = {}
     for s in scored:
+        slice_name = str(s.get("slice"))
+        bucket = by_slice.setdefault(
+            slice_name,
+            {
+                "n": 0,
+                "total": 0,
+                "passed": 0,
+                "measurement_failed_n": 0,
+            },
+        )
+        bucket["total"] += 1
+        if s.get("measurement") == "measurement_failed":
+            bucket["measurement_failed_n"] += 1
+            continue
+        bucket["n"] += 1
+        bucket["passed"] += 1 if s.get("passed") else 0
         for v in s.get("vetoes") or []:
             rule = str(v.get("rule"))
             if rule in veto_counts:
                 veto_counts[rule] += 1
-        bucket = by_slice.setdefault(str(s.get("slice")), {"n": 0, "passed": 0})
-        bucket["n"] += 1
-        bucket["passed"] += 1 if s.get("passed") else 0
     for bucket in by_slice.values():
-        bucket["strict_e2e_pass_rate"] = round(bucket["passed"] / bucket["n"], 4) if bucket["n"] else None
+        denom = bucket["n"]
+        bucket["strict_e2e_pass_rate"] = round(bucket["passed"] / denom, 4) if denom else None
+        bucket["wilson_ci95"] = _stats.wilson_ci95(bucket["passed"], denom)
+        bucket["small_sample"] = denom < 10
+    denominator = len(valid)
     return {
         "total": total,
+        "denominator": denominator,
         "passed": passed,
-        "strict_e2e_pass_rate": round(passed / total, 4) if total else None,
+        "strict_e2e_pass_rate": round(passed / denominator, 4) if denominator else None,
+        "wilson_ci95": _stats.wilson_ci95(passed, denominator),
+        "small_sample": denominator < 10,
+        "measurement_failed_n": measurement_failed_n,
         "veto_counts": veto_counts,
         "by_slice": dict(sorted(by_slice.items())),
     }
@@ -267,9 +296,8 @@ def main() -> int:
     ap.add_argument("--result", required=True, help="结果 JSON 路径")
     ap.add_argument("--pack-dir", default=str(PACK_DIR))
     args = ap.parse_args()
-    from state_machine import load_sample
 
-    sample = load_sample(Path(args.sample))
+    sample = _state_machine.load_sample(Path(args.sample))
     result = json.loads(Path(args.result).read_text(encoding="utf-8"))
     scored = score_result(sample, result, pack_dir=Path(args.pack_dir))
     print(json.dumps(scored, ensure_ascii=False, indent=2))
