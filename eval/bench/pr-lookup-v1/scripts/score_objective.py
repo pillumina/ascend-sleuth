@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency, zero-sympathy objective scorer for eval/pr-lookup-v1 (PR-Bench v1.0).
+"""Zero-dependency, zero-sympathy objective scorer for eval/bench/pr-lookup-v1 (PR-Bench v1.0).
 
 Pure Python 3.11+ standard library only. Zero hardcoded local paths.
 
@@ -17,9 +17,9 @@ Primary objective metrics:
   5. Paired ablation (`compare`) with exact two-sided McNemar test.
 
 Usage:
-    python3 eval/pr-lookup-v1/scripts/score_objective.py score predictions.jsonl
-    python3 eval/pr-lookup-v1/scripts/score_objective.py score predictions.json --split dev
-    python3 eval/pr-lookup-v1/scripts/score_objective.py compare --baseline a.json --candidate b.json
+    python3 eval/bench/pr-lookup-v1/scripts/score_objective.py score predictions.jsonl
+    python3 eval/bench/pr-lookup-v1/scripts/score_objective.py score predictions.json --split dev
+    python3 eval/bench/pr-lookup-v1/scripts/score_objective.py compare --baseline a.json --candidate b.json
 """
 from __future__ import annotations
 
@@ -528,7 +528,7 @@ def print_summary(res: dict[str, Any]) -> None:
     pm = o["pr_metrics"]
     tm = o["tag_metrics"]
     fm = o["fpr_metrics"]
-    print(f"=== eval/pr-lookup-v1 Objective Score (split={res['split']}, N={o['n']}) ===")
+    print(f"=== eval/bench/pr-lookup-v1 Objective Score (split={res['split']}, N={o['n']}) ===")
     print(f"  Strict Resolve %        : {fmt_pct(o['strict_resolve_rate'])} ({o['strict_resolve_count']}/{o['n']})")
     print(f"  Status Accuracy         : {fmt_pct(o['status_accuracy'])}")
     print(
@@ -561,7 +561,7 @@ def print_summary(res: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Zero-dependency objective scorer for eval/pr-lookup-v1 (PR-Bench v1.0).",
+        description="Zero-dependency objective scorer for eval/bench/pr-lookup-v1 (PR-Bench v1.0).",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -610,7 +610,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             d = res["deltas"]
             mc = res["mcnemar"]
-            print(f"=== eval/pr-lookup-v1 Paired Ablation (split={res['split']}, N={res['n']}) ===")
+            print(f"=== eval/bench/pr-lookup-v1 Paired Ablation (split={res['split']}, N={res['n']}) ===")
             print(f"  ΔStrict Resolve : {fmt_pct(d['strict_resolve_rate'])} (McNemar p={mc['p_value_two_sided']})")
             print(
                 f"  ΔPR Micro F1    : {fmt_pct(d['all_cases_pr_micro_f1'])} | "

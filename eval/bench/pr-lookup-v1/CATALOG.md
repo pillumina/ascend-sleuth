@@ -1,6 +1,6 @@
-# eval/pr-lookup-v1（PR-Bench v1.0）选题目录
+# eval/bench/pr-lookup-v1（PR-Bench v1.0）选题目录
 
-- **总规模**：`60` 题（`dev=20` 迭代回归 + `ood=40` SHA-256 封存盲测），与 `eval/inference-v1` 全部 `90` 题（`90` Issue + `100` `fixing_pr_refs`）**严格 0 重叠**。
+- **总规模**：`60` 题（`dev=20` 迭代回归 + `ood=40` SHA-256 封存盲测），与 `eval/bench/inference-v1` 全部 `90` 题（`90` Issue + `100` `fixing_pr_refs`）**严格 0 重叠**。
 - **OOD 封存摘要**：`91e94f52eb85321f8516857ac5a13624275e7c79830dbf137381e5500d7cab85`（共封存 `120` 个文件：40 `prompt.md` + 40 `case_meta.json` + 40 `oracle.json`）。
 - **时间跨度**：`dev` 覆盖 7 个月（2025-06 ~ 2026-12）；`ood` 覆盖 **15 个不同月份（2025-03 ~ 2026-12）**。
 

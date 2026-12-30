@@ -1,15 +1,16 @@
-"""Time-truncated (as-of) evaluation sandbox and SampleStore bridge for inference-v1.
+"""Time-truncated (as-of) evaluation sandbox and SampleStore bridge for eval/bench/inference-v1.
 
 Provides leak-free historical source checkout, as-of Ascend-Sleuth knowledge base
 truncation, spoiler-free prompt staging, and one-command import into Ascend-Sleuth's
 native `SampleStore` without mutating tracked repository state by default.
 """
 
-# ruff: noqa: INP001 - Standalone CLI module under eval/inference-v1/scripts/.
+# ruff: noqa: INP001 - Standalone CLI module under eval/bench/inference-v1/scripts/.
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -38,6 +39,17 @@ _DATE_PATTERNS = (
     re.compile(r"\b(\d{4}-\d{2}-\d{2})\b"),
 )
 _QUARTER_RE = re.compile(r"^(\d{4})-Q([1-4])$")
+_SLEUTH_READ_SIDE = (
+    "skills",
+    "knowledge",
+    "references",
+    "domain-packs",
+    "triage-tree.d",
+    "domains.yaml",
+    "triage-tree.yaml",
+    "AGENTS.md",
+    "CLAUDE.md",
+)
 _STATE_FILES = (
     "ingest-state.json",
     "reference-ingest-state.json",
@@ -69,6 +81,38 @@ def _references_issue(text: str, issue_number: int) -> bool:
         or re.search(rf"\bVLLM-ASC-{num}\b", text)
         or re.search(rf"vllm-ascend#{num}\b", text),
     )
+
+
+def opaque_alias(sample_id: str) -> str:
+    """Return the opaque case alias shown to contestants instead of the issue-based sample id."""
+    return "case-" + hashlib.sha256(str(sample_id).encode("utf-8")).hexdigest()[:12]
+
+
+def _prune_index_entries(index_path: Path, removed_ids: set[str]) -> int:
+    """Drop `- id: <removed_id>` list items from a generated index YAML; return items removed."""
+    if not index_path.is_file() or not removed_ids:
+        return 0
+    lines = index_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    out: list[str] = []
+    skipping_indent: int | None = None
+    removed = 0
+    item_re = re.compile(r"^(\s*)- id: (.+?)\s*$")
+    for ln in lines:
+        if skipping_indent is not None:
+            stripped = ln.strip()
+            indent = len(ln) - len(ln.lstrip())
+            if stripped == "" or (indent > skipping_indent) or (indent == skipping_indent and not ln.lstrip().startswith("- ")):
+                continue
+            skipping_indent = None
+        m = item_re.match(ln)
+        if m and m.group(2) in removed_ids:
+            skipping_indent = len(m.group(1))
+            removed += 1
+            continue
+        out.append(ln)
+    if removed:
+        index_path.write_text("".join(out), encoding="utf-8")
+    return removed
 
 
 def _quarter_after_cutoff(name: str, cutoff_day: str) -> bool:
@@ -154,6 +198,11 @@ def truncate_sleuth_kb_asof(
             lines = tree_path.read_text(encoding="utf-8").splitlines(keepends=True)
             kept = [ln for ln in lines if not any(rid in ln for rid in removed_ids)]
             tree_path.write_text("".join(kept), encoding="utf-8")
+        # The generated index `knowledge/_index.yaml` carries each case's title and symptoms,
+        # so a removed case must disappear from it too, not only from the `.list` shards.
+        removed_index_entries = _prune_index_entries(workspace / "knowledge" / "_index.yaml", removed_ids)
+    else:
+        removed_index_entries = 0
 
     for fname in _STATE_FILES:
         fpath = workspace / fname
@@ -171,6 +220,7 @@ def truncate_sleuth_kb_asof(
         "removed_post_cutoff_files": removed_post_cutoff,
         "removed_state_files": removed_state,
         "removed_case_ids": len(removed_ids),
+        "removed_index_entries": removed_index_entries,
     }
 
 
@@ -181,7 +231,17 @@ def stage_sleuth_asof(
     *,
     exclude_issue: int | None = None,
 ) -> dict[str, int]:
-    """Copy read-side Ascend-Sleuth assets into `dest_dir` and truncate them to `cutoff_utc`.
+    """Export read-side Ascend-Sleuth assets as of `cutoff_utc` into `dest_dir`, then scrub.
+
+    Preferred path (`truncation_method: asof-git`): `git archive` the commit that was HEAD
+    at `cutoff_utc` in `source_root`'s own history, so the sandbox is exactly what the
+    repository contained at that moment (skills, references and indexes included).
+    When `source_root` has git history but no commit precedes the cutoff, the sandbox is left
+    empty (`asof-git-empty`): at that moment the repository contained nothing, so there is
+    nothing the contestant may see. Fallback (`asof-copy`, only when `source_root` has no git
+    history at all): copy the current working tree and rely on `truncate_sleuth_kb_asof`, which
+    can only remove knowledge cases that carry a recognised date field. The method used is
+    returned in the stats so runners can record it.
 
     Args:
         source_root: Source Ascend-Sleuth repository root.
@@ -195,15 +255,59 @@ def stage_sleuth_asof(
     if dest_dir.exists():
         shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    for rel in ("skills", "knowledge", "references", "domain-packs", "triage-tree.d"):
-        src = source_root / rel
-        if src.is_dir():
-            shutil.copytree(src, dest_dir / rel, symlinks=False)
-    for rel in ("domains.yaml", "triage-tree.yaml", "AGENTS.md", "CLAUDE.md"):
-        src = source_root / rel
-        if src.is_file():
-            shutil.copy2(src, dest_dir / rel)
-    return truncate_sleuth_kb_asof(dest_dir, cutoff_utc, exclude_issue=exclude_issue)
+    method = "asof-copy"
+    resolved_sha = None
+    if _is_git_repo(source_root):
+        rev = subprocess.run(
+            ["git", "-C", str(source_root), "rev-list", "-1", f"--before={cutoff_utc}", "HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        if rev.returncode != 0:
+            msg = f"git could not resolve a commit before {cutoff_utc!r} in {source_root}: {rev.stderr.strip()}"
+            raise ValueError(msg)
+        resolved_sha = rev.stdout.strip()
+        if resolved_sha:
+            ls = subprocess.run(
+                ["git", "-C", str(source_root), "ls-tree", "--name-only", resolved_sha],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            present = set(ls.stdout.splitlines())
+            paths = [p for p in _SLEUTH_READ_SIDE if p in present]
+            if paths:
+                archive = subprocess.Popen(
+                    ["git", "-C", str(source_root), "archive", "--format=tar", resolved_sha, *paths],
+                    stdout=subprocess.PIPE,
+                )
+                try:
+                    subprocess.run(["tar", "-xf", "-", "-C", str(dest_dir)], stdin=archive.stdout, check=True)
+                    if archive.wait() != 0:
+                        msg = f"git archive failed for {resolved_sha} in {source_root}"
+                        raise RuntimeError(msg)
+                finally:
+                    if archive.stdout is not None:
+                        archive.stdout.close()
+                method = "asof-git"
+    if method == "asof-copy" and _is_git_repo(source_root):
+        method = "asof-git-empty"  # git history exists but starts after the cutoff
+    if method == "asof-copy":
+        for rel in ("skills", "knowledge", "references", "domain-packs", "triage-tree.d"):
+            src = source_root / rel
+            if src.is_dir():
+                shutil.copytree(src, dest_dir / rel, symlinks=False)
+        for rel in ("domains.yaml", "triage-tree.yaml", "AGENTS.md", "CLAUDE.md"):
+            src = source_root / rel
+            if src.is_file():
+                shutil.copy2(src, dest_dir / rel)
+    stats = truncate_sleuth_kb_asof(dest_dir, cutoff_utc, exclude_issue=exclude_issue)
+    stats["truncation_method"] = method
+    stats["sleuth_commit"] = resolved_sha if method == "asof-git" else None
+    return stats
 
 
 def _is_git_repo(path: Path) -> bool:
@@ -332,7 +436,7 @@ def prepare_workspace_asof(
     Args:
         dest_dir: Destination workspace root receiving exported repos and `workspace_manifest.json`.
         cutoff_utc: ISO-8601 UTC cutoff timestamp; optional if `sample_path` is supplied.
-        sample_path: Optional `eval/inference-v1/samples/*.yaml` supplying cutoff, pins, and fix SHA.
+        sample_path: Optional `eval/bench/inference-v1/samples/*.yaml` supplying cutoff, pins, and fix SHA.
         mirrors_dir: Optional directory containing git mirrors (`owner/repo` or `<repo>`).
         repo_paths: Optional explicit mapping `repo_key -> local_git_path` for arbitrary repos.
         include_repos: Optional filter restricting which repo keys from `mirrors_dir` are exported.
@@ -433,16 +537,22 @@ def stage_case_input(
     out_dir: Path,
     *,
     include_title: bool = False,
+    opaque_id: bool = True,
 ) -> Path:
     """Write a blinded, answer-free problem statement for agent execution.
 
     Strips `expected`, `fixing_pr_refs`, and (by default) the issue `title` so root-cause
-    clues embedded in upstream issue titles do not leak into evaluation.
+    clues embedded in upstream issue titles do not leak into evaluation. With `opaque_id`
+    (the default) the sample id, which is the upstream GitHub issue number, is replaced by a
+    hash alias in both the header and `case_meta.json`, so a contestant with network access
+    cannot look the issue up. `case_meta.json` deliberately omits stratification labels
+    (`tier`, `root_cause_axis`, `difficulty`): they narrow the search space for the contestant.
 
     Args:
-        sample_path: Path to an `eval/inference-v1/samples/*.yaml` sample file.
+        sample_path: Path to an `eval/bench/inference-v1/samples/*.yaml` sample file.
         out_dir: Output directory receiving `problem.md` and `case_meta.json`.
         include_title: Whether to include the upstream issue title in `problem.md`.
+        opaque_id: Replace the issue-based sample id with a hash alias (default True).
 
     Returns:
         Path to the written `problem.md`.
@@ -452,7 +562,8 @@ def stage_case_input(
     proposed = raw.get("proposed") or {}
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    header = f"# Problem: {raw['id']}\n\n"
+    shown_id = opaque_alias(str(raw["id"])) if opaque_id else str(raw["id"])
+    header = f"# Problem: {shown_id}\n\n"
     if include_title and inp.get("title"):
         header += f"## Title\n\n{inp['title']}\n\n"
     body = str(inp.get("body") or inp.get("phenomenon") or "").strip()
@@ -460,14 +571,11 @@ def stage_case_input(
     problem_path.write_text(f"{header}## Report\n\n{body}\n", encoding="utf-8")
 
     meta = {
-        "id": raw["id"],
+        "id": shown_id,
         "repo": proposed.get("repo", "vllm-project/vllm-ascend"),
-        "tier": proposed.get("tier", "standard"),
         "required_repos": proposed.get("required_repos") or [proposed.get("repo", "vllm-project/vllm-ascend")],
         "asof_cutoff_utc": proposed.get("asof_cutoff_utc"),
         "pinned_commits": proposed.get("pinned_commits") or {},
-        "root_cause_axis": proposed.get("root_cause_axis"),
-        "difficulty": proposed.get("difficulty"),
     }
     (out_dir / "case_meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
@@ -488,7 +596,7 @@ def import_to_sleuth_store(
     """Import inference-v1 samples into Ascend-Sleuth's native SampleStore.
 
     Args:
-        samples_dir: Directory containing `eval/inference-v1/samples/*.yaml`.
+    samples_dir: Directory containing `eval/bench/inference-v1/samples/*.yaml`.
         sleuth_root: Target Ascend-Sleuth repository root.
         target: Destination pool (`"field"` writes `.s2-replay/evolve/samples/`; `"core"`
             writes `eval/samples/` and requires `purpose` in `{"test", "regression"}`).
@@ -550,13 +658,14 @@ def import_to_sleuth_store(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="As-of sandbox and SampleStore bridge for eval/inference-v1.")
+    parser = argparse.ArgumentParser(description="As-of sandbox and SampleStore bridge for eval/bench/inference-v1.")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_stage = sub.add_parser("stage-input", help="Write spoiler-free problem.md and case_meta.json.")
     p_stage.add_argument("sample", type=Path, help="Path to a sample YAML file.")
     p_stage.add_argument("--out", type=Path, required=True, help="Output directory.")
     p_stage.add_argument("--include-title", action="store_true", help="Include upstream issue title.")
+    p_stage.add_argument("--raw-id", action="store_true", help="Keep the issue-based sample id instead of the hash alias.")
 
     p_kb = sub.add_parser("truncate-kb", help="Stage an as-of truncated working copy of Ascend-Sleuth.")
     p_kb.add_argument("--source", type=Path, default=REPO_ROOT, help="Source Ascend-Sleuth repo root.")
@@ -606,7 +715,7 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point for as-of sandbox utilities."""
     args = _build_parser().parse_args(argv)
     if args.cmd == "stage-input":
-        out = stage_case_input(args.sample, args.out, include_title=args.include_title)
+        out = stage_case_input(args.sample, args.out, include_title=args.include_title, opaque_id=not args.raw_id)
         print(json.dumps({"problem_md": str(out)}, ensure_ascii=False))
     elif args.cmd == "truncate-kb":
         stats = stage_sleuth_asof(args.source, args.dest, args.cutoff, exclude_issue=args.exclude_issue)

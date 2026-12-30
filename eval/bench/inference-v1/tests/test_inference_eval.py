@@ -1,4 +1,4 @@
-"""Unit tests for the eval/inference-v1 dataset, as-of sandbox, and objective scorer."""
+"""Unit tests for the eval/bench/inference-v1 dataset, as-of sandbox, and objective scorer."""
 
 # ruff: noqa: INP001, PT009, PT027 - Uses stdlib unittest to match ascend-sleuth CI without pytest.
 
@@ -65,21 +65,29 @@ class InferenceEvalDatasetTest(unittest.TestCase):
             self.assertNotIn("expected", text)
             self.assertNotIn("#8959", text)
             self.assertNotIn("## Title", text)
-            self.assertEqual(meta["id"], "vllm-ascend-8427")
-            self.assertEqual(meta["tier"], "standard")
-            self.assertEqual(meta["root_cause_axis"], "pd")
+            self.assertNotIn("8427", text)  # the issue number must not be a lookup key
+            self.assertEqual(meta["id"], asof_sandbox.opaque_alias("vllm-ascend-8427"))
+            self.assertTrue(meta["id"].startswith("case-"))
             self.assertNotIn("fixing_pr_refs", meta)
+            for label in ("tier", "root_cause_axis", "difficulty"):
+                self.assertNotIn(label, meta)
 
         hard_sample = PACK_DIR / "samples" / "vllm-ascend-4930.yaml"
         with tempfile.TemporaryDirectory() as td:
             out_dir = Path(td)
-            problem = asof_sandbox.stage_case_input(hard_sample, out_dir)
+            problem = asof_sandbox.stage_case_input(hard_sample, out_dir, opaque_id=False)
             text = problem.read_text(encoding="utf-8")
             meta = json.loads((out_dir / "case_meta.json").read_text(encoding="utf-8"))
             self.assertNotIn("expected", text)
             self.assertNotIn("#30632", text)
-            self.assertEqual(meta["tier"], "hard_cross_repo")
+            self.assertEqual(meta["id"], "vllm-ascend-4930")  # opaque_id=False keeps the raw id
             self.assertIn("vllm-project/vllm", meta["required_repos"])
+
+    def test_stage_case_input_opaque_id_differs_per_sample(self) -> None:
+        a = asof_sandbox.opaque_alias("vllm-ascend-8427")
+        b = asof_sandbox.opaque_alias("vllm-ascend-4930")
+        self.assertNotEqual(a, b)
+        self.assertEqual(a, asof_sandbox.opaque_alias("vllm-ascend-8427"))
 
     def test_import_dry_run_skips_upstream_existing_sample_cleanly(self) -> None:
         res = asof_sandbox.import_to_sleuth_store(
@@ -113,10 +121,30 @@ class InferenceEvalDatasetTest(unittest.TestCase):
 
             (ws / "postmortems" / "2026-Q4" / "inc.md").write_text("# Future\n", encoding="utf-8")
             (ws / "triage-tree.yaml").write_text("- VLLM-ASC-1000\n- VLLM-ASC-9999\n", encoding="utf-8")
+            (ws / "knowledge" / "_index.yaml").write_text(
+                "cases:\n"
+                "  - id: VLLM-ASC-1000\n"
+                "    title: past\n"
+                "    tags:\n"
+                "      - a\n"
+                "  - id: VLLM-ASC-9999\n"
+                "    title: future root cause\n"
+                "    tok:\n"
+                "      - x\n"
+                "  - id: VLLM-ASC-1001\n"
+                "    title: other\n",
+                encoding="utf-8",
+            )
             (ws / "ingest-state.json").write_text("{}", encoding="utf-8")
             (ws / "metrics" / "timeline.yaml").write_text("[]\n", encoding="utf-8")
 
             stats = asof_sandbox.truncate_sleuth_kb_asof(ws, "2026-04-20T02:18:00Z", exclude_issue=8427)
+            index_text = (ws / "knowledge" / "_index.yaml").read_text(encoding="utf-8")
+            self.assertNotIn("VLLM-ASC-9999", index_text)  # the generated index must drop removed cases too
+            self.assertNotIn("future root cause", index_text)
+            self.assertIn("VLLM-ASC-1000", index_text)
+            self.assertIn("VLLM-ASC-1001", index_text)
+            self.assertEqual(stats["removed_index_entries"], 1)
             self.assertTrue(ref_ok.is_file())
             self.assertFalse(ref_leak.exists())
             self.assertTrue(kb_past.is_file())
@@ -397,6 +425,122 @@ class InferenceRunnerTest(unittest.TestCase):
             self.assertEqual(len(records), 1)
             self.assertEqual(records[0]["id"], "vllm-ascend-8427")
             self.assertEqual(records[0]["exit_code"], 0)
+
+
+class CleanupRulesTest(unittest.TestCase):
+    """Rules added by the cleanup pass: judge_error, score_version, run_meta, append guard."""
+
+    def test_all_judges_failed_is_reported_not_scored_zero(self) -> None:
+        ok = score_objective.aggregate_case_verdicts([_verdict()])
+        failed = score_objective.aggregate_case_verdicts([], judge_error=True)
+        summary = score_objective.summarize_results({"c1": ok, "c2": failed})["overall"]
+        self.assertTrue(failed["judge_error"])
+        self.assertIsNone(failed["points"])
+        self.assertEqual(summary["n"], 1)  # excluded from the denominator
+        self.assertEqual(summary["judge_error_n"], 1)
+        self.assertEqual(summary["resolve_rate"], 1.0)
+        # A blank answer that was never judged is still an ordinary zero, not a judge error.
+        blank = score_objective.aggregate_case_verdicts([])
+        self.assertFalse(blank["judge_error"])
+        self.assertEqual(blank["points"], 0.0)
+
+    def test_compare_skips_judge_error_cases(self) -> None:
+        ok = score_objective.aggregate_case_verdicts([_verdict()])
+        fail = score_objective.aggregate_case_verdicts([_verdict(root_cause_accuracy="WRONG", patch_usable="NONE")])
+        err = score_objective.aggregate_case_verdicts([], judge_error=True)
+        diff = score_objective.compare_paired({"c1": fail, "c2": ok}, {"c1": ok, "c2": err})
+        self.assertEqual(diff["common_n"], 1)
+        self.assertEqual(diff["gained_cases"], ["c1"])
+        self.assertEqual(diff["skipped_judge_error"], ["c2"])
+
+    def test_score_rejects_jsonl_run_records_with_readable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            one = Path(td) / "one.jsonl"
+            one.write_text(json.dumps({"id": "x", "exit_code": 0, "verdicts": []}) + "\n", encoding="utf-8")
+            two = Path(td) / "two.jsonl"
+            two.write_text(one.read_text(encoding="utf-8") * 2, encoding="utf-8")
+            for path in (one, two):
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "score", str(path)],
+                    capture_output=True, text=True, encoding="utf-8", check=False,
+                )
+                self.assertEqual(proc.returncode, 2, msg=proc.stderr)
+                self.assertIn("outcomes.json", proc.stderr)
+
+    def test_compare_refuses_mixed_score_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ok = score_objective.aggregate_case_verdicts([_verdict()])
+            new_file = Path(td) / "new.json"
+            score_objective.write_outcomes_file(new_file, {"c1": ok}, {"runner_version": "eval-bench-runner-A"})
+            legacy_file = Path(td) / "legacy.json"
+            legacy_file.write_text(json.dumps({"c1": ok}), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare",
+                 "--baseline", str(legacy_file), "--candidate", str(new_file)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("score_version", proc.stderr)
+            proc_ok = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare",
+                 "--baseline", str(new_file), "--candidate", str(new_file)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(proc_ok.returncode, 0, msg=proc_ok.stderr)
+            self.assertEqual(json.loads(proc_ok.stdout)["score_version"], score_objective.SCORE_VERSION)
+
+    def test_even_judge_panel_warns_and_runner_records_run_meta_and_refuses_append(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_dir = Path(td)
+            fake_agent = tmp_dir / "fake_agent.py"
+            fake_agent.write_text("import sys; print('answer:' + sys.stdin.read()[:5])\n", encoding="utf-8")
+            cmd_str = f"{shlex.quote(sys.executable)} {shlex.quote(str(fake_agent))}"
+            out_dir = tmp_dir / "run-out"
+            base_argv = [
+                sys.executable, str(SCRIPTS_DIR / "run_inference_eval.py"),
+                "--ids", "vllm-ascend-8427", "--backend", "cmd", "--cmd", cmd_str, "--out-dir", str(out_dir),
+            ]
+            warn = subprocess.run(
+                base_argv + ["--judge", "--judge-model", "a", "--judge-model", "b",
+                             "--judge-base", "http://127.0.0.1:9", "--judge-key", "k"],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(warn.returncode, 0, msg=warn.stderr)
+            self.assertIn("even panel", warn.stderr)
+            summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["overall"]["judge_error_n"], 1)  # unreachable judge -> judge_error, not zero
+            meta = summary["run_meta"]
+            self.assertEqual(meta["runner_version"], "eval-bench-runner-A")
+            self.assertEqual(meta["judge_models"], ["a", "b"])
+            self.assertIn("pack_sha256", meta)
+            rec = json.loads((out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(rec["alias"], asof_sandbox.opaque_alias("vllm-ascend-8427"))
+            self.assertTrue(rec["outcome"]["judge_error"])
+
+            again = subprocess.run(base_argv, capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(again.returncode, 2)
+            self.assertIn("--append", again.stderr)
+            appended = subprocess.run(base_argv + ["--append"], capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(appended.returncode, 0, msg=appended.stderr)
+            self.assertEqual(len((out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_truncate_uses_git_history_and_reports_method(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            early = ws / "early"
+            stats_early = asof_sandbox.stage_sleuth_asof(REPO_ROOT, early, "2020-01-01T00:00:00Z", exclude_issue=8427)
+            self.assertEqual(stats_early["truncation_method"], "asof-git-empty")
+            self.assertFalse((early / "knowledge").exists())
+            late = ws / "late"
+            stats_late = asof_sandbox.stage_sleuth_asof(REPO_ROOT, late, "2099-12-31T23:59:59Z", exclude_issue=8427)
+            self.assertEqual(stats_late["truncation_method"], "asof-git")
+            self.assertTrue(stats_late["sleuth_commit"])
+            self.assertTrue((late / "skills").is_dir())
+            # The issue's own knowledge entries and their index lines must be gone.
+            index_text = (late / "knowledge" / "_index.yaml").read_text(encoding="utf-8")
+            for case in asof_sandbox.REPO_ROOT.glob("knowledge/inference/vllm-ascend/*/VLLM-ASC-8427.yaml"):
+                self.assertFalse((late / case.relative_to(REPO_ROOT)).exists())
+                self.assertNotIn("VLLM-ASC-8427", index_text)
 
 
 if __name__ == "__main__":
