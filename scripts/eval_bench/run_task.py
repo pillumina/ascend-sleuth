@@ -32,6 +32,8 @@ RUNNERS = {
     "expert-qa-v1": BENCH_DIR / "expert-qa-v1" / "scripts" / "run_qa_eval.py",
     "field-scene-v1": BENCH_DIR / "field-scene-v1" / "scripts" / "run_field_scene.py",
 }
+# 接受 --concurrency 透传的包；其余包（field-scene-v1）的 runner 没有该参数。
+CONCURRENCY_PACKS = ("inference-v1", "pr-lookup-v1", "expert-qa-v1")
 EFFICIENCY_MEDIAN_PLACEHOLDER = None
 EXPERT_QA_RESOLVE_THRESHOLD = 8.0  # P1 联合表骨架的二进制解读；完整口径待后续 PR 明确
 
@@ -164,6 +166,8 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(args.timeout_s)]
+        if getattr(args, "concurrency", None) is not None:
+            argv += ["--concurrency", str(args.concurrency)]
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
@@ -192,6 +196,8 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(args.timeout_s)]
+        if getattr(args, "concurrency", None) is not None:
+            argv += ["--concurrency", str(args.concurrency)]
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
@@ -226,6 +232,8 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(int(args.timeout_s))]
+        if getattr(args, "concurrency", None) is not None:
+            argv += ["--concurrency", str(args.concurrency)]
         argv += ["--arm", arm]
     elif dataset == "field-scene-v1":
         if args.pack_dir is not None:
@@ -696,6 +704,12 @@ def _run_command(args: argparse.Namespace) -> int:
             print(f"ERROR: {err}", file=sys.stderr)
         return 2
     assert arm is not None
+    if args.concurrency is not None and str(task.get("dataset")) not in CONCURRENCY_PACKS:
+        print(
+            f"ERROR: task {task.get('id')!r}: pack {task.get('dataset')!r} does not support --concurrency",
+            file=sys.stderr,
+        )
+        return 2
     if args.preflight_only:
         print(f"PREFLIGHT_STATUS=PASS task={task.get('id')} arm={arm}")
         return 0
@@ -1397,6 +1411,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--ids", default="")
     p_run.add_argument("--out-dir", type=Path, default=None)
     p_run.add_argument("--timeout-s", type=float, default=None)
+    p_run.add_argument(
+        "--concurrency",
+        type=int,
+        default=None,
+        help="Passed through to package runners that accept it (inference-v1 / pr-lookup-v1 / expert-qa-v1).",
+    )
     p_run.add_argument("--preflight-only", action="store_true")
     p_run.add_argument("--tests-root", type=Path, default=None, help="Override tests/bench directory for preflight.")
     p_run.add_argument("--append", action="store_true", help="Accepted for parity with package runners.")
