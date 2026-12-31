@@ -258,7 +258,7 @@ history: [...]
 | `scripts/groom_close_draft.py` | 单步收尾：记录回写加草稿出队（无 PR 的本地沉淀部署） |
 | `scripts/groom_sweep.py` | 查询合入状态、核对证据、调用收尾入口并写入 sweep-log |
 | `scripts/draft_traces.py` | 检查诊断来源，校验并保存复盘和案例草稿 |
-| `scripts/pack_traces.py` | 将已解决的诊断和报告打包到本机 |
+| `scripts/pack_traces.py` | 将有沉淀材料的诊断、报告和引用的证据打包到本机，无需等待现场反馈 |
 | `scripts/groom_cleanup.py` | 合入后的快照与评估文件清理 |
 | `scripts/sediment_undo.py` | 撤销一次不成立的沉淀（支持批量） |
 | `scripts/groom_common.py` | 草稿发现、状态读写、git 工具 |

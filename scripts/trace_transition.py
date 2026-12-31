@@ -64,7 +64,7 @@ from metrics.schema import (  # noqa: E402
 )
 from verify_references import is_entry_file  # noqa: E402
 from _yaml import load_text  # noqa: E402
-from exec_log_path import log_lock, resolve_traces  # noqa: E402
+from exec_log_path import log_lock, log_lock_error, resolve_traces  # noqa: E402
 
 TOUCHED = {"status", "ending", "resolved_at", "updated_at", "stop_reason", "transitions",
            "sedimented", "sediment_history", "sediment_candidates", "summary", "severity", "fix_emitted",
@@ -914,12 +914,8 @@ def apply_transition(root: Path, traces: Path, sid: str, args) -> dict:
     if args.dry_run:
         return _apply_locked(root, traces, sid, args)
     with log_lock(traces / ".transition-write") as held:
-        # `log_lock` 的契约是 yield True/False：False 表示本平台连降级原语都没有。
-        # 不加锁写状态会丢事件：两次并发收尾都通过 CAS，后写覆盖前写。
-        # 这里拒绝写入，由调用方按 E_IO 报给用户。
         if not held:
-            raise Fail("E_IO", "写锁不可用：本机既没有 fcntl 也没有 msvcrt，"
-                              "拒绝在不加锁的情况下写状态")
+            raise Fail("E_IO", "写锁不可用，已停止写入。" + log_lock_error())
         with offload_session_lock(traces, sid):
             return _apply_locked(root, traces, sid, args)
 

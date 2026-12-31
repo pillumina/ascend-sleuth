@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""把有沉淀材料的诊断、报告和已引用的证据打包到本机。只写导出目录。"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import uuid
+import zipfile
+from contextlib import nullcontext
+from pathlib import Path
+
+import _trace_state as state
+from _cli import emit, main_entry
+from _fs import atomic_write_text
+from _pack_evidence import (evidence_files, evidence_groups, hash_stream, manifest_bytes,
+                            open_evidence, safe_relative, stream_evidence)
+from _yaml import load_text
+from exec_log_path import log_lock, main_checkout
+from sediment_batch import DONE_SEDIMENT, _produced_only, sed_state
+from trace_transition import put_block, sedimented_block
+
+ARCHIVE = "traces.zip"
+LOG_ARCHIVE = "traces-with-logs.zip"
+LEGACY = b"ascend-sleuth/traces/v1"
+V2 = b"ascend-sleuth/traces/v2"
+SIGNATURE = b"ascend-sleuth/traces/v3"
+SESSION = re.compile(r"[\w][\w.-]*")
+
+
+def _time(event):
+    return state._event_ms(event.get("at") or event.get("confirmed_at") or event.get("ts"))
+
+
+def closed(doc):
+    """按本轮核对现场反馈。命中单要能把成功回报归到本次命中，不能沿用重开前的成功。"""
+    if doc.get("status") != "resolved" or _produced_only(doc.get("sediment_candidates")):
+        return False
+    derived = state.derive(doc, set())
+    if not derived["closed"] or derived["needReportReview"]:
+        return False
+    fb = state.feedback_of(doc)
+    if derived["skeleton"] and not (doc.get("reports") or doc.get("evidence") or doc.get("root_cause")
+                                    or doc.get("ending") or fb["outcome"]):
+        return False
+    ending = doc.get("ending") or {}
+    if ending.get("kind") not in (None, "", "root_cause", "workaround"):
+        return False
+
+    events = doc.get("trace") or []
+    reports = doc.get("reports") or []
+    field = next((r for r in reversed(reports) if r.get("source") == "field"), {})
+    if field and field.get("result") != "from_report":
+        return False
+    if reports and reports[-1].get("result") in ("other_way", "none", "partial"):
+        return False
+    if not fb["outcome"] and not field and (fb["pendingSince"] or doc.get("stop_reason") == "halted_ask_user"):
+        return False
+    # 无命中单可以只回报现场结果。厂商答复不替代现场回报。
+    hit = next((i for i in reversed(range(len(events))) if events[i].get("action") == "hit"), -1)
+    last = next((i for i in reversed(range(len(events))) if events[i].get("action") == "feedback"), -1)
+    event = events[last] if last >= 0 else {}
+    if event and (last < hit or event.get("outcome") != "resolved"):
+        return False
+    active = str(doc.get("active_case") or "").strip()
+    if derived["caseKind"] == "case":
+        if (fb["outcome"] != "resolved" or (fb["case"] or event.get("case")) != active
+                or (event.get("case") and event["case"] != active)
+                or (hit >= 0 and events[hit].get("case") != active)):
+            return False
+    elif (hit >= 0 or state.case_kind(fb["case"]) == "case"
+          or state.case_kind(event.get("case")) == "case"):
+        return False
+
+    transitions = doc.get("transitions") or []
+    reopen = next((t for t in reversed(transitions) if t.get("action") == "reopen"), None)
+    if fb["outcome"] or event or field:
+        feedback = doc.get("feedback")
+        confirmed = _time(feedback) if isinstance(feedback, dict) else None
+        answered = confirmed or _time(event) or _time(field)
+        reopened = _time(reopen) if reopen else None
+        if reopen and (not reopened or not answered or answered < reopened):
+            return False
+        # 重复命中同一案例时也不能沿用上次成功。没有可比时间的旧记录按事件先后核对。
+        since = max(state._event_ms(fb["pendingSince"]) or 0, (_time(events[hit]) or 0) if hit >= 0 else 0)
+        if hit >= 0 and not _time(events[hit]) and last < hit and any(
+                e.get("action") == "hit" for e in events[:hit]):
+            return False
+        if since and ((not answered and not event) or (answered and answered < since)):
+            return False
+    return True
+
+
+def _has_content(value):
+    """兼容旧版文本候选和结构化记录，忽略只有空字段的模板。"""
+    if isinstance(value, dict):
+        return any(_has_content(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_has_content(v) for v in value)
+    return bool(value.strip() if isinstance(value, str) else value)
+
+
+def packable(doc, report):
+    """打包只收集材料，不核对修复是否生效，也不排除已沉淀的诊断。"""
+    if report.removeprefix(b"\xef\xbb\xbf").strip() or _has_content(doc.get("report_file")):
+        return True
+    if _has_content(doc.get("sediment_candidates")) or sed_state(doc) in DONE_SEDIMENT:
+        return True
+    if state.feedback_of(doc)["outcome"] == "resolved" or any(
+            isinstance(r, dict) and r.get("result") in ("from_report", "other_way")
+            for r in doc.get("reports") or []):
+        return True
+    # 旧诊断可能只有定位结论，没有单独的报告。仅标了状态的空记录不打包。
+    return doc.get("status") == "resolved" and any(
+        _has_content(doc.get(key)) for key in ("summary", "trace", "root_cause", "evidence", "ending", "reports"))
+
+
+def _read_file(path):
+    # 同名报告也可能是未引用日志的硬链接。交给模型和导出时都要核对文件身份。
+    with open_evidence(path.parent.resolve(), path.name) as stream:
+        return stream.read()
+
+
+def read_trace(path, *, exporting=False, logs=(), moved=None):
+    """沉淀只读诊断和同名报告。仅导出时附证据。"""
+    sid = path.stem
+    if path.is_symlink() or not path.is_file() or not SESSION.fullmatch(sid) or (exporting and not safe_relative(sid)):
+        raise ValueError
+    raw = _read_file(path)
+    doc = load_text(raw.decode("utf-8-sig"))
+    if not isinstance(doc, dict) or (doc.get("session_id") or sid) != sid:
+        raise ValueError
+    if not exporting and not closed(doc):
+        return None
+    report = path.with_suffix(".report.md")
+    if report.is_symlink() or (report.exists() and not report.is_file()):
+        raise ValueError
+    body = _read_file(report) if report.is_file() else None
+    if exporting and not packable(doc, body or b""):
+        return None
+    # 只转交诊断和报告。接收端没有发送端 inbox 的待审草稿，不能沿用 submitted。
+    if exporting and sed_state(doc) == "submitted":
+        if isinstance(doc["sedimented"], dict):
+            doc["sedimented"].pop("caseId", None)
+            doc["sedimented"].pop("inboxPath", None)
+        raw = put_block(raw.decode("utf-8-sig"), "sedimented",
+                        sedimented_block(doc, "none", "", "")).encode("utf-8")
+        if sed_state(load_text(raw.decode("utf-8"))) != "none":
+            raise ValueError("无法移除本机的待审状态")
+    files = {path.name: raw}
+    if body is not None:
+        files[report.name] = body
+
+    # 本机待审状态不随包转交。已入库或归档会影响接收端是否起草，须随诊断更新。
+    if sed_state(doc) not in ("knowledge", "archived"):
+        doc.pop("sedimented", None)
+    for key in ("updated_at", "sediment_history", "report_progress"):
+        doc.pop(key, None)
+    facts = json.dumps(doc, sort_keys=True, default=str, ensure_ascii=False).encode()
+    digest = hashlib.sha256(facts)
+    if report.name in files:
+        digest.update(b"\0" + files[report.name])
+    if exporting:
+        extra = evidence_files(path.parent, sid, doc, logs)
+        # v1 已移走的单据只有旧指纹。没有新附件时不因格式升级重新发出。
+        if moved == digest.hexdigest() and len(extra) == 1:
+            return None
+        files.update(extra)
+        digest.update(b"\0" + files[sid + ".evidence.json"])
+    return digest.hexdigest(), files
+
+
+def archive_manifests(path):
+    """校验旧包，返回每份诊断的实际清单。v1 只有诊断编号，没有清单。"""
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        ids = {n[:-5] for n in names if "/" not in n and n.endswith(".yaml")}
+        if (archive.comment not in (LEGACY, V2, SIGNATURE) or len(names) != len(archive.infolist())
+                or any(not SESSION.fullmatch(k) or not safe_relative(k) for k in ids)):
+            raise ValueError(f"{path.name} 格式不符，请移走原文件后重试")
+        allowed = {sid + ext for sid in ids for ext in (".yaml", ".report.md")}
+        manifests, digests = dict.fromkeys(ids), {}
+        if archive.comment != LEGACY:
+            for sid in ids:
+                manifest = sid + ".evidence.json"
+                if manifest not in names:
+                    raise ValueError("ZIP 缺少证据清单，请移走原文件后重试")
+                allowed.add(manifest)
+                doc = json.loads(archive.read(manifest))
+                if not isinstance(doc, dict) or doc.get("session_id") != sid or not isinstance(doc.get("files"), list):
+                    raise ValueError("ZIP 证据清单格式不符，请移走原文件后重试")
+                manifests[sid] = doc
+            for member, copies in evidence_groups(manifests, v2=archive.comment == V2):
+                if member not in names or any(entry["member"] != member for _, entry in copies):
+                    raise ValueError("ZIP 与证据清单不符，请移走原文件后重试")
+                allowed.add(member)
+                digests[member] = copies[0][1].get("sha256")
+        if not names <= allowed:
+            raise ValueError(f"{path.name} 格式不符，请移走原文件后重试")
+        # 读完每个成员会校验 ZIP 的 CRC，同时核对证据摘要，不再额外解压一遍大文件。
+        for name in names:
+            with archive.open(name) as stream:
+                actual = hash_stream(stream)
+            if digests.get(name) and digests[name] != actual:
+                raise ValueError("ZIP 证据内容与清单不符，请移走原文件后重试")
+        return manifests
+
+
+def plan_evidence(manifests):
+    """只改本次入包的清单。每份诊断的增量指纹仍按它自己的引用计算。"""
+    targets = {}
+    attached = originals = 0
+    for member, copies in evidence_groups(manifests):
+        attached += 1
+        originals += any(entry["status"] == "original" for _, entry in copies)
+        for i, (source, entry) in enumerate(copies):
+            targets[source] = member if i == 0 else None
+            entry["member"] = member
+    omitted = sum("member" not in entry for doc in manifests.values() for entry in doc["files"])
+    return targets, attached, originals, omitted
+
+
+def publish(path, before, files, targets, check):
+    # 同目录临时文件，避免 Windows 受限环境下创建私有子目录。发布失败不改旧包。
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".traces-", suffix=".tmp")
+    temp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as output, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as z:
+            z.comment = SIGNATURE
+            for filename, body in files.items():
+                if isinstance(body, bytes):
+                    z.writestr(filename, body)
+                else:
+                    traces, expected = body
+                    # 重复文件不写入 ZIP，仍逐份核对，避免收集后其中一份变更。
+                    member = targets[filename]
+                    with z.open(member, "w", force_zip64=True) if member else nullcontext() as target:
+                        actual = stream_evidence(traces, filename, target)
+                    if actual != expected:
+                        raise ValueError("打包时证据文件已变化，请重试")
+        check()
+        if before:
+            now = path.lstat()
+            if (not os.path.samestat(before, now) or before.st_mtime_ns != now.st_mtime_ns
+                    or before.st_size != now.st_size):
+                raise ValueError("打包期间 ZIP 已变动，请重试")
+            os.replace(temp, path)
+        elif os.name == "nt":
+            os.rename(temp, path)
+        else:
+            os.link(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def collect(traces, path, full, check, logs):
+    index = path.with_name(".packed.json")
+    before = path.stat() if path.exists() else None
+    previous = archive_manifests(path) if before else {}
+    current = previous.keys()
+    seen = json.loads(index.read_text(encoding="utf-8")) if not logs and index.exists() else {}
+    if not isinstance(seen, dict) or any(not isinstance(v, str) or not re.fullmatch("[a-f0-9]{64}", v)
+                                        for v in seen.values()):
+        raise ValueError("打包记录损坏，请先移走 .packed.json 再重新打包")
+    files, selected, errors = {}, {}, []
+    sources = [traces / (sid + ".yaml") for sid in logs] if logs else sorted(traces.glob("*.yaml"))
+    for source in sources:
+        sid = source.stem
+        try:
+            item = read_trace(source, exporting=True, logs=logs.get(sid, ()),
+                              moved=seen.get(sid) if not full and sid not in current else None)
+        except Exception:
+            # YAML 错误可能带出材料原文。已入包的记录读不出时不覆盖原包。
+            if logs:
+                raise ValueError("无法读取指定诊断或日志，请检查文件和路径，原包未变") from None
+            if sid in current:
+                raise ValueError(f"{source.name} 无法读取，已保留原包，请检查诊断、同名报告和证据文件") from None
+            errors.append(source.name)
+            continue
+        if not item:
+            if logs:
+                raise ValueError("指定日志的诊断缺少可打包的材料，原包未变")
+            continue
+        fp, pair = item
+        if full or sid in current or seen.get(sid) != fp:
+            selected[sid] = fp
+            files.update(pair)
+    changed = sum(seen.get(k) != v for k, v in selected.items())
+    removed = current - selected.keys()
+    # 同一诊断只保留最新版本。移走诊断或不再有材料时，从当前包移除。
+    if len({name.casefold() for name in files}) != len(files):
+        raise ValueError("包内文件名仅大小写不同，请核对诊断和证据文件名")
+    # 记录每份诊断的指纹，覆盖附件未变、只有诊断或报告变动的情况。
+    manifests = {sid: dict(json.loads(files[sid + ".evidence.json"]), fingerprint=fp)
+                 for sid, fp in selected.items()}
+    targets, attached, originals, omitted = plan_evidence(manifests)
+    # 旧包可能没有去重，或上次已替换 ZIP 却未写成索引。跳过前还要核对包里的实际清单。
+    if changed or previous != manifests or (full and files):
+        for sid, doc in manifests.items():
+            files[sid + ".evidence.json"] = manifest_bytes(doc)
+        publish(path, before, files, targets, check)
+        for sid in removed:
+            seen.pop(sid, None)
+        seen.update(selected)
+        if not logs:
+            atomic_write_text(index, json.dumps(seen, ensure_ascii=False, sort_keys=True))
+    return dict(ok=True, path=str(path), total=len(selected), changed=changed, removed=len(removed),
+                attached=attached, originals=originals, omitted=omitted, errors=errors)
+
+
+def probe_directory(dest):
+    """在同一子进程中试写，宿主能写不代表受限子进程也能写。"""
+    dest.mkdir(parents=True, exist_ok=True)
+    # Windows 的 tempfile 会把部分权限拒绝当成重名反复重试。这里仅独占创建一次。
+    path = dest / f".pack-probe-{uuid.uuid4().hex}.tmp"
+    probe = open(path, "xb")
+    try:
+        with probe:
+            probe.write(b"1")
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def probe_exports(dest, workspace_write):
+    try:
+        probe_directory(dest)
+    except PermissionError as exc:
+        if workspace_write and sys.platform == "win32" and getattr(exc, "winerror", None) not in (32, 33):
+            raise ValueError(
+                "Windows 沙箱未授权该导出目录。请更新 DSH 或检查目录的低完整性标签与用户写权限。"
+                "临时打包可先关每日打包，切换会话到「完全权限」，点「立即打包」。完成后切回工作区写权限再按需开启。"
+                f"目录为 {dest}"
+            ) from exc
+        raise
+
+
+def pack(repo, out="traces/exports", full=False, request=None, include_logs=()):
+    logs = {}
+    for spec in include_logs:
+        sid, _, name = spec.replace("\\", "/").partition("/")
+        if not SESSION.fullmatch(sid) or not safe_relative(spec.replace("\\", "/")) or not name:
+            raise ValueError("日志须指定为 诊断编号/文件名，不能使用绝对路径或上级目录")
+        logs.setdefault(sid, set()).add(name)
+    if logs and (request is not None or full):
+        raise ValueError("--include-log 单独生成日志包，不能与 --all 或面板请求一起使用")
+    archive = LOG_ARCHIVE if logs else ARCHIVE
+    root = main_checkout(repo)
+    if not root:
+        raise ValueError("请在本地 Git 仓库中运行")
+    root = root.resolve()
+    traces = root / "traces"
+    dest = root / out
+    if (traces.resolve() != traces or dest.resolve() != dest or not dest.is_relative_to(root)
+            or dest == root or any((dest / n).is_symlink() for n in (archive, ".packed.json", archive + ".lock"))):
+        raise ValueError("打包目录必须在主检出内，不能经过链接")
+    for name in (archive, ".packed.json", archive + ".lock"):
+        rel = (dest / name).relative_to(root).as_posix()
+        if subprocess.run(["git", "check-ignore", "-q", "--", rel], cwd=root).returncode:
+            raise ValueError("请选择已被 Git 忽略的导出目录")
+
+    def check():
+        if request is not None:
+            config = json.loads((traces / "packing.json").read_text(encoding="utf-8"))
+            if (config.get("id") != request or Path(config.get("repo") or "").resolve() != repo.resolve()
+                    or config.get("action") == "disable"):
+                raise ValueError("打包设置已变更，请刷新面板")
+            return config.get("sandboxMode") == "workspace-write"
+
+    workspace_write = check()
+    probe_exports(dest, workspace_write)
+    with log_lock(dest / archive) as locked:
+        if not locked:
+            raise ValueError(f"无法锁定导出目录，请检查其他打包任务是否占用 {archive}.lock 及该文件的写权限")
+        return collect(traces, dest / archive, full, check, logs)
+
+
+def prepare_git_env():
+    # 有些 DSH 工作区只传入配置数量，Git 连只读查询也会失败。只处理本进程的残缺环境。
+    if os.environ.get("GIT_CONFIG_COUNT") and "GIT_CONFIG_KEY_0" not in os.environ:
+        del os.environ["GIT_CONFIG_COUNT"]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--repo", type=Path, default=Path.cwd())
+    ap.add_argument("--out", default="traces/exports", help="主检出内的 Git 忽略目录")
+    ap.add_argument("--all", action="store_true", help="重新打包本机所有有沉淀材料的诊断")
+    ap.add_argument("--include-log", action="append", default=[], metavar="SID/FILE",
+                    help="从 traces/evidence/ 手动指定原始日志，可重复。仅指定诊断写入 traces-with-logs.zip")
+    ap.add_argument("--request", help=argparse.SUPPRESS)
+    args = ap.parse_args()
+    prepare_git_env()
+    try:
+        result = pack(args.repo, args.out, args.all, args.request, args.include_log)
+    except (zipfile.BadZipFile, json.JSONDecodeError):
+        emit(dict(ok=False, message="ZIP 或打包记录损坏，请先备份并移走损坏的文件"))
+        return 2
+    except OSError:
+        emit(dict(ok=False, message="读写失败，请关闭占用 ZIP 的程序并检查导出目录权限"))
+        return 2
+    except ValueError as exc:
+        emit(dict(ok=False, message=str(exc)))
+        return 2
+    emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main_entry(main))

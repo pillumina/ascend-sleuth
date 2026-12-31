@@ -20,6 +20,22 @@ sys.path.insert(0, str(SCRIPTS))
 import exec_log_path  # noqa: E402
 
 
+class LockTest(unittest.TestCase):
+    def test_windows_denial_preserves_reason_until_next_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".transition-write"
+            with mock.patch.dict(sys.modules, {"fcntl": None, "msvcrt": mock.Mock()}), \
+                    mock.patch.object(exec_log_path.time, "monotonic", side_effect=[0, 1, 12]), \
+                    mock.patch.object(exec_log_path, "open", create=True, side_effect=PermissionError("Access denied")):
+                with exec_log_path.log_lock(path) as held:
+                    self.assertFalse(held)
+                    self.assertIn("Access denied", exec_log_path.log_lock_error())
+                    self.assertIn(".transition-write.lock", exec_log_path.log_lock_error())
+            with exec_log_path.log_lock(path) as held:
+                self.assertTrue(held)
+                self.assertEqual(exec_log_path.log_lock_error(), "")
+
+
 class GitCommonDirTest(unittest.TestCase):
     def test_old_git_echo_does_not_make_traces_relative(self):
         with tempfile.TemporaryDirectory() as tmp:

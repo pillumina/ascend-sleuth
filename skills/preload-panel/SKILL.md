@@ -58,7 +58,7 @@ DSH_HOME 位置、profile 名、命令行是否随包、token 是否落日志、
 | 没有上面两件、但有 `plugin_manager` | 路由二：常驻插件包（见附录） |
 | 要在装之前确认包能加载，或界面不可用 | 路由四：HTTP 脚本安装（先要有日志地址与 token） |
 
-**默认装七个包**：面板包 `dsh-sleuth-panels`、自动收尾 `dsh-sleuth-autoclose`、`dsh-sleuth-vllm-kb`
+**默认装七个包**：面板包 `dsh-sleuth-panels`、自动沉淀 `dsh-sleuth-autoclose`、`dsh-sleuth-vllm-kb`
 （Ascend Sleuth 设置页的 vllm-kb 能力项，四个 `vllm_kb_*` 工具默认关）、独立的 `dsh-sleuth-copilot`（输入框上方的
 诊断状态条与诊断工作台）、独立的 `dsh-sleuth-canvas`（左侧栏「诊断画布」整页，离线渲染 `traces/`）、
 独立的 `dsh-rsi-observatory`（侧栏「实验台」整页，只读实验记录库）、独立的 `dsh-sleuth-trace-offload`
@@ -68,8 +68,7 @@ DSH_HOME 位置、profile 名、命令行是否随包、token 是否落日志、
 `install_bundle` 装七次。七个包分开登记：装面板不会带上另外六个。状态条与诊断画布都是独立包，
 卸掉它们不影响面板。
 
-`dsh-sleuth-autoclose` 是有插件行的独立 bundle：装它才有自动收尾的定时器。面板页的开关只启停后台
-任务；没装它时「自动收尾」页提示没有插件状态。
+`dsh-sleuth-autoclose` 单独登记为一个 bundle，负责生成本地复盘和草稿、打包诊断、合入后收尾。三个开关新装时默认关闭。只需打包时关闭沉淀和收尾，无需另装插件。
 
 桌面版落在第一行，原因有两条：发行版把插件管理器那条模型工具标成 `disabled: true`
 （`@deepseek-ai/dsh-base/cordis.patch.yml`、`@deepseek-ai/dsh-web-app/cordis.patch.yml` 各一处），
@@ -105,7 +104,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
    <dsh> plugin --profile <profile> add "<仓库绝对路径>/dsh-plugins/dsh-sleuth-trace-offload"
    ```
 
-   七条是完整清单，按快检结论只跑缺的：第一条装面板，第二条装自动收尾定时器，第三条装 vllm-kb（Ascend Sleuth 设置页的 vllm-kb 能力项），
+   七条是完整清单，按快检结论只跑缺的：第一条装面板，第二条装自动沉淀插件，第三条装 vllm-kb（Ascend Sleuth 设置页的 vllm-kb 能力项），
    第四条装诊断状态条（输入框上方的交互层），第五条装诊断画布（左侧栏图标 + 主区整页），
    第六条装实验台（侧栏「实验台」整页，只读实验记录库），第七条装 Async Trace 插件（默认关闭，
    在 Ascend Sleuth 设置页的 Async Trace 里开启并选择报告模式）。
@@ -138,7 +137,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
       `lib/client.js` 的 `PANEL_VERSION` 决定，与包版本是否一致由 `node scripts/build_panel_bundle.js --check`
       判定；画布看侧栏「诊断画布」图标与页面右下脚注的版本串（等于
       `dsh-plugins/dsh-sleuth-canvas/package.json` 的版本）。vllm-kb 与 Async Trace 是 Ascend Sleuth
-      设置页的两个能力项，刷新后打开设置页核对；自动收尾页能读到插件状态（不再是「没有插件状态」）。
+      设置页的两个能力项，刷新后打开设置页核对；「自动沉淀」页能读到收尾状态和本地 ZIP 保存位置。
       没装面板包就没有诊断 tab 可看，不能用它当七个包都装好的判据。
    3. 面板包的 host 半不在（没有 `ascend_trace_status` 工具，或 `POST /ascend-sleuth-panels` 回 405）→
       读「装上了但 tab 不出现」，重点查包能不能加载。
@@ -150,7 +149,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
    | 包 | 判据 |
    |---|---|
    | `dsh-sleuth-panels` | `POST /ascend-sleuth-panels` 回 401；会话工具清单有 `ascend_trace_status` |
-   | `dsh-sleuth-autoclose` | 没有 HTTP 前缀；加载后会写主检出的共享 inbox：`postmortems/inbox/.groom/autoclose-state.json`（worktree 里没有这份），看修改时间是不是本次加载 |
+   | `dsh-sleuth-autoclose` | 没有 HTTP 前缀。核对主检出 `postmortems/inbox/.groom/autoclose-state.json` 的修改时间是否对应本次加载。执行打包后可在主检出查看 `traces/packing-state.json` |
    | `dsh-sleuth-vllm-kb` | `POST /vllm-kb/api` 回 401（默认启用的设置项 `vllm-kb-settings` 注册它；工具按插件页开关另算） |
    | `dsh-sleuth-copilot` | `POST /sleuth-copilot` 回 401 |
    | `dsh-sleuth-canvas` | `POST /sleuth-canvas` 回 401 |
@@ -178,7 +177,7 @@ stderr（面板包冒烟会打 `RPC 路由已注册`），以退出码为准；�
 - `--check` 只查状态，只对能定到包名的目标给判断（定不到包名或目标没装都退 1）。
 - `--sync` 在版本一致时按安装方式给结论；配 `--all` 才对七个包都生效，单跑只处理面板包。
 - `--remove` 卸载；`--spec <spec>` 换目标（包名、Git 地址、tarball 或本地绝对路径）；
-  `--all` 处理面板包、自动收尾、vllm-kb 接入插件、诊断状态条、诊断画布、实验台与 Async Trace 插件七个包；`--force` 跳过版本判断强制换装。
+  `--all` 处理面板包、自动沉淀、vllm-kb 接入插件、诊断状态条、诊断画布、实验台与 Async Trace 插件七个包；`--force` 跳过版本判断强制换装。
 - 地址与 token 的取法同 `panel_rpc_probe.js`：先扫日志里的 `dsh web: …/?token=…` 行，取不到再传
   `--url` / `--token` / `--log`。
 - 退出码：0 = 操作完成（`application` 可能是 `restart-required`，要重启才加载新版本）｜2 = 拿不到
@@ -420,7 +419,7 @@ version 与 `lib/client.js` 的 `PLUGIN_VERSION` 一起改，再按原路重装�
 
 `dsh-plugins/dsh-sleuth-vllm-kb` 不是面板。它给设置页加左侧栏一项「vllm-kb」（配端点、启停、测
 连通），并注册四个 `vllm_kb_*` 工具。它在默认七包里一起装（路由三的第三条 `add`、路由四的 `--all`、
-路由五的第三次粘贴；自动收尾是第二条 `add` / 第二次粘贴，诊断状态条是第四条 `add` / 第四次粘贴，
+路由五的第三次粘贴；自动沉淀是第二条 `add` / 第二次粘贴，诊断状态条是第四条 `add` / 第四次粘贴，
 诊断画布是第五条 `add` / 第五次粘贴，实验台是第六条 `add` / 第六次粘贴，Async Trace 是第七条 `add` / 第七次粘贴）；
 只有要单独补装时才用下面这两条：
 

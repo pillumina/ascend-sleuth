@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:d7a6bfb207de)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:6431a1c4a7ee)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:e332ffe412b8)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -134,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:d7a6bfb207de) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:6431a1c4a7ee) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -158,7 +158,7 @@ return {
 
     // 本插件加载时的那一版面板包版本。构建常驻包时生成器把占位符换成 package.json 的 version；
     // 热加载路直接读源文件，占位符不会被替换，这时按"版本未知"处理，不据此判新旧。
-    const PANEL_VERSION = '0.11.34'
+    const PANEL_VERSION = '0.11.53'
     const PANEL_VERSION_KNOWN = /^\d+\.\d+/.test(PANEL_VERSION)
 
     // fs 缺失时**只降级依赖它的功能**，不再让整个插件静默不注册。
@@ -429,44 +429,61 @@ return {
       }
     }
 
-    async function openEvidence(sessionId, path) {
+    async function openEvidence(sessionId, path, root, reveal = false) {
       if (!path) return { opened: false, error: '缺路径' }
-      const cwd = await resolveCwd(sessionId)
+      const cwd = root || await resolveCwd(sessionId)
       if (!cwd) return { opened: false, error: '无法解析工作区' }
       const p = String(path)
-      // 外部 URL 走同一条打开通路（trace 里 agent 查到的资料就是 http(s) 链接，读者要能一键打开）。
-      // URL **不能拼 cwd**——拼了会去开一个不存在的本地路径；仓库内相对路径的守卫（拒绝绝对路径与 ..）
-      // 也只对文件成立，所以先分流再各自校验。
       const isUrl = /^https?:\/\//i.test(p)
-      if (!isUrl && (p.startsWith('/') || p.includes('..'))) return { opened: false, error: '拒绝非仓库路径' }
-      if (p.indexOf("'") >= 0 || p.indexOf('"') >= 0) return { opened: false, error: '路径含引号，拒绝拼命令' }
-      if (!shell) return { opened: false, error: 'shell 不可用' }
-      const full = isUrl ? p : cwd + '/' + p
-      const q = "'" + full.replace(/'/g, "''") + "'"
-      // **不能假设 shell 是 bash**：DSH 在 Windows 上把 `ctx.shell` 接到 **PowerShell 5.1**（实测）。
-      // 旧实现写的是 `(open X || xdg-open X) >/dev/null 2>&1 &`——`||` 在 PowerShell 5.1 是语法错误，
-      // 整条命令直接失败且被 `>/dev/null 2>&1 &` 吞掉（exit 0），于是用户点「打开报告」**什么都没发生**。
-      // 现在按"最可能的方言在前、失败即下一个"的顺序试，用 exit code 判定，并把结果与试过的方式回报给面板。
-      const attempts = [
-        { via: 'powershell', cmd: 'Start-Process -FilePath ' + q },
-        { via: 'macos-open', cmd: 'open ' + q },
-        { via: 'xdg-open', cmd: 'xdg-open ' + q },
-        { via: 'explorer', cmd: 'explorer.exe ' + q, okCodes: [0, 1] },   // explorer.exe 成功时也常返回 1
-      ]
-      const tried = []
-      for (const a of attempts) {
-        try {
-          const r = await shell.run(shell.resolve({ command: a.cmd, timeoutMs: 5000 }))
-          tried.push(a.via + '=' + (r.exitCode === null ? 'null' : r.exitCode))
-          const okCodes = a.okCodes || [0]
-          if (!r.timedOut && !r.aborted && okCodes.indexOf(r.exitCode) >= 0) {
-            return { opened: true, via: a.via }
-          }
-        } catch (e) {
-          tried.push(a.via + '=err')
-        }
+      if (/['"\0\r\n]/.test(p) || (!isUrl && (/^[\\/]|:/.test(p) || p.includes('..')))) {
+        return { opened: false, error: '拒绝非仓库路径或无效链接' }
       }
-      return { opened: false, error: '四种打开方式都不行（' + tried.join(' ') + '）' }
+      const full = isUrl ? p : cwd + '/' + p
+      try {
+        const desktop = ctx.get('desktopFiles')
+        const windows = typeof process !== 'undefined' && process.platform === 'win32'
+        if (!isUrl && (desktop?.open || windows)) {
+          if (desktop?.canOpen && !await desktop.canOpen()) {
+            return { opened: false, error: '当前宿主未启用桌面打开功能，请手动打开 ' + full }
+          }
+          // 报告和目录直接打开。未知文件只在文件管理器中定位，避免执行诊断里引用的程序。
+          if (!reveal && !/\.(md|txt|log|yaml|yml|json|csv|png|jpe?g|pdf)$/i.test(p)) {
+            const parts = full.replace(/\\/g, '/').replace(/\/+$/, '').split('/')
+            const name = parts.pop()
+            const entries = await fs.listDir(await fs.resolve(parts.join('/'), { cwd }))
+            reveal = !entries.some(e => e.name === name && e.type === 'directory')
+          }
+          if (desktop?.open) {
+            const result = await desktop.open({ path: full, action: reveal ? 'reveal' : 'open' }, AbortSignal.timeout(5000))
+            if (result?.opened) return result
+            return { opened: false, error: '桌面未接受请求，请手动打开 ' + full }
+          }
+        }
+        if (windows) {
+          // 旧宿主的受限 PowerShell 返回 0 也可能没有窗口。只把用户点击的参数交给 Explorer。
+          const { execFile } = await import('node:child_process')
+          const { win32 } = await import('node:path')
+          const target = isUrl ? new URL(p).href : win32.normalize(full)
+          await new Promise((resolve, reject) => {
+            execFile(win32.join(process.env.SystemRoot, 'explorer.exe'), reveal ? ['/select,', target] : [target],
+              { timeout: 5000 }, err => err && err.code !== 1 ? reject(err) : resolve())
+          })
+          return { opened: true, via: 'explorer' }
+        }
+        if (!shell) throw new Error('shell 不可用')
+        const target = reveal ? full.slice(0, full.lastIndexOf('/')) : full
+        const q = "'" + target.replace(/'/g, "'\\''") + "'"
+        for (const via of ['open', 'xdg-open']) {
+          try {
+            const spec = shell.resolve({ command: via + ' ' + q, timeoutMs: 5000 })
+            const r = shell.execute ? await (await shell.execute(spec)).result() : await shell.run(spec)
+            if (!r.timedOut && !r.aborted && r.exitCode === 0) return { opened: true, via }
+          } catch {}
+        }
+        throw new Error('系统打开命令失败')
+      } catch (err) {
+        return { opened: false, error: '请手动打开 ' + full + '（' + String(err.message || err) + '）' }
+      }
     }
 
     async function updateSedimented(sessionId, traceFile, state, caseId) {
@@ -1029,19 +1046,25 @@ return {
       }
     }
 
+    // 旧周任务和打包也用过 enabled。即使 weekly 为空，其授权也不适用于 PR 收尾。
+    const hasWeekly = doc => Object.prototype.hasOwnProperty.call(doc, 'weekly')
+
     async function readAutoCloseState(cwd) {
       try {
         const target = await fs.resolve('postmortems/inbox/.groom/autoclose-state.json', { cwd })
         const st = JSON.parse(await fs.readText(target))
-        return st && typeof st === 'object' ? st : {}
+        return st && typeof st === 'object' && !hasWeekly(st) ? st : null
       } catch (e) {
-        return {}
+        return null
       }
     }
 
     async function loadAutoCloseConfig(cwd) {
       const file = await readRawAutoCloseConfig(cwd)
-      const status = await readAutoCloseState(cwd)
+      return autoCloseConfig(file, await readAutoCloseState(cwd) || {})
+    }
+
+    function autoCloseConfig(file, status) {
       const fileMinutes = Number(file.intervalMinutes)
       const fileHours = Number(file.intervalHours)
       const fileValue = Number.isFinite(fileMinutes) && fileMinutes > 0
@@ -1054,8 +1077,8 @@ return {
           : NaN)
       return {
         // 状态文件缺失时不能当成「开」：插件没加载时界面看着开、实际没有定时器。
-        enabled: typeof file.enabled === 'boolean'
-          ? file.enabled : status.enabled === true,
+        enabled: !hasWeekly(file) && (typeof file.enabled === 'boolean'
+          ? file.enabled : status.enabled === true),
         intervalMinutes: Math.max(1, Math.min(10080,
           Number.isFinite(fileValue) ? fileValue
             : (Number.isFinite(statusMinutes) ? statusMinutes : 1440))),
@@ -1071,11 +1094,26 @@ return {
       }
       const root = caps.writeRoot || cwd
       const raw = await readRawAutoCloseConfig(root)
+      if (hasWeekly(raw)) {
+        if (args.runNow || args.resume || args.confirmFirstRun) {
+          return { ok: false, error: '请先开启自动收尾，再检查 PR。' }
+        }
+        raw.enabled = false
+        for (const key of ['runNow', 'resume', 'confirmFirstRun', 'confirmSubmissions', 'requestId']) delete raw[key]
+        if (args.enabled === true) delete raw.weekly
+      }
       // 只改传入的字段：文件里没有的开关保持缺失，插件继续用 profile 配置。
       if (typeof args.enabled === 'boolean') raw.enabled = args.enabled
       if (args.resume === true) raw.resume = true
       if (args.runNow === true) raw.runNow = true
-      if (args.confirmFirstRun === true) raw.confirmFirstRun = true
+      if (args.confirmFirstRun === true) {
+        const ids = args.submissions || []
+        if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id))) {
+          return { ok: false, error: '提交记录无效，请刷新预览后再确认' }
+        }
+        raw.confirmFirstRun = true
+        raw.confirmSubmissions = [...new Set(ids)]
+      }
       const rawMinutes = Number(args.intervalMinutes)
       if (Number.isFinite(rawMinutes)) {
         raw.intervalMinutes = Math.max(1, Math.min(10080, Math.round(rawMinutes)))
@@ -1096,6 +1134,7 @@ return {
     }
 
     async function loadAutoClose(cwd) {
+      const configFile = await readRawAutoCloseConfig(cwd)
       const LIMIT = 100
       const out = { ok: true, merged: [], pending: [], noDraft: [], closed: [],
                     last: null, failures: 0, log: [], counts: {}, manualErrors: [],
@@ -1129,6 +1168,7 @@ return {
             hasBody: !!(entry.body || entry.body_path),
             hasMerge: !!entry.merge_commit,
             mergeCommit: String(entry.merge_commit || ''),
+            submissionId: String(entry.submission_id || ''),
             hasDraft: draftKeys.has(key),
             inDone: doneKeys.has(key),
             checkedAt: String(entry.checked_at || ''),
@@ -1162,31 +1202,39 @@ return {
       } catch (e) { /* 日志不存在：按空处理 */ }
       const statusByDraft = {}
       const reasonByDraft = {}
-      for (const entry of out.log) {
-        for (const result of (entry && entry.results) || []) {
-          if (!result) continue
-          // 同一 PR 的多份草稿共享一条结果；旧日志没有 drafts 时回退到 draft。
-          const drafts = Array.isArray(result.drafts) && result.drafts.length
-            ? result.drafts : [result.draft]
-          for (const draft of drafts) {
-            if (!draft) continue
-            statusByDraft[draft] = String(result.status || '')
-            if (result.reason) reasonByDraft[draft] = String(result.reason)
-          }
+      const currentIds = new Map(mergedItems.map(item => [item.draft, item.submissionId]))
+      const applyResult = (result, legacyGroup) => {
+        if (!result) return
+        // 新契约一项就是一份草稿；旧日志按 PR 分组，需要把组结果投影到组内各草稿。
+        const drafts = legacyGroup && Array.isArray(result.drafts) && result.drafts.length
+          ? result.drafts : [result.draft]
+        for (const draft of drafts) {
+          if (!draft) continue
+          if (currentIds.get(draft) && currentIds.get(draft) !== result.submission_id) continue
+          statusByDraft[draft] = String(result.status || '')
+          // 新结果没有 reason 时也要清掉旧轮次的原因，不能保留成“已完成但仍报错”。
+          reasonByDraft[draft] = String(result.reason || '')
         }
       }
+      for (const entry of out.log) {
+        const perDraft = Array.isArray(entry && entry.draft_results)
+        const results = perDraft ? entry.draft_results : ((entry && entry.results) || [])
+        for (const result of results) applyResult(result, !perDraft)
+      }
       let pluginState = null
-      try {
-        const stateTarget = await fs.resolve('postmortems/inbox/.groom/autoclose-state.json', { cwd })
-        const st = JSON.parse(await fs.readText(stateTarget))
-        pluginState = st
+      if (!hasWeekly(configFile)) pluginState = await readAutoCloseState(cwd)
+      if (pluginState) {
+        const st = pluginState
         out.plugin = {
-          enabled: st.enabled !== false,
+          enabled: st.enabled === true,
           paused: st.paused === true,
           lastRun: String(st.lastRun || ''),
           lastOk: st.lastOk === true ? true : (st.lastOk === false ? false : null),
           lastSummary: String(st.lastSummary || ''),
           lastFailure: st.lastFailure && typeof st.lastFailure === 'object' ? st.lastFailure : null,
+          lastResults: Array.isArray(st.lastResults) ? st.lastResults : [],
+          lastResultSummary: st.lastResultSummary && typeof st.lastResultSummary === 'object'
+            ? st.lastResultSummary : null,
           failures: Number(st.failures) || 0,
           nextRun: String(st.nextRun || ''),
           repo: String(st.repo || ''),
@@ -1203,14 +1251,23 @@ return {
           intervalHours: Number.isFinite(Number(st.intervalHours)) && Number(st.intervalHours) > 0
             ? Number(st.intervalHours) : null,
         }
-      } catch (e) { /* 插件还没运行过：没有状态文件 */ }
+      }
       const failure = pluginState && pluginState.lastFailure
         && typeof pluginState.lastFailure === 'object' ? pluginState.lastFailure : null
+      const logAt = out.last ? Date.parse(out.last.at || '') : NaN
+      const pluginAt = pluginState ? Date.parse(pluginState.lastRun || '') : NaN
+      if (pluginState && Array.isArray(pluginState.lastResults)
+          && (!Number.isFinite(logAt) || (Number.isFinite(pluginAt) && pluginAt >= logAt))) {
+        for (const result of pluginState.lastResults) applyResult(result, false)
+      }
       for (const item of mergedItems) {
-        item.lastStatus = statusByDraft[item.draft]
-          || (failure && failure.draft === item.draft ? String(failure.status || '') : '')
-        item.lastReason = reasonByDraft[item.draft]
-          || (failure && failure.draft === item.draft ? String(failure.reason || '') : '')
+        const hasStatus = Object.prototype.hasOwnProperty.call(statusByDraft, item.draft)
+        const sameFailure = failure && failure.draft === item.draft
+          && (!item.submissionId || item.submissionId === failure.submission_id)
+        item.lastStatus = hasStatus ? statusByDraft[item.draft]
+          : (sameFailure ? String(failure.status || '') : '')
+        item.lastReason = hasStatus ? reasonByDraft[item.draft]
+          : (sameFailure ? String(failure.reason || '') : '')
       }
       const cleanupByDraft = {}
       const cleanupEntries = []
@@ -1283,12 +1340,17 @@ return {
       }
       // 最近运行以插件状态为准：lastRun 是最后一次尝试，失败发生在写 sweep-log 之前也会覆盖。
       // 没有插件状态时才退回 sweep-log 的最后一行。
+      if (pluginState && !pluginState.lastRun) out.last = null
       if (pluginState && pluginState.lastRun) {
+        const lastResults = Array.isArray(pluginState.lastResults) ? pluginState.lastResults : []
         out.last = {
           at: String(pluginState.lastRun),
           source: 'plugin',
           ok: pluginState.lastOk === true,
-          results: [],
+          results: lastResults,
+          draft_results: lastResults,
+          summary: pluginState.lastResultSummary && typeof pluginState.lastResultSummary === 'object'
+            ? pluginState.lastResultSummary : null,
           note: null,
         }
       }
@@ -1307,8 +1369,76 @@ return {
         doneOnly: Math.max(0, doneKeys.size - closedMerged.length),
         cleanupPending,
       }
-      out.config = await loadAutoCloseConfig(cwd)
+      out.config = autoCloseConfig(configFile, pluginState || {})
       return out
+    }
+
+    async function hasTraceZip(root) {
+      try {
+        const entries = await fs.listDir(await fs.resolve('traces/exports', { cwd: root }))
+        return entries.some(e => e.name === 'traces.zip' && e.type === 'file')
+      } catch { return false }
+    }
+
+    // 只处理用户点击的固定导出文件。受限 PowerShell 退出成功并不代表桌面收到了请求。
+    // 打包使用插件所在的检出，避免读到其他会话的诊断。
+    async function traceTask(args, action, drafting = false) {
+      const task = drafting ? 'drafting' : 'packing'
+      const selection = drafting ? ctx.get('agentDefaultModel')?.currentSelection?.() : null
+      const model = selection?.provider && selection?.model
+        ? { provider: selection.provider, model: selection.model } : null
+      const sessionId = args?.sessionId || null
+      const repo = pluginRoot || await resolveRepoCwd(sessionId)
+      const root = await mainCheckoutOf(repo)
+      if (!root) return { ok: false, error: '找不到主检出，请检查面板的安装路径。' }
+      if (!drafting && action === 'open') {
+        if (!await hasTraceZip(root)) return { opened: false, error: '找不到 traces.zip，请刷新打包状态或重新打包。' }
+        return openEvidence(sessionId, 'traces/exports/traces.zip', root, true)
+      }
+      const at = name => fs.resolve('traces/' + name, { cwd: root })
+      const read = async name => {
+        try { return JSON.parse(await fs.readText(await at(name))) || {} } catch { return {} }
+      }
+      let config = await read(task + '.json')
+      let last = await read(task + '-state.json')
+      if (action) {
+        if ((drafting && action === 'all') || !['enable', 'disable', 'now', 'all'].includes(action)) return { ok: false, error: '请刷新面板后重试。' }
+        const session = sessionId ? sessions?.get(sessionId) : null
+        const mode = sandboxPolicySvc?.resolve(session ? { session } : undefined)?.mode
+        if ((sessionId && !session) || !['workspace-write', 'danger-full-access'].includes(mode)) {
+          return { ok: false, error: '需要工作区写权限才能执行此任务。' }
+        }
+        if (drafting && action !== 'disable' && (!model || model.provider !== args.provider || model.model !== args.model)) {
+          return { ok: false, error: '请刷新并核对 DSH 默认模型后重试。' }
+        }
+        // 单次运行不能替已开启的每日任务重新授权。
+        if (config.enabled && (action === 'now' || action === 'all') &&
+            (config.repo !== repo || config.sessionId !== sessionId || config.sandboxMode !== mode ||
+             (drafting && (config.provider !== model.provider || config.model !== model.model)))) {
+          return { ok: false, error: '任务的工作区、权限或模型已变化。请先关闭自动任务，核对后再单次运行或重新开启。' }
+        }
+        const dir = await at('.')
+        try { await fs.listDir(dir) } catch { await fs.mkdir(dir) }
+        const enabled = action === 'enable' || (action !== 'disable' && config.enabled === true)
+        const id = String(Math.max(Date.now(), (Number(config.id) || 0) + 1))
+        config = { id, repo, sessionId, sandboxMode: mode, enabled, action, ...model }
+        await fs.writeText(await at(task + '.json'), JSON.stringify(config, null, 2) + '\n',
+          undefined, undefined, { mode: 'workspace-write', workspaceRoot: root })
+      }
+      if (config.id && last.blockedRequest === config.id) {
+        last = { id: config.id, ok: false, summary: '原会话不可用或写权限已改变。恢复权限后会补跑，也可在有写权限的会话中重新开启任务。' }
+      }
+      if (drafting) {
+        const stopping = config.action === 'disable' && last.running === true
+        const running = stopping || (config.id === last.id && last.running === true)
+        if (stopping) last.summary = '正在停止沉淀，已保存的草稿会保留。'
+        return { ok: true, enabled: config.enabled === true, model, last, running,
+          pending: running || (!!config.id && config.action !== 'disable' && config.id !== last.id) }
+      }
+      const exists = await hasTraceZip(root)
+      const pending = config.id && config.action !== 'disable' && config.id !== last.id
+      return { ok: true, enabled: config.enabled === true, pending: !!pending, last, exists,
+        path: root + '/traces/exports/traces.zip' }
     }
 
     async function loadHealth(cwd) {
@@ -3443,6 +3573,23 @@ return {
       return { ok: true, ...(await loadAutoCloseConfig(cwd)) }
     })
 
+    const draftStateDisposer = harness.handle('ascend-trace-draft-state', args => {
+      if (!fs) return needFs()
+      return traceTask(args, undefined, true)
+    })
+    const draftConfigDisposer = harness.handle('ascend-trace-draft-config', args => {
+      if (!fs) return needFs()
+      return traceTask(args, args?.action, true)
+    })
+    const tracePackDisposer = harness.handle('ascend-trace-pack-state', args => {
+      if (!fs) return needFs()
+      return traceTask(args)
+    })
+    const tracePackConfigDisposer = harness.handle('ascend-trace-pack-config', args => {
+      if (!fs) return needFs()
+      return traceTask(args, args?.action)
+    })
+
     // 报告正文（只读）。面板不给"写入报告"的入口——报告归 diagnose 产，见其 report-template。
     const reportDisposer = harness.handle('ascend-read-report', async (args) => {
       if (!fs) return needFs()
@@ -4262,6 +4409,10 @@ return {
       if (metricsDisposer) metricsDisposer()
       if (autocloseDisposer) autocloseDisposer()
       if (autocloseConfigDisposer) autocloseConfigDisposer()
+      if (draftStateDisposer) draftStateDisposer()
+      if (draftConfigDisposer) draftConfigDisposer()
+      if (tracePackDisposer) tracePackDisposer()
+      if (tracePackConfigDisposer) tracePackConfigDisposer()
       if (reportDisposer) reportDisposer()
       if (healthDisposer) healthDisposer()
       if (processDisposer) processDisposer()

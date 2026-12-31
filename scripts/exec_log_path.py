@@ -43,6 +43,7 @@
 import os
 import subprocess
 import time
+from contextvars import ContextVar
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -224,18 +225,26 @@ def resolve_traces(root: Path) -> Path:
     return ((main if main is not None else Path(root)) / CHECKOUT_DIRS["traces"]).resolve()
 
 
+_lock_error = ContextVar("log_lock_error", default="")
+
+
+def log_lock_error() -> str:
+    """最近一次取锁失败的原因，供收到 False 的调用方展示。"""
+    return _lock_error.get()
+
+
 @contextmanager
 def log_lock(path: Path):
-    """共享运行件的跨进程写锁。yield True=已持锁 / False=本平台连降级原语都没有。
+    """共享运行件的跨进程写锁。yield True=已持锁 / False=取锁失败，原因见 log_lock_error()。
 
     read-modify-write 无锁 = 后写覆盖先写（丢记录）或算出重复 seq。原先只实现了 flock，
     于是"无 fcntl 的平台（Windows）退化为不加锁"——而 Windows 是本仓明确支持的开发平台
     （见 docs/guide/windows-setup.md），等价于**在 Windows 上静默丢记录**：端到端演练实测
     10 条并发写入只落 2 条（rehearse_evolve_loop 的共享 exec-log 段）。现在补上
-    Windows 的等价原语（msvcrt.locking），两平台都真持锁；都没有的罕见平台才如实
-    yield False（不假装有互斥）。
+    Windows 的等价原语（msvcrt.locking），两平台都真持锁。缺少锁组件或 Windows 等待超时都返回 False。
     两个共享件（exec-log / ev-measure-log）共用本原语。
     """
+    _lock_error.set("")
     lock_path = path.with_suffix(path.suffix + ".lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -253,6 +262,7 @@ def log_lock(path: Path):
     try:
         import msvcrt
     except ImportError:
+        _lock_error.set("本机没有 fcntl 或 msvcrt 锁组件")
         yield False
         return
     # msvcrt.locking 锁的是"从当前文件位置开始的 N 字节"，所以被锁文件必须先有那 1 字节。
@@ -260,6 +270,7 @@ def log_lock(path: Path):
     # 而"等一会儿"正是这里想要的语义。
     # open 也在轮询循环内：宿主重启瞬间旧进程还握着文件句柄时，open("a+b") 本身就可能被
     # 拒绝（Permission denied），把 open 与 locking 一起轮询，两种情况都等而不是立刻抛。
+    reason = "等待超时"
     deadline = time.monotonic() + 10.0
     fh = None
     while time.monotonic() < deadline:
@@ -272,7 +283,8 @@ def log_lock(path: Path):
             fh.seek(0)
             msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
             break
-        except OSError:
+        except OSError as exc:
+            reason = f"{'打开' if fh is None else '锁定'} {lock_path} 失败（{exc}）。请检查写权限或其他进程是否占用。"
             if fh is not None:
                 try:
                     fh.close()
@@ -280,6 +292,8 @@ def log_lock(path: Path):
                     pass
                 fh = None
             time.sleep(0.02)
+    if fh is None:
+        _lock_error.set(reason)
     try:
         yield fh is not None
     finally:

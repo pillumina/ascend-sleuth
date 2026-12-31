@@ -17,7 +17,7 @@
 //                                                  # 真新旧看诊断 tab 顶部的提示；重启后核对工具与 RPC。
 //   node scripts/panel_install.js --remove         # 卸载
 //   node scripts/panel_install.js --spec <spec>    # 换包：绝对路径 / 包名 / git 地址 / tarball
-//   node scripts/panel_install.js --all            # 一次装七个包：面板包 + 自动收尾 + vllm-kb 接入插件 + 诊断状态条 + 诊断画布 + 实验台 + Trace 外置插件
+//   node scripts/panel_install.js --all            # 一次装七个包：面板包 + 自动沉淀 + vllm-kb 接入插件 + 诊断状态条 + 诊断画布 + 实验台 + Trace 外置插件
 //   node scripts/panel_install.js --force          # 跳过版本相等判断，强制换装（改了源码忘了 bump 版本时用）
 //   node scripts/panel_install.js --url <base> --token <token>   # 不自动找地址
 //   node scripts/panel_install.js --log <harness.log 路径>

@@ -267,7 +267,7 @@ class WriterTest(_TraceCase):
         self.assertEqual(ctx.exception.code, "E_STATE_CHANGED")
 
     def test_lock_unavailable_fails_without_writing(self):
-        # log_lock 的契约是 yield True/False。False = 本平台没有可用的互斥原语；
+        # log_lock 返回 False 也可能是当前用户打不开已有锁文件。
         # 此时写状态会丢事件。写入口必须拒绝，而不是在无锁状态下写。
         path = self.make()
         before = path.read_bytes()
@@ -276,11 +276,13 @@ class WriterTest(_TraceCase):
         def unavailable(_path):
             yield False
 
-        with mock.patch.object(tt, "log_lock", unavailable):
+        with mock.patch.object(tt, "log_lock", unavailable), \
+                mock.patch.object(tt, "log_lock_error", return_value="Access denied"):
             with self.assertRaises(tt.Fail) as ctx:
                 tt.apply_transition(ROOT, self.traces, "s1", args(to="resolved"))
         self.assertEqual(ctx.exception.code, "E_IO")
         self.assertIn("写锁不可用", ctx.exception.message)
+        self.assertIn("Access denied", ctx.exception.message)
         self.assertEqual(path.read_bytes(), before)
 
     def test_permission_error_message_carries_path_and_system_reason(self):

@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/index.js'
+import { checkPacking } from './packing-cases.mjs'
 
 const calls = []
 const disposers = []
@@ -130,25 +131,44 @@ async function startBlocked(ctx, isBlocked, repo) {
   calls.length = 0
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
   const configFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-config.json')
+  const submission = 'a'.repeat(64)
   const plugin = await start(fakeCtx({
     ok: true, merged: 1, checked: 1,
-    results: [{ draft: 'd1', drafts: ['d1'], status: 'ready', merge: 'aaaaaaaaaaaa' }],
+    draft_results: [
+      { draft: 'd1', status: 'ready', submission_id: submission, merge: 'aaaaaaaaaaaa' },
+      { draft: 'd2', status: 'missing-evidence', submission_id: 'b'.repeat(64) },
+    ],
   }), { enabled: true, repo: dir, checkOnStart: false })
   assert.equal(plugin.state.firstRunPending, true)
   assert.equal(plugin.state.firstRunConfirmed, false)
   assert.equal(plugin.state.preview.total, 1)
   assert.equal(plugin.state.preview.ready[0].draft, 'd1')
   assert.ok(!calls[0].command.includes('--apply'), '首次预览不能带 --apply')
-  await writeFile(configFile, JSON.stringify({ confirmFirstRun: true, intervalMinutes: 1440 }))
-  const before = calls.length
+  assert.equal(plugin.state.preview.summary.pending, 1)
+  assert.equal(plugin.state.preview.ready[0].submission_id, submission)
+  await writeFile(configFile, JSON.stringify({ confirmFirstRun: true, confirmSubmissions: ['b'.repeat(64)] }))
   await plugin.configTick()
+  assert.equal(plugin.state.firstRunConfirmed, false)
+  assert.equal(JSON.parse(await readFile(configFile, 'utf8')).confirmFirstRun, undefined, '过期确认不可重放')
+  assert.ok(!calls.some(call => call.command.includes('--apply')), '未就绪的提交不能由过期预览确认')
+  await writeFile(configFile, JSON.stringify({
+    confirmFirstRun: true, confirmSubmissions: [submission], intervalMinutes: 1440,
+  }))
+  const before = calls.length
+  await plugin.loadConfig()
+  await plugin.saveState()
+  cleanupTimers()
+  const restarted = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
   assert.equal(calls.length, before + 1)
-  assert.ok(calls[calls.length - 1].command.includes('--apply'), '确认后要带 --apply')
-  assert.equal(plugin.state.firstRunConfirmed, true)
-  assert.equal(plugin.state.firstRunPending, false)
-  assert.equal(plugin.state.preview, null)
+  assert.equal(restarted.state.firstRunConfirmed, true)
+  assert.equal(restarted.state.firstRunPending, false)
+  assert.equal(restarted.state.preview, null)
   const savedConfig = JSON.parse(await readFile(configFile, 'utf8'))
   assert.equal(savedConfig.confirmFirstRun, undefined)
+  assert.equal(savedConfig.confirmSubmissions, undefined)
+  assert.ok(calls.at(-1).command.endsWith('--apply --submission-id ' + submission))
+  await restarted.sweep()
+  assert.ok(calls.at(-1).command.endsWith('--apply'), '定时轮次不受首次确认清单限制')
   cleanupTimers()
   calls.length = 0
 }
@@ -567,7 +587,7 @@ async function startBlocked(ctx, isBlocked, repo) {
     },
     effect(fn) { disposers.push(fn); return () => {} },
   }
-  const plugin = await start(ctx, { discover: true, checkOnStart: false, runOnStart: true })
+  const plugin = await start(ctx, { enabled: true, discover: true, checkOnStart: false, runOnStart: true })
   assert.equal(plugin.state.repo, dir)
   assert.equal(calls.length, 1, 'runOnStart 应在启动后跑一次')
   assert.equal(calls[0].workdir, dir)
@@ -600,7 +620,7 @@ async function startBlocked(ctx, isBlocked, repo) {
     lastRun: new Date().toISOString(),
   }))
   const { plugin, pendingTimer } = await observeStartup(fakeCtx(), {
-    repo: dir, intervalMinutes: 1, checkOnStart: true,
+    enabled: true, repo: dir, intervalMinutes: 1, checkOnStart: true,
   })
   assert.ok(pendingTimer, '启动后应已排好下次任务')
   assert.equal(plugin.isRunning(), true)
@@ -618,6 +638,8 @@ async function startBlocked(ctx, isBlocked, repo) {
   assert.equal(calls.length, 0, '卸载后不能再触发 sweep')
 }
 
+await checkPacking(start)
+await import('./drafting-smoke.mjs')
 console.log('dsh-sleuth-autoclose host-smoke: ok')
 // 测试创建的 24 小时 timer 在部分分支不会自然到期；断言全过后直接退出。
 process.exit(0)

@@ -1,8 +1,8 @@
 {
   "name": "dsh-sleuth-autoclose",
-  "version": "0.2.3",
+  "version": "0.5.4",
   "private": true,
-  "description": "ascend-sleuth 自动收尾：定时查 PR 合入并触发 groom_sweep",
+  "description": "为已解决的诊断写复盘和案例草稿、打包诊断、检查 PR 合入并收尾。",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -20,7 +20,7 @@
     }
   },
   "meta": {
-    "title": "ascend-sleuth 自动收尾",
-    "description": "常驻定时器：按间隔跑 groom_sweep，查合入、收尾并清理；开关在面板里，默认关。"
+    "title": "ascend-sleuth 自动沉淀",
+    "description": "自动沉淀、每日自动打包和自动收尾分别开启，新装时默认关闭。"
   }
 }

@@ -222,7 +222,7 @@ def render_text(rows, unreadable, show_all: bool):
 
 # ── 回写 sedimented.state（动作发生时写；零推断） ─────────────────────────────
 def mark_submitted(traces_dir: Path, sessions, inbox_path: str, apply: bool,
-                   root: Path | None = None):
+                   root: Path | None = None, *, expected_shas: dict | None = None):
     """逐单把 sedimented.state 改成 submitted。
 
     和面板、to-postmortem 共用 trace_transition 这个唯一写入口：它拿外置写入器的
@@ -238,7 +238,8 @@ def mark_submitted(traces_dir: Path, sessions, inbox_path: str, apply: bool,
             continue
         try:
             tt.apply_transition(repo_root, traces_dir, sid, argparse.Namespace(
-                dry_run=not apply, to=None, scheme_version=None, expect_sha256=None,
+                dry_run=not apply, to=None, scheme_version=None,
+                expect_sha256=(expected_shas or {}).get(sid),
                 field="sedimented", state="submitted", case_id=None,
                 inbox_path=inbox_path or None, by="agent", source="agent",
                 retract_report=False,
