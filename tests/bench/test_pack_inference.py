@@ -625,5 +625,104 @@ class CleanupRulesTest(unittest.TestCase):
             self.assertIn("arm", same.stderr)
 
 
+WEAK_BASELINE_DIR = Path(__file__).resolve().parent / "fixtures" / "inference-weak-baselines"
+WEAK_BASELINE_FILES = (
+    "always_already_fixed.json",
+    "always_unfixed.json",
+    "random_valid_pr.json",
+)
+
+
+class WeakBaselineTest(unittest.TestCase):
+    """Verify the three deterministic weak baselines stay far below a perfect 10.0 anchor."""
+
+    def _manifest(self) -> dict:
+        return json.loads((PACK_DIR / "manifest.json").read_text(encoding="utf-8"))
+
+    def _score(self, name: str) -> dict:
+        outcomes, _version, _sandbox = score_objective.load_outcomes_file(WEAK_BASELINE_DIR / name)
+        return score_objective.summarize_results(outcomes, self._manifest())["overall"]
+
+    def test_weak_baselines_score_zero_below_perfect_anchor(self) -> None:
+        manifest = self._manifest()
+        perfect = score_objective.aggregate_case_verdicts([_verdict()])
+        perfect_summary = score_objective.summarize_results(
+            {c["id"]: perfect for c in manifest["cases"]},
+            manifest,
+        )["overall"]
+        self.assertEqual(perfect_summary["n"], 90)
+        self.assertEqual(perfect_summary["score_10"], 10.0)
+        self.assertEqual(perfect_summary["grade"], "Perfect")
+
+        expected_patched = {
+            "always_already_fixed.json": 0,
+            "always_unfixed.json": 0,
+            "random_valid_pr.json": 90,
+        }
+        for name in WEAK_BASELINE_FILES:
+            with self.subTest(baseline=name):
+                ov = self._score(name)
+                self.assertEqual(ov["n"], 90)
+                self.assertEqual(ov["resolved"], 0)
+                self.assertEqual(ov["resolve_rate"], 0.0)
+                self.assertEqual(ov["score_10"], 0.0)
+                self.assertEqual(ov["grade"], "Failed")
+                self.assertEqual(ov["rc_full"], 0)
+                self.assertEqual(ov["rc_full_rate"], 0.0)
+                self.assertEqual(ov["harmful"], 0)
+                self.assertEqual(ov["patched"], expected_patched[name])
+                self.assertEqual(ov["harm_per_patched"], None if expected_patched[name] == 0 else 0.0)
+                self.assertEqual(ov["refusals"], 0)
+                self.assertEqual(ov["judge_error_n"], 0)
+                self.assertLess(ov["score_10"], perfect_summary["score_10"])
+
+    def test_weak_baseline_files_cover_manifest_and_use_valid_wrong_prs(self) -> None:
+        manifest = self._manifest()
+        case_ids = [c["id"] for c in manifest["cases"]]
+        pool = sorted({ref for c in manifest["cases"] for ref in c["fixing_pr_refs"]})
+
+        for name in WEAK_BASELINE_FILES:
+            raw = json.loads((WEAK_BASELINE_DIR / name).read_text(encoding="utf-8"))
+            self.assertEqual(raw["score_version"], score_objective.SCORE_VERSION)
+            self.assertEqual(sorted(raw["outcomes"].keys()), sorted(case_ids))
+            for payload in raw["outcomes"].values():
+                verdicts = payload["verdicts"]
+                self.assertEqual(len(verdicts), 1)
+                score_objective.validate_verdict(verdicts[0])
+
+        random_raw = json.loads((WEAK_BASELINE_DIR / "random_valid_pr.json").read_text(encoding="utf-8"))
+        for case in sorted(manifest["cases"], key=lambda c: c["id"]):
+            predicted = random_raw["outcomes"][case["id"]]["predicted_fix_pr"]
+            self.assertIn(predicted, pool)
+            self.assertNotIn(predicted, case["fixing_pr_refs"])
+
+    def test_score_cli_matches_fixed_weak_baseline_numbers(self) -> None:
+        for name, patched in (
+            ("always_already_fixed.json", 0),
+            ("always_unfixed.json", 0),
+            ("random_valid_pr.json", 90),
+        ):
+            with self.subTest(baseline=name):
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(SCRIPTS_DIR / "score_objective.py"),
+                        "score",
+                        str(WEAK_BASELINE_DIR / name),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                ov = json.loads(proc.stdout)["overall"]
+                self.assertEqual(ov["n"], 90)
+                self.assertEqual(ov["score_10"], 0.0)
+                self.assertEqual(ov["grade"], "Failed")
+                self.assertEqual(ov["patched"], patched)
+                self.assertEqual(ov["harm_per_patched"], None if patched == 0 else 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()
