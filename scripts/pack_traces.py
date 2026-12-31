@@ -22,7 +22,7 @@ from _pack_evidence import (evidence_files, evidence_groups, hash_stream, manife
 from _yaml import load_text
 from exec_log_path import log_lock, main_checkout
 from sediment_batch import DONE_SEDIMENT, _produced_only, sed_state
-from trace_transition import put_block, sedimented_block
+from trace_transition import drop_key, put_block, sedimented_block
 
 ARCHIVE = "traces.zip"
 LOG_ARCHIVE = "traces-with-logs.zip"
@@ -151,6 +151,13 @@ def read_trace(path, *, exporting=False, logs=(), moved=None):
                         sedimented_block(doc, "none", "", "")).encode("utf-8")
         if sed_state(load_text(raw.decode("utf-8"))) != "none":
             raise ValueError("无法移除本机的待审状态")
+    # 沉淀历史也带着本机草稿路径和案例编号。接收端只按 sedimented 当前状态判断，
+    # 导出副本不保留这段历史，避免待审信息随包转交。
+    if exporting and "sediment_history" in doc:
+        text = drop_key(raw.decode("utf-8-sig"), "sediment_history")
+        if "sediment_history" in (load_text(text) or {}):
+            raise ValueError("无法移除本机的沉淀历史")
+        raw = text.encode("utf-8")
     files = {path.name: raw}
     if body is not None:
         files[report.name] = body
@@ -286,7 +293,9 @@ def collect(traces, path, full, check, logs):
                 raise ValueError("指定日志的诊断缺少可打包的材料，原包未变")
             continue
         fp, pair = item
-        if full or sid in current or seen.get(sid) != fp:
+        # ZIP 还在时，包内成员就是当前应保留的全部诊断；索引里不在包内的旧记录
+        # 不能阻止重新满足条件的诊断入包。ZIP 被移走时才按已见指纹只打包新增或变化项。
+        if full or before is not None or seen.get(sid) != fp:
             selected[sid] = fp
             files.update(pair)
     changed = sum(seen.get(k) != v for k, v in selected.items())
@@ -303,11 +312,12 @@ def collect(traces, path, full, check, logs):
         for sid, doc in manifests.items():
             files[sid + ".evidence.json"] = manifest_bytes(doc)
         publish(path, before, files, targets, check)
-        for sid in removed:
-            seen.pop(sid, None)
-        seen.update(selected)
-        if not logs:
-            atomic_write_text(index, json.dumps(seen, ensure_ascii=False, sort_keys=True))
+    # 发布后写索引失败会留下 ZIP 已移除、索引仍有旧指纹的条目。索引必须在没有
+    # 重新发布 ZIP 时也能校正；移走 ZIP 时保留旧记录，只打包之后新增或变化的内容。
+    if not logs:
+        expected = selected if before is not None else {**seen, **selected}
+        if expected != seen:
+            atomic_write_text(index, json.dumps(expected, ensure_ascii=False, sort_keys=True))
     return dict(ok=True, path=str(path), total=len(selected), changed=changed, removed=len(removed),
                 attached=attached, originals=originals, omitted=omitted, errors=errors)
 

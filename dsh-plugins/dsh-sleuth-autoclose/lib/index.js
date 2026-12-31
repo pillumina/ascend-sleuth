@@ -413,6 +413,9 @@ export function apply(ctx, config = {}) {
           state.firstRunPending = false
           state.preview = null
           state.needsRun = true
+          // 先把确认范围落盘，再删除配置里的确认钥匙。sweep 被跳过或宿主随后退出时，
+          // 重启仍按这份清单收尾。
+          await saveState()
         }
       }
       if (consumed.length) {

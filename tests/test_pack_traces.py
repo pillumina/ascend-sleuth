@@ -370,6 +370,71 @@ class TracePackTest(unittest.TestCase):
         self.assertEqual((result["attached"], result["originals"]), (1, 0))
         self.assertEqual(self.contents(), before)
 
+    def test_retry_after_index_failure_repacks_restored_diagnosis(self):
+        one = self.trace("one")
+        self.trace("two")
+        self.collect()
+        original = one.read_bytes()
+        self.trace("one", status="in_progress", summary="")
+        with mock.patch.object(auto, "atomic_write_text", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.collect()
+        self.assertEqual(set(self.contents()), {"two.yaml", "two.evidence.json"})
+        self.assertEqual(set(json.loads(self.index.read_bytes())), {"one", "two"})
+        one.write_bytes(original)
+        result = self.collect()
+        self.assertEqual((result["total"], result["changed"], result["removed"]), (2, 0, 0))
+        self.assertEqual(set(self.contents()),
+                         {"one.yaml", "one.evidence.json", "two.yaml", "two.evidence.json"})
+        self.assertEqual(set(json.loads(self.index.read_bytes())), {"one", "two"})
+
+    def test_retry_after_index_failure_cleans_removed_entry_without_publish(self):
+        self.trace("one")
+        self.trace("two")
+        self.collect()
+        self.trace("one", status="in_progress", summary="")
+        with mock.patch.object(auto, "atomic_write_text", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.collect()
+        before = self.zip.read_bytes()
+        with mock.patch.object(auto, "publish", side_effect=AssertionError("无改动不重写")):
+            result = self.collect()
+        self.assertEqual((result["total"], result["changed"], result["removed"]), (1, 0, 0))
+        self.assertEqual(self.zip.read_bytes(), before)
+        self.assertEqual(set(json.loads(self.index.read_bytes())), {"two"})
+
+    def test_export_drops_local_sediment_history(self):
+        history = [
+            {"at": "2026-12-01T10:00:00+08:00", "from": "none", "to": "submitted",
+             "by": "agent", "source": "agent", "case_id": "LOCAL-CASE-1",
+             "inbox_path": "/home/private/draft-1.md"},
+            {"at": "2026-12-02T10:00:00+08:00", "from": "submitted", "to": "knowledge",
+             "by": "user", "source": "panel", "case_id": "CASE-A",
+             "inbox_path": "C:\\Users\\private\\draft.md"},
+        ]
+        draft = self.trace("draft", status="in_progress", sediment_candidates=[{"kind": "case"}],
+                           sedimented={"state": "submitted", "case_id": "LOCAL-CASE-1",
+                                       "inbox_path": "/home/private/draft-1.md"},
+                           sediment_history=history)
+        known = self.trace("known", status="in_progress", sediment_candidates=[{"kind": "case"}],
+                           sedimented={"state": "knowledge", "case_id": "CASE-A"},
+                           sediment_history=history)
+        self.assertEqual(self.collect()["total"], 2)
+        packed = self.contents()
+        for path in (draft, known):
+            text = packed[path.name].decode("utf-8")
+            doc = yaml.safe_load(text)
+            self.assertNotIn("sediment_history", doc)
+            self.assertNotIn("private", text)
+            self.assertNotIn("LOCAL-CASE-1", text)
+        draft_doc = yaml.safe_load(packed["draft.yaml"])
+        self.assertEqual((draft_doc["sedimented"]["state"], draft_doc["sedimented"]["case_id"],
+                          draft_doc["sedimented"]["inbox_path"]), ("none", "", ""))
+        known_doc = yaml.safe_load(packed["known.yaml"])
+        self.assertEqual((known_doc["sedimented"]["state"], known_doc["sedimented"]["case_id"]),
+                         ("knowledge", "CASE-A"))
+        self.assertIn("sediment_history", yaml.safe_load(draft.read_text(encoding="utf-8")))
+
     def test_retry_reconciles_report_and_final_status_without_attachments(self):
         self.trace("one")
         report = self.material("one.report.md", "A")
