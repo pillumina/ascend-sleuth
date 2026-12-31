@@ -97,7 +97,7 @@ eval/bench/field-scene-v1/
 
 ## 6 跑法
 
-当前这些检查只在本地手动跑，尚未接入 CI；修改包或样本后请在仓库根目录手动执行下面三条零 API、不联网的检查：
+CI 的 `bench-checks` job 会跑下面三条零 API、不联网的检查；本地修改包或样本后同样请在仓库根目录执行：
 
 ```bash
 python3 eval/bench/field-scene-v1/scripts/validate_dataset.py
@@ -105,7 +105,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 python3 -m unittest discover -s tests/bench -p 'test*.py' -v
 ```
 
-现场诊断的测试（`tests/bench/test_pack_field_scene.py`）靠手动命令跑：改 `eval/bench/field-scene-v1/scripts/*` 不会被 `scripts/select_unit_tests.py` 当种子选中，所以不随 CI 的 unit-tests 触发；接入 CI 另立 PR。
+现场诊断的测试（`tests/bench/test_pack_field_scene.py`）随 `bench-checks` job 触发，改 `eval/bench/field-scene-v1/scripts/*` 会让它自动运行。
 
 手动抽样跑批调模型，不在 PR 强制检查里，结果写进 `.gitignore` 已忽略的 `eval-reports/`：
 

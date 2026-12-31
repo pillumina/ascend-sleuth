@@ -44,8 +44,8 @@ python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
 python3 eval/bench/field-scene-v1/scripts/validate_dataset.py
 
 # 2) 运行单元测试。tests/bench/ 放四套包与公共模块的测试。
-#    其中 field-scene-v1 的测试（tests/bench/test_pack_field_scene.py）靠手动命令跑：
-#    改它包内脚本（eval/bench/field-scene-v1/scripts/*）不会被 CI 的测试选择脚本选中，进 CI 另立 PR。
+#    CI 的 bench-checks job 在改动 eval/bench/**、scripts/eval_bench/**、tests/bench/** 时
+#    自动跑上面四套校验、四套预检与这里的全量测试。
 python3 -m unittest discover -s tests/bench -p 'test*.py' -v
 
 # 3) 零 API 开销预检四套黑盒 Runner
@@ -98,7 +98,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 两个例外：
 
 - `expert-qa-v1` 只声明并运行 `bare` 组，不经 `examples/adapter_bridge.sh`，不进 `bare` / `kb-only` / `full` 三组减法，其单组结果也不与其他组做 `compare` 对照。
-- `field-scene-v1` 走 `--truncate-sleuth --kb-mode` 时由 `run_task` 对 `kb-only` / `full` 自动传入（`bare` 不传），用 `asof.stage_sleuth_asof` 为每道题 stage 逐题剥离沙箱并在题结束后回收，剥离清单取本包 `source_kernel` 与 `inference-v1` 清单的并集。`tests/bench/test_pack_field_scene.py` 现有 27 项测试，靠 `python3 -m unittest discover -s tests/bench -p 'test*.py' -v` 手动跑；改 `eval/bench/field-scene-v1/scripts/*` 不会被 CI 的测试选择脚本选中，进 CI 另立 PR。
+- `field-scene-v1` 走 `--truncate-sleuth --kb-mode` 时由 `run_task` 对 `kb-only` / `full` 自动传入（`bare` 不传），用 `asof.stage_sleuth_asof` 为每道题 stage 逐题剥离沙箱并在题结束后回收，剥离清单取本包 `source_kernel` 与 `inference-v1` 清单的并集。`tests/bench/test_pack_field_scene.py` 现有 27 项测试，由 `python3 -m unittest discover -s tests/bench -p 'test*.py' -v` 运行，CI 的 `bench-checks` job 覆盖。
 
 ### 5.3 待首批数据
 
@@ -129,4 +129,4 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 
 加一道题（已有包内）：题目文件加进该包数据目录，`manifest.json` 的 `cases` 加一条；封存包按包内校验脚本更新封存字段（如 `sample_sha256`、`splits.dev.files` / `splits.ood.files`、`ood_seal.files`）。
 
-加一套题（新包）按顺序准备五样：数据目录 `eval/bench/<包名>/`（题目、真值、`manifest.json`）；一个校验脚本（调用 `eval_bench.seal` 与 `eval_bench.asof.overlap_strip_set`）；`manifest.json` 的 `tasks` 节；需要模拟日志或状态机等特殊环境时放包内 `scripts/`；测试写到 `tests/bench/test_pack_<包名>.py`。不需要新 Runner，运行入口仍是 `scripts/eval_bench/run_task.py`；CI 的测试选择脚本目前不认 `eval/bench/<包名>/scripts/` 改动，要让 CI 选中需另立 PR。
+加一套题（新包）按顺序准备五样：数据目录 `eval/bench/<包名>/`（题目、真值、`manifest.json`）；一个校验脚本（调用 `eval_bench.seal` 与 `eval_bench.asof.overlap_strip_set`）；`manifest.json` 的 `tasks` 节；需要模拟日志或状态机等特殊环境时放包内 `scripts/`；测试写到 `tests/bench/test_pack_<包名>.py`。不需要新 Runner，运行入口仍是 `scripts/eval_bench/run_task.py`；CI 的 `bench-checks` job 随 `eval/bench/**`、`scripts/eval_bench/**`、`tests/bench/**` 改动触发，自动跑四套校验、零 API 预检与 `tests/bench` 全量测试。
