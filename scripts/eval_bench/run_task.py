@@ -1189,25 +1189,28 @@ def _build_union_table(
     cand_side = _side_summary(cand_records)
     base_source = _usage_source_of(base_records)
     cand_source = _usage_source_of(cand_records)
-    return {
-        "summary": {
-            "baseline": base_side,
-            "candidate": cand_side,
-            "quadrants": quadrants,
-            "mcnemar_p": paired.mcnemar_p,
-            "skipped": paired.skipped,
-            "common_n": paired.common_n,
-            "thresholds": thr,
-            "usage_source_pair": {
-                "baseline": base_source,
-                "candidate": cand_source,
-                "comparable": base_source is not None and base_source == cand_source,
-            },
-            "efficiency_median": {
-                "baseline": base_side["efficiency_median"],
-                "candidate": cand_side["efficiency_median"],
-            },
+    summary: dict[str, Any] = {
+        "baseline": base_side,
+        "candidate": cand_side,
+        "quadrants": quadrants,
+        "mcnemar_p": paired.mcnemar_p,
+        "skipped": paired.skipped,
+        "common_n": paired.common_n,
+        "thresholds": thr,
+        "usage_source_pair": {
+            "baseline": base_source,
+            "candidate": cand_source,
+            "comparable": base_source is not None and base_source == cand_source,
         },
+        "efficiency_median": {
+            "baseline": base_side["efficiency_median"],
+            "candidate": cand_side["efficiency_median"],
+        },
+    }
+    if base_side["denominator"] == 0 or cand_side["denominator"] == 0:
+        summary["no_correctness_data"] = True
+    return {
+        "summary": summary,
         "cases": cases,
     }
 
@@ -1367,6 +1370,8 @@ def _compare_command(args: argparse.Namespace) -> int:
     cand_label = cand_resolved.name if cand_resolved.is_dir() else cand_resolved.parent.name
     out_path = out_dir / f"compare-{base_label}-{cand_label}.json"
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if payload["summary"].get("no_correctness_data"):
+        print("注意：无评委，无正确性数据（分母为 0，不是 0%）。")
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
