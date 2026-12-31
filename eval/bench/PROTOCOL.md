@@ -155,9 +155,9 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 
 ### 9.3 特征与权重
 
-疑似分 = ① + ② + ③ + ④，四项各自封顶，满分 24。阈值 **6.0**：每题 Top-1 ≥ 6.0 进高分段。权重是脚本常量（`scripts/eval_bench/leak_audit.py`，`AUDIT_VERSION = leak-audit-v1.1`），本节登记后看到结果不回改；要改先改本节并升 `AUDIT_VERSION`。
+疑似分 = ① + ② + ③ + ④，四项各自封顶，满分 24。阈值 **6.0**：每题 Top-1 ≥ 6.0 进高分段。权重是脚本常量（`scripts/eval_bench/leak_audit.py`，`AUDIT_VERSION = leak-audit-v1.2`），本节登记后看到结果不回改；要改先改本节并升 `AUDIT_VERSION`。
 
-① 与 ② 只对「特异性」符号和词元计分，脚本用通用词表排除三类词：框架、模型家族、解释器、数据类型、系统环境变量与配置枚举这类通用名（如 `torch_npu`、`python3`、`LD_LIBRARY_PATH`、`FULL_DECODE_ONLY`）；软件领域通用的英文名词（如 `config`、`cache`、`memory`）；题面模板句里的中文短语（如「是否已有已合入」）。补全通用词表不算改权重，但每次补全要在 PR 里列出新增词并重跑全量，报告同时给出补全前后的疑似率。`leak-audit-v1` 首扫把 `torch_npu` 一类通用名当成了特异性符号（2,869 对命中），`v1.1` 只补词表，权重、阈值、种子未动。
+① 与 ② 只对「特异性」符号和词元计分，脚本用通用词表排除三类词：框架、模型家族、解释器、数据类型、系统环境变量与配置枚举这类通用名（如 `torch_npu`、`python3`、`LD_LIBRARY_PATH`、`FULL_DECODE_ONLY`）；软件领域通用的英文名词（如 `config`、`cache`、`memory`）；题面模板句里的中文短语（如「是否已有已合入」）。补全通用词表不算改权重，但每次补全要在 PR 里列出新增词并重跑全量，报告同时给出补全前后的疑似率。`leak-audit-v1` 首扫把 `torch_npu` 一类通用名当成了特异性符号（2,869 对命中）；`v1.1` 与 `v1.2` 只补词表（第二轮补 `WorkerProc`、`AllGather`、`cxx_abi_1`、`stream` 与环境变量转储里的库路径等），权重、阈值、种子未动。
 
 | 项 | 特征 | 题目一侧取自 | 条目一侧取自 | 权重 / 上限 |
 |---|---|---|---|---|

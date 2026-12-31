@@ -23,7 +23,8 @@ CASE_TEXT = "\n".join([
     "[Bug]: Failed to complete vllm benchmark after enable VLLM_USE_V1=1 due to gather_v3 error",
     "RuntimeError: ACL stream synchronize failed, error code:507035",
     "EZ9999: Inner Error! File vllm_ascend/worker/model_runner_v1.py, in NPUModelRunner._process_reqs",
-    "上游 vllm 的 splitfuse 注意力掩码越界（issue #1038, fixed by vllm-project/vllm-ascend#1397）",
+    "上游 vllm 的 splitfuse 注意力掩码越界 向量核心执行异常 Cannot unpickle CustomGraphPass because pickling is used",
+    "（issue #1038, fixed by vllm-project/vllm-ascend#1397）",
 ])
 
 
@@ -81,8 +82,8 @@ class ScoreTest(unittest.TestCase):
     def test_caps_and_total_ceiling(self) -> None:
         noisy = _entry("knowledge/inference/vllm-ascend/interrupt/N.yaml", {
             "id": "N", "category": "interrupt", "title": "ACL stream synchronize failed GatherV3",
-            "symptoms": ["synchronize stream benchmark complete enable inner splitfuse"],
-            "sample_log": ["error code:507035 EZ9999 注意力掩码越界 synchronize stream benchmark complete enable inner splitfuse"],
+            "symptoms": [" ".join(sorted(_case().tokens))],
+            "sample_log": ["error code:507035 EZ9999 " + " ".join(sorted(_case().tokens))],
             "root_cause": "a_b_c_d_e f_g_h_i_j HCCL_EXEC_TIMEOUT VLLM_USE_V1 worker_v1.py model_runner_v1.py",
             "fix": "NPUModelRunner._process_reqs get_splitfuse_attn_mask kvcache-ai/Mooncake",
             "upstream": [{"repo": "vllm-project/vllm"}, {"repo": "Ascend/torchair"}],
