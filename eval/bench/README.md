@@ -143,3 +143,27 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 | `field-scene-v1` | `empty_turns` / `cite_all_logs` / `overlong_command` / `read_only_violation` | `score_field_scene.py score_result` | 通过题数 14/14、14/14、6/14、4/14 |
 
 各包 README 的「弱基线」一节给出口径、复算命令与逐项读数。两处读数容易被误读：`pr-lookup-v1` 的 10.0% 是恒答 `NO_EXISTING_FIX` 的真实地板（6 道无修复题），不是 0；`expert-qa-v1` 的空答基线排除在分数与 resolve 的分母之外，读数是「无」而不是 0 分。
+## 7 语义泄漏抽查（只审计）
+
+`kb-only` 与 `full` 组的知识库按词法引用剥离，不剥语义相近的条目（`docs/adr/0016-eval-dimensions-and-arms.md`）。`scripts/eval_bench/leak_audit.py` 用同一套剥离逻辑逐题生成沙箱（`asof.stage_sleuth_asof`，pr-lookup-v1 复用 `adapt_manifest_cases`），扫沙箱内全部 `knowledge/` 与 `references/` 条目，按疑似分排队供人工三分类。脚本不改知识库、不改剥离规则、不下结论；三分类口径、特征权重、阈值 6.0 与分层抽样协议（固定种子 20261231）见 [PROTOCOL.md 第 9 节](PROTOCOL.md#9-语义泄漏抽查)。
+
+```bash
+# 全量 150 题（inference-v1 90 + pr-lookup-v1 60），零 API；默认 --kb-mode current-stripped，与 kb-only / full 组一致
+python3 scripts/eval_bench/leak_audit.py
+# 调试：只跑一包的前 N 题，不跑 field-scene-v1 的 14 题映射
+python3 scripts/eval_bench/leak_audit.py --pack inference-v1 --limit 3 --skip-field-scene
+```
+
+输出写到 `eval-reports/bench/leak-audit/<日期>/`（gitignore，不入仓）：
+
+- `audit.csv`：疑似分 > 0 的「题号 × 条目」对，含四项分与命中特征。
+- `summary.json`：脱敏统计（不含题面原文）、高分段入队清单（每题 Top-1 ≥ 阈值 + 全局 Top-30）、两组固定种子抽样、field-scene-v1 14 题的映射命中（单列，不重复计入 150 题）。
+- `review.md`：人工三分类记录的骨架，三分类列由人填。
+
+### 7.1 脱敏统计回填
+
+人工初判完成后，按下表回填脱敏统计；疑似率 = 每题 Top-1 ≥ 阈值的题数 / 扫描题数，抽样漏检 = 两组抽样里被判「确认泄漏」的对数。
+
+| 批次（日期） | 沙箱模式 | 扫描题数 | Top-1 ≥ 阈值题数（疑似率） | 确认泄漏 | 同域不同根因 | 抽样漏检 |
+|---|---|---:|---:|---:|---:|---:|
+| （待首批人工初判） | `current-stripped` | 150 | | | | |
