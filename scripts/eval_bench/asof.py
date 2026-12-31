@@ -261,6 +261,66 @@ def git_head(root: Path) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def kb_digest(root: Path | None = None) -> str:
+    """知识库读侧内容摘要：对 `knowledge/` 与 `references/` 的文件按相对路径排序取哈希。
+
+    默认取运行器所在仓库根；调用方传入剥离前的源检出根（`--sleuth-root` 或仓库根），
+    不要传逐题剥离后的沙箱目录，否则没有沙箱的组与有沙箱的组摘要必然不同。
+    """
+    base_root = Path(root) if root is not None else REPO_ROOT
+    h = hashlib.sha256()
+    for dirname in ("knowledge", "references"):
+        base = base_root / dirname
+        if not base.is_dir():
+            continue
+        paths = sorted(
+            (p for p in base.rglob("*") if p.is_file()),
+            key=lambda p: p.relative_to(base_root).as_posix(),
+        )
+        for path in paths:
+            rel = path.relative_to(base_root).as_posix()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            h.update(f"{rel}:{digest}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def strip_set_entries(
+    issues: tuple[int, ...] | list[int] | set[int] = (),
+    prs: tuple[int, ...] | list[int] | set[int] = (),
+    paths: tuple[str, ...] | list[str] | set[str] = (),
+) -> list[str]:
+    """把剥离清单（issue 号、修复 PR 号、重叠文件路径）展开成排序后的条目。"""
+    entries = [f"issue:{int(n)}" for n in issues]
+    entries += [f"pr:{int(n)}" for n in prs]
+    entries += [f"path:{p}" for p in paths]
+    return sorted(set(entries))
+
+
+def strip_set_sha256(
+    issues: tuple[int, ...] | list[int] | set[int] = (),
+    prs: tuple[int, ...] | list[int] | set[int] = (),
+    paths: tuple[str, ...] | list[str] | set[str] = (),
+) -> str:
+    """剥离清单的确定性摘要；空清单也有确定摘要，不写成 unknown。"""
+    payload = json.dumps(strip_set_entries(issues, prs, paths), ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def values_sha256(values: Any = ()) -> str:
+    """通用字符串清单摘要（与 `strip_set_sha256` 空清单摘要一致）。"""
+    payload = json.dumps(sorted(str(v) for v in values), ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def overlap_strip_set_sha256(manifest_cases: list[dict[str, Any]], current_id: str) -> str:
+    """某道题在 `current-stripped` 模式下实际剥离清单的摘要。"""
+    issues, prs, paths = overlap_strip_set(manifest_cases, current_id)
+    return strip_set_sha256(issues, prs, paths)
+
+
 def _pr_numbers(case: dict[str, Any]) -> set[int]:
     out: set[int] = set()
     for ref in case.get("fixing_pr_refs") or []:

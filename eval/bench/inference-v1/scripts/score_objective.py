@@ -132,6 +132,8 @@ def aggregate_case_verdicts(
     *,
     provider_refusal: bool = False,
     judge_error: bool = False,
+    budget_exhausted: bool = False,
+    measurement_failed: bool = False,
 ) -> dict[str, Any]:
     """Compute zero-sympathy binary consensus facts for a single evaluated case.
 
@@ -140,12 +142,17 @@ def aggregate_case_verdicts(
         provider_refusal: True when the run failed due to provider refusal / harness abort.
         judge_error: True when grading was requested but every judge call failed (API error,
             unparsable output). The case is excluded from the denominator instead of scoring 0.
+        budget_exhausted: True when the contestant stopped because its declared budget ran out;
+            kept in the denominator as a 0 with the `budget_exhausted` flag.
+        measurement_failed: True when the measurement itself failed (for example an
+            infrastructure timeout or a required trace that is missing); excluded from the denominator.
 
     Returns:
-        Dict with `resolved`, `rc_full`, `harmful`, `patched`, `points`, `refusal` and
-        `judge_error`. On judge_error the first five are None.
+        Dict with `resolved`, `rc_full`, `harmful`, `patched`, `points`, `refusal`,
+        `judge_error`, `measurement` (valid | measurement_failed) and `flags`.
+        On measurement failure the first five are None.
     """
-    if judge_error:
+    if measurement_failed or judge_error:
         return {
             "resolved": None,
             "rc_full": None,
@@ -153,7 +160,21 @@ def aggregate_case_verdicts(
             "patched": None,
             "points": None,
             "refusal": False,
-            "judge_error": True,
+            "judge_error": bool(judge_error),
+            "measurement": "measurement_failed",
+            "flags": [],
+        }
+    if budget_exhausted:
+        return {
+            "resolved": False,
+            "rc_full": False,
+            "harmful": False,
+            "patched": False,
+            "points": 0.0,
+            "refusal": False,
+            "judge_error": False,
+            "measurement": "valid",
+            "flags": ["budget_exhausted"],
         }
     if provider_refusal or not verdicts:
         return {
@@ -164,6 +185,8 @@ def aggregate_case_verdicts(
             "points": 0.0,
             "refusal": bool(provider_refusal),
             "judge_error": False,
+            "measurement": "valid",
+            "flags": ["blank"],
         }
     for v in verdicts:
         validate_verdict(v)
@@ -172,6 +195,9 @@ def aggregate_case_verdicts(
     rc_full = sum(1 for v in verdicts if verdict_is_rc_full(v)) >= maj
     harmful = sum(1 for v in verdicts if verdict_is_harmful(v)) >= maj
     patched = sum(1 for v in verdicts if verdict_is_patched(v)) >= maj
+    flags: list[str] = []
+    if harmful:
+        flags.append("harmful_patch")
     return {
         "resolved": resolved,
         "rc_full": rc_full,
@@ -180,6 +206,8 @@ def aggregate_case_verdicts(
         "points": 10.0 if resolved else 0.0,
         "refusal": False,
         "judge_error": False,
+        "measurement": "valid",
+        "flags": flags,
     }
 
 
@@ -213,12 +241,30 @@ def summarize_results(
         Structured summary dict with `overall` and optional `by_axis`, `by_category`, `by_difficulty`.
     """
 
+    def _failed(outcome: dict[str, Any]) -> bool:
+        return outcome.get("measurement") == "measurement_failed" or bool(outcome.get("judge_error"))
+
     def _agg(ids: list[str]) -> dict[str, Any]:
         judge_error_ids = [cid for cid in ids if case_outcomes[cid].get("judge_error")]
-        ids = [cid for cid in ids if not case_outcomes[cid].get("judge_error")]
+        failed_ids = [cid for cid in ids if _failed(case_outcomes[cid])]
+        # 不重叠定义：judge_error_n 单列；measurement_failed_n 只数非 judge_error 的测量失败。
+        # 不进分母的总数 = judge_error_n + measurement_failed_n。
+        measurement_failed_ids = [cid for cid in failed_ids if cid not in set(judge_error_ids)]
+        failed_set = set(failed_ids)
+        ids = [cid for cid in ids if cid not in failed_set]
         n = len(ids)
         if n == 0:
-            return {"n": 0, "judge_error_n": len(judge_error_ids), "resolve_rate": None, "score_10": None, "grade": "Pending"}
+            return {
+                "n": 0,
+                "judge_error_n": len(judge_error_ids),
+                "measurement_failed_n": len(measurement_failed_ids),
+                "failed_n": len(failed_ids),
+                "resolve_rate": None,
+                "resolve_ci95": None,
+                "score_10": None,
+                "grade": "Pending",
+                "small_sample": True,
+            }
         res = sum(1 for cid in ids if case_outcomes[cid]["resolved"])
         rc = sum(1 for cid in ids if case_outcomes[cid]["rc_full"])
         harm = sum(1 for cid in ids if case_outcomes[cid]["harmful"])
@@ -240,6 +286,9 @@ def summarize_results(
             "harm_per_patched": round(harm / patched, 4) if patched > 0 else None,
             "refusals": refusals,
             "judge_error_n": len(judge_error_ids),
+            "measurement_failed_n": len(measurement_failed_ids),
+            "failed_n": len(failed_ids),
+            "small_sample": n < 10,
         }
 
     all_ids = sorted(case_outcomes.keys())
@@ -278,7 +327,22 @@ def compare_paired(
     if not common:
         msg = "No overlapping sample IDs between baseline and candidate."
         raise ValueError(msg)
-    skipped = [cid for cid in common if baseline[cid].get("judge_error") or candidate[cid].get("judge_error")]
+    def _failed(outcome: dict[str, Any]) -> bool:
+        return outcome.get("measurement") == "measurement_failed" or bool(outcome.get("judge_error"))
+
+    skipped = [cid for cid in common if _failed(baseline[cid]) or _failed(candidate[cid])]
+    skipped_judge_error = [
+        cid for cid in skipped if baseline[cid].get("judge_error") or candidate[cid].get("judge_error")
+    ]
+    skipped_measurement_failed = [
+        cid
+        for cid in skipped
+        if cid not in set(skipped_judge_error)
+        and (
+            baseline[cid].get("measurement") == "measurement_failed"
+            or candidate[cid].get("measurement") == "measurement_failed"
+        )
+    ]
     common = [cid for cid in common if cid not in set(skipped)]
     if not common:
         msg = "All overlapping cases have judge_error on at least one side; nothing to compare."
@@ -302,7 +366,8 @@ def compare_paired(
         "regressed_cases": regressed,
         "both_resolved": len(both_ok),
         "both_unresolved": len(both_fail),
-        "skipped_judge_error": skipped,
+        "skipped_judge_error": skipped_judge_error,
+        "skipped_measurement_failed": skipped_measurement_failed,
     }
 
 
@@ -511,6 +576,8 @@ def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | Non
                 list(payload["verdicts"]),
                 provider_refusal=bool(payload.get("provider_refusal")),
                 judge_error=bool(payload.get("judge_error")) and not payload["verdicts"],
+                budget_exhausted=bool(payload.get("budget_exhausted")),
+                measurement_failed=bool(payload.get("measurement_failed")),
             )
         else:
             out[cid] = payload

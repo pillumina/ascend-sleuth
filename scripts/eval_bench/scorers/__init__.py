@@ -54,6 +54,30 @@ class ScoreRecord:
     detail: dict
 
 
+def trace_requirement(arm: str | None, env_arm: dict[str, Any] | None = None) -> str:
+    """按任务声明的该组环境读 trace 要求（bare 为 not_applicable）。"""
+    from eval_bench import runner
+
+    return runner.trace_requirement(env_arm, arm)
+
+
+def trace_applicable(inp: ScoreInput) -> bool:
+    """trace 相关维度对该组别是否适用；bare 返回 False（不记 0 也不记未记录）。"""
+    env_arm = inp.run_meta.get("env_arm") if isinstance(inp.run_meta, dict) else None
+    return trace_requirement(inp.arm, env_arm if isinstance(env_arm, dict) else None) != "not_applicable"
+
+
+def merge_score_record(
+    initial_measurement: str,
+    initial_flags: list[str],
+    record: ScoreRecord,
+) -> tuple[str, list[str]]:
+    """把评分器的 ScoreRecord 合并进运行器初值；measurement_failed 不能被改回 valid。"""
+    from eval_bench import runner
+
+    return runner.merge_measurement(initial_measurement, initial_flags, record.measurement, record.flags)
+
+
 def discover_scorers() -> dict[str, ModuleType]:
     """扫描 `scorers/` 目录并导入每个评分器模块，返回 `{name: module}`。"""
     found: dict[str, ModuleType] = {}

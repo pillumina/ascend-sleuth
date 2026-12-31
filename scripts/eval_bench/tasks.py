@@ -9,7 +9,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from eval_bench import scorers
+from eval_bench import asof, scorers
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TESTS_ROOT = REPO_ROOT / "tests" / "bench"
@@ -42,26 +42,12 @@ def case_ids_sha256(case_ids: Iterable[str]) -> str:
 
 def strip_set_sha256(values: Iterable[str] = ()) -> str:
     """剥离清单的摘要；空清单也有确定的摘要，避免把结构性空集写成 unknown。"""
-    return sha256_text(canonical_json(sorted(str(v) for v in values)))
+    return asof.values_sha256(values)
 
 
 def kb_digest(root: Path | None = None) -> str:
     """知识库读侧内容摘要：对 knowledge/ 与 references/ 的文件按路径排序取哈希。"""
-    base_root = Path(root) if root is not None else REPO_ROOT
-    h = hashlib.sha256()
-    for dirname in ("knowledge", "references"):
-        base = base_root / dirname
-        if not base.is_dir():
-            continue
-        paths = sorted(
-            (p for p in base.rglob("*") if p.is_file()),
-            key=lambda p: p.relative_to(base_root).as_posix(),
-        )
-        for path in paths:
-            rel = path.relative_to(base_root).as_posix()
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            h.update(f"{rel}:{digest}\n".encode("utf-8"))
-    return h.hexdigest()
+    return asof.kb_digest(root)
 
 
 def load_manifest(pack_dir: Path) -> dict[str, Any]:

@@ -44,7 +44,7 @@ REPO_ROOT = _find_repo_root(PACK_DIR)
 _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from eval_bench import runner, tasks as _tasks  # noqa: E402
+from eval_bench import runner, stats as _stats, tasks as _tasks  # noqa: E402
 
 RUNNER_VERSION = runner.RUNNER_VERSION
 SCORE_VERSION = "qa-rubric-v1"
@@ -119,6 +119,7 @@ def run_cmd_contestant(
     cmd_json: bool = False,
     timeout_s: int = 900,
     trace_path: Path | None = None,
+    model_id: str = "",
 ) -> ContestantResult:
     """Run any external CLI contestant by piping question text (or JSON) to stdin (shared runner)."""
     payload = (
@@ -129,7 +130,13 @@ def run_cmd_contestant(
         if cmd_json
         else str(task["prompt"])
     )
-    return runner.cmd_contestant(payload, cmd=cmd, timeout_s=float(timeout_s), trace_path=trace_path)
+    return runner.cmd_contestant(
+        payload,
+        cmd=cmd,
+        timeout_s=float(timeout_s),
+        trace_path=trace_path,
+        env_extra={"EVAL_MODEL_ID": model_id},
+    )
 
 
 def judge_answer(
@@ -219,6 +226,21 @@ def load_split(split: str, pack_dir: Path = PACK_DIR) -> tuple[list[dict[str, An
     return tasks, rubric_map
 
 
+QA_RESOLVE_THRESHOLD = 8.0  # 与 run_task 联合表的二进制解读一致
+
+
+def _record_resolved(rec: dict[str, Any]) -> bool | None:
+    explicit = rec.get("resolved")
+    if isinstance(explicit, bool):
+        return explicit
+    grade = rec.get("grade")
+    if isinstance(grade, dict):
+        raw = grade.get("score")
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return float(raw) >= QA_RESOLVE_THRESHOLD
+    return None
+
+
 def summarize_records(
     records: list[dict[str, Any]],
     *,
@@ -228,28 +250,44 @@ def summarize_records(
 ) -> dict[str, Any]:
     """Aggregate execution and optional rubric-score statistics overall, by domain, and by style.
 
-    Args:
-        records: List of per-task run records.
-        run_name: Identifier for the evaluation run.
-        split: Split name (`dev`, `ood`, or `mini-dev`).
-        backend: Contestant backend (`cmd` or `openai-api`).
-
-    Returns:
-        Summary dict with `overall`, `by_domain`, and `by_style`.
+    `n` 与分数统计排除 `measurement_failed` 的记录；另记 `measurement_failed_n` 与
+    `judge_error_n`（评委失败，`grade` 为 `{"error": ...}`），并给出 resolve 比例的
+    Wilson 95% 区间与 `small_sample`（分母小于 10）。
     """
 
     def _agg(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        measurement_failed_n = sum(1 for r in rows if r.get("measurement") == "measurement_failed")
+        judge_error_n = sum(
+            1
+            for r in rows
+            if isinstance(r.get("grade"), dict) and r["grade"].get("error")
+        )
+        rows = [r for r in rows if r.get("measurement") != "measurement_failed"]
         n = len(rows)
         scores = [
             float(r["grade"]["score"])
             for r in rows
             if isinstance(r.get("grade"), dict) and "score" in r["grade"]
         ]
+        resolved_flags = [_record_resolved(r) for r in rows]
+        judged = [v for v in resolved_flags if v is not None]
+        resolved_n = sum(1 for v in judged if v)
+        resolve_denominator = len(judged)
+        resolve_rate = round(resolved_n / resolve_denominator, 4) if resolve_denominator else None
         return {
             "n": n,
+            "measurement_failed_n": measurement_failed_n,
+            "judge_error_n": judge_error_n,
             "ok": sum(1 for r in rows if r["exit_code"] == 0 and r["answer_chars"] > 0),
             "avg_elapsed_s": round(sum(float(r["elapsed_s"]) for r in rows) / n, 2) if n else 0.0,
             "avg_score": round(sum(scores) / len(scores), 3) if scores else None,
+            "resolved_n": resolved_n,
+            "resolve_denominator": resolve_denominator,
+            "resolve_rate": resolve_rate,
+            "resolve_ci95": (
+                _stats.wilson_ci95(resolved_n, resolve_denominator) if resolve_denominator else None
+            ),
+            "small_sample": n < 10,
         }
 
     by_domain: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -315,6 +353,7 @@ def build_run_meta(
         "score_version": SCORE_VERSION,
         "contestant_backend": contestant_backend,
         "model_id": model_id if model_id is not None else model,
+        "dataset": "expert-qa-v1",
         "contestant_backend_model": model,
         "temperature": temperature,
         "seed": seed,
@@ -443,29 +482,37 @@ def main(argv: list[str] | None = None) -> int:
     )
     run_meta_sha = runner.write_run_meta(run_dir, run_meta)
     sealed = args.split == "ood"
+    env_arm = run_meta["env_arm"]
+    trace_requirement = runner.trace_requirement(env_arm, args.arm)
 
     records: list[dict[str, Any]] = []
     write_lock = threading.Lock()
 
     def _run_one(task: dict[str, Any]) -> dict[str, Any]:
         tid = str(task["id"])
+        trace_candidate = (run_dir / "traces" / f"{tid}.yaml") if args.backend == "cmd" else None
         if args.backend == "mock":
             res = ContestantResult(answer="MOCK_ANSWER", exit_code=0, elapsed_s=0.0)
         elif args.backend == "cmd":
             res = run_cmd_contestant(
-                task, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s, trace_path=run_dir / "traces" / f"{tid}.yaml"
+                task,
+                cmd=args.cmd,
+                cmd_json=args.cmd_json,
+                timeout_s=args.timeout_s,
+                trace_path=trace_candidate,
+                model_id=args.model_id,
             )
         else:
-                res = run_openai_api_contestant(
-                    task,
+            res = run_openai_api_contestant(
+                task,
                 model=model_identity,
                 api_base=api_base,
                 api_key=api_key,
-                    no_system_prompt=args.no_system_prompt,
-                    timeout_s=args.timeout_s,
-                    temperature=temperature,
-                    seed=args.seed,
-                )
+                no_system_prompt=args.no_system_prompt,
+                timeout_s=args.timeout_s,
+                temperature=temperature,
+                seed=args.seed,
+            )
 
         grade: dict[str, Any] | None = None
         if args.judge and res.answer.strip():
@@ -481,9 +528,35 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
                 grade = {"error": str(exc)}
 
+        trace_path = runner.existing_trace_path(trace_candidate)
+        trace_text = trace_candidate.read_text(encoding="utf-8", errors="ignore") if trace_path and trace_candidate else None
+        required_trace_missing = trace_requirement == "required" and trace_path is None
+        measurement, flags = runner.classify_measurement(
+            res,
+            budget=env_arm.get("budget"),
+            required_trace_missing=required_trace_missing,
+            trace_text=trace_text,
+            backend_kind=args.backend,
+        )
+        if measurement == "valid" and not res.answer.strip() and "budget_exhausted" not in flags:
+            flags = [*flags, "blank"]
+        if isinstance(grade, dict) and grade.get("error"):
+            measurement, flags = runner.merge_measurement(measurement, flags, "measurement_failed", [])
+
         rec: dict[str, Any] = {
             "id": tid,
             "run_meta_sha256": run_meta_sha,
+            "arm": args.arm,
+            "env": env_arm,
+            "task_fingerprint": run_meta["task_fingerprint"],
+            "sleuth_commit": run_meta["sleuth_commit"],
+            "kb_digest": run_meta["kb_digest"],
+            "strip_set_sha256": run_meta["strip_set_sha256"],
+            "scorers": run_meta["scorers"],
+            "judge_models": run_meta["judge_models"],
+            "trace_path": trace_path,
+            "measurement": measurement,
+            "flags": flags,
             "split": task["split"],
             "backend": args.backend,
             "domain": task["domain"],

@@ -162,9 +162,12 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(args.timeout_s)]
+        if args.model_id:
+            argv += ["--model-id", args.model_id]
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
+        argv += ["--arm", arm, "--task-id", str(task.get("id"))]
     elif dataset == "pr-lookup-v1":
         if args.pack_dir is not None:
             argv += ["--dataset-root", str(pack_dir)]
@@ -187,9 +190,12 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(args.timeout_s)]
+        if args.model_id:
+            argv += ["--model-id", args.model_id]
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
+        argv += ["--arm", arm, "--task-id", str(task.get("id"))]
     elif dataset == "expert-qa-v1":
         argv += ["--pack-dir", str(pack_dir)]
         split = "mini-dev" if subset == "mini-dev" else ("ood" if subset == "ood" else "dev")
@@ -765,7 +771,7 @@ def _records_inference(path: Path) -> dict[str, dict[str, Any]]:
         for cid, outcome in outcomes.items():
             if not isinstance(outcome, dict):
                 continue
-            if outcome.get("judge_error"):
+            if outcome.get("measurement") == "measurement_failed" or outcome.get("judge_error"):
                 resolved_val: bool | None = None
             else:
                 raw = outcome.get("resolved")
@@ -776,10 +782,16 @@ def _records_inference(path: Path) -> dict[str, dict[str, Any]]:
             else:
                 value = 1.0 if resolved_val else 0.0
             native_rec = results_by_id.get(str(cid), {})
+            if isinstance(native_rec.get("flags"), list):
+                flags = list(native_rec.get("flags") or [])
+            elif isinstance(outcome.get("flags"), list):
+                flags = list(outcome.get("flags") or [])
+            else:
+                flags = []
             records[str(cid)] = {
                 "resolved": resolved_val,
                 "value": value,
-                "flags": list(native_rec.get("flags") or []) if isinstance(native_rec.get("flags"), list) else [],
+                "flags": flags,
                 "efficiency": None,
                 "arm": native_rec.get("arm", outcome.get("arm")),
                 "env": native_rec.get("env", outcome.get("env")),
@@ -791,7 +803,11 @@ def _records_inference(path: Path) -> dict[str, dict[str, Any]]:
         raise ValueError(f"missing inference outcomes.json and results.jsonl: {run_dir}")
     for cid, rec in results_by_id.items():
         outcome = rec.get("outcome") if isinstance(rec.get("outcome"), dict) else {}
-        if outcome.get("judge_error"):
+        if (
+            rec.get("measurement") == "measurement_failed"
+            or outcome.get("measurement") == "measurement_failed"
+            or outcome.get("judge_error")
+        ):
             resolved_val = None
         else:
             raw = outcome.get("resolved")
@@ -825,7 +841,8 @@ def _records_pr_lookup(path: Path) -> dict[str, dict[str, Any]]:
         raise ValueError(f"missing pr-lookup predictions.jsonl: {pred_path}")
     mod = pack.load(BENCH_DIR / "pr-lookup-v1" / "scripts" / "score_objective.py")
     preds = mod.load_predictions(pred_path)
-    result = mod.evaluate_predictions(BENCH_DIR / "pr-lookup-v1", preds, split="all")
+    measurements = mod.load_case_status(pred_path)
+    result = mod.evaluate_predictions(BENCH_DIR / "pr-lookup-v1", preds, split="all", measurements=measurements)
     run_dir = pred_path.parent
     raw_by_id = {
         str(r.get("case_id")): r
@@ -846,14 +863,21 @@ def _records_pr_lookup(path: Path) -> dict[str, dict[str, Any]]:
     records: dict[str, dict[str, Any]] = {}
     for rec in result.get("per_case") or []:
         cid = str(rec.get("case_id"))
+        failed = rec.get("measurement") == "measurement_failed"
         ok = rec.get("strict_resolved")
-        resolved_val = ok if isinstance(ok, bool) else None
+        resolved_val = None if failed else (ok if isinstance(ok, bool) else None)
         native_rec = raw_by_id.get(cid, {})
         summary_rec = summary_by_id.get(cid, {})
+        if isinstance(native_rec.get("flags"), list):
+            flags = list(native_rec.get("flags") or [])
+        elif isinstance(rec.get("flags"), list):
+            flags = list(rec.get("flags") or [])
+        else:
+            flags = []
         records[cid] = {
             "resolved": resolved_val,
             "value": (1.0 if resolved_val else 0.0) if resolved_val is not None else None,
-            "flags": list(native_rec.get("flags") or []) if isinstance(native_rec.get("flags"), list) else [],
+            "flags": flags,
             "efficiency": None,
             "arm": native_rec.get("arm", summary_rec.get("arm", rec.get("arm"))),
             "env": native_rec.get("env", summary_rec.get("env", rec.get("env"))),
@@ -874,6 +898,10 @@ def _records_expert_qa(path: Path) -> dict[str, dict[str, Any]]:
             continue
         rec = json.loads(line)
         cid = str(rec.get("id"))
+        if rec.get("measurement") == "measurement_failed":
+            flags = rec.get("flags") if isinstance(rec.get("flags"), list) else []
+            records[cid] = {"resolved": None, "value": None, "flags": list(flags), "efficiency": None}
+            continue
         grade = rec.get("grade")
         score: float | None = None
         if isinstance(grade, dict):
