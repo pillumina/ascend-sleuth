@@ -57,14 +57,39 @@ class CandidateTest(unittest.TestCase):
     def test_finds_paraphrase_and_excludes_unrelated(self):
         p = self._run("--top", "3")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        doc = json.loads(self.out.read_text(encoding="utf-8"))
+        raw = self.out.read_text(encoding="utf-8")
+        doc = json.loads(raw)
+        self.assertEqual(raw, json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n")
+        self.assertFalse(self.out.with_name("work.json.views").exists())
         order = doc["orders"][0]
+        self.assertEqual(order["draft"]["title"], "网络链路中断导致集合通信卡住")
+        self.assertEqual(order["draft"]["symptoms"][0], "HCCL timeout during allreduce")
         ids = [c["id"] for c in order["candidates"]]
         self.assertLessEqual(len(ids), 3)
         self.assertIn("CASE-LINK", ids)
         self.assertNotIn("CASE-OOM", ids)
         self.assertGreater(order["omitted_candidates"], 0)
         self.assertTrue(all(c.get("root_cause") for c in order["candidates"]))
+
+    def test_agent_views_are_bounded_and_restore_each_order(self):
+        second = self.out.parent / "long.case.yaml"
+        log = '路径 D:\\logs  "rank 0"\n\t' + "😀" * 1100 + "报错" * 10000 + "END"
+        write_json(second, {"cases": [{"id": "LONG", "title": "HCCL timeout",
+                                      "category": "interrupt", "symptoms": ["HCCL timeout"],
+                                      "diagnosis": [{"check": log}]}]})
+        p = self._run("--draft", str(second), "--agent-views")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        orders = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual(len(orders), 2)
+        self.assertEqual(orders[1]["draft"]["diagnosis"][0]["check"], log)
+        views = self.out.with_name("work.json.views")
+        self.assertEqual(len(list(views.glob("*.txt"))), 2)
+        for order in orders:
+            path = views / (order["work_order_id"] + ".txt")
+            self.assertIn(str(path), p.stdout)
+            text = path.read_text(encoding="utf-8")
+            self.assertTrue(all(len(s.encode("utf-16-le")) <= 3600 for s in text.split("\n")))
+            self.assertEqual(text.replace("\n", ""), json.dumps(order, ensure_ascii=False, separators=(",", ":")))
 
     def test_cross_namespace_common_is_available(self):
         p = self._run("--top", "4")

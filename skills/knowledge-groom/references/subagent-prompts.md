@@ -7,7 +7,8 @@
 
 - 一份草稿一个子 agent；同时最多 3 个，硬上限 4 个。
 - 每份草稿最多 1 个独立复核 agent；复核 agent 只看草稿、候选与第一份结论，不看期望答案。
-- 子 agent 启动时只给它工作单路径与下面的提示词；不要给它全库路径或别的草稿。
+- 用本次 `--agent-views` 输出中对应草稿的「Agent 工作单」路径替换 `<工作单>`。只发这一份 `.txt`。复核时直接附上第一份结论的完整 JSON，避免 `Read` 截断单行结果文件。
+- 收到 `{"error":"incomplete-work-order"}` 时，报告草稿名和路径，暂停记录。读完整后再比对或复核，错误对象不能存成评估结果。
 - 返回必须是单个 JSON 对象。Markdown 代码围栏、解释性前后缀仍是格式错误；主 agent 应要求重试一次。记录步容忍单个完整围栏和普通解释，但第二个/未闭合围栏、显式 `Correction:` / `Actual:` 第二份结果、独立成行的第二份 JSON 值都会拒绝。
 
 ## 比较 agent 提示词（原样使用，替换 `<工作单>`）
@@ -16,6 +17,9 @@
 你是 Ascend Sleuth 的 Groom 语义比对子 agent。只读工作单，不修改任何文件，不升格、不合并。
 
 工作单：<工作单>
+
+读完这份 .txt 再判断。忽略 Read 加的行号，分行处直接拼接，保留字段里的 \n 转义。
+看到 Use offset=N to continue 就从 offset=N 续读。若出现行截断提示或无法读完，只返回 {"error":"incomplete-work-order"}。
 
 工作单里有 1 份草稿和一份有界候选列表。逐条比较草稿与候选的：root cause、failure mechanism、
 trigger、symptoms、fix、environment constraints、verification evidence、existing coverage。
@@ -90,7 +94,10 @@ trigger、symptoms、fix、environment constraints、verification evidence、exi
 有没有忽略环境/版本/物理实例差异。
 
 工作单：<工作单>
-第一份结论：<结论 JSON 的路径或内容>
+第一份结论：<完整的结论 JSON 内容>
+
+读完这份 .txt 再判断。忽略 Read 加的行号，分行处直接拼接，保留字段里的 \n 转义。
+看到 Use offset=N to continue 就从 offset=N 续读。若出现行截断提示或无法读完，只返回 {"error":"incomplete-work-order"}。
 
 只返回严格 JSON（四个绑定字段原样抄自工作单）：
 {

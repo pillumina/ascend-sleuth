@@ -123,7 +123,7 @@ python3 scripts/pr_status.py --set-target --remote <远端名> --base <分支名
 ### 1. 生成有界候选工作单（脚本，不读全库）
 
 ```bash
-python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --out <work-orders.json>
+python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --agent-views --out <work-orders.json>
 ```
 
 用户或 Copilot 指定草稿时，只处理指定项。用 `python3 scripts/shared_dir.py inbox` 定位共享目录，按草稿键或来源诊断核对文件。把上面的 `--all` 换成可重复的 `--draft <草稿绝对路径>`，后续提问、记录和提交沿用同一范围。找不到或匹配不唯一时，先核对对应项，不扩大范围。
@@ -133,6 +133,9 @@ python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --out <work
 
 ### 2. 子 agent 比对（有界、只读、逐条覆盖）
 
+- 先核对「Agent 工作单」路径数量与脚本打印的草稿数是否一致。若命令输出被截断，按 `full output` 提示读取完整清单后再核对。清单不全就暂停派发。
+- 比对、复核和顺序执行都读本次命令在对应草稿下打印的 `.txt`。不要扫描目录或重新排版。整批 `work-orders.json` 留给第 3 步校验。
+- 读到分页提示就按 `offset` 续读。若工作单仍有行被截断或无法读完，报告草稿名和路径，暂停记录，避免把缺失的证据当成评估结果。
 - 有 subagent / Task 工具时：**每份草稿一个子 agent**；同时最多 3 个（硬上限 4）。提示词与返回 schema
   见 [references/subagent-prompts.md](references/subagent-prompts.md)。
 - 子 agent 只读工作单，**不写任何 Case 文件、不升格、不合并、不删草稿**。

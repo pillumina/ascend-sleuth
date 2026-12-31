@@ -669,7 +669,7 @@ def _groom_detail() -> str:
         "python3 scripts/shared_dir.py inbox",
         "python3 scripts/groom_snapshot.py --list-remotes",
         "python3 scripts/groom_snapshot.py [--remote <远端>] --require-fresh --json > <快照 meta.json>",
-        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --draft <草稿绝对路径>  # 每份指定草稿各传一次 --draft",
+        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --draft <草稿绝对路径> --agent-views  # 每份指定草稿各传一次 --draft",
         "python3 scripts/groom_status.py --decision-prompt",
     ])
 

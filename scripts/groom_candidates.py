@@ -14,13 +14,14 @@
 # root_cause/fix 摘录给 agent 复核；不在这里做"像不像"的结论。
 #
 # 用法：
-#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all
+#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --agent-views
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --draft <draft.case.yaml> --out work.json
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --offline   # 允许非权威快照
 #
 # 退出码：0 = 生成了工作单（可含 0 份草稿）；2 = 快照/索引不可用或参数不满足。
 
 import argparse
+import json
 import math
 import re
 import sys
@@ -28,8 +29,8 @@ from pathlib import Path
 
 from _lexical import tokens_of
 from groom_common import (
-    SCHEMA_WORK_ORDER, Draft, canonical_content_sha, case_fingerprint, draft_cases,
-    draft_text_of, dump_json, find_drafts, load_assessment, load_json, load_yaml, now_iso,
+    SCHEMA_WORK_ORDER, Draft, atomic_write_text, canonical_content_sha, case_fingerprint, draft_cases,
+    draft_text_of, find_drafts, load_assessment, load_json, load_yaml, now_iso,
     sanitize_key, shared_inbox, short_sha, work_order_id,
 )
 import pr_status
@@ -38,6 +39,7 @@ from _cli import main_entry
 DEFAULT_TOP = 6
 HARD_TOP = 8
 DEFAULT_MIN = 3
+AGENT_LINE_LIMIT = 1800  # DSH Read 默认每行最多 2,000 个 UTF-16 代码单元。
 
 # 中文按二元字组、英文按词；只用于"标题/症状"的弱重叠，不用于判重。
 _CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -293,6 +295,24 @@ def select_candidates(rows, payload, top, min_candidates):
 snapshot_path_root = Path(".")
 
 
+def agent_view(order):
+    """给 Read 的单份文本。去掉物理换行即可还原紧凑 JSON，字段里的换行仍是转义序列。"""
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+    lines, line, used = [], [], 0
+    for token in encoder.iterencode(order):
+        # 优先在 JSON 片段之间换行。只有片段本身过长才按字符拆，避免截断非 BMP 字符。
+        pieces = token if len(token.encode("utf-16-le")) > 2 * AGENT_LINE_LIMIT else (token,)
+        for piece in pieces:
+            size = len(piece.encode("utf-16-le")) // 2
+            if used + size > AGENT_LINE_LIMIT:
+                lines.append("".join(line))
+                line, used = [], 0
+            line.append(piece)
+            used += size
+    lines.append("".join(line))
+    return "\n".join(lines) + "\n"
+
+
 def main():
     global snapshot_path_root
     ap = argparse.ArgumentParser(description="生成 Groom 子 agent 工作单（候选有界）")
@@ -303,6 +323,7 @@ def main():
     ap.add_argument("--min-candidates", type=int, default=DEFAULT_MIN,
                     help="候选不足时用同分类/全库最高分补到至少 N 条（默认 3）")
     ap.add_argument("--out", default=None, help="工作单输出路径（默认共享 inbox 的 .groom/runs/）")
+    ap.add_argument("--agent-views", action="store_true", help="另存逐份分行的阅读文本，打印每份草稿对应的路径")
     ap.add_argument("--run-id", default=None, help="本次运行 id（默认按 commit + 时间生成）")
     ap.add_argument("--skip-open-pr", action="store_true",
                     help="跳过已登记 PR 且评估仍有效的草稿（避免重复比较；PR 关闭或评估失效时照常处理）")
@@ -430,7 +451,7 @@ def main():
         "skipped": skipped,
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(dump_json(doc), encoding="utf-8")
+    out_path.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"工作单：{out_path}")
     print(f"  草稿 {len(orders)} 份 · 快照 {meta.get('short')} · 候选上限 {top}")
     for item in skipped:
@@ -439,6 +460,10 @@ def main():
         cands = ", ".join(c["id"] for c in order["candidates"]) or "（无）"
         print(f"  - {order['draft']['draft_key']}: {len(order['candidates'])} 候选"
               f"（池 {order['pool_size']}，省略 {order['omitted_candidates']}）→ {cands}")
+        if args.agent_views:
+            view = out_path.absolute().with_name(out_path.name + ".views") / f"{order['work_order_id']}.txt"
+            atomic_write_text(view, agent_view(order))
+            print(f"    Agent 工作单：{view}")
     if not meta.get("authoritative"):
         print("  ⚠ 快照非权威：本轮评估不得用于升格，需联网重跑。")
     return 0
