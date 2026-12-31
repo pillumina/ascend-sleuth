@@ -60,7 +60,7 @@ if _SCRIPTS_DIR not in sys.path:
 
 from eval_bench import asof, pack as _pack, runner  # noqa: E402
 
-AUDIT_VERSION = "leak-audit-v1"
+AUDIT_VERSION = "leak-audit-v1.1"
 INFERERENCE_PACK = "inference-v1"
 PR_LOOKUP_PACK = "pr-lookup-v1"
 FIELD_SCENE_PACK = "field-scene-v1"
@@ -157,6 +157,7 @@ GENERIC_DOTTED_PARTS = {
     "helpers", "helper", "types", "type", "class", "object", "this", "super", "com", "org", "www", "github",
     "gitcode", "hiascend", "support", "enterprise", "document", "detail", "blob", "tree", "master",
     "vllm_ascend", "vllm_workspace", "ascend", "cann", "op_impl", "built-in", "tbe", "impl", "dynamic",
+    "torch_npu", "torchair", "deepseek", "sglang", "mindspore", "megatron", "transformers", "diffusers",
 }
 GENERIC_SNAKE = {
     "error_code", "error_msg", "error_info", "error_message", "root_cause", "fix_type", "side_effects", "sample_log",
@@ -171,6 +172,16 @@ GENERIC_SNAKE = {
     "fault_kernel", "kernel_name", "report_stream", "total_block_num", "block_initial_space", "dump_input",
     "_contextlib", "decorate_context", "process_stars", "stars_core", "device_error", "kernel_task", "aicore_kernel",
     "collective_rpc", "scheduler_stats", "engine_core", "model_runner", "worker_v1", "utils_py", "core_py",
+    # vLLM / vllm-ascend 框架与配置项词汇（任何 inference 题面都会出现，不是特异性符号）
+    "torch_npu", "vllm_ascend", "num_speculative_tokens", "cudagraph_mode", "worker_proc", "api_server",
+    "max_tokens", "expandable_segments", "enforce_eager", "cudagraph_capture_sizes", "profile_run", "dummy_run",
+    "num_computed_tokens", "max_num_seqs", "max_model_len", "max_num_batched_tokens", "max_split_size_mb",
+    "hidden_states", "block_size", "block_ids", "input_ids", "finish_reason", "stop_reason", "sampling_params",
+    "quant_method", "router_logits", "prompt_logprobs", "self_attn", "fused_moe", "tensor_parallel_size",
+    "data_parallel_size", "pipeline_parallel_size", "enable_prefix_caching", "enable_cpu_binding", "all_gather",
+    "all_reduce", "reduce_scatter", "kv_connector", "kv_producer", "kv_consumer", "kvcache", "torchair",
+    "torch_air", "acl_graph", "ascend_store", "determine_available_memory", "additional_config", "vllm_config",
+    "async_llm", "task_exec_stage", "enable_multithread_load", "cxxabi_1", "cxxabi_0", "glibcxx_3", "cpu_binding",
 }
 GENERIC_CAMEL = {
     "RuntimeError", "ValueError", "TypeError", "KeyError", "AttributeError", "ImportError", "IndexError",
@@ -178,15 +189,26 @@ GENERIC_CAMEL = {
     "PyTorch", "Python3", "NumpyArray", "AscendC", "AscendCL", "CANNVersion", "DumpHead", "TraceBack", "CustomOp",
     "LoggingError", "GetError", "PreCheckTaskErr", "ProcessStarsCoreErrorInfo", "FuncErrorReason", "RectifyTheFault",
     "Warning", "VllmAscend", "ModelScope", "GitCode", "GitHub",
+    # 模型家族、vLLM 类名、异常类：通用词汇
+    "DeepSeek", "DeepSeekMTP", "DeepSeekV4", "Qwen35MTP", "ChatGLM", "LlamaForCausalLM", "EngineCore",
+    "EngineDeadError", "NoneType", "ModuleNotFoundError", "AsyncLLM", "VllmConfig", "SamplingParams",
+    "NPUModelRunner", "KVProducer", "KVConsumer", "KVConnector", "AscendStoreConnector", "DummyRun",
+    "ProfileRun", "TaskExecStage", "HiddenStates", "RecomputeScheduler", "CPUAffinityConf",
 }
 GENERIC_ENV = {
     "LD_PRELOAD", "CANN_VERSION", "AIC_INFO", "PYTHONPATH", "PYTHONIOENCODING", "HOME", "USER", "PATH",
     "CUDA_VISIBLE_DEVICES", "TERM", "SHELL", "LANG", "LC_ALL", "HOSTNAME", "PWD", "OLDPWD",
+    # 系统级环境变量、运行时库版本标签、vLLM 配置枚举值与评测状态枚举（大写下划线形态，不是环境变量）
+    "LD_LIBRARY_PATH", "OMP_NUM_THREADS", "OMP_SCHEDULE", "MKL_NUM_THREADS", "TOKENIZERS_PARALLELISM",
+    "JAVA_HOME", "TMPDIR", "PYTHONUTF8", "PYTHONHASHSEED", "GLIBCXX", "FULL_DECODE_ONLY", "PIECEWISE",
+    "ALREADY_FIXED", "CROSS_REPO_ALREADY_FIXED", "NO_EXISTING_FIX", "CLEAN_SAFE",
 }
 GENERIC_ALNUM = {
     "bf16", "fp16", "fp32", "fp64", "fp8", "fp8e4m3", "int8", "int16", "int32", "int64", "uint8", "uint16",
     "uint32", "uint64", "utf8", "utf16", "base64", "sha256", "sha512", "x86", "arm64", "aarch64", "pcie",
     "pytorch2", "cuda12", "cuda11", "ubuntu22", "ubuntu20", "openssl3", "sitepackages", "distpackages",
+    "python3", "python2", "float16", "bfloat16", "float32", "float64", "ascend910", "ascend950", "ascend310",
+    "ascend200", "w4a8c8", "deepseekv3", "deepseekv4", "qwen25", "qwen35", "glm45",
 }
 STOP_EN = {
     "about", "above", "after", "again", "against", "because", "before", "being", "below", "between", "both",
@@ -215,6 +237,33 @@ STOP_EN = {
     "list", "lists", "note", "notes", "warn", "info", "debug", "crit", "emerg", "alert", "notice", "count",
     "counts", "total", "prefix", "suffix", "index", "indices", "size", "sizes", "length", "lengths", "shape",
     "shapes", "range", "ranges", "point", "points", "line", "lines", "file",
+    # 领域通用名词：在知识库大多数条目里都会出现，不构成关键短语
+    "config", "cache", "memory", "tensor", "tensors", "parallel", "environment", "performance", "runtime",
+    "serve", "cross", "token", "tokens", "decode", "quantization", "dtype", "block", "blocks", "expert",
+    "experts", "async", "batch", "batches", "prefill", "eager", "platform", "prompt", "prompts", "collect",
+    "fixed", "forward", "attention", "summary", "method", "methods", "import", "toolkit", "precision",
+    "backend", "graph", "latest", "profiling", "build", "tools", "speculative", "transformers", "buffer",
+    "buffers", "engine", "project", "address", "operator", "operators", "information", "remote", "timeout",
+    "weight", "weights", "flash", "socket", "store", "additional", "transfer", "compilation", "checkpoint",
+    "checkpoints", "invalid", "group", "groups", "request", "requests", "commit", "fault", "streaming",
+    "latency", "throughput", "utilization", "capacity", "bandwidth", "threshold", "gradient", "gradients",
+    "optimizer", "learning", "schedule", "scheduled", "scheduler", "queue", "queues", "entry", "entries",
+    "status", "source", "target", "filter", "filters", "offset", "offsets", "handle", "handles", "signal",
+    "signals", "health", "ready", "alive", "dummy", "static", "dynamic", "mode", "flags", "kwargs", "crashed",
+    "crashes", "hanging", "blocked", "blocking", "missing", "mismatch", "mismatches", "mismatched",
+    "inconsistent", "unexpected", "reproduced", "reproduce", "workaround", "branch", "merged", "commits",
+    "release", "releases", "major", "minor", "patch", "hotfix", "audit", "review", "reviews", "affected",
+    "verdict", "verdicts", "matrix", "paired", "client", "proxy", "quick", "guide", "links", "pages",
+    "official", "checked", "vendor", "product", "products", "commercial", "community", "install", "installed",
+    "binary", "binaries", "libraries", "library", "shared", "compile", "compiled", "compiler", "native",
+    "feature", "features", "behaviour", "behavior", "broken", "breaks", "tested", "testing", "verified",
+    "verify", "validation", "validate", "occurs", "occurred", "happened", "trigger", "triggers", "triggered",
+    "caused", "causes", "reasons", "reason", "another", "similar", "different", "difference", "differences",
+    "changed", "changes", "change", "updated", "updates", "fixes", "fixed", "fixing", "patches", "regression",
+    "regressions", "requirement", "requirements", "optional", "needed", "known", "unknown", "listed", "mapped",
+    "mapping", "unset", "reset", "clear", "cleared", "flush", "flushed", "ignore", "ignored", "skip",
+    "skipped", "init", "initial", "initialization", "wrapper", "wrappers", "context", "contexts", "manager",
+    "managers", "handler", "handlers", "pipeline", "pipelines", "stage", "stages", "phase", "phases",
 }
 STOP_ZH = {
     "的问题", "问题的", "问题时", "情况下", "一种情", "种情况", "这个问", "的时候", "可能导", "能导致", "导致的",
@@ -233,6 +282,11 @@ STOP_ZH = {
     "他们", "问题", "情况", "现象", "结果", "方法", "原因", "基于", "关于", "对于", "由于", "虽然", "但是",
     "而且", "并且", "因此", "所以", "然后", "接着", "此时", "这时", "这里", "那里", "已经", "尚未", "正在",
     "将会", "应当", "应该", "必须", "不一定",
+    # pr-lookup 题面模板句（每题都有）与流程用语
+    "是否已", "否已有", "已合入", "合入的", "入的修", "的修复", "无任何", "初始化", "场景下", "对应的", "是否有",
+    "有对应", "已知修", "知修复", "给出精", "精确", "判断", "判定", "截至", "时间", "填写", "严格", "禁止",
+    "严禁", "编造", "结构", "字段", "要求", "必填", "评测", "题目", "本题", "该题", "案例", "样本", "答案",
+    "回答", "复现", "引文", "出处", "依据", "参考", "资料", "来源", "原文", "原文", "链接", "页面", "文档",
 }
 
 # ③ 跨仓关键词：主仓以外的仓在条目全文里怎么认。短名太泛的仓只认 owner/repo 与显式别名。
