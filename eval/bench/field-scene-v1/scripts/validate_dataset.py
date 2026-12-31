@@ -35,6 +35,7 @@ from state_machine import (
     load_sample,
     verify_evidence,
 )
+from eval_bench import tasks as _tasks  # noqa: E402
 
 EXPECTED_COUNTS = {"log_noise": 6, "midway_correction": 4, "restricted_site": 4}
 TOTAL_EXPECTED = 14
@@ -136,6 +137,7 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
     except Exception as exc:  # noqa: BLE001
         return [f"manifest.json 解析失败：{exc}"]
 
+    errors.extend(_tasks.validate_pack_tasks(pack_dir))
     cases = manifest.get("cases") or []
     if len(cases) != TOTAL_EXPECTED:
         errors.append(f"manifest 题目数 {len(cases)} != {TOTAL_EXPECTED}")

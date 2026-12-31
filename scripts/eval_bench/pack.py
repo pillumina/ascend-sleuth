@@ -1,6 +1,7 @@
 """按文件路径加载评测包自己的脚本，避免同名模块串包。
 
-三套包都有 `score_objective.py`、两套有 `validate_dataset.py`。放在同一个进程里跑测试时，
+四套包里两套有 `score_objective.py`（inference-v1、pr-lookup-v1），三套有
+`validate_dataset.py`（pr-lookup-v1、expert-qa-v1、field-scene-v1）。放在同一个进程里跑测试时，
 普通 `import score_objective` 只会命中 `sys.path` 上最先出现的那一份。这里按文件路径加载，
 并给模块一个带包名的唯一名字（如 `eval_bench_pack_pr-lookup-v1_score_objective`），
 同名文件互不干扰。

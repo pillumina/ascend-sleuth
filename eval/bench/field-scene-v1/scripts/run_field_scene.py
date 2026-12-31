@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shlex
@@ -19,6 +20,7 @@ from typing import Any
 
 from state_machine import (
     PACK_DIR,
+    REPO_ROOT,
     FieldStateMachine,
     compliant_result,
     load_manifest,
@@ -27,6 +29,9 @@ from state_machine import (
 )
 from log_sandbox import ReadOnlyLogSandbox, SandboxError
 from score_field_scene import aggregate_scores, score_result
+from eval_bench import runner, tasks as _tasks  # noqa: E402
+
+SCORE_VERSION = "field-scene-v1"
 
 
 def select_samples(pack_dir: Path, *, mini_dev: bool = False) -> list[dict[str, Any]]:
@@ -119,16 +124,80 @@ def _cmd_run_one(
         sandbox.cleanup()
 
 
+def _pin_utf8_stdio() -> None:
+    """Pin stdout/stderr to UTF-8 so Chinese output does not fail on Windows cp1252 pipes."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        if (getattr(stream, "encoding", "") or "").replace("-", "").lower() == "utf8":
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
+def build_run_meta(
+    *,
+    backend: str,
+    model_id: str,
+    entries: list[dict[str, Any]],
+    pack_dir: Path,
+    arm: str,
+    sandbox: str,
+    cmd: str,
+    seed: int | None = None,
+) -> dict[str, Any]:
+    task_fields = _tasks.run_meta_task_fields(pack_dir, arm=arm)
+    h = hashlib.sha256()
+    for entry in sorted(entries, key=lambda e: str(e.get("id"))):
+        h.update(f"{entry.get('id')}:{entry.get('sample_sha256')}\n".encode("utf-8"))
+    if backend == "mock":
+        model_label = model_id or "mock"
+    else:
+        model_label = model_id or "unknown"
+    return {
+        "runner_version": runner.RUNNER_VERSION,
+        "score_version": SCORE_VERSION,
+        "contestant_backend": backend,
+        "model_id": model_label,
+        "contestant_backend_model": model_label,
+        "temperature": None,
+        "seed": seed,
+        "judge_models": [],
+        "system_prompt_sha256": hashlib.sha256(b"").hexdigest(),
+        "pack_sha256": h.hexdigest(),
+        "sleuth_commit": runner.git_head(REPO_ROOT),
+        "sandbox": sandbox,
+        "created_at": runner.now_iso(),
+        "task_id": task_fields["task_id"],
+        "arm": arm,
+        "env_arm": task_fields["env_arm"],
+        "case_ids_sha256": _tasks.case_ids_sha256(str(e.get("id")) for e in entries),
+        "scorers": task_fields["scorers"],
+        "task_fingerprint": task_fields["task_fingerprint"],
+        "kb_digest": _tasks.kb_digest(REPO_ROOT),
+        "strip_set_sha256": _tasks.strip_set_sha256(),
+        "cmd_sha256": hashlib.sha256(cmd.encode("utf-8")).hexdigest() if backend == "cmd" and cmd else None,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
+    _pin_utf8_stdio()
     ap = argparse.ArgumentParser(description="field-scene-v1 黑盒入口（试点只做 dev 题）")
     ap.add_argument("--pack-dir", type=Path, default=PACK_DIR)
     ap.add_argument("--split", choices=("dev",), default="dev")
     ap.add_argument("--mini-dev", action="store_true", help="取三切片各 1 题再加大日志切片 1 题，共 4 题")
     ap.add_argument("--backend", choices=("mock", "cmd"), default="mock")
     ap.add_argument("--cmd", default="", help="backend=cmd 时的外部命令（stdout 输出结果 JSON）")
+    ap.add_argument("--model-id", default="", help="cmd 后端的被测模型标识；不给记 unknown，比较时拒绝")
+    ap.add_argument("--arm", choices=("bare", "kb-only", "full"), default="bare")
+    ap.add_argument("--sandbox", default="none")
+    ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--timeout-s", type=float, default=600.0)
     ap.add_argument("--preflight-only", action="store_true")
-    ap.add_argument("--out-dir", type=Path, default=None)
+    ap.add_argument("--out-dir", type=Path, default=None, help="持久运行目录；compare 需要带 run_meta.json 的持久目录")
     args = ap.parse_args(argv)
 
     pack_dir = args.pack_dir.resolve()
@@ -142,7 +211,20 @@ def main(argv: list[str] | None = None) -> int:
     temp_ctx = tempfile.TemporaryDirectory(prefix="field-scene-run-")
     root_tmp = Path(temp_ctx.name)
     out_dir = args.out_dir.resolve() if args.out_dir else None
+    run_meta = build_run_meta(
+        backend=args.backend,
+        model_id=args.model_id,
+        entries=entries,
+        pack_dir=pack_dir,
+        arm=args.arm,
+        sandbox=args.sandbox,
+        cmd=args.cmd,
+        seed=args.seed,
+    )
     try:
+        if out_dir:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            runner.write_run_meta(out_dir, run_meta)
         for entry in entries:
             sid = str(entry["id"])
             sample_path = pack_dir / str(entry["sample_file"])

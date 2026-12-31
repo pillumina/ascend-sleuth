@@ -44,9 +44,10 @@ REPO_ROOT = _find_repo_root(PACK_DIR)
 _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from eval_bench import runner  # noqa: E402
+from eval_bench import runner, tasks as _tasks  # noqa: E402
 
 RUNNER_VERSION = runner.RUNNER_VERSION
+SCORE_VERSION = "qa-rubric-v1"
 DEFAULT_TEMPERATURE = runner.DEFAULT_TEMPERATURE  # fixed so the same model produces comparable answers across runs
 
 NEUTRAL_SYSTEM_PROMPT = """\
@@ -269,7 +270,10 @@ def summarize_records(
 
 def _preflight(args: argparse.Namespace, task_count: int) -> int:
     print(f"=== PREFLIGHT CHECK (split={args.split}, backend={args.backend}, tasks={task_count}) ===")
-    if args.backend == "cmd":
+    if args.backend == "mock":
+        ok = True
+        print("mock_smoke_ok=True")
+    elif args.backend == "cmd":
         smoke_cmd = args.cmd or f"{shlex.quote(sys.executable)} -c 'import sys; sys.stdout.write(sys.stdin.read())'"
         dummy = {"id": "PREFLIGHT-SMOKE", "prompt": "PREFLIGHT_OK", "asof_cutoff_utc": None}
         res = run_cmd_contestant(dummy, cmd=smoke_cmd, cmd_json=args.cmd_json, timeout_s=15)
@@ -278,8 +282,9 @@ def _preflight(args: argparse.Namespace, task_count: int) -> int:
     else:
         api_base = args.api_base or os.environ.get("CONTESTANT_BASE_URL") or ""
         api_key = args.api_key or os.environ.get("CONTESTANT_API_KEY") or ""
-        ok = bool(api_base and api_key and args.model)
-        print(f"openai_api_base_configured={bool(api_base)} api_key_configured={bool(api_key)} model={args.model!r}")
+        model_identity = args.model or args.model_id
+        ok = bool(api_base and api_key and model_identity)
+        print(f"openai_api_base_configured={bool(api_base)} api_key_configured={bool(api_key)} model={model_identity!r}")
     print(f"PREFLIGHT_STATUS={'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
 
@@ -293,22 +298,41 @@ def build_run_meta(
     tasks: list[dict[str, Any]],
     pack_dir: Path,
     seed: int | None = None,
+    arm: str = "bare",
+    sandbox: str = "none",
+    task_id: str | None = None,
+    cmd: str | None = None,
+    contestant_backend: str = "cmd",
+    model_id: str | None = None,
 ) -> dict[str, Any]:
     """Collect everything needed to decide later whether two runs are comparable."""
     h = hashlib.sha256()
     for task in sorted(tasks, key=lambda t: str(t["id"])):
         h.update(f"{task['id']}:{hashlib.sha256(str(task['prompt']).encode('utf-8')).hexdigest()}\n".encode("utf-8"))
+    task_fields = _tasks.run_meta_task_fields(pack_dir, arm=arm, task_id=task_id)
     return {
         "runner_version": RUNNER_VERSION,
+        "score_version": SCORE_VERSION,
+        "contestant_backend": contestant_backend,
+        "model_id": model_id if model_id is not None else model,
         "contestant_backend_model": model,
         "temperature": temperature,
         "seed": seed,
         "judge_models": [judge_model] if judge_model else [],
         "system_prompt_sha256": hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest(),
         "pack_sha256": h.hexdigest(),
-        "sleuth_commit": runner.git_head(pack_dir),
-        "sandbox": "none",
+        "sleuth_commit": runner.git_head(REPO_ROOT),
+        "sandbox": sandbox,
         "created_at": runner.now_iso(),
+        "task_id": task_fields["task_id"],
+        "arm": arm,
+        "env_arm": task_fields["env_arm"],
+        "case_ids_sha256": _tasks.case_ids_sha256(str(t["id"]) for t in tasks),
+        "scorers": task_fields["scorers"],
+        "task_fingerprint": task_fields["task_fingerprint"],
+        "kb_digest": _tasks.kb_digest(REPO_ROOT),
+        "strip_set_sha256": _tasks.strip_set_sha256(),
+        "cmd_sha256": hashlib.sha256(cmd.encode("utf-8")).hexdigest() if cmd else None,
     }
 
 
@@ -316,13 +340,21 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Contestant-agnostic evaluation runner for Ascend-Expert-QA.")
     parser.add_argument("--pack-dir", type=Path, default=PACK_DIR)
     parser.add_argument("--split", choices=["dev", "ood", "mini-dev"], default="mini-dev")
-    parser.add_argument("--backend", choices=["cmd", "openai-api"], default="cmd")
+    parser.add_argument("--mini-dev", action="store_true", help="Alias for --split mini-dev.")
+    parser.add_argument("--backend", choices=["cmd", "openai-api", "mock"], default="cmd")
     parser.add_argument("--ids", default=None, help="Comma-separated subset of task IDs.")
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--timeout-s", type=int, default=900)
     parser.add_argument("--cmd", default=None, help="CLI command string for --backend=cmd.")
     parser.add_argument("--cmd-json", action="store_true", help="Pipe JSON payload on stdin instead of plain text.")
     parser.add_argument("--model", default=os.environ.get("CONTESTANT_MODEL", ""), help="Model name for openai-api.")
+    parser.add_argument(
+        "--model-id",
+        default="",
+        help="Explicit contestant model identity for --backend=cmd; omitted records unknown and refuses compare.",
+    )
+    parser.add_argument("--sandbox", default="none", help="Sandbox label recorded in run_meta (default none).")
+    parser.add_argument("--arm", choices=("bare",), default="bare", help="Evaluation arm; expert-qa only supports bare.")
     parser.add_argument("--api-base", default=None, help="Base URL for openai-api (or CONTESTANT_BASE_URL).")
     parser.add_argument("--api-key", default=None, help="API key for openai-api (or CONTESTANT_API_KEY).")
     parser.add_argument("--no-system-prompt", action="store_true", help="Send raw question text with no system prompt.")
@@ -347,6 +379,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for running and optionally grading Ascend-Expert-QA splits."""
     args = _build_parser().parse_args(argv)
+    if args.mini_dev:
+        args.split = "mini-dev"
     tasks, rubric_map = load_split(args.split, args.pack_dir)
     if args.ids:
         wanted = {x.strip() for x in args.ids.split(",") if x.strip()}
@@ -364,8 +398,8 @@ def main(argv: list[str] | None = None) -> int:
 
     api_base = args.api_base or os.environ.get("CONTESTANT_BASE_URL") or ""
     api_key = args.api_key or os.environ.get("CONTESTANT_API_KEY") or ""
-    if args.backend == "openai-api" and not (api_base and api_key and args.model):
-        print("--api-base, --api-key, and --model (or CONTESTANT_* env vars) are required.", file=sys.stderr)
+    if args.backend == "openai-api" and not (api_base and api_key and (args.model or args.model_id)):
+        print("--api-base, --api-key, and --model (or --model-id / CONTESTANT_* env vars) are required.", file=sys.stderr)
         return 2
 
     judge_base = args.judge_base or os.environ.get("QA_JUDGE_BASE_URL") or api_base
@@ -383,14 +417,29 @@ def main(argv: list[str] | None = None) -> int:
     results_jsonl = run_dir / "results.jsonl"
     temperature: float | None = None if args.temperature < 0 else args.temperature
     system_prompt = None if args.no_system_prompt or args.backend == "cmd" else NEUTRAL_SYSTEM_PROMPT
+    cmd_sha_source = args.cmd if args.backend == "cmd" and args.cmd else None
+    if args.backend == "openai-api":
+        model_identity = args.model or args.model_id or "unknown"
+        backend_model = args.model or "unknown"
+    elif args.backend == "cmd":
+        model_identity = args.model_id or "unknown"
+        backend_model = args.model_id or "unknown"
+    else:
+        model_identity = args.model_id or "mock"
+        backend_model = args.model_id or "mock"
     run_meta = build_run_meta(
-        model=args.model if args.backend == "openai-api" else f"cmd:{args.cmd}",
+        model=backend_model,
         temperature=temperature if args.backend == "openai-api" else None,
         judge_model=args.judge_model if args.judge else "",
         seed=args.seed,
         system_prompt=system_prompt,
         tasks=tasks,
         pack_dir=args.pack_dir,
+        arm=args.arm,
+        sandbox=args.sandbox,
+        cmd=cmd_sha_source,
+        contestant_backend=args.backend,
+        model_id=model_identity,
     )
     run_meta_sha = runner.write_run_meta(run_dir, run_meta)
     sealed = args.split == "ood"
@@ -400,14 +449,16 @@ def main(argv: list[str] | None = None) -> int:
 
     def _run_one(task: dict[str, Any]) -> dict[str, Any]:
         tid = str(task["id"])
-        if args.backend == "cmd":
+        if args.backend == "mock":
+            res = ContestantResult(answer="MOCK_ANSWER", exit_code=0, elapsed_s=0.0)
+        elif args.backend == "cmd":
             res = run_cmd_contestant(
                 task, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s, trace_path=run_dir / "traces" / f"{tid}.yaml"
             )
         else:
                 res = run_openai_api_contestant(
                     task,
-                model=args.model,
+                model=model_identity,
                 api_base=api_base,
                 api_key=api_key,
                     no_system_prompt=args.no_system_prompt,

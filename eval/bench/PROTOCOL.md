@@ -1,8 +1,8 @@
 # eval/bench 接入协议
 
-本文写清一个被测对象（模型接口或命令行程序）要怎么接进 `eval/bench/` 的三套评测包：会收到什么、要交什么、运行器会记下什么。读者是写接入脚本的人，以及要判断两份结果能不能比的评审。各包的题目与评分细则在自己的 README 里，本文不重复。
+本文写清一个被测对象（模型接口或命令行程序）要怎么接进 `eval/bench/` 的四套评测包：会收到什么、要交什么、运行器会记下什么。读者是写接入脚本的人，以及要判断两份结果能不能比的评审。各包的题目与评分细则在自己的 README 里，本文不重复。
 
-运行器公共部分在 `scripts/eval_bench/`：`runner.py`（调一次被测对象、开运行目录、写记录）、`asof.py`（按 git 历史截断沙箱、生成盲化题面）、`stats.py`、`seal.py`、`parse.py`。三套包的 `run_*.py` 只负责选题、拼提示词和调用评分器。
+运行器公共部分在 `scripts/eval_bench/`：`runner.py`（调一次被测对象、开运行目录、写记录）、`asof.py`（按 git 历史截断沙箱、生成盲化题面）、`stats.py`、`seal.py`、`parse.py`。四套包的 `run_*.py` 只负责选题、拼提示词和调用评分器；任务声明、评分器注册表与统一入口见 `run_task.py` / `tasks.py` / `scorers/`。
 
 ## 1 两种后端
 
@@ -58,7 +58,9 @@ inference-v1 的 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{
 每次运行一个目录，默认在 `eval-reports/bench/<日期>/<包>-<run-name>/`（`--out-dir` 可改）。目录里固定有：
 
 - `results.jsonl`（expert-qa-v1、inference-v1）或 `predictions.jsonl` + `raw_runs.jsonl`（pr-lookup-v1）：逐题一行，含答卷、退出码、耗时、token 用量、评委原始输出。
-- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`contestant_backend_model`、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
+- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
+
+  `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退 2），组别相同也拒绝。`env_arm` 只比结构（同为 dict、键集合相同且都在 `{kb_mode, repos, trace, budget}`、取值在允许枚举/取值域，`budget: null` 合法），不要求不同组别的值相同；有任务声明时还要求 `env_arm` 与该臂声明全等，逐题记录若带 `arm`/`env` 也要与任务声明逐值核对，启用后不一致或缺失退 2。结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）。采样参数（`temperature`、`seed`）只在两侧 `contestant_backend` 相同且非 `mock` 时要求相等；跨后端不拒绝，根因结果带 `same_backend` / `cross_backend` 与并排的 `sampling_pair`。`mock` 不是被测对象，与任何一侧混合或自身的比较都拒绝。`model_id` 两侧必须字符串完全相同（openai-api 取 `--model` 或 `--model-id`，cmd 取 `--model-id`；不给记 `unknown` 并拒绝，不猜别名）；命令串只记在 `cmd_sha256` 作溯源。沙箱随组别不同不拒绝，原样写进 `sandbox_pair`。旧运行的 `run_meta` 缺这些新键，一律 `unknown`，因此旧结果与新结果不可比较。
 
 inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）。目录里已有结果文件时运行器拒绝再跑（退 2），续跑同一目录加 `--append`。
 
@@ -79,6 +81,14 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 
 ## 7 迁移与抽取时的约束
 
-- 三套包各自的评分公式不进 `scripts/eval_bench/`。「什么算答对」是每套题自己的口径。
+- 四套包各自的评分公式不进 `scripts/eval_bench/`。「什么算答对」是每套题自己的口径；公共的评分器注册表只提供接口与预检，一个维度一个模块。
 - 包内脚本互相引用用 `eval_bench.pack.load_sibling`（按文件路径加载），不用 `import score_objective`：两套包都有同名文件，放在同一个进程里会串包。
 - 新增一个评测包时，先复用 `runner.open_run_dir`、`runner.openai_contestant`、`runner.cmd_contestant`、`runner.write_run_meta`，再写题目与评分。
+
+## 8 评分器执行模型
+
+- 包内 `run_*.py` 只产原生逐题结果，不 import 评分器注册表；`scripts/eval_bench/run_task.py run` 在包内运行器结束后读回落盘结果，逐题构造 `ScoreInput`（规范字段加包内 `native` 与 `backend_kind`），按任务声明 `scorers` 逐个调用 `eval_bench.scorers.call_scorer`。
+- 每个评分器提供一个维度，返回 `ScoreRecord`：`dimension`、`scorer`、`scorer_version`、`value`、`applicable`、`recorded`、`measurement`（`valid` / `measurement_failed`）、`flags`、`detail`。评分器不能把 `measurement_failed` 改回 `valid`。
+- 逐题结果写入 `<run_dir>/dimension_scores.jsonl`（含 `case_id`、`arm`、`env`、`backend_kind`、`scores`），并追加到包内逐题记录的 `scores` 与 `flags`；汇总写入各包 summary 的 `dimensions`：每个维度分列 `applicable` / `not_applicable` / `recorded` / `not_recorded` / `measurement_failed` / `denominator` / `successes` / `rate` / `mean` / `wilson_ci95` / `small_sample` / `flags`；`measurement_failed` 不进分母，`applicable=false` 与 `recorded=false` 分别计数，不记 0 也不混入未记录。各维度分列，不合成总分。
+- 加一个维度只改三处：新建 `scripts/eval_bench/scorers/<维度名>.py`、新建 `tests/bench/test_scorer_<维度名>.py`（至少一个合成坏样本必红测试）、在任务声明 `scorers` 列表加一行；不碰任何 `run_*.py`。
+- `run_task.py run` 透传评委参数（`--judge`、`--judge-model`（可重复）、`--judge-base`、`--judge-key`）给支持的包（inference-v1、expert-qa-v1）。inference-v1 无评委运行不生成 `outcomes.json`，`compare` 回退读 `results.jsonl` 与 `dimension_scores.jsonl`；`judge_models: []` 是结构性不适用，可被 compare 接受。

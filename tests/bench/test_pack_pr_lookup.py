@@ -163,7 +163,7 @@ class TestObjectiveScoring(unittest.TestCase):
 
             loaded_b = scorer.load_predictions(p_base)
             loaded_c = scorer.load_predictions(p_cand)
-            cmp_dev = scorer.compare_runs(DATASET_ROOT, loaded_b, loaded_c, split="dev")
+            cmp_dev = scorer.compare_predictions(DATASET_ROOT, loaded_b, loaded_c, split="dev")
             self.assertEqual(cmp_dev["n"], 20)
             self.assertEqual(cmp_dev["mcnemar"]["gained_count"], 5)
             self.assertEqual(cmp_dev["mcnemar"]["regressed_count"], 0)
