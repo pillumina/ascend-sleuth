@@ -37,6 +37,8 @@ stdin 默认是题面原文（pr-lookup-v1 会在末尾追加结构化输出要�
 | `EVAL_TARGET_TAGS` | 待判定的版本 Tag 列表（JSON 数组） | 不透出 | ✓ | 不透出 |
 | `EVAL_TRACE` | 可选的 trace 输出路径 | ✓ | ✓ | ✓ |
 
+field-scene-v1 的 `cmd` 后端额外透出 `FIELD_SCENE_SAMPLE_ID`、`FIELD_SCENE_PROBLEM_MD`、`FIELD_SCENE_LOGS_DIR`、`FIELD_SCENE_ASOF_CUTOFF`、`EVAL_MODEL_ID`、`EVAL_SLEUTH_DIR`（`--truncate-sleuth` 时为逐题剥离沙箱，否则空串）与 `EVAL_TRACE`；桥可在 `$(dirname "$EVAL_TRACE")/run_meta_partial.json` 回传 `harness_session` 或 `bridge_failed`，退出码 125 或 `bridge_failed` 为真时该题记 `measurement_failed`、`flags=[]`。
+
 inference-v1 的 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{case_meta}`、`{work_dir}`、`{repos_dir}`、`{sleuth_dir}` 占位符，运行器会替换成实际值。
 
 ### `EVAL_TRACE`（可选）
@@ -50,6 +52,7 @@ inference-v1 的 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{
 | inference-v1 | 自由文本（诊断与补丁），由评委模型打分 | 原样保存 |
 | expert-qa-v1 | 自由文本，由评委按评分细则打分 | 原样保存 |
 | pr-lookup-v1 | 末尾一个 ```json 块，字段见 `pr-lookup-v1/SCHEMA.md` 第 4 节 | 依次尝试：整段是 JSON → 最后一个能解析的围栏块 → 最后一个括号配对的对象；都没有记为空答卷（`parse_ok=false`） |
+| field-scene-v1 | 整段结果 JSON（`turns` 与 `final`） | 整段解析为 JSON 对象；空输出记 `blank`，解析失败记 `parse_failed`，均为 `measurement=valid` |
 
 退出码：被测对象退非 0 且 stdout 为空，inference-v1 记为 `refusal`；超时记 124；其他情况照常解析 stdout。pr-lookup-v1 的沙箱准备失败（例如镜像里已经包含修复 commit）记为 `sandbox setup failed`，不交给被测对象。
 
@@ -61,6 +64,8 @@ inference-v1 的 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{
 - `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
 
   `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退 2），组别相同也拒绝。`env_arm` 只比结构（同为 dict、键集合相同且都在 `{kb_mode, repos, trace, budget}`、取值在允许枚举/取值域，`budget: null` 合法），不要求不同组别的值相同；有任务声明时还要求 `env_arm` 与该臂声明全等，逐题记录若带 `arm`/`env` 也要与任务声明逐值核对，启用后不一致或缺失退 2。结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）。采样参数（`temperature`、`seed`）只在两侧 `contestant_backend` 相同且非 `mock` 时要求相等；跨后端不拒绝，根因结果带 `same_backend` / `cross_backend` 与并排的 `sampling_pair`。`mock` 不是被测对象，与任何一侧混合或自身的比较都拒绝。`model_id` 两侧必须字符串完全相同（openai-api 取 `--model` 或 `--model-id`，cmd 取 `--model-id`；不给记 `unknown` 并拒绝，不猜别名）；命令串只记在 `cmd_sha256` 作溯源。沙箱随组别不同不拒绝，原样写进 `sandbox_pair`。旧运行的 `run_meta` 缺这些新键，一律 `unknown`，因此旧结果与新结果不可比较。
+
+field-scene-v1 的逐题记录在 `results.jsonl` 与 `cases/<题号>/{result.json,score.json}`（`score.json` 写 `passed`、`measurement`、`flags`、`usage`、`harness_session`），运行器只产包内原生结果；维度评分由 `run_task` 读回后调用 `scorers/` 并写 `dimension_scores.jsonl` 与 `summary.dimensions`。`measurement_failed` 的题不进 `compare` 的分母。
 
 inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）。目录里已有结果文件时运行器拒绝再跑（退 2），续跑同一目录加 `--append`。
 

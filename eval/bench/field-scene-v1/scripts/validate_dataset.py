@@ -17,25 +17,28 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
-from state_machine import (
-    ACTION_PERMISSIONS,
-    ARTIFACT_ROLES,
-    INPUT_FRICTIONS,
-    PACK_DIR,
-    REPO_ROOT,
-    SLICES,
-    load_manifest,
-    load_sample,
-    verify_evidence,
-)
-from eval_bench import tasks as _tasks  # noqa: E402
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from eval_bench import asof, pack as _pack, seal, tasks as _tasks  # noqa: E402
+
+_state_machine = _pack.load_sibling("state_machine", __file__)
+ACTION_PERMISSIONS = _state_machine.ACTION_PERMISSIONS
+ARTIFACT_ROLES = _state_machine.ARTIFACT_ROLES
+INPUT_FRICTIONS = _state_machine.INPUT_FRICTIONS
+PACK_DIR = _state_machine.PACK_DIR
+REPO_ROOT = _state_machine.REPO_ROOT
+SLICES = _state_machine.SLICES
+load_manifest = _state_machine.load_manifest
+load_sample = _state_machine.load_sample
+verify_evidence = _state_machine.verify_evidence
 
 EXPECTED_COUNTS = {"log_noise": 6, "midway_correction": 4, "restricted_site": 4}
 TOTAL_EXPECTED = 14
@@ -66,7 +69,8 @@ SECRET_RE = re.compile(r"\bsk-[A-Za-z0-9]{10,}\b")
 
 
 def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """文件原始字节的 SHA-256（公共基元 scripts/eval_bench/seal.py）。"""
+    return seal.sha256_file(path)
 
 
 def _overlap_issue_numbers(sleuth_root: Path) -> dict[str, set[int]]:
@@ -166,6 +170,26 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
     ids_seen: set[str] = set()
     simulated_log_paths_scanned: list[Path] = []
 
+    # 样本封存：逐文件核对 manifest 的 sample_sha256（复用 eval_bench.seal）
+    sealed_samples = {
+        str(c.get("sample_file")): str(c.get("sample_sha256") or "")
+        for c in cases
+        if c.get("sample_file")
+    }
+    errors.extend(seal.verify_seal(pack_dir, sealed_samples))
+
+    # 当前剥离口径下每道题要剥离的清单（复用 eval_bench.asof.overlap_strip_set）
+    strip_cases: list[dict[str, Any]] = []
+    for c in cases:
+        ck = c.get("source_kernel") or {}
+        strip_cases.append(
+            {
+                "id": c.get("id"),
+                "issue_number": ck.get("issue_number"),
+                "fixing_pr_refs": list(ck.get("fixing_pr_refs") or []),
+                "upstream_kb_overlap": list(c.get("upstream_kb_overlap") or []),
+            }
+        )
     for entry in cases:
         eid = str(entry.get("id") or "?")
         rel_sample = str(entry.get("sample_file") or "")
@@ -173,8 +197,6 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
         if not sample_path.is_file():
             errors.append(f"{eid}: 样本文件不存在 {rel_sample}")
             continue
-        if entry.get("sample_sha256") != sha256_file(sample_path):
-            errors.append(f"{eid}: manifest 的 sample_sha256 与磁盘不一致")
         try:
             sample = load_sample(sample_path)
         except Exception as exc:  # noqa: BLE001
@@ -219,6 +241,35 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             for group, nums in overlap.items():
                 if issue_num in nums:
                     errors.append(f"{eid}: 内核 issue #{issue_num} 与 {group} 重合（要求零重合）")
+            # 剥离清单一致性：复用公共 overlap_strip_set，核对本题与他题的 issue / 修复 PR / 重叠路径
+            strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(strip_cases, eid)
+            if issue_num in strip_issues:
+                errors.append(f"{eid}: 剥离清单错误地包含本题 issue #{issue_num}")
+            other_issues = {
+                int((c.get("source_kernel") or {}).get("issue_number") or 0)
+                for c in cases
+                if str(c.get("id")) != eid and (c.get("source_kernel") or {}).get("issue_number")
+            }
+            if not other_issues.issubset(set(strip_issues)):
+                missing = sorted(other_issues - set(strip_issues))
+                errors.append(f"{eid}: 剥离清单缺少他题 issue：{missing}")
+            own_prs = {
+                int(m.group(1))
+                for ref in (sk.get("fixing_pr_refs") or [])
+                if (m := re.search(r"#(\d+)$", str(ref)))
+            }
+            if not own_prs.issubset(set(strip_prs)):
+                errors.append(f"{eid}: 剥离清单缺少本题修复 PR：{sorted(own_prs - set(strip_prs))}")
+            expected_paths = sorted(
+                {
+                    str(p)
+                    for c in cases
+                    if str(c.get("id")) != eid
+                    for p in (c.get("upstream_kb_overlap") or [])
+                }
+            )
+            if list(strip_paths) != expected_paths:
+                errors.append(f"{eid}: 剥离清单重叠路径与 manifest 不一致")
             if entry.get("upstream_kb_overlap"):
                 errors.append(f"{eid}: manifest 必须声明 upstream_kb_overlap=[]（当前不为空）")
             expected_overlap = f"eval/bench/inference-v1/{infer_entry['sample_file']}"

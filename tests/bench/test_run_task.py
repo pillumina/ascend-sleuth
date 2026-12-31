@@ -890,6 +890,8 @@ def score(inp: ScoreInput) -> ScoreRecord:
                 tests_root.mkdir()
                 # 第二处：评分器测试文件（预检只检查存在）
                 (tests_root / "test_scorer_field_scene.py").write_text("", encoding="utf-8")
+                (tests_root / "test_scorer_evidence.py").write_text("", encoding="utf-8")
+                (tests_root / "test_scorer_compliance.py").write_text("", encoding="utf-8")
                 (tests_root / "test_scorer_usage.py").write_text("", encoding="utf-8")
                 (tests_root / "test_scorer_evidence.py").write_text("", encoding="utf-8")
                 (tests_root / "test_scorer_compliance.py").write_text("", encoding="utf-8")

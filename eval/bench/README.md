@@ -41,10 +41,10 @@ python3 eval/bench/expert-qa-v1/scripts/validate_dataset.py
 python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
 python3 eval/bench/field-scene-v1/scripts/validate_dataset.py
 
-# 2) 运行单元测试。tests/bench/ 放三套既有包与公共模块的测试，CI 的 unit-tests 会选中；
-#    field-scene-v1 的测试仍在它自己的 tests/ 下，迁到公共模块时再搬
-python3 -m unittest discover -s tests/bench -p 'test_*.py' -v
-python3 -m unittest discover -s eval/bench/field-scene-v1/tests -p 'test_*.py' -v
+# 2) 运行单元测试。tests/bench/ 放四套包与公共模块的测试。
+#    其中 field-scene-v1 的测试（tests/bench/test_pack_field_scene.py）靠手动命令跑：
+#    改它包内脚本（eval/bench/field-scene-v1/scripts/*）不会被 CI 的测试选择脚本选中，进 CI 另立 PR。
+python3 -m unittest discover -s tests/bench -p 'test*.py' -v
 
 # 3) 零 API 开销预检四套黑盒 Runner
 python3 eval/bench/inference-v1/scripts/run_inference_eval.py --mini-dev --backend cmd --preflight-only
