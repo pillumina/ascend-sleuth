@@ -30,8 +30,8 @@
 ```bash
 python3 scripts/groom_snapshot.py --list-remotes          # 多个远端时先让用户选；只有一个可跳过询问
 python3 scripts/groom_snapshot.py --remote <name> --require-fresh  # 只有一个时可省略 --remote
-python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --out <work-orders.json>
-# 每份草稿交给一个子 agent；把返回 JSON 存到 <results>/<draft_key>.result.json
+python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --agent-views --out <work-orders.json>
+# 按本次打印的「Agent 工作单」路径逐份派发，把返回 JSON 存到 <results>/<draft_key>.result.json
 python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-orders.json> --results-dir <results/>
 ```
 
@@ -42,7 +42,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 | 概念 | 含义 | 存在哪 |
 |---|---|---|
 | 知识快照 | 一个确定的提交及其只读展开，带 `fresh` 与 `authoritative` 标记 | 共享 inbox 下 `.groom/snapshots/`，不进 git |
-| 工作单 | 一份草稿、有界候选摘录、返回格式 | 运行时 JSON，不进 git |
+| 工作单 | 一份草稿、有界候选摘录、返回格式 | 整批 JSON 和可选的逐份阅读文本，不进 git |
 | 评估状态 | `assessment`（agent 建议）、`human_decision`（人决定）、来源信息 | `postmortems/inbox/.groom/assessments/`，不进 git |
 
 ## 3 完整机制
@@ -85,6 +85,10 @@ PR 合入后跑 `groom_sweep.py --fetch` 预览，确认后加 `--apply` 执行�
 `groom_candidates.py` 读快照的 `knowledge/_index.yaml`，对每份草稿：从标题、症状、根因、fix、tags、诊断命令里抽 token、缩写与中文字组；用 IDF 降低「训练」「启动」「失败」这类高频词的权重，按报错字面量、token 交集、缩写、标签、标题与症状重叠排序；同分类有词法证据的优先，`common/` 给固定席位，不足 3 条时用全库最高分补位；默认取 6 条、硬上限 8 条，池大小与省略数写进工作单。
 
 每条候选只带判重需要的摘录（根因、fix、症状、compat、诊断前几步），不附全文。工作单里还写入返回格式与保守规则。这一步只负责召回：它不判断两条知识是否等价，也不把「没有词法重叠」当成「无关」。
+
+`groom_record.py` 读取整批紧凑的 `work-orders.json`。加 `--agent-views` 后，脚本会为每份工作单另写一份 `work-orders.json.views/<work_order_id>.txt`，供比对和复核使用。两份内容都会占用磁盘空间。
+
+DSH 的 `Read` 默认会截断超过 2,000 个 UTF-16 代码单元的行。阅读文本每行最多 1,800 个，超长日志也会分行。去掉行号和物理换行即可还原单份工作单，字段里的 `\n` 保持原样。一次读不完时，按页尾给出的 `offset` 续读。
 
 ### 3.3 子 agent 比对：有界、只读、逐条覆盖
 
