@@ -248,6 +248,9 @@ def expand_review_refs(review, draft):
     """按本单草稿展开明确选中的字段。无效引用留给引文校验拦截，不猜测替代位置。"""
     def expand(link):
         ref = link.get("claim_ref") if isinstance(link, dict) else None
+        # 单项编号与单元素数组等价。布尔值不是编号，范围仍由 _draft_claim 检查。
+        if type(ref) is int:
+            return {**link, "claim_ref": [ref]}
         if ref == "all":
             value = draft.get(_text(link.get("field")))
             refs = list(range(1, len(value) + 1)) if isinstance(value, list) else [1]

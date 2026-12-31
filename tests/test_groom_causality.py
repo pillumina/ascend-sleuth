@@ -94,6 +94,29 @@ class CausalReviewTest(unittest.TestCase):
         self.case["symptoms"] = [{"text": "通信超时"}]
         self.assertTrue(review_issues(self.review, self.case, self.texts))
 
+    def test_inline_integer_selects_one_item_and_still_checks_the_claim(self):
+        self.case["symptoms"] = ["通信超时", "重试失败"]
+        link = self.review["links"][0]
+        del link["claim"]
+        for ref in (1, 2, 0, -1, 3, True, False, 1.0, "1"):
+            with self.subTest(ref=ref):
+                link["claim_ref"] = ref
+                review = expand_review_refs(self.review, self.case)
+                errors = []
+                self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+                if type(ref) is int and ref in (1, 2):
+                    self.assertEqual(errors, [])
+                    self.assertEqual(review["links"][0]["claim_ref"], [ref])
+                else:
+                    self.assertEqual(len(errors), 1)
+                self.assertEqual(link["claim_ref"], ref)
+
+        link.update(claim_ref=1, claim="通信超时")
+        self.assertTrue(review_issues(expand_review_refs(self.review, self.case), self.case, self.texts))
+        del link["claim"]
+        link["quote"] = "原文不存在"
+        self.assertTrue(review_issues(expand_review_refs(self.review, self.case), self.case, self.texts))
+
     def test_inline_string_arrays_still_require_valid_contiguous_numbers(self):
         self.case["symptoms"] = ["通信超时", "本地端口掉线", "重试失败", "复报"]
         link = self.review["links"][0]

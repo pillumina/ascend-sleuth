@@ -564,6 +564,7 @@ class RecordTest(_RecordBase):
             del link["claim"]
             link["claim_ref"] = "all"
         review["links"][0]["claim_ref"] = "[1,2]"
+        review["links"][1]["claim_ref"] = 1
         path = self.write_result(result)
         raw = path.read_bytes()
         # 更新技能后仍能核验此前派发的消息，校验时不依赖当前提示词。
