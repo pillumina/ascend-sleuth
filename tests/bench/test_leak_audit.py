@@ -63,7 +63,7 @@ class ScoreTest(unittest.TestCase):
         p = la.score_pair(_case(), LEAKY)
         self.assertGreaterEqual(p.score, la.SUSPECT_THRESHOLD)
         feats = " ".join(p.features)
-        for token in ("code_path=model_runner_v1.py", "error_code=507035", "function=gatherv3,processreqs", "phrase=stream(sample_log)", "same_category=interrupt"):
+        for token in ("code_path=model_runner_v1.py", "error_code=507035", "function=gatherv3,processreqs", "phrase=synchronize(sample_log)", "same_category=interrupt"):
             self.assertIn(token, feats)
         self.assertEqual(p.s_repo, 3.0)  # upstream[].repo == required_repos 里的跨仓
         self.assertTrue(p.same_category)

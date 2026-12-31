@@ -60,7 +60,7 @@ if _SCRIPTS_DIR not in sys.path:
 
 from eval_bench import asof, pack as _pack, runner  # noqa: E402
 
-AUDIT_VERSION = "leak-audit-v1.1"
+AUDIT_VERSION = "leak-audit-v1.2"
 INFERERENCE_PACK = "inference-v1"
 PR_LOOKUP_PACK = "pr-lookup-v1"
 FIELD_SCENE_PACK = "field-scene-v1"
@@ -125,6 +125,7 @@ _RE_CLEAN: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b\d+\.\d+\.RC\d+\b", re.I), " "),
     (re.compile(r"\b\d{8,}\b"), " "),
     (re.compile(r"\b[0-9a-f]{12,}\b"), " "),
+    (re.compile(r"\b(?:LD_LIBRARY_PATH|PATH|PYTHONPATH|ATB_HOME_PATH)=\S+"), " "),
 )
 _RE_CODE_PATH = re.compile(
     r"((?:[\w.-]+/)*[\w.-]+\.(?:py|pyi|sh|bash|cpp|cc|cxx|h|hpp|c|java|go|rs|yaml|yml|json|toml|ini|cfg|conf|txt|patch|diff))(?!\w)"
@@ -182,6 +183,7 @@ GENERIC_SNAKE = {
     "all_reduce", "reduce_scatter", "kv_connector", "kv_producer", "kv_consumer", "kvcache", "torchair",
     "torch_air", "acl_graph", "ascend_store", "determine_available_memory", "additional_config", "vllm_config",
     "async_llm", "task_exec_stage", "enable_multithread_load", "cxxabi_1", "cxxabi_0", "glibcxx_3", "cpu_binding",
+    "cxx_abi_0", "cxx_abi_1", "execute_model", "prepare_inputs", "torch_profiler_dir", "deepseek_mtp", "kv_cache",
 }
 GENERIC_CAMEL = {
     "RuntimeError", "ValueError", "TypeError", "KeyError", "AttributeError", "ImportError", "IndexError",
@@ -193,7 +195,9 @@ GENERIC_CAMEL = {
     "DeepSeek", "DeepSeekMTP", "DeepSeekV4", "Qwen35MTP", "ChatGLM", "LlamaForCausalLM", "EngineCore",
     "EngineDeadError", "NoneType", "ModuleNotFoundError", "AsyncLLM", "VllmConfig", "SamplingParams",
     "NPUModelRunner", "KVProducer", "KVConsumer", "KVConnector", "AscendStoreConnector", "DummyRun",
-    "ProfileRun", "TaskExecStage", "HiddenStates", "RecomputeScheduler", "CPUAffinityConf",
+    "ProfileRun", "TaskExecStage", "HiddenStates", "RecomputeScheduler", "CPUAffinityConf", "WorkerProc",
+    "AllGather", "AllReduce", "ReduceScatter", "AllGatherV", "KVCache", "AscendStore", "MultiConnector",
+    "MoEForwardShared", "TorchAir", "ACLGraph", "APIServer", "ApiServer",
 }
 GENERIC_ENV = {
     "LD_PRELOAD", "CANN_VERSION", "AIC_INFO", "PYTHONPATH", "PYTHONIOENCODING", "HOME", "USER", "PATH",
@@ -264,6 +268,9 @@ STOP_EN = {
     "mapping", "unset", "reset", "clear", "cleared", "flush", "flushed", "ignore", "ignored", "skip",
     "skipped", "init", "initial", "initialization", "wrapper", "wrappers", "context", "contexts", "manager",
     "managers", "handler", "handlers", "pipeline", "pipelines", "stage", "stages", "phase", "phases",
+    "stream", "scheduling", "running", "pointer", "parser", "layer", "layers", "execution", "temperature",
+    "caching", "overflow", "plugin", "plugins", "application", "event", "events", "regex", "multi", "order",
+    "tiling", "enforce", "stale", "libs", "ojects",
 }
 STOP_ZH = {
     "的问题", "问题的", "问题时", "情况下", "一种情", "种情况", "这个问", "的时候", "可能导", "能导致", "导致的",
@@ -287,6 +294,8 @@ STOP_ZH = {
     "有对应", "已知修", "知修复", "给出精", "精确", "判断", "判定", "截至", "时间", "填写", "严格", "禁止",
     "严禁", "编造", "结构", "字段", "要求", "必填", "评测", "题目", "本题", "该题", "案例", "样本", "答案",
     "回答", "复现", "引文", "出处", "依据", "参考", "资料", "来源", "原文", "原文", "链接", "页面", "文档",
+    "环境变", "境变量", "变量设", "量设置", "升级到", "的状态", "否存在", "是否存", "配置文", "置文件", "命令行",
+    "执行命", "行命令", "对应的", "相应的", "对应的", "相关的", "有关的", "类似的", "同样的", "一样的",
 }
 
 # ③ 跨仓关键词：主仓以外的仓在条目全文里怎么认。短名太泛的仓只认 owner/repo 与显式别名。
