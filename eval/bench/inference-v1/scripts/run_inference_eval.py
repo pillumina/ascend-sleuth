@@ -86,6 +86,17 @@ Hard invariants:
 ContestantResult = runner.ContestantResult
 
 
+def _read_run_meta_partial(path: Path | None) -> dict[str, Any]:
+    """读桥写回的逐题 partial；不存在或不是 JSON 对象时返回空字典。"""
+    if path is None:
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def _parse_repo_paths(specs: list[str]) -> dict[str, Path]:
     repo_paths: dict[str, Path] = {}
     for spec in specs:
@@ -719,7 +730,14 @@ def main(argv: list[str] | None = None) -> int:
         (case_dir / "answer.md").write_text(res.answer + "\n", encoding="utf-8")
 
         trace_candidate = (sandbox["work_dir"] / "trace.yaml") if args.backend == "cmd" else None
-        usage = runner.collect_backend_usage(args.backend, res, trace_path=trace_candidate).as_dict()
+        partial_path = (trace_candidate.parent / "run_meta_partial.json") if trace_candidate is not None else None
+        partial = _read_run_meta_partial(partial_path)
+        bridge_failed = bool(partial.get("bridge_failed")) or (args.backend == "cmd" and res.exit_code == 125)
+        harness_session = None if bridge_failed else (str(partial.get("harness_session") or "") or None)
+        model_id = None if bridge_failed else (str(partial.get("model_id") or "") or None)
+        usage = runner.collect_backend_usage(
+            args.backend, res, trace_path=trace_candidate, harness_session=harness_session
+        ).as_dict()
         trace_path = runner.existing_trace_path(trace_candidate)
         trace_text = trace_candidate.read_text(encoding="utf-8", errors="ignore") if trace_path else None
         required_trace_missing = trace_requirement == "required" and trace_path is None
@@ -731,7 +749,9 @@ def main(argv: list[str] | None = None) -> int:
             usage=usage,
             backend_kind=args.backend,
         )
-        if measurement == "valid" and not res.answer.strip() and "budget_exhausted" not in flags:
+        if bridge_failed:
+            measurement, flags = runner.MEASUREMENT_FAILED, []
+        elif measurement == "valid" and not res.answer.strip() and "budget_exhausted" not in flags:
             flags = [*flags, "blank"]
 
         verdicts: list[dict[str, Any]] = []
@@ -739,7 +759,7 @@ def main(argv: list[str] | None = None) -> int:
         outcome: dict[str, Any] | None = None
         if args.judge:
             sample_raw = yaml.safe_load((pack_dir / entry["sample_file"]).read_text(encoding="utf-8"))
-            if res.answer.strip():
+            if res.answer.strip() and not bridge_failed:
                 for jm in judge_models:
                     try:
                         verdicts.append(
@@ -755,10 +775,12 @@ def main(argv: list[str] | None = None) -> int:
                         judge_errors.append(f"{jm}: {type(exc).__name__}: {exc}")
             outcome = score_objective.aggregate_case_verdicts(
                 verdicts,
-                provider_refusal=(measurement == "valid" and res.exit_code != 0 and not res.answer.strip()),
-                judge_error=bool(res.answer.strip()) and not verdicts and bool(judge_errors),
+                provider_refusal=(
+                    not bridge_failed and measurement == "valid" and res.exit_code != 0 and not res.answer.strip()
+                ),
+                judge_error=bool(res.answer.strip()) and not verdicts and bool(judge_errors) and not bridge_failed,
                 budget_exhausted="budget_exhausted" in flags,
-                measurement_failed=measurement == "measurement_failed",
+                measurement_failed=bridge_failed or measurement == "measurement_failed",
             )
             measurement, flags = runner.merge_measurement(
                 measurement, flags, outcome.get("measurement", "valid"), outcome.get("flags", [])
@@ -782,6 +804,8 @@ def main(argv: list[str] | None = None) -> int:
             "scorers": run_meta["scorers"],
             "judge_models": run_meta["judge_models"],
             "trace_path": trace_path,
+            "harness_session": harness_session,
+            "model_id": model_id,
             "usage": usage,
             "measurement": measurement,
             "flags": flags,
