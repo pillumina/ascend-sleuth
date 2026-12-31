@@ -37,6 +37,7 @@ jobs:
   #   workflow-paths       ← code（改 scripts/ 时复验粗细网一致性）、all（改 workflow 自身时全量复验）
   #   holdout-integrity    ← eval、code
   #   eval-scorecard       ← eval、knowledge（case↔夹具的负载类型覆盖算在 case 上）、code
+  #   bench-checks         ← eval/bench、scripts/eval_bench、tests/bench（四套校验 + 零 API 预检 + bench 全量单测）
   #   unit-tests           ← scripts、tests、source-catalog.d（跑哪些测试按改动选，见强度让步）
   #   test-portability     ← tests、dsh-plugins/**/test（被扫对象）、scripts（检查器自身）
   #   unit-tests-windows   ← scripts、tests、source-catalog.d（与 unit-tests 同一份选择，分 4 片）
@@ -93,6 +94,7 @@ jobs:
       metrics: ${{ steps.diff.outputs.metrics }}
       proposals: ${{ steps.diff.outputs.proposals }}
       eval: ${{ steps.diff.outputs.eval }}
+      bench: ${{ steps.diff.outputs.bench }}
       skills: ${{ steps.diff.outputs.skills }}
       code: ${{ steps.diff.outputs.code }}
       panels: ${{ steps.diff.outputs.panels }}
@@ -158,6 +160,7 @@ jobs:
           emit metrics    '^metrics/'
           emit proposals  '^proposals/'
           emit eval       '^eval/'
+          emit bench      '^eval/bench/|^scripts/eval_bench/|^tests/bench/'
           emit skills     '^skills/'
           emit code       '^scripts/|^tests/|^source-catalog\.d/|^config/|^sleuth\.config\.yaml$'
           emit panels     '^dsh-plugins/|^trace-status\.yaml$|^\.github/PULL_REQUEST_TEMPLATE/'
@@ -485,6 +488,41 @@ jobs:
       # 性质的正则零命中（靠流程写明的语义兜底），改坏词表它们照样通过；哪几条真钉着词表，
       # 用 `python3 scripts/eval_workload_type_coverage.py --nature-evidence` 现算现看（不进 CI 结论）。
       - run: python3 scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference
+
+  # 能力评测集（eval/bench/）的离线校验与预检：四套数据校验、四套零 API 预检、bench 全量单测。
+  # 为什么单列 job：这四套校验此前不在任何 CI job 里（ADR 0016 背景），而 unit-tests 的测试选择
+  # 只认 scripts/ 与 tests/ 开头，改 eval/bench/ 包内脚本不会选中 tests/bench 的测试；manifest.json
+  # 改动也没有守卫。bench 面用独立 emit（粗网仍由 eval/**、scripts/**、tests/** 覆盖）只拉这一个
+  # job，不扩大其他 PR 的测试选取。全部命令零 API 调用、不联网、只用 Python 与 PyYAML。
+  bench-checks:
+    needs: changes
+    if: needs.changes.outputs.bench == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      # 四套数据集校验：契约、OOD SHA-256 封存与跨集零重叠（与 eval/bench/README.md 命令一致）。
+      - name: 校验四套数据集
+        run: |
+          set -eu
+          python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
+          python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
+          python3 eval/bench/expert-qa-v1/scripts/validate_dataset.py
+          python3 eval/bench/field-scene-v1/scripts/validate_dataset.py
+      # 四套零 API 开销预检：各包 runner 与评分器接线、任务声明核对。
+      - name: 零 API 开销预检
+        run: |
+          set -eu
+          python3 eval/bench/inference-v1/scripts/run_inference_eval.py --mini-dev --backend cmd --preflight-only
+          python3 eval/bench/expert-qa-v1/scripts/run_qa_eval.py --split mini-dev --backend cmd --preflight-only
+          python3 eval/bench/pr-lookup-v1/scripts/run_pr_lookup_eval.py --split mini-dev --backend cmd --preflight-only
+          python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backend mock --preflight-only
+      # bench 全量单元测试：含 field-scene 的 27 项（fixtures 已固定 UTF-8）。
+      - name: bench 全量单元测试
+        run: python3 -m unittest discover -s tests/bench -p 'test*.py' -v
 
   # 口径脚本的单元测试：既有 12 个 --check 卡口验的是「仓库自洽」（索引新鲜、schema 合法、
   # id 唯一、生成物一致），不验「算得对」——build_index / trace_metrics / settle_trace_feedback /
