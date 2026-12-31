@@ -404,6 +404,71 @@ class CompareCliTest(unittest.TestCase):
             self.assertTrue(out_path.is_file())
             self.assertEqual(json.loads(out_path.read_text(encoding="utf-8")), payload)
 
+    def test_compare_no_correctness_data_annotated_not_zero_percent(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            base = tmp / "bare"
+            cand = tmp / "full"
+            for run_dir, arm in ((base, "bare"), (cand, "full")):
+                meta = _meta("inference-v1", arm=arm, judge_models=[])
+                run_dir.mkdir(parents=True, exist_ok=True)
+                (run_dir / "run_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+                rec = {
+                    "id": "c1",
+                    "outcome": None,
+                    "flags": [],
+                    "arm": arm,
+                    "env": meta["env_arm"],
+                }
+                (run_dir / "results.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+                score_rec = {
+                    "case_id": "c1",
+                    "arm": arm,
+                    "env": meta["env_arm"],
+                    "backend_kind": "cmd",
+                    "scores": [{
+                        "dimension": "correctness",
+                        "scorer": "inference_resolve",
+                        "scorer_version": "inference-score-v2",
+                        "value": None,
+                        "applicable": True,
+                        "recorded": False,
+                        "measurement": "valid",
+                        "flags": [],
+                        "detail": {},
+                    }],
+                }
+                (run_dir / "dimension_scores.jsonl").write_text(
+                    json.dumps(score_rec) + "\n", encoding="utf-8"
+                )
+            proc = _run([str(RUN_TASK), "compare", "--baseline", str(base), "--candidate", str(cand)])
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            lines = proc.stdout.splitlines()
+            self.assertIn("无评委，无正确性数据", lines[0])
+            payload = json.loads("\n".join(lines[1:]))
+            summary = payload["summary"]
+            self.assertTrue(summary["no_correctness_data"])
+            for side in ("baseline", "candidate"):
+                self.assertEqual(summary[side]["denominator"], 0)
+                self.assertIsNone(summary[side]["resolve_rate"])
+            out_path = cand / "compare-bare-full.json"
+            self.assertTrue(json.loads(out_path.read_text(encoding="utf-8"))["summary"]["no_correctness_data"])
+
+    def test_compare_with_correctness_data_has_no_no_data_annotation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            base = tmp / "base-inference"
+            cand = tmp / "cand-inference"
+            _write_run(base, "inference-v1", _meta("inference-v1", arm="bare"), variant="base")
+            _write_run(cand, "inference-v1", _meta("inference-v1", arm="full"), variant="candidate")
+            proc = _run([str(RUN_TASK), "compare", "--baseline", str(base), "--candidate", str(cand)])
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertNotIn("无评委", proc.stdout)
+            payload = json.loads(proc.stdout)
+            self.assertNotIn("no_correctness_data", payload["summary"])
+            self.assertEqual(payload["summary"]["baseline"]["denominator"], 3)
+            self.assertEqual(payload["summary"]["candidate"]["denominator"], 3)
+
     def test_union_table_small_sample_false_at_ten_cases(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -756,7 +821,10 @@ class CompareCliTest(unittest.TestCase):
             self.assertEqual(cand_proc.returncode, 0, msg=cand_proc.stderr)
             proc = _run([str(RUN_TASK), "compare", "--baseline", str(base), "--candidate", str(cand)])
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-            payload = json.loads(proc.stdout)
+            lines = proc.stdout.splitlines()
+            self.assertIn("无评委，无正确性数据", lines[0])
+            payload = json.loads("\n".join(lines[1:]))
+            self.assertTrue(payload["summary"]["no_correctness_data"])
             self.assertTrue(payload["record_env"]["enabled"])
             self.assertTrue(payload["record_env"]["baseline"]["ok"])
             self.assertTrue(payload["record_env"]["candidate"]["ok"])
