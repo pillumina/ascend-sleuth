@@ -131,6 +131,35 @@ python3 eval/bench/pr-lookup-v1/scripts/score_objective.py compare \
 
 每次运行在输出目录写 `run_meta.json`，并把同一份内容放进 `score_summary.json`：`runner_version`、被测模型、temperature、seed、系统提示与题库的哈希、沙箱方式、运行时间。退出码：0 正常结束；2 参数错误、筛选为空、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）；1 数据集体检失败。
 
+### 3.4 弱基线（确定性、零 API）
+
+三份恒定预测夹具放在 [tests/bench/fixtures/pr-lookup-weak-baselines/](../../../tests/bench/fixtures/pr-lookup-weak-baselines/)，格式是 `score_objective.py score` 可直接读的预测文件（`score_version` 加 `predictions`）。放在 `tests/bench` 下是因为这三份文件只用于检查题目区分度，不属于题目数据；`manifest.json` 的样本哈希与 OOD 封存字段都不包含它们。
+
+三份基线都不给 Tag 判准与配置臂判定（`predicted_tag_verdicts` 与 `predicted_arm_verdicts` 留空），所以 Tag 判准一项在这三份基线上都是 0。
+
+在仓库根目录重算三份文件的分数：
+
+```bash
+for f in always_no_existing_fix always_already_fixed cycle_real_prs; do
+  python3 eval/bench/pr-lookup-v1/scripts/score_objective.py score \
+    tests/bench/fixtures/pr-lookup-weak-baselines/$f.json
+done
+```
+
+60 题全量（`--split` 默认 `all`）的固定结果：
+
+| 弱基线 | `Strict Resolve %` | `Status Accuracy` | `t4a_unfixed_fpr` |
+|---|---:|---:|---:|
+| `always_no_existing_fix` | 6/60（10.0%） | 10.0% | 0.0 |
+| `always_already_fixed` | 0/60（0.0%） | 78.33% | 1.0 |
+| `cycle_real_prs` | 0/60（0.0%） | 78.33% | 1.0 |
+
+`always_no_existing_fix` 的 10.0% 是这个包的真实地板，不是 0：60 题里有 6 道 `T4a_unfixed_neg` 的真值状态就是 `NO_EXISTING_FIX`，恒答这一状态的基线正好答对这 6 题，其余 54 题状态判错，于是 Strict Resolve 停在 10.0%，同时 `t4a_unfixed_fpr` 为 0。
+
+`always_already_fixed` 与 `cycle_real_prs` 的 `Status Accuracy` 同为 78.33%（47/60）：60 题里 47 题的期望状态是 `ALREADY_FIXED`（`T1_post_merge` 24 题 + `T3_hotfix_release` 12 题 + `T2_preflight_audit` 11 题），剩下 13 题是 6 道 `NO_EXISTING_FIX`、6 道 `CROSS_REPO_ALREADY_FIXED` 与 1 道纯安全对照 `CLEAN_SAFE`。两个基线的 Strict Resolve 都是 0：前者没有 PR 集合，后者虽然给出真实 PR，但跳过本题自己的修复 PR，PR 集合全对这一条过不了。两个基线在 6 道未修负样本上都误报，`t4a_unfixed_fpr` 记 1.0。
+
+`cycle_real_prs` 的 PR 取自包内真实修复 PR（去重后按 `(repo, pr)` 排序循环取用），跳过本题自己的修复 PR，预测的是有效但错误的 PR。包内 [CATALOG.md](CATALOG.md) 已列出各题的答案锚点，这份夹具不新增暴露；OOD 封存保护的是 `cases/` 与 `oracles/` 的文件本身。
+
 ## 4 目录结构与相关文档
 
 - 数据与预测格式契约：[SCHEMA.md](SCHEMA.md)

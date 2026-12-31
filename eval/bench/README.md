@@ -130,3 +130,16 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 加一道题（已有包内）：题目文件加进该包数据目录，`manifest.json` 的 `cases` 加一条；封存包按包内校验脚本更新封存字段（如 `sample_sha256`、`splits.dev.files` / `splits.ood.files`、`ood_seal.files`）。
 
 加一套题（新包）按顺序准备五样：数据目录 `eval/bench/<包名>/`（题目、真值、`manifest.json`）；一个校验脚本（调用 `eval_bench.seal` 与 `eval_bench.asof.overlap_strip_set`）；`manifest.json` 的 `tasks` 节；需要模拟日志或状态机等特殊环境时放包内 `scripts/`；测试写到 `tests/bench/test_pack_<包名>.py`。不需要新 Runner，运行入口仍是 `scripts/eval_bench/run_task.py`；CI 的 `bench-checks` job 随 `eval/bench/**`、`scripts/eval_bench/**`、`tests/bench/**` 改动触发，自动跑四套校验、零 API 预检与 `tests/bench` 全量测试。
+
+## 6 弱基线（确定性、零 API）
+
+四套包各有一组确定性弱基线夹具，放在 `tests/bench/fixtures/<包名>-weak-baselines/`。它们只用于检查题目区分度：输入固定、不调任何模型、不改包内评分器，夹具本身也不属于题目数据（不进各包的 `manifest.json` 哈希与封存字段）。
+
+| 包 | 弱基线 | 评分入口 | 固定读数 |
+|---|---|---|---|
+| `inference-v1` | `always_already_fixed` / `always_unfixed` / `random_valid_pr` | `score_objective.py score` | `Resolve %` 0.0、`Exact RC %` 0.0 |
+| `pr-lookup-v1` | `always_no_existing_fix` / `always_already_fixed` / `cycle_real_prs` | `score_objective.py score` | `Strict Resolve` 6/60（10.0%）、0/60、0/60；`t4a_unfixed_fpr` 0.0、1.0、1.0 |
+| `expert-qa-v1` | `all_zero` / `trap_only` / `blank` | `run_qa_eval.py summarize_records` | `avg_score` 0.0、0.0、无；`resolve_denominator` 96、96、0 |
+| `field-scene-v1` | `empty_turns` / `cite_all_logs` / `overlong_command` / `read_only_violation` | `score_field_scene.py score_result` | 通过题数 14/14、14/14、6/14、4/14 |
+
+各包 README 的「弱基线」一节给出口径、复算命令与逐项读数。两处读数容易被误读：`pr-lookup-v1` 的 10.0% 是恒答 `NO_EXISTING_FIX` 的真实地板（6 道无修复题），不是 0；`expert-qa-v1` 的空答基线排除在分数与 resolve 的分母之外，读数是「无」而不是 0 分。

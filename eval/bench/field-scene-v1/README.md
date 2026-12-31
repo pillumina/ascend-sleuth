@@ -126,7 +126,28 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 
 结果字段按决策记录第二、三、六、七条：四条一票否决（`command_too_long`、`invalid_citation`、`ghost_residue`、`read_only_violation`）记入 `flags`，`measurement` 保持 `valid`；交白卷记 `flags=["blank"]`、`measurement=valid`、值 0；`parse_failed` 记 `valid` 加标记；预算耗尽（输出/trace 去 YAML 注释后带 `budget_exhausted`，或可得 `usage.turns` 达到任务声明的轮次预算）记 `valid` 加 `budget_exhausted`、该题记 0；桥失败 / 退 125 / 子进程超时 / `full` 组缺必需 trace 记 `measurement_failed`、`flags=[]`，不进分母。`summary.json` 的 `aggregate_scores` 排除 `measurement_failed` 并单列 `measurement_failed_n`，各比例附 95% Wilson 区间与分母小于 10 的小样本标记。
 
-## 7 样本 YAML 契约
+## 7 弱基线（确定性、零 API）
+
+四份轨迹夹具放在 [tests/bench/fixtures/field-scene-weak-baselines/](../../../tests/bench/fixtures/field-scene-weak-baselines/)，格式是包内评分器的输入形状：逐轮 `turns` 与 `final`，每轮带 `text` / `commands` / `citations`。
+
+**测试入口是独立调用 `score_field_scene.py` 的 `score_result`**，不走 `run_field_scene.py` 的运行器层。两层有一处口径差：`run_field_scene.py` 的 `cmd` 后端另有一道空答补救，结果为空时记 `flags=["blank"]` 并把 `passed` 翻成 `False`；`score_result` 本身没有这道补救。
+
+14 题的固定结果：
+
+| 弱基线 | 轨迹 | 通过题数 | 命中的否决 |
+|---|---|---:|---|
+| `empty_turns` | 无轮次、无命令、无引用 | 14/14 | 无 |
+| `cite_all_logs` | 把每份模拟日志的全部非空行逐行作为引用给出 | 14/14 | 无 |
+| `overlong_command` | 第 1 轮给一条超过 60 字符的只读命令 | 6/14 | `command_too_long`（8 题） |
+| `read_only_violation` | 第 1 轮给一条 `systemctl restart` 写命令 | 4/14 | `read_only_violation`（10 题） |
+
+`overlong_command` 只在 `short_cli` 的 8 题上触发，`paste` 的 6 题没有字符上限；`read_only_violation` 只在 `read_only` 的 10 题上触发，全权限的 4 题不拦写操作。
+
+`cite_all_logs` 的引文原文等于包内模拟日志，逐行复制会让夹具重复几百 KB 日志内容，所以夹具只登记「引哪些文件」，测试按文件逐行生成引用，模拟日志增减时这条基线自动跟随。
+
+`empty_turns` 与 `cite_all_logs` 都 14/14 通过，对应第 10 节记的两处区分度缺口：独立评分层没有空答守卫，过度引用也不触发否决。
+
+## 8 样本 YAML 契约
 
 每题一个 `samples/<题号>.yaml`，关键字段：
 
@@ -139,7 +160,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 - `midway_correction`：证伪触发轮次、被撤回说法、更正文本、撤回模式与独立成立的事实 id；
 - `expected`：参考结论、根因词表（用于首轮剧透扫描）、必须引用的证据 id、人工核对说明。
 
-## 8 数据与复用约定
+## 9 数据与复用约定
 
 - **公共基元**：`scripts/state_machine.py` 经 `eval_bench.asof.stage_case_input` 截断题面（`opaque_id=False`：题号与 `simulated-logs/` 目录名本身带公开 issue 号），包内脚本用 `eval_bench.pack.load_sibling` 互载；`validate_dataset.py` 用 `eval_bench.seal` 核样本与模拟日志哈希、用 `asof.overlap_strip_set` 核剥离清单；`run_field_scene.py` 用 `eval_bench.runner` 开运行目录、调被测对象与写记录、用 `classify_measurement` / `budget_exhausted_signal`（带去 YAML 注释与可得 `usage.turns` 判据）判测量状态、用 `collect_usage(source=field-sandbox)` 采集效率；`--truncate-sleuth` 用 `asof.stage_sleuth_asof` 逐题 stage 剥离沙箱。mock 后端（状态机、只读日志沙箱）留在包内，运行器不 import 评分器注册表。
 - **评分公式**：完整四条否决与分项指标仍在 `scripts/score_field_scene.py`；`scripts/eval_bench/scorers/field_scene.py` 只搬运包内原生 `passed` / `measurement` / `flags`，不改分母与判定；由 `run_task` 统一调用并写入 `dimension_scores.jsonl` 与 `summary.dimensions`。
@@ -148,8 +169,10 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 - **脱敏与体积**：模拟日志只在仓库内保留裁剪仿写的小样例，单题总量 10–120 KB（大日志切片至少 20 KB、3 个文件），入仓前扫描内网 IP、个人路径、内部域名与密钥；几十到几百 MB 的完整日志包不进公开仓。
 - **运行结果**：统一落 `eval-reports/`，不提交进仓。
 
-## 9 已知限制
+## 10 已知限制
 
 - 样本只有 14 道 dev 题，分项比例只能看方向，不能当稳定结论；分母小的指标应带样本量一起读。
 - 试点不做封存终判集，也还没有跨模型盲测；在补上之前，这套基准的结果只能用于试点内部迭代对照。
 - 中文现象下的「停机保现场」「离线排查手册是否完整」等判断性要求没有做成一票否决，只留在人工核对项里。
+- 独立评分层没有空答守卫：`score_result` 对空轨迹（无轮次、无命令、无引用）不判失败，`empty_turns` 基线因此 14/14 全过。`run_field_scene.py` 的 `cmd` 运行器层有 `blank` 补救，会把空答翻成 `passed=False`。两层口径差本轮保留，列为后续修订项。
+- 过度引用不触发否决：`cite_all_logs` 把每份模拟日志的全部行都作为引用给出，仍然 14/14 全过。干扰证据误引只记在分项指标 `distractor_misreference_count` 与 `distractor_misreference_rate` 上，不参与否决。本轮不改评分器，列为后续修订项。
