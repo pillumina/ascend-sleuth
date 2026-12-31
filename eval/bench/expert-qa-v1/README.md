@@ -88,6 +88,28 @@ python3 eval/bench/expert-qa-v1/scripts/run_qa_eval.py \
 
 每次运行在输出目录写 `run_meta.json`，并把同一份内容放进 `summary.json`：`runner_version`、被测模型、temperature、评委模型、系统提示与题库的哈希、运行时间。退出码：0 正常结束；2 参数错误、`--ids` 没有命中任何题、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）；1 预检失败。`cmd` 后端从 stdin 收题面原文（`--cmd-json` 时是 `{"id", "question", "asof_cutoff_utc"}`），只透出可选的 `EVAL_TRACE`（trace 输出路径，见 [PROTOCOL.md](../PROTOCOL.md)）。`--seed` 给了才发送 `seed` 字段。
 
+### 3.4 弱基线（确定性、零 API）
+
+本包的打分要过 LLM 评委（`--judge`），所以原始预测文本的弱基线（复述问题、答非所问等）须接入评委后才能实测。本节固定的是评委之后那一段：预评 records 夹具三份，放在 [tests/bench/fixtures/expert-qa-weak-baselines/](../../../tests/bench/fixtures/expert-qa-weak-baselines/)，格式与 runner 写出的 `results.jsonl` 逐题记录同形（`id` / `split` / `domain` / `style` / `era` / `measurement` / `flags` / `exit_code` / `answer_chars` / `answer` / `grade`）。
+
+夹具只带题目 id、域、形态与代际，不带题面，也不带 `rubrics.json` 的任何内容（`must_hit_facts` / `known_traps` / `source_anchors` 一律不出现），答卷正文是与题目无关的占位文本。放在 `tests/bench` 下是因为这三份文件只用于检查题目区分度，不属于题目数据；`manifest.json` 的样本哈希与封存字段都不包含它们。
+
+96 题（48 Dev + 48 OOD）的固定结果：
+
+| 弱基线 | 每题答卷 | `grade.score` | `avg_score` | `resolve_rate` | `resolve_denominator` | `ok` |
+|---|---|---:|---:|---:|---:|---:|
+| `all_zero` | 非空占位答卷 | 0.0 | 0.0 | 0.0 | 96 | 96 |
+| `trap_only` | 顺着题面错误前提的占位答卷 | 0.0（`trap_penalty` 记 -2.0） | 0.0 | 0.0 | 96 | 96 |
+| `blank` | 空答卷 | 无（`grade` 为 null） | 无（`null`） | 无（`null`） | 0 | 0 |
+
+- `all_zero`：每题交非空答卷但事实分 0、无陷阱扣分。平均分 0.0，resolve 分母 96、resolve 率 0。
+- `trap_only`：每题顺着题面的错误前提作答，事实分 0、只吃陷阱扣分。评委提示词写明扣分 floor 在 0.0，所以分数记 0.0、`trap_penalty` 记 -2.0。这条基线与 `all_zero` 的平均分相同：陷阱扣分落在事实分为 0 的地板上，不产生额外差异。
+- `blank`：每题交空答卷。runner 记 `flags=["blank"]`、不调评委、`grade` 为 null。空答不进分数与 resolve 的分母，`avg_score` 与 `resolve_rate` 都是 `null`；`qa_rubric` 评分器把这种记录记为未记录（`recorded=false`、值 `null`），不是 0 分。
+
+**`grade.score` 的合法范围**：`summarize_records` 与 `qa_rubric` 都不截断负分。`summarize_records` 直接对 `grade["score"]` 取均值，`qa_rubric` 直接把数值搬进维度值，两处都没有 `max(0.0, score)`。扣分 floor 在 0.0 是评委提示词对评委自己的输出约定，代码不代为执行：一条 `grade.score` 为 -2.0 的记录会以 -2.0 进入 `avg_score` 与维度均值（`tests/bench/test_weak_baselines.py` 有对应用例固定这条行为）。本节的 `trap_only` 按评委提示词的 floor 口径记 0.0；若评委不 floor 而直接输出 -2.0，同一情形下 `avg_score` 会是 -2.0。
+
+复算入口是 `tests/bench/test_weak_baselines.py`（`python3 -m unittest discover -s tests/bench -p 'test*.py' -v`）：夹具的聚合读数、`qa_rubric` 的搬运结果与负分不截断这三条都在用例里固定。
+
 ## 4 相关文档
 
 - 能力评测总览与运行协议：[eval/bench/README.md](../README.md)

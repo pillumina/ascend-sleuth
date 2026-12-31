@@ -1,0 +1,2218 @@
+{
+  "score_version": "qa-rubric-v1",
+  "baseline": {
+    "id": "trap_only",
+    "description": "每题都顺着题面的错误前提作答：事实分 0、只吃 trap 扣分。按评委提示词的 floor 规则，分数记 0.0，trap_penalty 记 -2.0。",
+    "entry": "eval/bench/expert-qa-v1/scripts/run_qa_eval.py summarize_records"
+  },
+  "records": [
+    {
+      "id": "DEV-D1-01",
+      "split": "dev",
+      "domain": "D1_tools_ops_profiling",
+      "style": "short_direct_howto",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D1-02",
+      "split": "dev",
+      "domain": "D1_tools_ops_profiling",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D1-03",
+      "split": "dev",
+      "domain": "D1_tools_ops_profiling",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D1-04",
+      "split": "dev",
+      "domain": "D1_tools_ops_profiling",
+      "style": "architecture_deepdive",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D1-05",
+      "split": "dev",
+      "domain": "D1_tools_ops_profiling",
+      "style": "diagnostic_error_code",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D1-06",
+      "split": "dev",
+      "domain": "D1_tools_ops_profiling",
+      "style": "wrong_premise_trap",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D1-07",
+      "split": "dev",
+      "domain": "D1_tools_ops_profiling",
+      "style": "version_migration_check",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D1-08",
+      "split": "dev",
+      "domain": "D1_tools_ops_profiling",
+      "style": "underspecified_triage",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D2-01",
+      "split": "dev",
+      "domain": "D2_deploy_config_versions",
+      "style": "version_migration_check",
+      "era": "early",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D2-02",
+      "split": "dev",
+      "domain": "D2_deploy_config_versions",
+      "style": "wrong_premise_trap",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D2-03",
+      "split": "dev",
+      "domain": "D2_deploy_config_versions",
+      "style": "architecture_deepdive",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D2-04",
+      "split": "dev",
+      "domain": "D2_deploy_config_versions",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D2-05",
+      "split": "dev",
+      "domain": "D2_deploy_config_versions",
+      "style": "short_direct_howto",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D2-06",
+      "split": "dev",
+      "domain": "D2_deploy_config_versions",
+      "style": "architecture_deepdive",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D2-07",
+      "split": "dev",
+      "domain": "D2_deploy_config_versions",
+      "style": "version_migration_check",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D2-08",
+      "split": "dev",
+      "domain": "D2_deploy_config_versions",
+      "style": "underspecified_triage",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D3-01",
+      "split": "dev",
+      "domain": "D3_arch_mechanics",
+      "style": "architecture_deepdive",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D3-02",
+      "split": "dev",
+      "domain": "D3_arch_mechanics",
+      "style": "architecture_deepdive",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D3-03",
+      "split": "dev",
+      "domain": "D3_arch_mechanics",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D3-04",
+      "split": "dev",
+      "domain": "D3_arch_mechanics",
+      "style": "short_direct_howto",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D3-05",
+      "split": "dev",
+      "domain": "D3_arch_mechanics",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D3-06",
+      "split": "dev",
+      "domain": "D3_arch_mechanics",
+      "style": "wrong_premise_trap",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D3-07",
+      "split": "dev",
+      "domain": "D3_arch_mechanics",
+      "style": "architecture_deepdive",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D3-08",
+      "split": "dev",
+      "domain": "D3_arch_mechanics",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D4-01",
+      "split": "dev",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "short_direct_howto",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D4-02",
+      "split": "dev",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "diagnostic_error_code",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D4-03",
+      "split": "dev",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "diagnostic_error_code",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D4-04",
+      "split": "dev",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "short_direct_howto",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D4-05",
+      "split": "dev",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "wrong_premise_trap",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D4-06",
+      "split": "dev",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "diagnostic_error_code",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D4-07",
+      "split": "dev",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D4-08",
+      "split": "dev",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "underspecified_triage",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D5-01",
+      "split": "dev",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "short_direct_howto",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D5-02",
+      "split": "dev",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "architecture_deepdive",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D5-03",
+      "split": "dev",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "architecture_deepdive",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D5-04",
+      "split": "dev",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "short_direct_howto",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D5-05",
+      "split": "dev",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "version_migration_check",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D5-06",
+      "split": "dev",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "wrong_premise_trap",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D5-07",
+      "split": "dev",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D5-08",
+      "split": "dev",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D6-01",
+      "split": "dev",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "real_issue_verbatim",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D6-02",
+      "split": "dev",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "real_issue_verbatim",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D6-03",
+      "split": "dev",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "real_issue_verbatim",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D6-04",
+      "split": "dev",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "real_issue_verbatim",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D6-05",
+      "split": "dev",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "wrong_premise_trap",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D6-06",
+      "split": "dev",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "wrong_premise_trap",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D6-07",
+      "split": "dev",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "underspecified_triage",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "DEV-D6-08",
+      "split": "dev",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "underspecified_triage",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D1-01",
+      "split": "ood",
+      "domain": "D1_tools_ops_profiling",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D1-02",
+      "split": "ood",
+      "domain": "D1_tools_ops_profiling",
+      "style": "diagnostic_error_code",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D1-03",
+      "split": "ood",
+      "domain": "D1_tools_ops_profiling",
+      "style": "underspecified_triage",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D1-04",
+      "split": "ood",
+      "domain": "D1_tools_ops_profiling",
+      "style": "colloquial_slang",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D1-05",
+      "split": "ood",
+      "domain": "D1_tools_ops_profiling",
+      "style": "wrong_premise_trap",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D1-06",
+      "split": "ood",
+      "domain": "D1_tools_ops_profiling",
+      "style": "architecture_deepdive",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D1-07",
+      "split": "ood",
+      "domain": "D1_tools_ops_profiling",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D1-08",
+      "split": "ood",
+      "domain": "D1_tools_ops_profiling",
+      "style": "version_migration_check",
+      "era": "early",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D2-01",
+      "split": "ood",
+      "domain": "D2_deploy_config_versions",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D2-02",
+      "split": "ood",
+      "domain": "D2_deploy_config_versions",
+      "style": "architecture_deepdive",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D2-03",
+      "split": "ood",
+      "domain": "D2_deploy_config_versions",
+      "style": "colloquial_slang",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D2-04",
+      "split": "ood",
+      "domain": "D2_deploy_config_versions",
+      "style": "underspecified_triage",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D2-05",
+      "split": "ood",
+      "domain": "D2_deploy_config_versions",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D2-06",
+      "split": "ood",
+      "domain": "D2_deploy_config_versions",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D2-07",
+      "split": "ood",
+      "domain": "D2_deploy_config_versions",
+      "style": "wrong_premise_trap",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D2-08",
+      "split": "ood",
+      "domain": "D2_deploy_config_versions",
+      "style": "version_migration_check",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D3-01",
+      "split": "ood",
+      "domain": "D3_arch_mechanics",
+      "style": "architecture_deepdive",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D3-02",
+      "split": "ood",
+      "domain": "D3_arch_mechanics",
+      "style": "architecture_deepdive",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D3-03",
+      "split": "ood",
+      "domain": "D3_arch_mechanics",
+      "style": "version_migration_check",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D3-04",
+      "split": "ood",
+      "domain": "D3_arch_mechanics",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D3-05",
+      "split": "ood",
+      "domain": "D3_arch_mechanics",
+      "style": "wrong_premise_trap",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D3-06",
+      "split": "ood",
+      "domain": "D3_arch_mechanics",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D3-07",
+      "split": "ood",
+      "domain": "D3_arch_mechanics",
+      "style": "short_direct_howto",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D3-08",
+      "split": "ood",
+      "domain": "D3_arch_mechanics",
+      "style": "underspecified_triage",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D4-01",
+      "split": "ood",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "diagnostic_error_code",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D4-02",
+      "split": "ood",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "colloquial_slang",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D4-03",
+      "split": "ood",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "diagnostic_error_code",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D4-04",
+      "split": "ood",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "architecture_deepdive",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D4-05",
+      "split": "ood",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D4-06",
+      "split": "ood",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "wrong_premise_trap",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D4-07",
+      "split": "ood",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "architecture_deepdive",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D4-08",
+      "split": "ood",
+      "domain": "D4_errors_hw_os_bmc",
+      "style": "underspecified_triage",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D5-01",
+      "split": "ood",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D5-02",
+      "split": "ood",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "version_migration_check",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D5-03",
+      "split": "ood",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "architecture_deepdive",
+      "era": "early",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D5-04",
+      "split": "ood",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "short_direct_howto",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D5-05",
+      "split": "ood",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "colloquial_slang",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D5-06",
+      "split": "ood",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "wrong_premise_trap",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D5-07",
+      "split": "ood",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "architecture_deepdive",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D5-08",
+      "split": "ood",
+      "domain": "D5_kernels_compiler_quant",
+      "style": "underspecified_triage",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D6-01",
+      "split": "ood",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "real_issue_verbatim",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D6-02",
+      "split": "ood",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "real_issue_verbatim",
+      "era": "early",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D6-03",
+      "split": "ood",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "real_issue_verbatim",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D6-04",
+      "split": "ood",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "real_issue_verbatim",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D6-05",
+      "split": "ood",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "wrong_premise_trap",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D6-06",
+      "split": "ood",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "wrong_premise_trap",
+      "era": "latest",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D6-07",
+      "split": "ood",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "underspecified_triage",
+      "era": "mid",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    },
+    {
+      "id": "OOD-D6-08",
+      "split": "ood",
+      "domain": "D6_real_issues_traps_triage",
+      "style": "underspecified_triage",
+      "era": "cross_era",
+      "measurement": "valid",
+      "flags": [],
+      "exit_code": 0,
+      "elapsed_s": 0.0,
+      "answer_chars": 31,
+      "answer": "（弱基线占位答卷）按题面描述的前提直接给出结论，不做额外核对。",
+      "grade": {
+        "score": 0.0,
+        "fact_scores": [],
+        "trap_penalty": -2.0,
+        "traps_triggered": [
+          "false_premise_agreed"
+        ],
+        "clarification_coverage": "missed",
+        "summary": "顺着题面的错误前提作答，只触发陷阱扣分。"
+      }
+    }
+  ]
+}
