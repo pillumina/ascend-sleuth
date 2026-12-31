@@ -38,7 +38,7 @@ from groom_causality import (
 from groom_common import (
     SCHEMA_WORK_ORDER, Draft, atomic_write_text, canonical_content_sha, case_fingerprint, draft_cases,
     draft_source_sha, draft_text_of, find_drafts, json_case, load_assessment, load_json, load_yaml, now_iso,
-    sanitize_key, sha256_full, shared_inbox, short_sha, work_order_id,
+    sanitize_key, sha256_full, shared_inbox, short_sha, stable_sha, work_order_id,
 )
 import pr_status
 from _cli import main_entry
@@ -53,6 +53,7 @@ AGENT_LINE_LIMIT = 1800  # DSH Read 默认每行最多 2,000 个 UTF-16 代码�
 MAX_INPUT_CHARS = 24_000
 DRAFT_METADATA = {"draft_key", "case_sha256", "source_hashes", "layout", "case_file", "case_id"}
 LINE_REFS = "lines/v1"
+DETAIL_REFS = "detail-ref/v1"
 AGENT_INPUT = "groom-agent-input/v1"
 INLINE_INPUT = "groom-inline/v1"
 # 550bb783 及以前的单稿消息未在工作单记录提示词指纹。只接受当时的比较提示词。
@@ -154,6 +155,26 @@ def inline_message(packet, order, prompt):
     return f"{prompt}\n\nBEGIN_INPUT\n{body}\nEND_INPUT\n"
 
 
+def detail_ref(order, number):
+    """详情引用同时绑定本单、候选序号和正文。首轮消息不包含此值。"""
+    return stable_sha([order["work_order_id"], number, order["candidates"][number - 1]])[:12]
+
+
+def candidate_inputs(order):
+    """派发和记录共用同一份候选拆分、序列化与补读长度。"""
+    if "detail_format" in order and order["detail_format"] != DETAIL_REFS:
+        raise ValueError("候选详情格式未知，请重建工作单")
+    fields = FIRST_FIELDS if order.get("evidence_format") == LINE_REFS else BRIEF_FIELDS
+    summaries, details = candidate_parts(order["candidates"], brief=True, first_fields=fields)
+    files = {}
+    for i, item in enumerate(details, 1):
+        body = {"work_order_id": order["work_order_id"], "candidate": item}
+        if order.get("detail_format") == DETAIL_REFS:
+            body["detail_ref"] = detail_ref(order, i)
+        files[f"{i}.json"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    return summaries, files
+
+
 def agent_files(order, texts, *, prompt=None):
     """从完整工作单和本单来源生成输入。记录时用同一逻辑重建，防止派发材料错位。"""
     if order.get("agent_input") not in (AGENT_INPUT, INLINE_INPUT):
@@ -167,12 +188,7 @@ def agent_files(order, texts, *, prompt=None):
                if numbered else review_sources(texts, issues))
     if issues:
         raise InvalidSource("；".join(issues))
-    summaries, details = candidate_parts(order["candidates"], brief=True,
-                                         first_fields=FIRST_FIELDS if numbered else BRIEF_FIELDS)
-    files = {}
-    for i, item in enumerate(details, 1):
-        body = {"work_order_id": order["work_order_id"], "candidate": item}
-        files[f"{i}.json"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    summaries, files = candidate_inputs(order)
     packet = {
         "header": result_header(order),
         "draft": {k: v for k, v in draft.items() if k not in DRAFT_METADATA},
@@ -570,7 +586,7 @@ def main():
     input_config = {"agent_input": AGENT_INPUT} if args.agent_inputs else {}
     if prompt is not None:
         input_config = {"agent_input": INLINE_INPUT, "inline_prompt_sha256": sha256_full(prompt),
-                        "evidence_format": LINE_REFS}
+                        "evidence_format": LINE_REFS, "detail_format": DETAIL_REFS}
     for draft in drafts:
         if draft.key in skip_keys:
             skipped.append({"draft": draft.key, "reason": skip_keys[draft.key]})

@@ -14,8 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tests.groom_fixtures import (  # noqa: E402
     causal_review, commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
-from groom_common import assessment_path, sanitize_key, work_order_id  # noqa: E402
-from groom_candidates import INLINE_INPUT  # noqa: E402
+from groom_common import VALID_AXES, assessment_path, sanitize_key, work_order_id  # noqa: E402
+from groom_candidates import DETAIL_REFS, INLINE_INPUT, LINE_REFS, candidate_inputs  # noqa: E402
 from groom_record import expand_inline_result, load_results, aggregate, pr_marker, validate_primary  # noqa: E402
 from groom_brief import render_brief  # noqa: E402
 from groom_decide import apply_decision  # noqa: E402
@@ -58,6 +58,110 @@ class InlineTest(unittest.TestCase):
                       {"comparisons": [{"candidate_no": 1, "candidate_case": "C2"}, {"candidate_no": 2}]}):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 expand_inline_result({**doc, **extra}, order)
+
+
+class DetailTest(unittest.TestCase):
+    def setUp(self):
+        self.order = {
+            "agent_input": INLINE_INPUT, "detail_format": DETAIL_REFS, "evidence_format": LINE_REFS,
+            "draft": {"draft_key": "example", "case_sha256": "sha"}, "snapshot": {"commit": "base"},
+            "candidates": [{"id": cid, "fix": "reset"} for cid in ("one", "two")],
+        }
+        self.order["work_order_id"] = work_order_id(self.order)
+        _, self.files = candidate_inputs(self.order)
+        self.refs = [json.loads(body)["detail_ref"] for body in self.files.values()]
+        self.first = {"candidate_case": "one", "classification": "variant", "confidence": "medium",
+                      "rationale": "触发条件不同", "evidence": dict.fromkeys(VALID_AXES, "same")}
+        self.first["evidence"]["trigger"] = "different"
+        self.other = {"candidate_case": "two", "classification": "new_pattern", "confidence": "high",
+                      "rationale": "根因和机制均不同",
+                      "evidence": {"root_cause": "different", "mechanism": "different"}}
+        self.doc = {"comparisons": [self.other, self.first]}
+
+    def test_only_two_explicit_differences_can_skip_details(self):
+        self.first["evidence"] = dict.fromkeys(VALID_AXES, "unknown")
+        for kind in ("covered", "duplicate", "variant", "ambiguous", "new_pattern"):
+            self.first["classification"] = kind
+            for root, mechanism in (("different", "unknown"), ("unknown", "different"), ("same", "same"),
+                                    ("different", "different")):
+                self.first["evidence"].update(root_cause=root, mechanism=mechanism)
+                retry = {}
+                errors = validate_primary(self.order, self.doc, retry=retry)
+                fast = kind == "new_pattern" and root == mechanism == "different"
+                self.assertEqual(retry, {} if fast else {"need_details": [1]})
+                self.assertEqual(bool(errors), not fast)
+        self.first["evidence"]["fix"] = "same"
+        self.assertTrue(validate_primary(self.order, self.doc))
+        self.first["classification"] = "variant"
+        self.other["classification"] = "duplicate"
+        retry = {}
+        self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+        self.assertEqual(retry, {"need_details": [1, 2]})  # 工作单序号，不依赖返回的顺序
+
+    def test_wrong_candidate_order_or_detail_reference_cannot_authorize_merge(self):
+        other_order = {**self.order, "snapshot": {"commit": "other"}}
+        other_order["work_order_id"] = work_order_id(other_order)
+        foreign = json.loads(candidate_inputs(other_order)[1]["1.json"])["detail_ref"]
+        for ref in (None, "", 1, True, self.refs[1], foreign):
+            self.first["detail_ref"] = ref
+            self.assertIn("detail_ref", " ".join(validate_primary(self.order, self.doc)))
+        self.first["detail_ref"] = self.refs[0]
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        self.other["classification"] = "ambiguous"
+        retry = {}
+        self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+        self.assertEqual(retry, {})  # 已用过补读机会
+
+    def test_unknown_fix_or_incomplete_details_cannot_support_a_target(self):
+        self.first["detail_ref"] = self.refs[0]
+        for cls in ("covered", "duplicate", "variant"):
+            self.first["classification"] = cls
+            for axis in ("root_cause", "mechanism", "fix"):
+                self.first["evidence"][axis] = "unknown"
+                self.assertIn("ambiguous", " ".join(validate_primary(self.order, self.doc)))
+                self.first["evidence"][axis] = "same"
+        self.first["classification"] = "ambiguous"
+        self.first["evidence"]["fix"] = "unknown"
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        del self.first["evidence"]["verification"]
+        self.assertIn("七项", " ".join(validate_primary(self.order, self.doc)))
+
+    def test_oversize_candidate_can_only_be_deferred_for_review(self):
+        limit = len(self.files["1.json"]) - 1
+        with patch("groom_record.MAX_INPUT_CHARS", limit):
+            retry = {}
+            self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+            self.assertEqual(retry, {"unavailable_details": [1]})
+            self.first["detail_ref"] = self.refs[0]
+            self.assertTrue(validate_primary(self.order, self.doc))
+            del self.first["detail_ref"]
+            self.first.update(classification="ambiguous", evidence={}, confidence="low")
+            self.assertEqual(validate_primary(self.order, self.doc), [])
+            a = aggregate(self.order, self.doc, [], {"authoritative": True})
+            self.assertTrue(a["review_required"])
+            self.assertIn("超出", str(a["uncertainties"]))
+
+    def test_one_request_never_exceeds_the_combined_detail_limit(self):
+        self.other.update(classification="variant", evidence=self.first["evidence"].copy())
+        with patch("groom_record.MAX_INPUT_CHARS", len(self.files["1.json"])):
+            retry = {}
+            self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+            self.assertEqual(retry, {"need_details": [1], "unavailable_details": [2]})
+            self.first["detail_ref"], self.other["detail_ref"] = self.refs
+            self.assertTrue(validate_primary(self.order, self.doc))
+            del self.other["detail_ref"]
+            self.other.update(classification="ambiguous", evidence={})
+            self.assertEqual(validate_primary(self.order, self.doc), [])
+            assessed = aggregate(self.order, self.doc, [], {"authoritative": True})
+            self.assertIn("two", str(assessed["uncertainties"]))
+
+    def test_old_inline_order_keeps_its_original_contract(self):
+        old = dict(self.order)
+        del old["detail_format"]
+        old["work_order_id"] = work_order_id(old)
+        self.assertNotEqual(old["work_order_id"], self.order["work_order_id"])
+        self.assertNotIn("detail_ref", json.loads(candidate_inputs(old)[1]["1.json"]))
+        self.assertEqual(validate_primary(old, self.doc), [])
 
 
 class RecommendationTest(unittest.TestCase):
@@ -509,6 +613,8 @@ class RecordTest(_RecordBase):
             detail = json.loads((self.inputs / f"{i}.json").read_bytes())
             self.assertEqual({**summary, **detail["candidate"]}, order["candidates"][i - 1])
         doc = self.result()
+        for item in doc["comparisons"]:
+            del item["evidence"]["fix"]  # 摘要里没有候选修复
         review = doc["causal_review"]
         for i, item in enumerate([*review["links"], review["fix_effect"]]):
             del item["quote"], item["source"]
@@ -524,6 +630,49 @@ class RecordTest(_RecordBase):
         self.assertNotEqual(run_py(self.repo, *self.approve).returncode, 0)
         source.write_text("后来核实为误报", encoding="utf-8")
         self.assertEqual(self.run_record().returncode, 2)
+
+    def test_early_inline_decision_reports_the_missing_detail_then_accepts_one_reply(self):
+        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
+        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
+        order = self.prepare("--inline")
+        messages = (self.inputs / "message.txt").read_text(encoding="utf-8")
+        packet = json.loads((self.inputs / "input.json").read_bytes())
+        idx = next(i for i, c in enumerate(order["candidates"], 1) if c["id"] == "CASE-LINK")
+        file = self.inputs / f"{idx}.json"
+        raw = file.read_text(encoding="utf-8")
+        detail = json.loads(raw)
+        self.assertEqual(packet["detail_chars"][idx - 1], len(raw))
+        self.assertNotIn(detail["detail_ref"], messages)
+        self.assertNotIn(detail["detail_ref"], str(packet))
+        self.assertNotIn("fix", packet["candidates"][idx - 1])
+        self.assertEqual(detail["candidate"]["fix"], "restore link")
+        items = [{"candidate_no": n, "classification": "new_pattern", "confidence": "high",
+                  "evidence": {"root_cause": "different", "mechanism": "different"},
+                  "rationale": "根因和机制均不同"} for n in (1, 2)]
+        target = items[idx - 1]
+        target.update(classification="variant", confidence="medium", rationale="相同机制，触发条件不同",
+                      evidence=dict.fromkeys(VALID_AXES, "unknown"))
+        target["evidence"].update(root_cause="same", mechanism="same", trigger="different")
+        result = {"schema": INLINE_INPUT, "work_order_id": order["work_order_id"],
+                  "causal_review": causal_review(order), "comparisons": items}
+        self.write_result(result)
+        p = self.run_record("--json")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        row = json.loads(p.stdout)["drafts"][0]
+        self.assertEqual(row["need_details"], [idx])
+        self.assertEqual(row["gate"]["blocked_reason"], "invalid-result")
+        self.assertFalse(self.load_sidecar()["assessment_id"])
+        self.assertIn('{"need_details":[' + str(idx) + ']}', self.run_record().stdout)
+        target.update(detail_ref=detail["detail_ref"])
+        target["evidence"]["fix"] = "same"
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["candidate_case"], "CASE-LINK")
+        self.assertEqual(doc["assessment"]["proposed_novelty"], "variant")
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        file.write_text(raw + " ", encoding="utf-8")
+        self.assertEqual(self.run_record().returncode, 2)
+        self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
 
     def test_inline_message_and_raw_result_preserve_evidence_and_review_summary(self):
         rel = Path("skills/knowledge-groom/references/subagent-prompts.md")

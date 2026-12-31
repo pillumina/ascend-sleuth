@@ -134,7 +134,9 @@ python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --inline --
 
 DSH 安装可选包 `dsh-plugins/dsh-sleuth-groom` 后，用 `groom_review` 启动比较者。它通过 `spawn` 固定选择 `sleuth-groom`，只开放 `read`、`grep`、`glob`。按 [调用约束](references/subagent-prompts.md#调用约束) 在 `message.txt` 正文前列明可查的快照目录和本稿原件。最多检索三次，总计最多五次模型调用。工具集不限制文件路径，宿主要先隔离未授权材料。专用工具不可用或无法确认范围时，沿用关闭工具、只发正文、最多两次模型调用的方式，不用普通子会话的全部权限代替。
 
-候选详情仍只补读一次。按序号核对单号、候选 id 和 `detail_chars`，一次附上合计至多 24,000 字符的详情。超限候选标 `ambiguous` 交人核对。截断或越权立即停。主控只收状态和异常。
+只有根因和机制都确定不同的候选才可直接排除。其余候选必须先用 `need_details` 一次请求，按序号核对单号、候选 id 和 `detail_chars`，一次附上合计至多 24,000 字符的完整 `N.json`，保留顶层 `detail_ref`。超限候选标 `ambiguous` 交人核对。截断或越权立即停。主控只收状态和异常。
+
+补读后每条比较须回显对应的 `detail_ref` 并填全七项证据。根因、机制、修复任一未知时，不可建议重复、覆盖或变体。若比较者提前给出结论，`groom_record.py` 会拒绝记录为有效评估，并在仅缺详情时列出 `need_details`。`unavailable_details` 列出超限序号，只告知比较者这些详情不可用。仅当尚未补读、调用次数仍有余量时，才在原会话补齐详情，用完整新结果覆盖该稿返回后重新记录。不得由宿主代填引用或再次补读。
 
 提示「材料过长」时不自动发送。主 agent 核对后仅节选消息中 `sources` 的长原文，保留原键、原文编号、条件、反例、后续反馈和末尾 `END_INPUT`，注明 `focused`。复核沿用节选，不改磁盘文件。缺关键段标 `incomplete`。「未派发」或「来源无法读取」的稿件修复后重建，其他稿件照常处理。
 

@@ -364,6 +364,8 @@ def work_order_id(order: dict) -> str:
         identity["candidates"] = order.get("candidates")
         if "evidence_format" in order:
             identity["evidence_format"] = order["evidence_format"]
+        if "detail_format" in order:
+            identity["detail_format"] = order["detail_format"]
         if "inline_prompt_sha256" in order:
             identity["inline_prompt_sha256"] = order["inline_prompt_sha256"]
     return stable_sha(identity)

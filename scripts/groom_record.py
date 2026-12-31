@@ -25,7 +25,10 @@ import re
 import sys
 from pathlib import Path
 
-from groom_candidates import DRAFT_METADATA, INLINE_INPUT, LINE_REFS, result_header, verify_agent_input
+from groom_candidates import (
+    DETAIL_REFS, DRAFT_METADATA, INLINE_INPUT, LINE_REFS, MAX_INPUT_CHARS, candidate_inputs,
+    detail_ref, result_header, verify_agent_input,
+)
 from groom_causality import (
     EFFECTS, PROMOTING, REVIEW_SCHEMA, expand_review_refs, promotion_issue, review_issues, source_hashes,
     case_sources, resolve_evidence, source_limits, source_questions, source_texts,
@@ -295,7 +298,55 @@ def validate_review(review):
     return []
 
 
-def validate_primary(order, doc):
+def _check_details(order, by_id, retry):
+    """只有明确排除的候选可免补读。按本单顺序核对详情，再判断哪些候选超限。"""
+    errors, missing = [], []
+    _, files = candidate_inputs(order)
+    used = 0
+    for n, candidate in enumerate(order["candidates"], 1):
+        item = by_id[str(candidate["id"])]
+        ev = item.get("evidence") or {}
+        kind = item["_classification"]
+        size = len(files[f"{n}.json"])
+        if "detail_ref" not in item:
+            if (kind == "new_pattern" and ev.get("root_cause") == ev.get("mechanism") == "different"
+                    and all(v == "unknown" for k, v in ev.items() if k not in ("root_cause", "mechanism"))):
+                continue
+            missing.append((n, item, size))
+            continue
+        if item["detail_ref"] != detail_ref(order, n):
+            errors.append(f"候选 {n} 的 detail_ref 与本单详情不符，请核对序号和原文件")
+            continue
+        used += size
+        if not all(k in ev for k in VALID_AXES):
+            errors.append(f"候选 {n} 补读后须填全七项 evidence")
+        elif kind in (*MERGE_CLASSES, "variant") and any(
+                ev[k] == "unknown" for k in ("root_cause", "mechanism", "fix")):
+            errors.append(f"候选 {n} 的根因、机制或修复仍未知，请标 ambiguous 并说明缺口")
+    if used > MAX_INPUT_CHARS:
+        errors.append("本单候选详情超过补读上限，请核对实际派发范围")
+    requested = []
+    for n, item, size in missing:
+        if item["_classification"] == "ambiguous" and used + size > MAX_INPUT_CHARS:
+            item["_detail_omitted"] = True
+        else:
+            requested.append(n)
+    if requested:
+        if not used and not errors and retry is not None:
+            # 宿主还能补读一次。按候选顺序分配额度，不能把超限文件列入实际发送清单。
+            remaining = MAX_INPUT_CHARS
+            for n in requested:
+                size = len(files[f"{n}.json"])
+                if size <= remaining:
+                    retry.setdefault("need_details", []).append(n)
+                    remaining -= size
+                else:
+                    retry.setdefault("unavailable_details", []).append(n)
+        errors.append(f"候选 {requested} 缺少详情，不能凭摘要给出该结论")
+    return errors
+
+
+def validate_primary(order, doc, *, retry=None):
     errors = []
     if doc.get("comparisons") == [] and order.get("candidates") == []:
         # 无候选时保留单案例审核，但 aggregate 仍须判 ambiguous，交人决定。
@@ -319,6 +370,7 @@ def validate_primary(order, doc):
             continue
         cmp["candidate_case"] = cid
         cmp.pop("_guard", None)
+        cmp.pop("_detail_omitted", None)
         seen[cid] = cmp
         classification = _norm_classification(cmp.get("classification"))
         if classification not in VALID_CLASSIFICATIONS:
@@ -352,6 +404,8 @@ def validate_primary(order, doc):
         for gap in gaps
     ):
         errors.append("uncertainties 必须逐项写明疑点及依据、影响和评审问题")
+    if not errors and order.get("detail_format") == DETAIL_REFS and order.get("work_order_id"):
+        errors.extend(_check_details(order, seen, retry))
     doc["_by_candidate"] = seen
     return errors
 
@@ -419,6 +473,11 @@ def aggregate(order, doc, review_docs, meta):
         ev = c.get("evidence") or {}
         axes = (ev.get("root_cause"), ev.get("mechanism"))
         cid = c["candidate_case"]
+        if c.get("_detail_omitted"):
+            gaps.append({"reason": f"{cid} 的详情超出本次补读上限，尚未核对。",
+                         "impact": "该候选可能影响判重或适用范围。",
+                         "question": f"请核对 {cid} 的机制和处置是否适用。"})
+            continue
         # 相关性来自因果证据或明确指向的候选，不按 unknown / low 计票。
         uncertain = c["_classification"] == "ambiguous"
         if uncertain and not (c is chosen or cid == preferred or "same" in axes
@@ -942,10 +1001,11 @@ def main():
         # 只把与本草稿有关的读取错误带进来：结果目录里别的草稿坏了，不应污染这一份。
         input_errors = load_errors.get(key, [])
         errors = list(input_errors)
+        retry = {}
         if doc is None:
             errors = errors or ["没有收到该草稿的比对结果"]
         else:
-            errors += validate_primary(order, doc)
+            errors += validate_primary(order, doc, retry=retry)
         review_docs = revs.get(key, [])
         binding = validate_binding(order, meta, doc, snapshot_root, reviews=review_docs,
                                    input_root=Path(args.work_orders).parent / "agents")
@@ -997,6 +1057,8 @@ def main():
                               "assessment": new_doc["assessment"],
                               "human_decision": new_doc.get("human_decision"),
                               "gate": new_doc.get("promotion_gate")})
+        if retry and binding["ok"] and len(errors) == 1:
+            summaries[-1].update(retry)
         if args.report:
             print_report(new_doc, assessment_path(inbox, key))
 
@@ -1018,6 +1080,11 @@ def main():
                   + (f" → {a.get('candidate_case')}" if a.get("candidate_case") and not reason else "")
                   + (f"（{reason or '需复核'}）" if a.get("review_required") else "")
                   + ("" if s["state"] == "written" else "（未变）"))
+            if s.get("need_details"):
+                request = json.dumps({"need_details": s["need_details"]}, separators=(",", ":"))
+                print(f"    此稿若尚未补读，按 {request} 一次附上本单详情后重新记录")
+            if s.get("unavailable_details"):
+                print(f"    候选 {s['unavailable_details']} 的详情超限，请告知比较者不可用，标 ambiguous 交人核对")
         if load_errors:
             messages = [msg for group in load_errors.values() for msg in group]
             print("  ⚠ 结果目录有读取问题：" + "；".join(messages[:3]))
