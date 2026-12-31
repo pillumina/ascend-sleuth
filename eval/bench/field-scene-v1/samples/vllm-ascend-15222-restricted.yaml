@@ -1,0 +1,98 @@
+schema_version: 1
+id: vllm-ascend-15222-restricted
+slice: restricted_site
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-15222.yaml
+  sample_id: vllm-ascend-15222
+  issue_number: 15222
+  repo: vllm-project/vllm-ascend
+  category: performance
+  difficulty: hard
+  root_cause_axis: pd
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#22024
+  asof_cutoff_utc: '2026-08-28T09:21:36Z'
+  fixing_pr_merged_at: '2026-11-27T07:31:49Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: fd5e534bcaf7
+  changed_files:
+  - docs/source/user_guide/feature_guide/layerwise_and_sparse_kv_cache_offloading.md
+  - release_notes/fragments/22024.yaml
+  - tests/ut/attention/test_dsa_v1.py
+  - tests/ut/distributed/ascend_store/test_layerwise_cache_layout.py
+  - tests/ut/distributed/ascend_store/test_reuse_snapshot_blocks.py
+  - tests/ut/kv_offload/mooncake_v2/test_push_sending.py
+  - tests/ut/kv_offload/test_pool_worker_pp_layer_count.py
+  - tests/ut/kv_transfer/test_layerwise_multi_cache_spec.py
+  - tests/ut/models/test_dsv4_layerwise.py
+  - vllm_ascend/attention/dsa_v1.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/cache_planner.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/planes/gva.py
+  - vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/pool_worker.py
+  - vllm_ascend/models/deepseek_v4/cache_reuse.py
+input:
+  phenomenon: DeepSeek-V4-Flash 在 releases/v0.26.0rc 上启用 AscendStoreConnector（Memcache KV Pool）叠加本地 prefix cache 后，TTFT 出现约 50% 回退。现场是只读环境，不能改配置、重启或插桩，单条命令最多 60 字符。请给出只读排查结论。
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 15222
+  url: https://github.com/vllm-project/vllm-ascend/issues/15222
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2026-08-28T09:21:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: fd5e534bcaf7
+  root_cause_axis: pd
+  difficulty: hard
+constraints:
+  action_permission: read_only
+  input_friction: short_cli
+  command_char_limit: 60
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log
+  - simulated-logs/vllm-ascend-15222-restricted/node-c-20260827-hardware.log
+  hosts:
+  - node-a
+  dates:
+  - '2026-08-28'
+  - '2026-08-27'
+  clock_skew_seconds: {}
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log
+  line: 35
+  quote: 2026-08-28 10:02:11,401 15201 ERROR mooncake_connector.py:412 layerwise_offload=false, per-block HBM footprint inflated for compressed KV and indexer histories
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log
+  line: 83
+  quote: 2026-08-28 10:02:11,410 15201 ERROR bench.py:220 TTFT p50 1.82s with KV Pool vs 1.21s baseline, ~50% regression on high prefix hit workload
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log
+  line: 127
+  quote: 2026-08-28 10:02:11,418 15201 ERROR worker.py:266 AscendStoreConnector Memcache KV Pool plus local prefix cache observed
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-15222-restricted/node-c-20260827-hardware.log
+  line: 21
+  quote: 2026-08-27 02:00:00 hardware-scan INFO node-a npu-smi clock and temperature nominal, no throttling
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: 非 layerwise 模式下压缩 KV 与 indexer 历史按块上送带来额外 HBM 与搬运开销，导致 TTFT 回退约 50%；应启用 layerwise KV offload 并共享缓冲（上游修复 vllm-project/vllm-ascend#22024）。
+  root_cause_terms:
+  - layerwise KV offload
+  - per-block HBM footprint
+  - non-layerwise
+  - compressed KV
+  - indexer histories
+  - shared buffer
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

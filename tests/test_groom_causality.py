@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+from groom_causality import claim_issues, numbered_sources, resolve_evidence  # noqa: E402
 from groom_causality import expand_review_refs, review_issues, source_hashes, source_questions, source_texts  # noqa: E402
 from groom_common import json_case  # noqa: E402
 from groom_record import _matches_case, aggregate, apply_evidence_guard, validate_primary  # noqa: E402
@@ -26,6 +27,30 @@ class CausalReviewTest(unittest.TestCase):
         self.review["case_quote"] = "故障端口与链路中断时间"
         self.review["fix_effect"]["quote"] = "链路恢复后通信正常"
         self.texts = {"incident.md": "超时前观测到同一端口掉线，链路恢复后通信正常"}
+
+    def test_evidence_numbers_never_join_excerpts_or_override_bad_input(self):
+        sources = {"map:port": ["超时\n掉线", "复测"], "trace:1": ["恢复"]}
+        self.assertEqual(numbered_sources(sources)["trace:1"], {4: "恢复"})
+        for n in (0, -1, 5, True, "2", [1, 2]):
+            item = resolve_evidence({"links": [{"source_ref": n}]}, sources)["links"][0]
+            self.assertFalse(item["quote"])
+        item = resolve_evidence({"fix_effect": {"source_ref": 1, "quote": "掉线"}}, sources)
+        self.assertFalse(item["fix_effect"]["quote"])
+
+    def test_common_checks_accept_domain_specific_claim_fields(self):
+        claims = {"observed": "超时", "cause": "端口掉线", "actions": ["检查端口"]}
+        fields = {"observed": "现象", "cause": "原因", "actions": "处置"}
+        sources = {"incident.md": ["超时前端口掉线，先检查端口"]}
+        review = {"coverage": self.review["coverage"], "links": [
+            {"field": key, "claim_ref": [1], "source_ref": 1, "verdict": "supported",
+             "reason": "依据同一端口的故障时序"} for key in fields]}
+        for n in (1, 999):
+            review["links"][1]["source_ref"] = n
+            errors = []
+            issues = claim_issues(resolve_evidence(review, sources), claims, sources, fields, errors,
+                                  observations="observed", cause="cause")
+            self.assertEqual(issues, [])
+            self.assertEqual(bool(errors), n == 999)
 
     def test_every_link_required_even_when_summary_claims_success(self):
         self.assertFalse(review_issues(self.review, self.case, self.texts))
@@ -167,7 +192,10 @@ class CausalReviewTest(unittest.TestCase):
             a = aggregate(order, doc, [], {"authoritative": True})
             separate = root == mech == "different"
             self.assertEqual(a["review_required"], not separate)
-            self.assertEqual(a["proposed_novelty"], "new_pattern" if separate else "ambiguous")
+            self.assertEqual(a["proposed_novelty"], "new_pattern")
+            self.assertEqual(a["ambiguous"], not separate)
+            if not separate:
+                self.assertTrue(a["uncertainties"])
 
     def test_repeating_timeout_as_cause_is_not_evidence(self):
         self.case.update(root_cause="磁盘已满", fix="清理磁盘",
@@ -203,6 +231,43 @@ class CausalReviewTest(unittest.TestCase):
         self.review["links"][-1]["claim"] = "停机保留现场"
         self.review["fix_effect"] = {"status": "not_applicable", "reason": "仅停机保护"}
         self.assertFalse(review_issues(self.review, self.case, self.texts))
+
+    def test_pointer_lines_do_not_authorize_substrings_or_cross_line_quotes(self):
+        pointers = "issue #42\nstatus: resolved"
+        for quote in (pointers, "42", "resolved", "42\nstatus: resolved"):
+            record = causal_review({"draft": self.case}, "incident.md", quote)
+            self.assertTrue(review_issues(record, self.case, {"incident.md": pointers}), quote)
+        texts = {"incident.md": "https://example.org/issues/42\nclosed\n同一端口掉线\n复测恢复"}
+        for quote in ("42", "example", "closed\n同一端口掉线"):
+            record = causal_review({"draft": self.case}, "incident.md", quote)
+            self.assertTrue(review_issues(record, self.case, texts), quote)
+        record = causal_review({"draft": self.case}, "incident.md", "同一端口掉线\n复测恢复")
+        self.assertFalse(review_issues(record, self.case, texts))
+
+    def test_source_mapping_does_not_use_metadata_or_overwrite_counterevidence(self):
+        from groom_causality import preflight
+        for body, name, quote in [
+            ("claim: disconnected\norigin: rank3.log:232", "a.sources.yaml", "disconnected"),
+            ("evidence_map:\n  port: {origin: test, claim: bad, quote: still down}\n"
+             "  port: {origin: test, claim: ok, quote: recovered}", "map:port", "recovered"),
+            ("evidence_map:\n  port: {origin: test, claim: ok, quote: still down, quote: recovered}",
+             "map:port", "recovered"),
+        ]:
+            texts = {"a.sources.yaml": body}
+            self.assertTrue(preflight(self.case, texts))
+            review = causal_review({"draft": self.case}, name, quote)
+            self.assertTrue(review_issues(review, self.case, texts))
+
+    def test_partial_comparison_cannot_rule_out_a_shared_cause(self):
+        for extras in ({"trigger": "same"}, {"fix": "different", "trigger": "different", "symptoms": "same"}):
+            doc = {"comparisons": [{"candidate_case": "A", "classification": "new_pattern",
+                                    "confidence": "high", "rationale": "机制不同",
+                                    "evidence": {"root_cause": "same", "mechanism": "different", **extras}}]}
+            order = {"candidates": [{"id": "A"}]}
+            self.assertEqual(validate_primary(order, doc), [])
+            a = aggregate(order, doc, [], {"authoritative": True})
+            self.assertTrue(a["review_required"])
+            self.assertTrue(a["ambiguous"])
 
     def test_pointer_does_not_hide_detail_or_count_as_evidence(self):
         detail = causal_review({"draft": self.case})

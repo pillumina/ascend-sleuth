@@ -33,7 +33,7 @@ from pathlib import Path
 
 from groom_causality import EFFECTS, PROMOTING, REVIEW_SCHEMA, source_hashes, source_limits, source_texts
 from groom_common import (
-    aggregation_review_reason, case_fingerprint, draft_cases, dump_json, find_drafts, is_ancestor, knowledge_changes,
+    aggregation_review_reason, case_fingerprint, draft_cases, draft_source_sha, dump_json, find_drafts, is_ancestor, knowledge_changes,
     load_assessment, load_json, normalize_commit, now_iso, repo_root, run_git,
     sanitize_key, shared_inbox, short_sha,
 )
@@ -63,10 +63,10 @@ def _action(a, human, stale, human_valid=True, target_state=None):
     if stale and target_state in _TARGET_ACTIONS:
         # 目标本身不可信时，重做批准也解不开；先确认基准。
         return _TARGET_ACTIONS[target_state]
+    if stale:
+        return "重跑 groom（评估无效或已过期），不要用旧评估升格"
     if human and not human_valid:
         return "重新确认批准：旧批准没有绑定当前评估/内容"
-    if stale:
-        return "重跑 groom（知识或草稿已变），不要用旧评估升格"
     if human and human.get("decision") == "reject":
         return "已否决：关闭草稿（postmortem 仍可转正 Tier 3）"
     if human and human.get("decision") == "defer":
@@ -129,7 +129,7 @@ def _target_for_row(root: Path, assessed_ref, target_commit, *, target_ref, expl
 
 
 def status_rows(root: Path, target_commit: str, inbox: Path, *,
-                target_ref=None, configured_target_ref=None):
+                target_ref=None, configured_target_ref=None, draft_keys=None):
     """每份草稿的状态；`target_ref` 是显式基准，`configured_target_ref` 只用于发现目标不一致。
 
     每份有评估的 row 带 target_commit / target_short / target_ref / target_state /
@@ -169,6 +169,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
     drafts = find_drafts(inbox)
     known = {d.key for d in drafts}
     for d in drafts:
+        if draft_keys is not None and d.key not in draft_keys:
+            continue
         try:
             cases = draft_cases(d)
             current = case_fingerprint(cases[0]) if cases else None
@@ -181,6 +183,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         try:
             doc = load_assessment(inbox, d.key)
             load_error = None
+            if doc.get("source_sha256") and draft_source_sha(d) != doc["source_sha256"]:
+                load_error = "草稿或配套复盘等来源材料已变化，请重评"
         except Exception as exc:
             doc = {}
             load_error = f"评估状态解析失败：{exc}"
@@ -189,7 +193,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         prov = doc.get("provenance") or {}
         assessed = prov.get("compared_against_commit")
         stale_reasons = []
-        source_changed = False
+        source_changed = bool(load_error and doc)
         # 没有评估时这些字段留空：调用方看 target_state / target_source 为 None。
         target = {"commit": target_commit,
                   "short": short_sha(target_commit) if target_commit else None,
@@ -238,7 +242,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             else:
                 target["state"] = "not_comparable"
                 stale_reasons.append("评估基准与目标不在同一历史线或被改写，无法比较")
-            if current and doc.get("draft_sha256") and current != doc.get("draft_sha256"):
+            if not current or (doc.get("draft_sha256") and current != doc["draft_sha256"]):
                 stale_reasons.append("草稿内容在评估后被改过")
             if "source_hashes" in a:
                 try:
@@ -248,8 +252,10 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
                 except (OSError, ValueError) as exc:
                     source_changed = True
                     stale_reasons.append(f"来源无法读取：{exc}")
-            if prov.get("snapshot_authoritative") is False:
+            if prov.get("snapshot_authoritative") is False or prov.get("snapshot_fresh") is False:
                 stale_reasons.append("评估用的是非权威快照")
+            if (doc.get("promotion_gate") or {}).get("blocked_reason") == "invalid-result":
+                stale_reasons.append("比对结果无效，请修正后重评")
             if not doc.get("assessment_id"):
                 stale_reasons.append("评估没有 assessment_id（旧格式或绑定失败）")
             if human and not doc.get("human_decision_valid", False):
@@ -267,7 +273,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         if blocked and not source_changed and human.get("decision") in PROMOTING and doc.get("human_decision_valid"):
             stale_reasons.append("旧批准缺少通过的因果审核，请重跑 groom")
         stale = bool(stale_reasons)
-        human_valid = bool(doc.get("human_decision_valid", False)) and not blocked
+        human_valid = bool(doc.get("human_decision_valid", False)) and not blocked and not source_changed
         needs_reapproval = bool(human) and not human_valid and bool(stale_reasons) and all(
             "人的批准" in reason for reason in stale_reasons)
         effect = review.get("fix_effect") if current_review else None
@@ -291,6 +297,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "confidence": a.get("confidence"),
             "rationale": a.get("rationale") or "",
             "review_reasons": review_reasons,
+            "ambiguous": a.get("ambiguous", False),
+            "uncertainties": a.get("uncertainties") or [],
             "review_required": a.get("review_required"),
             "human_decision": human.get("decision"),
             "human_decision_valid": human_valid,
@@ -317,7 +325,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "assessment_file": str((inbox / ".groom" / "assessments")) if doc else None,
         })
     assess_dir = inbox / ".groom" / "assessments"
-    if assess_dir.is_dir():
+    if draft_keys is None and assess_dir.is_dir():
         known_files = {sanitize_key(k) for k in known}
         for path in sorted(assess_dir.glob("*.yaml")):
             if path.stem not in known_files:

@@ -1,6 +1,7 @@
 """Groom 候选检索：只在快照内查、候选有界、弱证据不排除、无候选不编造。"""
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -57,8 +58,13 @@ class CandidateTest(unittest.TestCase):
     def test_finds_paraphrase_and_excludes_unrelated(self):
         p = self._run("--top", "3")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        doc = json.loads(self.out.read_text(encoding="utf-8"))
+        raw = self.out.read_text(encoding="utf-8")
+        doc = json.loads(raw)
+        self.assertEqual(raw, json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n")
+        self.assertFalse(self.out.with_name("work.json.views").exists())
         order = doc["orders"][0]
+        self.assertEqual(order["draft"]["title"], "网络链路中断导致集合通信卡住")
+        self.assertEqual(order["draft"]["symptoms"][0], "HCCL timeout during allreduce")
         ids = [c["id"] for c in order["candidates"]]
         self.assertLessEqual(len(ids), 3)
         self.assertIn("CASE-LINK", ids)
@@ -244,6 +250,57 @@ class CandidateTest(unittest.TestCase):
         packet = json.loads((folder / "input.json").read_bytes())
         self.assertEqual(packet["sources"], {"trace:2": ["user-observation", "first", "second"],
                                               "map:a": ["observed"], "map:b": ["link_stat", "单 lane", "分侧检查"]})
+
+    def test_inline_skips_only_unreviewable_inputs_before_retrieval(self):
+        import yaml
+        prompt = Path("skills/knowledge-groom/references/subagent-prompts.md")
+        (self.repo / prompt).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(__file__).resolve().parents[1] / prompt, self.repo / prompt)
+        extra = []
+        for key in ("pointer", "bad-regex", "bad-yaml", "missing-entry"):
+            draft = write_draft(self.repo, key=key, cid=key)
+            doc = yaml.safe_load(draft.read_bytes())
+            case = doc["cases"][0]
+            if key == "pointer":
+                case["verification"]["detail"] = "closed"
+                draft.with_name(key + ".md").write_text("https://example.invalid/1", encoding="utf-8")
+            elif key == "missing-entry":
+                case["related_entries"] = ["UNKNOWN-ENTRY"]
+            elif key == "bad-regex":
+                case["quickly_check"]["primary"]["expected"] = "regex:foo|"
+            draft.write_text("cases: [" if key == "bad-yaml" else yaml.safe_dump(doc), encoding="utf-8")
+            extra.extend(["--draft", str(draft)])
+        p = self._run("--inline", "--agent-views", *extra)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        data = json.loads(self.out.read_bytes())
+        self.assertEqual([o["draft"]["draft_key"] for o in data["orders"]], ["draft-link"])
+        self.assertEqual({d["draft"] for d in data["skipped"]}, {"pointer", "bad-regex", "bad-yaml", "missing-entry"})
+        self.assertIn("空分支", p.stdout)
+        self.assertIn("related_entries 指向不存在的条目", p.stdout)
+        self.assertIn("待补证", p.stdout)
+        self.assertIn("首轮材料 1 份", p.stdout)
+        self.assertEqual(len(list((self.out.parent / "agents").glob("*/message.txt"))), 1)
+        self.assertEqual(len(list(self.out.with_name("work.json.views").glob("*.txt"))), 1)
+
+    def test_agent_views_are_bounded_and_restore_each_order(self):
+        second = self.out.parent / "long.case.yaml"
+        log = '路径 D:\\logs  "rank 0"\n\t' + "😀" * 1100 + "报错" * 10000 + "END"
+        write_json(second, {"cases": [{"id": "LONG", "title": "HCCL timeout",
+                                      "category": "interrupt", "symptoms": ["HCCL timeout"],
+                                      "diagnosis": [{"check": log}]}]})
+        p = self._run("--draft", str(second), "--agent-views")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        orders = json.loads(self.out.read_text(encoding="utf-8"))["orders"]
+        self.assertEqual(len(orders), 2)
+        self.assertEqual(orders[1]["draft"]["diagnosis"][0]["check"], log)
+        views = self.out.with_name("work.json.views")
+        self.assertEqual(len(list(views.glob("*.txt"))), 2)
+        for order in orders:
+            path = views / (order["work_order_id"] + ".txt")
+            self.assertIn(str(path), p.stdout)
+            text = path.read_text(encoding="utf-8")
+            self.assertTrue(all(len(s.encode("utf-16-le")) <= 3600 for s in text.split("\n")))
+            self.assertEqual(text.replace("\n", ""), json.dumps(order, ensure_ascii=False, separators=(",", ":")))
 
     def test_cross_namespace_common_is_available(self):
         p = self._run("--top", "4")

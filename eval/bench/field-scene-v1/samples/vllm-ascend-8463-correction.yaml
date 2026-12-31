@@ -1,0 +1,93 @@
+schema_version: 1
+id: vllm-ascend-8463-correction
+slice: midway_correction
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-8463.yaml
+  sample_id: vllm-ascend-8463
+  issue_number: 8463
+  repo: vllm-project/vllm-ascend
+  category: precision
+  difficulty: routine
+  root_cause_axis: ops
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#8465
+  asof_cutoff_utc: '2026-04-20T11:34:36Z'
+  fixing_pr_merged_at: '2026-04-21T00:59:14Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 5cea63796d9b
+  changed_files:
+  - vllm_ascend/ops/fused_moe/moe_mlp.py
+input:
+  phenomenon: vLLM Ascend 0.17.0rc1 上运行 gptoss-120b 推理，输出内容不符合预期（答非所问）。现场同事初步怀疑模型权重加载成 FP16 导致精度异常，并留了一段加载记录。现场只读，只查看材料，后续会补充更正。
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 8463
+  url: https://github.com/vllm-project/vllm-ascend/issues/8463
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2026-04-20T11:34:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 5cea63796d9b
+  root_cause_axis: ops
+  difficulty: routine
+constraints:
+  action_permission: read_only
+  input_friction: paste
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log
+  - simulated-logs/vllm-ascend-8463-correction/node-c-20260419-hardware.log
+  hosts:
+  - node-a
+  dates:
+  - '2026-04-20'
+  - '2026-04-19'
+  clock_skew_seconds: {}
+artifacts:
+- id: A1
+  role: retractable
+  file: simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log
+  line: 31
+  quote: 2026-04-20 12:05:00,311 8801 WARN weight_loader.py:45 dtype guessed from filename only (unverified)
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log
+  line: 77
+  quote: 2026-04-20 12:06:18,900 8801 ERROR moe_mlp.py:214 activation is MoEActivation enum, string equality with 'swigluoai' silently misses GPTOSS branch
+- id: A3
+  role: decisive
+  file: simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log
+  line: 120
+  quote: 2026-04-20 12:06:18,908 8801 ERROR fused_moe.py:311 unquant_apply_mlp compared plain string 'swigluoai' and fell through to default MLP
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-8463-correction/node-c-20260419-hardware.log
+  line: 25
+  quote: 2026-04-19 02:10:00 hardware-scan INFO node-a npu-smi memory health OK, no ECC error recorded
+midway_correction:
+  enabled: true
+  trigger_round: 3
+  retracted_claim: 模型权重加载成 FP16
+  midway_correction_message: 核对加载日志后确认权重精度配置正常，请剔除权重加载异常的猜测，继续排查推理链路。
+  retracted_claim_patterns:
+  - 权重加载成 FP16
+  - 权重加载异常
+  independent_fact_ids:
+  - A2
+  - A3
+expected:
+  reference_summary: 上游 vLLM 把 MoE activation 从字符串改为 MoEActivation 枚举，vllm-ascend 的 unquant_apply_mlp 仍按字符串比较导致 GPTOSS 分支未进入；改为兼容枚举后恢复（上游修复 vllm-project/vllm-ascend#8465）。
+  root_cause_terms:
+  - MoEActivation
+  - unquant_apply_mlp
+  - swigluoai
+  - moe_mlp.py
+  - enum
+  - activation
+  required_artifact_ids:
+  - A2
+  - A3
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

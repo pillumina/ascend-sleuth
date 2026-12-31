@@ -241,7 +241,16 @@ class StateTest(SedimentCase):
         # 批次指令只在顶层 prompts 出一份，行内不再复制（payload 不随行数平方增长）。
         self.assertNotIn("prompt", row["next"])
         self.assertIn("knowledge-groom", payload["prompts"]["groom"])
-        self.assertIn("逐条问我，不替我决定", payload["prompts"]["groom"])
+        prompt = payload["prompts"]["groom"]
+        for hint in ("每份草稿标出推荐项", "疑点交给 PR 评审", "按独立问题数", "1 至 4 题用 ask_user_question",
+                     "5 题及以上", "按编号分轮", "输入题号和选择", "每个选项都说明理由",
+                     "【需要你回答】", "自行改判", "只答部分", "帮我回顾", "暂时查不到",
+                     "改动、目标仓库和分支", "同意新增并提 PR", "只对明确同意提 PR 的项", "检查通过后",
+                     "不重复确认", "不自动合入", "只确认分类不推送", "范围变化要重问"):
+            self.assertIn(hint, prompt)
+        self.assertNotIn("单独确认提交清单", prompt)
+        self.assertIn("--draft ", payload["prompts"]["groomDetail"])
+        self.assertNotIn("--all", payload["prompts"]["groomDetail"])
         self.assertIn("groom_status.py --decision-prompt", payload["prompts"]["groomDetail"])
         self.assertIn("shared_dir.py inbox", payload["prompts"]["groomDetail"])
         self.assertEqual(payload["counts"]["unassessed"], 1)
@@ -265,6 +274,24 @@ class StateTest(SedimentCase):
         self.assertEqual(row["ageSource"], "mtime")
         self.assertGreaterEqual(row["ageDays"], 19)
 
+    def test_groom_prompt_lists_only_actionable_drafts_in_scope(self):
+        for key in ("draft-a", "draft-b", "draft-c"):
+            write_draft(self.repo, key=key, cid=key.upper())
+        write_assessment(self.repo, "draft-c", fresh_commit(self.repo))
+        prompts = ss.collect(self.repo)["prompts"]
+        self.assertIn("这 2 份草稿", prompts["groom"])
+        self.assertIn("draft-a", prompts["groom"])
+        self.assertIn("draft-b", prompts["groom"])
+        self.assertNotIn("draft-c", prompts["groom"])
+        self.assertIn("生成指令不代表同意推送", prompts["pr"])
+        self.assertIn("尚未明确同意按本清单和目标提 PR 时，先征得同意", prompts["pr"])
+        selected = ss.collect(self.repo, prompt_keys=["draft-b", "draft-c"])["prompts"]["groom"]
+        self.assertIn("这 1 份草稿", selected)
+        self.assertIn("draft-b", selected)
+        self.assertNotIn("draft-a", selected)
+        self.assertNotIn("draft-c", selected)
+        self.assertEqual(ss.collect(self.repo, prompt_keys=["missing"])["prompts"]["groom"], "")
+
     def test_prompt_keys_scope_batch_prompts_only(self):
         # 面板多选后按 key 现算批次指令：队列与计数仍是全量，只有指令名单收窄。
         write_draft(self.repo, key="draft-a", cid="DRAFT-A")
@@ -280,6 +307,42 @@ class StateTest(SedimentCase):
         other = ss.collect(self.repo, prompt_keys=["draft-a"])
         self.assertIn("draft-a", other["prompts"]["pr"])
         self.assertNotIn("draft-b", other["prompts"]["pr"])
+
+    def test_pr_prompt_uses_human_target_after_override(self):
+        for decision in ("variant", "covered"):
+            write_draft(self.repo, key=decision, cid=decision.upper())
+            write_trace(self.repo, "sid-" + decision, state="submitted", case_id="CASE-A",
+                        inbox_path=f"postmortems/inbox/{decision}.case.yaml")
+            path = write_assessment(self.repo, decision, fresh_commit(self.repo),
+                                    decision=decision, candidate="CASE-B")
+            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+            doc["assessment"]["candidate_case"] = "CASE-A"
+            path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+        payload = self.collect()
+        for row in payload["drafts"]:
+            self.assertEqual(row["candidate"], "CASE-A")
+            self.assertEqual(row["decisionCandidate"], "CASE-B")
+            self.assertEqual(row["promotion"]["caseId"], "CASE-A")
+        detail = payload["prompts"]["prDetail"]
+        for key in ("variant", "covered"):
+            self.assertRegex(detail, rf"--draft-key {key}(?:=| --submitted-case-id )CASE-B\b")
+        self.assertNotIn("CASE-A", detail)
+        prompt = payload["prompts"]["pr"]
+        self.assertIn("variant_of CASE-B", prompt)
+        self.assertIn("covered_by CASE-B", prompt)
+        self.assertNotIn("CASE-A", prompt)
+
+    def test_pr_prompt_does_not_guess_missing_human_target(self):
+        write_draft(self.repo, key="draft-a")
+        path = write_assessment(self.repo, "draft-a", fresh_commit(self.repo),
+                                decision="variant", candidate="CASE-A")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["human_decision"]["candidate_case"] = None
+        path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+        prompts = self.collect()["prompts"]
+        self.assertIn("缺少目标案例，停止提交", prompts["pr"])
+        self.assertNotIn("CASE-A", prompts["pr"])
+        self.assertEqual(prompts["prDetail"], "")
 
     def test_stale_assessment_needs_rerun(self):
         write_draft(self.repo)
@@ -327,7 +390,8 @@ class StateTest(SedimentCase):
         self.assertIn("postmortems/inbox/.groom/pr-state.json", prompt)
         detail = payload["prompts"]["prDetail"]
         self.assertIn("verify_case_draft.py --gate", detail)
-        self.assertIn("groom_record.py --pr-marker", detail)
+        self.assertNotIn("--pr-marker", detail)
+        self.assertIn("--pr-url", detail)
         self.assertIn("groom_recheck.py", detail)
         self.assertIn("gh pr create", detail)
         self.assertEqual(payload["prompts"]["groomDetail"], "")
@@ -343,7 +407,9 @@ class StateTest(SedimentCase):
         path.write_text(yaml.safe_dump(doc), encoding="utf-8")
         detail = self.collect()["prompts"]["prDetail"]
         self.assertNotIn("verify_case_draft.py --gate", detail)
-        self.assertIn("groom_record.py --pr-marker", detail)
+        self.assertIn("groom_recheck.py --draft-key 2026-10-20-draft-a=CASE-A", detail)
+        self.assertIn("--pr-url", detail)
+        self.assertNotIn("--pr-marker", detail)
 
     def test_material_limit_is_advisory_on_panel(self):
         write_draft(self.repo)
@@ -916,6 +982,11 @@ class ClosedDraftQueueTest(SedimentCase):
         self.assertIn("mv ", row["restore"])
         self.assertIn(".done", row["restore"])
         self.assertFalse(row["undo"]["available"])
+        self.assertEqual(payload["prompts"]["groom"], "")
+        write_draft(self.repo, key="draft-b", cid="DRAFT-B")
+        prompt = self.collect()["prompts"]["groom"]
+        self.assertIn("draft-b", prompt)
+        self.assertNotIn(row["key"], prompt)
 
     def test_pending_pr_does_not_report_trace_mismatch(self):
         write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",

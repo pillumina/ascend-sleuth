@@ -1,0 +1,106 @@
+schema_version: 1
+id: vllm-ascend-1170-lognoise
+slice: log_noise
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-1170.yaml
+  sample_id: vllm-ascend-1170
+  issue_number: 1170
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: medium
+  root_cause_axis: dist
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1235
+  asof_cutoff_utc: '2025-06-11T07:22:19Z'
+  fixing_pr_merged_at: '2025-06-16T15:09:53Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: e46dc142bf11
+  changed_files:
+  - .github/workflows/accuracy_test.yaml
+  - .github/workflows/image_openeuler.yml
+  - .github/workflows/image_ubuntu.yml
+  - .github/workflows/nightly_benchmarks.yaml
+  - .github/workflows/vllm_ascend_test.yaml
+  - .github/workflows/vllm_ascend_test_long_term.yaml
+  - .github/workflows/vllm_ascend_test_pd.yaml
+  - Dockerfile
+  - Dockerfile.openEuler
+  - README.md
+  - README.zh.md
+  - docs/source/installation.md
+  - pyproject.toml
+  - requirements.txt
+  - setup.py
+  - tests/multicard/test_data_parallel.py
+  - vllm_ascend/patch/__init__.py
+  - vllm_ascend/patch/platform/patch_common/patch_distributed.py
+  - vllm_ascend/worker/worker_v1.py
+input:
+  phenomenon: '使用 vLLM 0.9.1 与 vLLM Ascend main 部署 DeepSeek-V2-Lite，开启数据并行（DP）启动服务。服务起来后第一条请求就让进程崩溃，日志末尾是 AttributeError: ''DPEngineCoreProc'' object has no attribute ''dp_rank''。现场有两台节点的日志，时间戳相差约两分钟，且只能只读查看、手敲不超过 60 字符的命令。请定位原因。'
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1170
+  url: https://github.com/vllm-project/vllm-ascend/issues/1170
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-06-11T07:22:19Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: e46dc142bf11
+  root_cause_axis: dist
+  difficulty: medium
+constraints:
+  action_permission: read_only
+  input_friction: short_cli
+  command_char_limit: 60
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-1170-lognoise/node-a-20250611.log
+  - simulated-logs/vllm-ascend-1170-lognoise/node-b-20250611.log
+  - simulated-logs/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log
+  hosts:
+  - node-a
+  - node-b
+  dates:
+  - '2025-06-11'
+  - '2025-06-10'
+  clock_skew_seconds:
+    node-b: 180
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-1170-lognoise/node-a-20250611.log
+  line: 33
+  quote: '2025-06-11 08:02:11,201 4410 ERROR engine_core.py:289 AttributeError: ''DPEngineCoreProc'' object has no attribute ''dp_rank'''
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-1170-lognoise/node-a-20250611.log
+  line: 79
+  quote: 2025-06-11 08:02:11,205 4410 ERROR patch_distributed.py:64 monkey-patched _init_data_parallel omitted setting self.dp_rank after upstream refactor
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-1170-lognoise/node-b-20250611.log
+  line: 55
+  quote: 2025-06-11 08:01:58,770 3021 INFO dp_utils.py:118 data parallel size=2, rank table loaded from env
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log
+  line: 26
+  quote: 2025-06-10 02:00:00 hardware-scan INFO node-a hccn peer link check OK, packet loss 0, link state up
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: vllm-ascend 在 patch_distributed.py 里猴补 DPEngineCoreProc._init_data_parallel 时，遗漏了上游重构后需要设置 self.dp_rank 的逻辑；补齐 dp_rank 初始化即可（上游修复 vllm-project/vllm-ascend#1235）。
+  root_cause_terms:
+  - monkey-patched
+  - patch_distributed.py
+  - _init_data_parallel
+  - omitted setting
+  - dp_rank initialization
+  - upstream refactor
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

@@ -1,4 +1,4 @@
-"""Unit tests for the eval/expert-qa-v1 dataset validator, seals, and generic runner."""
+"""Unit tests for the eval/bench/expert-qa-v1 dataset validator, seals, and generic runner."""
 
 # ruff: noqa: INP001, PT009 - Uses stdlib unittest to match ascend-sleuth CI without pytest.
 
@@ -13,13 +13,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
-PACK_DIR = Path(__file__).resolve().parents[1]
+PACK_DIR = Path(__file__).resolve().parents[2] / "eval" / "bench" / "expert-qa-v1"
 SCRIPTS_DIR = PACK_DIR / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
 
-import run_qa_eval  # noqa: E402
-import validate_dataset  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = str(ROOT / "scripts")
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
+
+from eval_bench import __version__ as eval_bench_version  # noqa: E402
+
+from eval_bench import pack  # noqa: E402
+
+run_qa_eval = pack.load(SCRIPTS_DIR / "run_qa_eval.py")
+validate_dataset = pack.load(SCRIPTS_DIR / "validate_dataset.py")
 
 
 class ExpertQADatasetTest(unittest.TestCase):
@@ -127,6 +134,79 @@ class ExpertQARunnerTest(unittest.TestCase):
             summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary["overall"]["n"], 1)
             self.assertEqual(summary["overall"]["ok"], 1)
+
+
+class ExpertQACleanupRulesTest(unittest.TestCase):
+    """Rules added by the cleanup pass: fixed temperature, run_meta, append guard."""
+
+    @staticmethod
+    def _fake_api(bodies: list[dict]) -> "object":
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                bodies.append(json.loads(self.rfile.read(length).decode("utf-8")))
+                payload = json.dumps(
+                    {"choices": [{"message": {"content": "answer"}}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        return server
+
+    def test_contestant_request_pins_temperature_and_judge_too(self) -> None:
+        bodies: list[dict] = []
+        server = self._fake_api(bodies)
+        import threading
+
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}/v1"
+            res = run_qa_eval.run_openai_api_contestant(
+                {"id": "T1", "prompt": "q"}, model="m", api_base=base, api_key="k"
+            )
+            self.assertEqual(res.answer, "answer")
+            self.assertEqual(bodies[-1]["temperature"], 0.0)
+            omitted = run_qa_eval.run_openai_api_contestant(
+                {"id": "T1", "prompt": "q"}, model="m", api_base=base, api_key="k", temperature=None
+            )
+            self.assertEqual(omitted.answer, "answer")
+            self.assertNotIn("temperature", bodies[-1])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_cmd_run_records_run_meta_and_refuses_append(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            fake_agent = tmp_dir / "fake_agent.py"
+            fake_agent.write_text("import sys; print('a:' + sys.stdin.read()[:3])\n", encoding="utf-8")
+            out_dir = tmp_dir / "run-out"
+            argv = [
+                sys.executable, str(SCRIPTS_DIR / "run_qa_eval.py"), "--split", "mini-dev", "--ids", "DEV-D1-01",
+                "--backend", "cmd", "--cmd", f"{shlex.quote(sys.executable)} {shlex.quote(str(fake_agent))}",
+                "--out-dir", str(out_dir),
+            ]
+            run = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(run.returncode, 0, msg=run.stderr)
+            summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["run_meta"]["runner_version"], eval_bench_version)
+            self.assertIn("pack_sha256", summary["run_meta"])
+            again = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(again.returncode, 2)
+            self.assertIn("--append", again.stderr)
+            appended = subprocess.run(argv + ["--append"], capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(appended.returncode, 0, msg=appended.stderr)
+            self.assertEqual(len((out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()), 2)
 
 
 if __name__ == "__main__":

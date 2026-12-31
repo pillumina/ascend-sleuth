@@ -1,0 +1,88 @@
+schema_version: 1
+id: vllm-ascend-1369-lognoise
+slice: log_noise
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-1369.yaml
+  sample_id: vllm-ascend-1369
+  issue_number: 1369
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: medium
+  root_cause_axis: ops
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1844
+  asof_cutoff_utc: '2025-06-23T08:41:33Z'
+  fixing_pr_merged_at: '2025-07-31T12:08:45Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 08cfc7cb4bd1
+  changed_files:
+  - tests/e2e/multicard/test_torchair_graph_mode.py
+  - vllm_ascend/attention/mla_v1.py
+input:
+  phenomenon: '在昇腾上用 TorchAir 图模式运行 DeepSeek-R1-W8A8，开启 chunked prefill。请求走到非图模式的一次前向后进程崩溃，报错 UnboundLocalError: local variable ''decode_hs_or_q_c'' referenced before assignment。环境为 PyTorch 2.5.1、vLLM V1，现场只能只读查看日志。请分析原因。'
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1369
+  url: https://github.com/vllm-project/vllm-ascend/issues/1369
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-06-23T08:41:33Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 08cfc7cb4bd1
+  root_cause_axis: ops
+  difficulty: medium
+constraints:
+  action_permission: read_only
+  input_friction: paste
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-1369-lognoise/node-a-20250623.log
+  - simulated-logs/vllm-ascend-1369-lognoise/node-b-20250623.log
+  - simulated-logs/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log
+  hosts:
+  - node-a
+  - node-b
+  dates:
+  - '2025-06-23'
+  - '2025-06-22'
+  clock_skew_seconds:
+    node-b: -120
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-1369-lognoise/node-a-20250623.log
+  line: 30
+  quote: '2025-06-23 09:15:02,310 7781 ERROR mla.py:188 UnboundLocalError: local variable ''decode_hs_or_q_c'' referenced before assignment'
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-1369-lognoise/node-a-20250623.log
+  line: 85
+  quote: 2025-06-23 09:15:02,312 7781 ERROR mla.py:176 decode_hs_or_q_c assigned only when self.torchair_graph_enabled is False inside AscendMLAImpl.forward
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-1369-lognoise/node-b-20250623.log
+  line: 52
+  quote: 2025-06-23 09:14:55,530 7782 INFO config.py:101 torchair graph mode enabled, chunked_prefill enabled, kv_a_proj_with_mqa fused
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log
+  line: 24
+  quote: 2025-06-22 02:05:00 hardware-scan INFO node-a pcie link width nominal, no error counters observed
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: AscendMLAImpl.forward 把 kv_a_proj_with_mqa 与 decode_hs_or_q_c / k_pe 的切分放在 if not self.torchair_graph_enabled 分支里，非图模式路径下变量未赋值就使用；修复应解除错误的条件保护（上游修复 vllm-project/vllm-ascend#1844）。
+  root_cause_terms:
+  - AscendMLAImpl
+  - kv_a_proj_with_mqa
+  - torchair_graph_enabled
+  - branch guard
+  - only assigned when
+  - forward gated
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

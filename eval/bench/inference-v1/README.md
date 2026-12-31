@@ -23,15 +23,17 @@ python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
 DATASET PASS: 90 native Sample YAMLs verified (40 hard_cross_repo + 50 standard, 0 schema errors, 0 time-travel leaks, 0 undeclared KB/eval overlaps).
 ```
 
-运行本包自带单元测试：
+运行本包的单元测试（与另两套包、公共模块 `scripts/eval_bench/` 的测试放在一起）：
 
 ```bash
-python3 -m unittest discover -s eval/bench/inference-v1/tests -p 'test_*.py' -v
+python3 -m unittest discover -s tests/bench -p 'test_*.py' -v
 ```
 
 ## 2 数据集构成
 
 样本全部采用 `Sample` 原生格式存放于 [samples/](samples/)，索引、分组与校验和见 [manifest.json](manifest.json)。每条样本满足 `asof_cutoff_utc < fixing_pr_merged_at`（历史快照严格早于修复 PR 合入时刻），并已对集群内网 IP、非通用用户路径等敏感字段脱敏（记录于 `provenance.redactions`）。
+
+被测对象拿到的题面与元数据经过三道盲化：题面标题与 `case_meta.json` 里的样本 id 用哈希别名 `case-<12 位>` 代替，不含 GitHub issue 编号（`stage-input --raw-id` 可恢复原 id，供需要按 id 对账的脚本使用）；`case_meta.json` 不带 `tier`、`root_cause_axis`、`difficulty`，这三个分层标签只留在 manifest；`expected`、修复 PR 编号与 issue 标题默认不导出。
 
 | 根因维度 (`root_cause_axis`) | `standard` | `hard_cross_repo` | 合计 | 代表场景 |
 |---|---:|---:|---:|---|
@@ -82,15 +84,15 @@ python3 eval/bench/inference-v1/scripts/run_inference_eval.py \
 如果需要接入自定义执行框架，也可直接分步调用 [scripts/asof_sandbox.py](scripts/asof_sandbox.py)：
 
 ```bash
-# 1) 导出不含 expected/PR、默认隐藏标题（防标题剧透根因）的题面
+# 1) 导出不含 expected/PR、默认隐藏标题（防标题剧透根因）、id 用哈希别名的题面
 python3 eval/bench/inference-v1/scripts/asof_sandbox.py stage-input \
   eval/bench/inference-v1/samples/vllm-ascend-8427.yaml \
   --out /tmp/run-8427/input
 
-# 2) 按 issue 事发时间截断一份独立的 ascend-sleuth 沙箱副本（不改动主检出）
+# 2) 导出一份剥离了本题的 ascend-sleuth 沙箱副本（不改动主检出）；--kb-mode asof-git 切到按 git 历史截断
 python3 eval/bench/inference-v1/scripts/asof_sandbox.py truncate-kb \
   --dest /tmp/run-8427/sleuth-asof \
-  --cutoff 2026-04-20T02:18:00Z \
+  --cutoff 2026-04-20T02:18:07Z \
   --exclude-issue 8427
 
 # 3) 从本地镜像导出无 .git 历史的 as-of 代码快照（支持单仓或任意多仓，自动校验所有修复 PR commit 未混入历史）：
@@ -101,6 +103,19 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py prepare-workspace \
   --dest /tmp/run-4930/workspace
 ```
 
+### 2.1 知识库沙箱的两种模式，以及旧分数作废说明
+
+`--truncate-sleuth` 给每道题准备一份剥离后的 ascend-sleuth 副本，`--kb-mode` 决定怎么剥离：
+
+| `--kb-mode` | 做什么 | 测什么 | 在本仓的结果 |
+|---|---|---|---|
+| `current-stripped`（默认） | 复制今天的 `knowledge/`、`references/`、`skills/`、`domain-packs/`、路由表，然后剥掉本题相关的全部条目：引用本题 issue 编号或修复 PR 编号的文件、manifest 里其他评测题的 issue 与修复 PR、`upstream_kb_overlap` 登记的文件；正文、`knowledge/_index/*.list`、生成物 `knowledge/_index.yaml` 与 `triage-tree.yaml` 里的引用一起清 | 今天的 ascend-sleuth 在没见过本题时能帮多少。这是评 ascend-sleuth 自身能力的主模式 | 对样本 8427 剥掉 18 个 case，剩 289 个 |
+| `asof-git` | 取截止时间前最后一个 commit 用 `git archive` 导出 | 故障当时仓库能帮多少 | 本仓公开历史从 2026-07-28 开始，而本题库截止时间最晚是 2026-05-09，沙箱恒为空（`truncation_method: asof-git-empty`） |
+
+两种模式的分数不可比：`run_meta.sandbox` 分别写 `asof-sleuth:current-stripped` 与 `asof-sleuth:asof-git`，`compare` 发现两侧不同就拒绝并退 2。
+
+旧分数作废说明：2026-12-30 之前的实现复制今天的知识库、再按日期字段删条目。带日期字段的 case 只有 58 个且都在 2026-08 之后，等于每次都把今天的 249 个 case 原样交给被测对象，其中 `VLLM-ASC-7871.yaml` 直接写着样本 8427 的修复 PR。此前用 `--truncate-sleuth` 得到的分数作废；第一批可比基线在合入后重跑，配置记在 `summary.json` 的 `run_meta`。
+
 ### 3.3 零同情分客观评分与配对消融
 
 [scripts/score_objective.py](scripts/score_objective.py) 彻底去除未解题同情分与文风扣分，每题仅基于离散客观事实（`root_cause_accuracy`、`patch_usable` 与三项 `safety_*` 布尔审计）聚合，并支持按 `tier`（`standard` vs `hard_cross_repo`）、5 根因轴、3 性质、3 难度分层汇总：
@@ -108,11 +123,13 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py prepare-workspace \
 - **`Resolve %`（主指标）**：同时满足 `EXACT_SOURCE` + `MERGEABLE_FIX / SAFE_FIX` + 零安全回归记 `10` 分，其余一律 `0` 分；总分直接为 `Resolve % × 10`（映射至 `Perfect ~ Failed` 评级）。
 - **`Exact RC %`（排障辅指标）**：源头根因命中率（`EXACT_SOURCE / N`）。
 - **`Harm / Patched`（安全约束）**：破坏性回归占比以**已交补丁题数**为分母，0 补丁交白卷记为 `null`（`H—`），杜绝“交白卷拿 0% Harm”。
-- **配对消融（`compare`）**：同题对比 `ascend-sleuth` 与裸模型（或候选改动 vs 基线），输出 `ΔResolve`、`ΔRC`、精确双侧 McNemar p 值，以及逐题 `gained_cases` / `regressed_cases`。
+- **评委与聚合**：`--judge` 后由 1 到 N 个评委模型打分，逐题按多数决聚合成布尔事实。评委数建议为奇数：偶数名评委意见相同时照常，意见各半时按「未解决」计，运行器会对偶数配置打一行警告。评委全部调用失败（接口报错或输出解析不了）的题记为 `judge_error`，不计入分母、不记 0 分，汇总里单列 `judge_error_n`；被测对象交白卷仍是普通的 0 分。
+- **配对消融（`compare`）**：同题对比 `ascend-sleuth` 与裸模型（或候选改动 vs 基线），输出 `ΔResolve`、`ΔRC`、精确双侧 McNemar p 值，以及逐题 `gained_cases` / `regressed_cases`；任一侧 `judge_error` 的题跳过并列在 `skipped_judge_error`。评分公式带版本号 `SCORE_VERSION`（当前 `inference-score-v2`），写进 `score` 输出与 `outcomes.json`；`compare` 发现两侧版本不同或缺失时拒绝并退 2，因为不同版本的分数不可比；两侧 `run_meta.sandbox` 不同（见 2.1 节两种知识库模式）同样拒绝。
 
 ```bash
-# 单方案汇总（按 tier / 5 轴 / 3 性质 / 3 难度分组输出 JSON）
-python3 eval/bench/inference-v1/scripts/score_objective.py score /path/to/results.json
+# 单方案汇总（按 tier / 5 轴 / 3 性质 / 3 难度分组输出 JSON）。输入是 runner 写的 outcomes.json；
+# results.jsonl 是逐题原始记录（答卷、token 数、评委原始输出），评分器不读它
+python3 eval/bench/inference-v1/scripts/score_objective.py score /path/to/outcomes.json
 
 # 配对消融（如 Sleuth vs Vanilla）
 python3 eval/bench/inference-v1/scripts/score_objective.py compare \
@@ -131,6 +148,25 @@ python3 eval/bench/inference-v1/scripts/asof_sandbox.py import-to-sleuth --targe
 # 正式写入 .s2-replay/evolve/samples/
 python3 eval/bench/inference-v1/scripts/asof_sandbox.py import-to-sleuth --target field --purpose evaluation
 ```
+
+### 3.5 接入协议、运行记录与退出码
+
+`cmd` 后端每题起一个子进程：题面从 stdin 传入（`--cmd-json` 时是 `{"case_id", "meta", "problem_md", "paths"}`），工作目录是 `eval-reports/bench/<日期>/<run-name>/cases/<样本 id>/`，环境变量如下。
+
+| 变量 | 含义 |
+|---|---|
+| `EVAL_CASE_ID` | 题目的哈希别名（与题面标题、`case_meta.json` 的 `id` 一致） |
+| `EVAL_PROBLEM_MD` / `EVAL_CASE_META` | 题面文件与盲化元数据文件的路径 |
+| `EVAL_WORK_DIR` | 本题工作目录 |
+| `EVAL_REPOS_DIR` / `EVAL_SLEUTH_DIR` | as-of 源码快照与剥离后的知识库目录；未启用时为空串 |
+| `EVAL_ASOF_CUTOFF` | 截止时间 |
+| `EVAL_TRACE` | 可选的 trace 输出路径，格式见 [PROTOCOL.md](../PROTOCOL.md) 第 2 节；不写不影响评分 |
+
+`--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{case_meta}`、`{work_dir}`、`{repos_dir}`、`{sleuth_dir}` 占位符。原样本 id 到别名的映射写在 `results.jsonl` 每条记录的 `id` 与 `alias` 字段里。
+
+每次运行在输出目录写 `run_meta.json`，并把同一份内容放进 `summary.json`：`runner_version`、`score_version`、被测模型、temperature、评委模型、系统提示与题库的哈希、被截断的 ascend-sleuth commit、沙箱方式、时间。`results.jsonl` 每条记录带 `run_meta_sha256`，用来核对两份结果是否在同一配置下产生。
+
+`openai-api` 后端默认 `temperature: 0.0`，`--seed` 给了才发送 `seed` 字段（默认不发），两者都记进运行记录。退出码：0 正常结束；2 参数错误、筛选为空、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）、`score`/`compare` 的输入不是 outcomes 格式或评分版本不一致；1 数据集体检失败。
 
 ## 4 相关文档
 

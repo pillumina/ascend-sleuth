@@ -149,10 +149,8 @@ def check_regex(expected: str, where: str, fail):
         fail(f"{where}: expected 含空分支（恒真，会让该 case 对任何输入都成为候选）：{expected!r}")
 
 
-def check_case(case, path: Path, ref_index: dict, fail, warn, root: Path | None = None):
-    cid = case.get("id") or "<无 id>"
-    where = f"{path.name}#{cid}"
-
+def check_case_shape(case, where, fail, root):
+    """派发和入库共用。知识快照包含条目库，不包含 references 和现场记录。"""
     for field in REQUIRED_FIELDS:
         if field not in case or case[field] in (None, "", [], {}):
             fail(f"{where}: 缺必需字段或为空 `{field}`")
@@ -207,6 +205,11 @@ def check_case(case, path: Path, ref_index: dict, fail, warn, root: Path | None 
     elif "diagnosis" in case:
         fail(f"{where}: diagnosis 不是列表")
 
+
+def check_case(case, path: Path, ref_index: dict, fail, warn, root: Path | None = None):
+    cid = case.get("id") or "<无 id>"
+    where = f"{path.name}#{cid}"
+    check_case_shape(case, where, fail, root)
     for entry in case.get("ref_knowledge") or []:
         if not isinstance(entry, dict):
             fail(f"{where}: ref_knowledge 条目不是映射")

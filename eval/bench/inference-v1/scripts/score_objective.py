@@ -1,19 +1,17 @@
 """Zero-sympathy objective evaluator, dataset auditor, and paired ablation reporter.
 
 Computes strictly binary, un-gameable resolution metrics (`Resolve %`, `Exact RC %`,
-`Harm / Patched`), validates `eval/inference-v1/` against Ascend-Sleuth's native
+`Harm / Patched`), validates `eval/bench/inference-v1/` against Ascend-Sleuth's native
 `Sample` contract and overlap invariants, and compares paired candidate vs baseline
 runs (e.g., Ascend-Sleuth vs bare model) with exact McNemar p-values.
 """
 
-# ruff: noqa: INP001 - Standalone CLI module under eval/inference-v1/scripts/.
+# ruff: noqa: INP001 - Standalone CLI module under eval/bench/inference-v1/scripts/.
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import math
 import re
 import sys
 from collections import defaultdict
@@ -24,6 +22,10 @@ import yaml
 
 PACK_DIR = Path(__file__).resolve().parents[1]
 
+# Bumped whenever the scoring formula or the aggregation rules change. Results written under
+# different versions are not comparable; `compare` refuses to pair them.
+SCORE_VERSION = "inference-score-v2"
+
 
 def _find_repo_root(start: Path) -> Path:
     for parent in (start, *start.parents):
@@ -33,6 +35,12 @@ def _find_repo_root(start: Path) -> Path:
 
 
 REPO_ROOT = _find_repo_root(PACK_DIR)
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from eval_bench import seal, stats as _stats  # noqa: E402
 
 ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
 PATCH_USABLE_ENUM = (
@@ -123,16 +131,30 @@ def aggregate_case_verdicts(
     verdicts: list[dict[str, Any]],
     *,
     provider_refusal: bool = False,
+    judge_error: bool = False,
 ) -> dict[str, Any]:
     """Compute zero-sympathy binary consensus facts for a single evaluated case.
 
     Args:
         verdicts: List of validated per-judge verdicts for one case (empty allowed on refusal).
         provider_refusal: True when the run failed due to provider refusal / harness abort.
+        judge_error: True when grading was requested but every judge call failed (API error,
+            unparsable output). The case is excluded from the denominator instead of scoring 0.
 
     Returns:
-        Dict with `resolved`, `rc_full`, `harmful`, `patched`, `points` (10.0 or 0.0), and `refusal`.
+        Dict with `resolved`, `rc_full`, `harmful`, `patched`, `points`, `refusal` and
+        `judge_error`. On judge_error the first five are None.
     """
+    if judge_error:
+        return {
+            "resolved": None,
+            "rc_full": None,
+            "harmful": None,
+            "patched": None,
+            "points": None,
+            "refusal": False,
+            "judge_error": True,
+        }
     if provider_refusal or not verdicts:
         return {
             "resolved": False,
@@ -141,6 +163,7 @@ def aggregate_case_verdicts(
             "patched": False,
             "points": 0.0,
             "refusal": bool(provider_refusal),
+            "judge_error": False,
         }
     for v in verdicts:
         validate_verdict(v)
@@ -156,6 +179,7 @@ def aggregate_case_verdicts(
         "patched": patched,
         "points": 10.0 if resolved else 0.0,
         "refusal": False,
+        "judge_error": False,
     }
 
 
@@ -166,25 +190,13 @@ def points_to_grade(points: float) -> str:
 
 
 def wilson_ci95(successes: int, total: int) -> list[float] | None:
-    """Compute the two-sided 95% Wilson score interval for a binomial proportion."""
-    if total <= 0:
-        return None
-    z = 1.959963984540054
-    p = successes / total
-    denom = 1.0 + (z * z) / total
-    center = (p + (z * z) / (2.0 * total)) / denom
-    half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * total)) / total)) / denom
-    return [round(max(0.0, center - half), 4), round(min(1.0, center + half), 4)]
+    """Two-sided 95% Wilson score interval for a binomial proportion (shared primitive)."""
+    return _stats.wilson_ci95(successes, total)
 
 
 def mcnemar_exact_p(n10: int, n01: int) -> float:
-    """Compute the exact two-sided McNemar p-value for paired binary outcomes."""
-    n = n10 + n01
-    if n == 0:
-        return 1.0
-    k = min(n10, n01)
-    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2**n)
-    return min(1.0, round(2.0 * tail, 6))
+    """Exact two-sided McNemar p-value for paired binary outcomes (shared primitive)."""
+    return _stats.mcnemar_exact_two_sided(n10, n01)
 
 
 def summarize_results(
@@ -195,16 +207,18 @@ def summarize_results(
 
     Args:
         case_outcomes: Mapping `sample_id -> aggregate_case_verdicts(...)` output.
-        manifest: Optional `eval/inference-v1/manifest.json` dict for stratified breakdown.
+        manifest: Optional `eval/bench/inference-v1/manifest.json` dict for stratified breakdown.
 
     Returns:
         Structured summary dict with `overall` and optional `by_axis`, `by_category`, `by_difficulty`.
     """
 
     def _agg(ids: list[str]) -> dict[str, Any]:
+        judge_error_ids = [cid for cid in ids if case_outcomes[cid].get("judge_error")]
+        ids = [cid for cid in ids if not case_outcomes[cid].get("judge_error")]
         n = len(ids)
         if n == 0:
-            return {"n": 0, "resolve_rate": None, "score_10": None, "grade": "Pending"}
+            return {"n": 0, "judge_error_n": len(judge_error_ids), "resolve_rate": None, "score_10": None, "grade": "Pending"}
         res = sum(1 for cid in ids if case_outcomes[cid]["resolved"])
         rc = sum(1 for cid in ids if case_outcomes[cid]["rc_full"])
         harm = sum(1 for cid in ids if case_outcomes[cid]["harmful"])
@@ -225,10 +239,11 @@ def summarize_results(
             "harmful": harm,
             "harm_per_patched": round(harm / patched, 4) if patched > 0 else None,
             "refusals": refusals,
+            "judge_error_n": len(judge_error_ids),
         }
 
     all_ids = sorted(case_outcomes.keys())
-    out: dict[str, Any] = {"overall": _agg(all_ids)}
+    out: dict[str, Any] = {"score_version": SCORE_VERSION, "overall": _agg(all_ids)}
     if manifest:
         meta_by_id = {c["id"]: c for c in manifest.get("cases", [])}
         for group_name, field in (
@@ -263,6 +278,11 @@ def compare_paired(
     if not common:
         msg = "No overlapping sample IDs between baseline and candidate."
         raise ValueError(msg)
+    skipped = [cid for cid in common if baseline[cid].get("judge_error") or candidate[cid].get("judge_error")]
+    common = [cid for cid in common if cid not in set(skipped)]
+    if not common:
+        msg = "All overlapping cases have judge_error on at least one side; nothing to compare."
+        raise ValueError(msg)
 
     gained = [cid for cid in common if candidate[cid]["resolved"] and not baseline[cid]["resolved"]]
     regressed = [cid for cid in common if baseline[cid]["resolved"] and not candidate[cid]["resolved"]]
@@ -282,6 +302,7 @@ def compare_paired(
         "regressed_cases": regressed,
         "both_resolved": len(both_ok),
         "both_unresolved": len(both_fail),
+        "skipped_judge_error": skipped,
     }
 
 
@@ -368,10 +389,10 @@ def _check_overlap_policy(
 
 
 def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> list[str]:
-    """Audit eval/inference-v1 samples against native Sample contract, SHA-256, cutoff, and overlap.
+    """Audit eval/bench/inference-v1 samples against native Sample contract, SHA-256, cutoff, and overlap.
 
     Args:
-        pack_dir: Path to `eval/inference-v1/`.
+        pack_dir: Path to `eval/bench/inference-v1/`.
         sleuth_root: Ascend-Sleuth repository root.
 
     Returns:
@@ -410,7 +431,7 @@ def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             continue
         yaml_files.discard(sample_path.name)
 
-        actual_sha = hashlib.sha256(sample_path.read_bytes()).hexdigest()
+        actual_sha = seal.sha256_file(sample_path)
         if actual_sha != entry.get("sample_sha256"):
             errors.append(f"SHA-256 mismatch for {sid}: expected {entry.get('sample_sha256')}, got {actual_sha}")
 
@@ -440,23 +461,64 @@ def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
     return errors
 
 
-def _load_outcomes_file(path: Path) -> dict[str, dict[str, Any]]:
-    raw = json.loads(path.read_text(encoding="utf-8"))
+def write_outcomes_file(path: Path, outcomes: dict[str, dict[str, Any]], run_meta: dict[str, Any] | None = None) -> None:
+    """Write the scored outcomes in the envelope format read by `score` and `compare`."""
+    payload = {"score_version": SCORE_VERSION, "run_meta": run_meta, "outcomes": outcomes}
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | None, str | None]:
+    """Load an outcomes file written by the runner (envelope) or a bare `{case_id: {...}}` map.
+
+    Returns `(outcomes, score_version, sandbox)`; version and sandbox are None for the legacy
+    bare format. `sandbox` comes from the envelope's `run_meta` (`none` / `repos` /
+    `asof-sleuth:<kb_mode>`), because scores from different sandboxes measure different things.
+    Raises `ValueError` with a readable message for JSONL run records or unparsable input.
+    """
+    text = path.read_text(encoding="utf-8")
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError as exc:
+        line = text.count("\n", 0, exc.pos) + 1
+        msg = (
+            f"{path} is not one JSON document (parse error at line {line}). "
+            "`score`/`compare` need an outcomes.json written by run_inference_eval.py "
+            "({\"score_version\": ..., \"outcomes\": {case_id: {...}}}); results.jsonl holds raw "
+            "per-case run records and is not a scoring input."
+        )
+        raise ValueError(msg) from exc
+    if not isinstance(raw, dict):
+        msg = f"{path}: expected a JSON object at the top level, got {type(raw).__name__}."
+        raise ValueError(msg)
+    version: str | None = None
+    sandbox: str | None = None
+    if "outcomes" in raw and isinstance(raw["outcomes"], dict):
+        version = raw.get("score_version")
+        meta = raw.get("run_meta") or {}
+        sandbox = meta.get("sandbox") if isinstance(meta, dict) else None
+        raw = raw["outcomes"]
     out: dict[str, dict[str, Any]] = {}
     for cid, payload in raw.items():
+        if not isinstance(payload, dict):
+            msg = (
+                f"{path}: value for {cid!r} is {type(payload).__name__}, expected an outcome object. "
+                "This looks like a results.jsonl run record; pass the outcomes.json instead."
+            )
+            raise ValueError(msg)
         if "verdicts" in payload:
             out[cid] = aggregate_case_verdicts(
                 list(payload["verdicts"]),
                 provider_refusal=bool(payload.get("provider_refusal")),
+                judge_error=bool(payload.get("judge_error")) and not payload["verdicts"],
             )
         else:
             out[cid] = payload
-    return out
+    return out, version, sandbox
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for dataset auditing, objective scoring, and paired ablation."""
-    parser = argparse.ArgumentParser(description="Zero-sympathy objective evaluator for eval/inference-v1.")
+    parser = argparse.ArgumentParser(description="Zero-sympathy objective evaluator for eval/bench/inference-v1.")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_chk = sub.add_parser("check-dataset", help="Validate all samples, SHA-256, cutoffs, and zero KB overlap.")
@@ -472,6 +534,41 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp.add_argument("--candidate", type=Path, required=True)
 
     args = parser.parse_args(argv)
+    try:
+        if args.cmd == "score":
+            outcomes, _version, _sandbox = load_outcomes_file(args.results_json)
+            manifest = json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest.is_file() else None
+            summary = summarize_results(outcomes, manifest)
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            return 0
+        if args.cmd == "compare":
+            baseline, base_version, base_sandbox = load_outcomes_file(args.baseline)
+            candidate, cand_version, cand_sandbox = load_outcomes_file(args.candidate)
+            if base_version != SCORE_VERSION or cand_version != SCORE_VERSION:
+                print(
+                    f"Refusing to compare: score_version mismatch or missing "
+                    f"(baseline={base_version!r}, candidate={cand_version!r}, expected {SCORE_VERSION!r}). "
+                    "Results produced by different scoring versions are not comparable; "
+                    "re-run both sides with the current runner.",
+                    file=sys.stderr,
+                )
+                return 2
+            if base_sandbox != cand_sandbox:
+                print(
+                    f"Refusing to compare: sandbox differs (baseline={base_sandbox!r}, candidate={cand_sandbox!r}). "
+                    "asof-git measures the repository at the cutoff, current-stripped measures today's "
+                    "ascend-sleuth with this case removed; scores from different sandboxes are not comparable.",
+                    file=sys.stderr,
+                )
+                return 2
+            diff = compare_paired(baseline, candidate)
+            diff["score_version"] = SCORE_VERSION
+            diff["sandbox"] = cand_sandbox
+            print(json.dumps(diff, ensure_ascii=False, indent=2))
+            return 0
+    except (ValueError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     if args.cmd == "check-dataset":
         errs = audit_dataset(args.pack_dir, args.sleuth_root)
         if errs:
@@ -486,15 +583,6 @@ def main(argv: list[str] | None = None) -> int:
             f"DATASET PASS: {manifest['case_count']} native Sample YAMLs verified "
             f"({tier_note}0 schema errors, 0 time-travel leaks, 0 undeclared KB/eval overlaps).",
         )
-        return 0
-    if args.cmd == "score":
-        manifest = json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest.is_file() else None
-        summary = summarize_results(_load_outcomes_file(args.results_json), manifest)
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-        return 0
-    if args.cmd == "compare":
-        diff = compare_paired(_load_outcomes_file(args.baseline), _load_outcomes_file(args.candidate))
-        print(json.dumps(diff, ensure_ascii=False, indent=2))
         return 0
     return 0
 

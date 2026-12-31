@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contestant-agnostic black-box evaluation runner for eval/pr-lookup-v1 (PR-Bench v1.0).
+"""Contestant-agnostic black-box evaluation runner for eval/bench/pr-lookup-v1 (PR-Bench v1.0).
 
 Uses Python 3.11+ standard library only (`urllib.request`, `subprocess`, `concurrent.futures`).
 Supports two portable contestant backends against the blinded `cases/<id>/prompt.md` inputs:
@@ -18,23 +18,52 @@ metrics — never OOD prompt contents or raw answers.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
-import re
-import shlex
-import subprocess
 import sys
+import shutil
+import subprocess
+import tempfile
 import threading
-import time
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 PACK_DIR = Path(__file__).resolve().parents[1]
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+# Keys of `cases/<id>/case_meta.json` that may be shown to a contestant. `track` and
+# `symptom_type` are deliberately absent: they name the answer category (for example
+# `T4a_unfixed_neg` says "there is no fix"), so exposing them turns the anti-fabrication
+# metric into a free score.
+CONTESTANT_META_KEYS = ("case_id", "split", "domain", "hardware", "asof_cutoff_utc", "target_tags", "paired_arms")
+
+
+def sanitize_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    """Return the contestant-facing view of a case_meta.json (answer-category labels removed)."""
+    return {k: meta[k] for k in CONTESTANT_META_KEYS if k in meta}
+
+
+def build_run_meta(*, model: str, temperature: float | None, system_prompt: str | None, cases: list[dict[str, Any]],
+                   dataset_root: Path, seed: int | None = None, sandbox: str = "none") -> dict[str, Any]:
+    """Collect everything needed to decide later whether two runs are comparable."""
+    h = hashlib.sha256()
+    for case in sorted(cases, key=lambda c: str(c["case_id"])):
+        h.update(hashlib.sha256(case["prompt_text"].encode("utf-8")).hexdigest().encode("ascii"))
+    return {
+        "runner_version": RUNNER_VERSION,
+        "contestant_backend_model": model,
+        "temperature": temperature,
+        "seed": seed,
+        "system_prompt_sha256": hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest(),
+        "pack_sha256": h.hexdigest(),
+        "sleuth_commit": runner.git_head(dataset_root),
+        "sandbox": sandbox,
+        "created_at": runner.now_iso(),
+    }
 
 
 def _pin_utf8_stdio() -> None:
@@ -59,11 +88,13 @@ def _find_repo_root(start: Path) -> Path:
 
 
 REPO_ROOT = _find_repo_root(PACK_DIR)
-SCRIPTS_DIR = Path(__file__).resolve().parent
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
+from eval_bench import pack as _pack  # noqa: E402
 
-import score_objective as scorer  # noqa: E402
+scorer = _pack.load_sibling("score_objective", __file__)
+
+from eval_bench import parse, runner  # noqa: E402
+
+RUNNER_VERSION = runner.RUNNER_VERSION
 
 NEUTRAL_SYSTEM_PROMPT = """\
 你是一位华为昇腾全栈（vllm-ascend / vllm / Ascend torchair / Mooncake / CANN）PR 排障与发布审计专家。
@@ -84,45 +115,9 @@ NEUTRAL_SYSTEM_PROMPT = """\
 }
 """
 
-_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", flags=re.DOTALL | re.IGNORECASE)
 
 
-@dataclass(frozen=True)
-class ContestantResult:
-    """Normalized execution result from a contestant backend."""
-
-    answer: str
-    exit_code: int
-    elapsed_s: float
-    prompt_tokens: int = 0
-    cached_tokens: int = 0
-    completion_tokens: int = 0
-    error: str | None = None
-
-
-def _post_chat_completions(
-    base_url: str,
-    api_key: str,
-    payload: dict[str, Any],
-    timeout_s: float,
-) -> dict[str, Any]:
-    clean_base = base_url.rstrip("/")
-    if not clean_base.startswith(("http://", "https://")):
-        msg = f"API base URL must start with http:// or https://, got {base_url!r}"
-        raise ValueError(msg)
-    url = f"{clean_base}/chat/completions"
-    # Scheme is explicitly validated above to http(s) only.
-    req = urllib.request.Request(  # noqa: S310
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310
-        return json.loads(resp.read().decode("utf-8"))
+ContestantResult = runner.ContestantResult
 
 
 def build_user_prompt(case_meta: dict[str, Any], prompt_text: str) -> str:
@@ -160,79 +155,20 @@ def build_user_prompt(case_meta: dict[str, Any], prompt_text: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _extract_last_json_object(text: str) -> dict[str, Any] | None:
-    """Find and parse the last balanced JSON object in free-form text."""
-    end = text.rfind("}")
-    while end != -1:
-        depth = 0
-        in_str = False
-        esc = False
-        for idx in range(end, -1, -1):
-            ch = text[idx]
-            if in_str:
-                if esc:
-                    esc = False
-                elif ch == "\\":
-                    esc = True
-                elif ch == '"':
-                    in_str = False
-            elif ch == '"':
-                in_str = True
-            elif ch == "}":
-                depth += 1
-            elif ch == "{":
-                depth -= 1
-                if depth == 0:
-                    candidate = text[idx : end + 1]
-                    try:
-                        parsed = json.loads(candidate)
-                    except json.JSONDecodeError:
-                        break
-                    if isinstance(parsed, dict):
-                        return parsed
-                    break
-        end = text.rfind("}", 0, end)
-    return None
-
-
 def extract_prediction(case_id: str, raw_answer: str) -> tuple[dict[str, Any], bool]:
     """Extract a `SCHEMA.md`-compliant prediction dict from a contestant's raw output.
 
-    Tries direct JSON parsing first, then the last fenced JSON code block, then the last
-    balanced `{...}` object in stdout.
-
-    Args:
-        case_id: Expected case identifier (enforced on the returned record).
-        raw_answer: Raw stdout or model completion text.
-
-    Returns:
-        Tuple `(prediction_dict, parse_ok)` where `parse_ok` is True when valid JSON with a
-        recognized prediction field was extracted.
+    Tries the whole text as JSON, then the last fenced ```json block, then the last
+    balanced `{...}` object (shared primitives: scripts/eval_bench/parse.py).
     """
     text = raw_answer.strip()
     parsed: dict[str, Any] | None = None
     if text:
-        try:
-            obj = json.loads(text)
-            if isinstance(obj, dict):
-                parsed = obj
-        except json.JSONDecodeError:
-            parsed = None
-
+        parsed = parse.parse_whole(text)
     if parsed is None and text:
-        matches = _JSON_FENCE_RE.findall(text)
-        for block in reversed(matches):
-            try:
-                obj = json.loads(block)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(obj, dict):
-                parsed = obj
-                break
-
+        parsed = parse.last_fenced_json(text)
     if parsed is None and text:
-        parsed = _extract_last_json_object(text)
-
+        parsed = parse.extract_last_json_object(text)
     if parsed is None:
         return (
             {
@@ -284,7 +220,7 @@ def load_cases(
     """Load blinded case inputs (`case_meta.json` + `prompt.md`) without touching oracles.
 
     Args:
-        dataset_root: Root directory of `eval/pr-lookup-v1/`.
+        dataset_root: Root directory of `eval/bench/pr-lookup-v1/`.
         split: One of `"mini-dev"` (5 dev cases: 1 per domain), `"dev"`, `"ood"`, or `"all"`.
         tracks: Optional track filter list (e.g., `["T1_post_merge", "T4a_unfixed_neg"]`).
         case_ids: Optional explicit list of `case_id` values to run.
@@ -348,61 +284,75 @@ def run_cmd_contestant(
     cmd: str,
     cmd_json: bool = False,
     timeout_s: float = 300.0,
+    meta_view_path: Path | None = None,
+    trace_path: Path | None = None,
+    repos_dir: Path | None = None,
 ) -> ContestantResult:
-    """Invoke an arbitrary CLI agent/harness against one blinded PR-lookup case.
+    """Invoke an arbitrary CLI agent/harness against one blinded PR-lookup case (shared runner).
 
-    Args:
-        case: Case dict returned by `load_cases`.
-        cmd: Shell-tokenized command line executed via `subprocess.run` (no shell injection).
-        cmd_json: When True, pipe JSON `{case_id, meta, prompt}` to stdin instead of raw text.
-        timeout_s: Per-case timeout in seconds.
+    `repos_dir` (optional) is an as-of source snapshot exported for this case; it is exposed
+    as EVAL_REPOS_DIR so the contestant can search code instead of recalling PR numbers.
 
-    Returns:
-        `ContestantResult` with captured stdout, exit code, elapsed time, and optional error.
+    The contestant sees the sanitized meta view (`sanitize_meta`), never the dataset's
+    case_meta.json: `track` and `symptom_type` name the answer category.
     """
-    meta = case["meta"]
+    meta = sanitize_meta(case["meta"])
     rendered_prompt = build_user_prompt(meta, case["prompt_text"])
-    argv = shlex.split(cmd)
     if cmd_json:
-        stdin_text = json.dumps(
-            {
-                "case_id": case["case_id"],
-                "meta": meta,
-                "prompt": rendered_prompt,
-            },
-            ensure_ascii=False,
-        )
+        stdin_text = json.dumps({"case_id": case["case_id"], "meta": meta, "prompt": rendered_prompt}, ensure_ascii=False)
     else:
         stdin_text = rendered_prompt
-
-    env = dict(os.environ)
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["EVAL_CASE_ID"] = str(case["case_id"])
-    env["EVAL_PROMPT_MD"] = str(case["prompt_path"])
-    env["EVAL_CASE_META"] = str(case["meta_path"])
-    env["EVAL_ASOF_CUTOFF"] = str(meta.get("asof_cutoff_utc") or "")
-    env["EVAL_TARGET_TAGS"] = json.dumps(meta.get("target_tags") or [], ensure_ascii=False)
-
-    t0 = time.monotonic()
+    cleanup_view = meta_view_path is None
+    if meta_view_path is None:
+        fd, tmp_name = tempfile.mkstemp(suffix=".json", prefix="eval-meta-")
+        os.close(fd)  # Windows refuses to delete a file whose handle is still open
+        meta_view_path = Path(tmp_name)
+    meta_view_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    env_extra = {
+        "EVAL_CASE_ID": str(case["case_id"]),
+        "EVAL_PROMPT_MD": str(case["prompt_path"]),
+        "EVAL_CASE_META": str(meta_view_path),
+        "EVAL_ASOF_CUTOFF": str(meta.get("asof_cutoff_utc") or ""),
+        "EVAL_TARGET_TAGS": json.dumps(meta.get("target_tags") or [], ensure_ascii=False),
+        "EVAL_REPOS_DIR": str(repos_dir) if repos_dir is not None else "",
+    }
     try:
-        proc = subprocess.run(
-            argv,
-            input=stdin_text,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env,
-            timeout=timeout_s,
-            check=False,
-        )
-        return ContestantResult(
-            answer=proc.stdout.strip(),
-            exit_code=proc.returncode,
-            elapsed_s=round(time.monotonic() - t0, 2),
-            error=(proc.stderr.strip()[:500] if proc.returncode != 0 and proc.stderr else None),
-        )
-    except subprocess.TimeoutExpired:
-        return ContestantResult(answer="", exit_code=124, elapsed_s=round(time.monotonic() - t0, 2), error="timeout")
+        return runner.cmd_contestant(stdin_text, cmd=cmd, env_extra=env_extra, timeout_s=timeout_s, trace_path=trace_path)
+    finally:
+        if cleanup_view:
+            meta_view_path.unlink(missing_ok=True)
+
+
+def stage_repo_snapshot(case: dict[str, Any], oracle: dict[str, Any], *, dest: Path, repo_paths: dict[str, Path]) -> dict[str, Any]:
+    """Export history-free source snapshots for this case at its `asof_cutoff_utc`.
+
+    The fix commits recorded in the oracle are passed as forbidden ancestors, so a snapshot
+    that already contains a fix is rejected instead of silently handed to the contestant.
+    """
+    asof = _asof_mod()
+    return asof.prepare_workspace_asof(
+        dest,
+        cutoff_utc=str(case["meta"].get("asof_cutoff_utc") or ""),
+        repo_paths=repo_paths,
+        forbid_shas=[str(f["sha"]) for f in oracle.get("expected_fixes", []) if f.get("sha")],
+    )
+
+
+def _asof_mod():
+    from eval_bench import asof
+
+    return asof
+
+
+def _parse_repo_paths(specs: list[str]) -> dict[str, Path]:
+    repo_paths: dict[str, Path] = {}
+    for spec in specs:
+        if "=" not in spec:
+            msg = f"--repo-path must use `owner/repo=/path` format, got {spec!r}"
+            raise ValueError(msg)
+        key, raw_path = spec.split("=", 1)
+        repo_paths[key.strip()] = Path(raw_path.strip())
+    return repo_paths
 
 
 def run_openai_api_contestant(
@@ -413,53 +363,19 @@ def run_openai_api_contestant(
     api_key: str,
     no_system_prompt: bool = False,
     timeout_s: float = 180.0,
+    seed: int | None = None,
 ) -> ContestantResult:
-    """Invoke any OpenAI-compatible `/chat/completions` endpoint on one blinded PR-lookup case.
-
-    Args:
-        case: Case dict returned by `load_cases`.
-        model: Model identifier passed to `/chat/completions`.
-        api_base: OpenAI-compatible base URL (must start with `http://` or `https://`).
-        api_key: Bearer token for `api_base`.
-        no_system_prompt: Omit the neutral system prompt when True.
-        timeout_s: Request timeout in seconds.
-
-    Returns:
-        `ContestantResult` with completion text and token counts.
-    """
-    rendered_prompt = build_user_prompt(case["meta"], case["prompt_text"])
-    messages: list[dict[str, str]] = []
-    if not no_system_prompt:
-        messages.append({"role": "system", "content": NEUTRAL_SYSTEM_PROMPT})
-    messages.append({"role": "user", "content": rendered_prompt})
-
-    t0 = time.monotonic()
-    try:
-        body = _post_chat_completions(
-            api_base,
-            api_key,
-            {"model": model, "temperature": 0.0, "messages": messages},
-            timeout_s,
-        )
-        msg = body["choices"][0]["message"]
-        answer = str(msg.get("content") or "").strip()
-        usage = body.get("usage") or {}
-        prompt_details = usage.get("prompt_tokens_details") or {}
-        return ContestantResult(
-            answer=answer,
-            exit_code=0,
-            elapsed_s=round(time.monotonic() - t0, 2),
-            prompt_tokens=int(usage.get("prompt_tokens") or 0),
-            cached_tokens=int(prompt_details.get("cached_tokens") or 0),
-            completion_tokens=int(usage.get("completion_tokens") or 0),
-        )
-    except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
-        return ContestantResult(
-            answer="",
-            exit_code=1,
-            elapsed_s=round(time.monotonic() - t0, 2),
-            error=f"{type(exc).__name__}: {exc}",
-        )
+    """Invoke any OpenAI-compatible `/chat/completions` endpoint on one blinded PR-lookup case."""
+    rendered_prompt = build_user_prompt(sanitize_meta(case["meta"]), case["prompt_text"])
+    return runner.openai_contestant(
+        rendered_prompt,
+        model=model,
+        api_base=api_base,
+        api_key=api_key,
+        system_prompt=None if no_system_prompt else NEUTRAL_SYSTEM_PROMPT,
+        timeout_s=timeout_s,
+        seed=seed,
+    )
 
 
 def score_subset(
@@ -472,7 +388,7 @@ def score_subset(
     """Evaluate predictions strictly over `case_ids` using `score_objective.py` primitives.
 
     Args:
-        dataset_root: Root directory of `eval/pr-lookup-v1/`.
+        dataset_root: Root directory of `eval/bench/pr-lookup-v1/`.
         predictions: Mapping `case_id -> prediction dict` conforming to `SCHEMA.md`.
         case_ids: Exact case IDs evaluated in this run.
         split_label: Display label recorded in the summary (`mini-dev`, `dev`, `ood`, or `all`).
@@ -545,23 +461,23 @@ def run_preflight(
         print("PREFLIGHT_STATUS=FAIL (model, CONTESTANT_BASE_URL, and CONTESTANT_API_KEY required)")
         return False
     try:
-        body = _post_chat_completions(
+        body = runner.call_chat_completions(
             api_base,
             api_key,
-            {"model": model, "temperature": 0.0, "max_tokens": 16, "messages": [{"role": "user", "content": "OK"}]},
+            {"model": model, **runner.sampling_params(0.0, None), "max_tokens": 16, "messages": [{"role": "user", "content": "OK"}]},
             timeout_s=30.0,
         )
         ok = bool(body.get("choices"))
         print(f"api_smoke_ok={ok} model={model}")
         print(f"PREFLIGHT_STATUS={'PASS' if ok else 'FAIL'}")
-    except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
+    except (OSError, ValueError, KeyError) as exc:
         print(f"PREFLIGHT_STATUS=FAIL ({type(exc).__name__}: {exc})")
         return False
     return ok
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Black-box runner for eval/pr-lookup-v1 (PR-Bench v1.0).")
+    parser = argparse.ArgumentParser(description="Black-box runner for eval/bench/pr-lookup-v1 (PR-Bench v1.0).")
     parser.add_argument("--dataset-root", type=Path, default=PACK_DIR)
     parser.add_argument("--split", choices=("mini-dev", "dev", "ood", "all"), default="dev")
     parser.add_argument("--track", action="append", default=None, help="Filter by track (repeatable).")
@@ -580,6 +496,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--run-name", default="")
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--preflight-only", action="store_true")
+    parser.add_argument("--append", action="store_true", help="Allow appending to existing predictions (default refuses).")
+    parser.add_argument("--seed", type=int, default=None, help="Sampling seed for the contestant model (default: not sent).")
+    parser.add_argument("--repo-path", action="append", default=[], help="Explicit repo mapping `owner/repo=/abs/path` (repeatable); exports an as-of snapshot per case and exposes EVAL_REPOS_DIR.")
+    parser.add_argument("--keep-sandbox", action="store_true", help="Keep exported per-case repo snapshots after each case (default cleans up).")
     return parser
 
 
@@ -614,36 +534,74 @@ def main(argv: list[str] | None = None) -> int:
         print("--backend openai-api requires --model and CONTESTANT_BASE_URL / CONTESTANT_API_KEY.", file=sys.stderr)
         return 2
 
-    now = datetime.now(tz=UTC)
-    day = now.strftime("%Y-%m-%d")
-    ts = now.strftime("%Y%m%dT%H%M%SZ")
-    run_name = args.run_name or f"{args.split}-{args.backend}-{ts}"
-    run_dir = args.out_dir or (REPO_ROOT / "eval-reports" / "bench" / day / f"pr-lookup-v1-{run_name}")
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_name = args.run_name or f"{args.split}-{args.backend}-{runner.now_iso()[:19].replace('-', '').replace(':', '')}Z"
+    default_root = REPO_ROOT / "eval-reports" / "bench" / runner.now_iso()[:10]
+    try:
+        run_dir = runner.open_run_dir(
+            default_root, f"pr-lookup-v1-{run_name}", out_dir=args.out_dir, append=args.append, results_name="predictions.jsonl"
+        )
+    except SystemExit as exc:
+        return int(exc.code or 2)
     preds_jsonl = run_dir / "predictions.jsonl"
     raw_jsonl = run_dir / "raw_runs.jsonl"
+    repo_paths = _parse_repo_paths(args.repo_path) if args.repo_path else {}
+    run_meta = build_run_meta(
+        model=args.model if args.backend == "openai-api" else f"cmd:{args.cmd}",
+        temperature=0.0 if args.backend == "openai-api" else None,
+        system_prompt=None if args.no_system_prompt or args.backend == "cmd" else NEUTRAL_SYSTEM_PROMPT,
+        cases=cases,
+        dataset_root=dataset_root,
+        seed=args.seed,
+        sandbox="asof-repos" if repo_paths else "none",
+    )
+    meta_views_dir = run_dir / "meta_views"
+    meta_views_dir.mkdir(exist_ok=True)
+    run_meta_sha = runner.write_run_meta(run_dir, run_meta)
 
     write_lock = threading.Lock()
     predictions_map: dict[str, dict[str, Any]] = {}
     parse_ok_count = 0
 
+    def _contestant(case: dict[str, Any], meta_view: Path, repos_dir: Path | None) -> ContestantResult:
+        if args.backend == "cmd":
+            return run_cmd_contestant(
+                case, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s, meta_view_path=meta_view,
+                trace_path=run_dir / "traces" / f"{case['case_id']}.yaml", repos_dir=repos_dir,
+            )
+        return run_openai_api_contestant(
+            case,
+            model=args.model,
+            api_base=api_base,
+            api_key=api_key,
+            no_system_prompt=args.no_system_prompt,
+            timeout_s=args.timeout_s,
+            seed=args.seed,
+        )
+
     def _run_one(case: dict[str, Any]) -> tuple[str, dict[str, Any], bool]:
         cid = case["case_id"]
-        if args.backend == "cmd":
-            res = run_cmd_contestant(case, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s)
-        else:
-            res = run_openai_api_contestant(
-                case,
-                model=args.model,
-                api_base=api_base,
-                api_key=api_key,
-                no_system_prompt=args.no_system_prompt,
-                timeout_s=args.timeout_s,
-            )
-
+        meta_view = meta_views_dir / f"{cid}.json"
+        repos_dir = None
+        sandbox_error: str | None = None
+        if repo_paths:
+            oracle = json.loads((dataset_root / "oracles" / f"{cid}.oracle.json").read_text(encoding="utf-8"))
+            repos_dir = run_dir / "repos" / cid
+            try:
+                stage_repo_snapshot(case, oracle, dest=repos_dir, repo_paths=repo_paths)
+            except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+                sandbox_error = f"sandbox setup failed: {exc}"
+        try:
+            if sandbox_error is not None:
+                res = ContestantResult(answer="", exit_code=1, elapsed_s=0.0, error=sandbox_error)
+            else:
+                res = _contestant(case, meta_view, repos_dir)
+        finally:
+            if repos_dir is not None and not args.keep_sandbox and repos_dir.exists():
+                shutil.rmtree(repos_dir, ignore_errors=True)
         pred, parse_ok = extract_prediction(cid, res.answer)
         raw_rec = {
             "case_id": cid,
+            "run_meta_sha256": run_meta_sha,
             "split": case["split"],
             "track": case["meta"]["track"],
             "domain": case["meta"]["domain"],
@@ -655,14 +613,13 @@ def main(argv: list[str] | None = None) -> int:
             "cached_tokens": res.cached_tokens,
             "completion_tokens": res.completion_tokens,
             "error": res.error,
+            "repos_exported": bool(repos_dir),
             "prediction": pred,
             "raw_answer": res.answer,
         }
         with write_lock:
-            with preds_jsonl.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(pred, ensure_ascii=False) + "\n")
-            with raw_jsonl.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(raw_rec, ensure_ascii=False) + "\n")
+            runner.write_jsonl(preds_jsonl, [pred])
+            runner.write_jsonl(raw_jsonl, [raw_rec])
             # Sealed-OOD console guard: print only opaque case_id and execution status.
             print(
                 f"  [done] {cid} exit={res.exit_code} parse_ok={parse_ok} t={res.elapsed_s:.1f}s",
@@ -690,10 +647,8 @@ def main(argv: list[str] | None = None) -> int:
             case_ids=[c["case_id"] for c in cases],
             split_label=args.split,
         )
-        (run_dir / "score_summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        summary["run_meta"] = run_meta
+        runner.write_json(run_dir / "score_summary.json", summary)
         scorer.print_summary(summary)
     return 0
 

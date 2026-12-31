@@ -1,0 +1,86 @@
+schema_version: 1
+id: vllm-ascend-16517-restricted
+slice: restricted_site
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-16517.yaml
+  sample_id: vllm-ascend-16517
+  issue_number: 16517
+  repo: vllm-project/vllm-ascend
+  category: performance
+  difficulty: medium
+  root_cause_axis: pd
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#16864
+  asof_cutoff_utc: '2026-09-14T08:52:06Z'
+  fixing_pr_merged_at: '2026-09-22T04:07:22Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d23a1372375b
+  changed_files:
+  - examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py
+  - tests/ut/proxy/test_load_balance_proxy_scheduler.py
+input:
+  phenomenon: 分离部署的负载均衡代理脚本在流式请求命中 stop_reason == 'recomputed' 重试后，调度器优先级持续变成负数，实例负载长期偏斜。现场只读，不能改配置、重启或插桩，单条命令最多 60 字符。请分析原因。
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 16517
+  url: https://github.com/vllm-project/vllm-ascend/issues/16517
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2026-09-14T08:52:06Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: d23a1372375b
+  root_cause_axis: pd
+  difficulty: medium
+constraints:
+  action_permission: read_only
+  input_friction: short_cli
+  command_char_limit: 60
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log
+  - simulated-logs/vllm-ascend-16517-restricted/node-c-20260913-hardware.log
+  hosts:
+  - node-a
+  dates:
+  - '2026-09-14'
+  - '2026-09-13'
+  clock_skew_seconds: {}
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log
+  line: 34
+  quote: '2026-09-14 09:35:20,110 16501 ERROR proxy.py:545 decoder score released twice: reassign_instances then request finally cleanup'
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log
+  line: 82
+  quote: 2026-09-14 09:35:20,118 16501 ERROR proxy_metrics.py:88 active_tokens=-512, scheduler priority negative and persistent load skew
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log
+  line: 126
+  quote: 2026-09-14 09:35:20,124 16501 ERROR proxy.py:260 streaming retry after stop_reason == recomputed failed or cancelled
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-16517-restricted/node-c-20260913-hardware.log
+  line: 23
+  quote: 2026-09-13 02:10:00 hardware-scan INFO node-a host health OK, no network interface error
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: 流式请求因 recomputed 重试后失败时，decoder 负载分在 reassign_instances 与 finally 清理里各扣一次，active_tokens 转负造成调度偏移；去掉重复释放即可（上游修复 vllm-project/vllm-ascend#16864）。
+  root_cause_terms:
+  - double-releases
+  - released twice
+  - active_tokens
+  - reassign_instances
+  - finally cleanup
+  - decoder score
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

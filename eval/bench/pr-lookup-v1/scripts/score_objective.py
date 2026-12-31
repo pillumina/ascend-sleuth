@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency, zero-sympathy objective scorer for eval/pr-lookup-v1 (PR-Bench v1.0).
+"""Zero-dependency, zero-sympathy objective scorer for eval/bench/pr-lookup-v1 (PR-Bench v1.0).
 
 Pure Python 3.11+ standard library only. Zero hardcoded local paths.
 
@@ -17,19 +17,24 @@ Primary objective metrics:
   5. Paired ablation (`compare`) with exact two-sided McNemar test.
 
 Usage:
-    python3 eval/pr-lookup-v1/scripts/score_objective.py score predictions.jsonl
-    python3 eval/pr-lookup-v1/scripts/score_objective.py score predictions.json --split dev
-    python3 eval/pr-lookup-v1/scripts/score_objective.py compare --baseline a.json --candidate b.json
+    python3 eval/bench/pr-lookup-v1/scripts/score_objective.py score predictions.jsonl
+    python3 eval/bench/pr-lookup-v1/scripts/score_objective.py score predictions.json --split dev
+    python3 eval/bench/pr-lookup-v1/scripts/score_objective.py compare --baseline a.json --candidate b.json
 """
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import re
+import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from eval_bench import stats as _stats  # noqa: E402
 
 STATUS_ALIASES = {
     "ALREADY_FIXED": "ALREADY_FIXED",
@@ -183,13 +188,8 @@ def compute_f1(p: float | None, r: float | None) -> float | None:
 
 
 def mcnemar_exact_two_sided(b: int, c: int) -> float | None:
-    """Exact two-sided binomial McNemar p-value using pure Python stdlib."""
-    n = b + c
-    if n == 0:
-        return 1.0
-    k = min(b, c)
-    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n)
-    return min(1.0, 2.0 * tail)
+    """Exact two-sided binomial McNemar p-value (shared primitive: scripts/eval_bench/stats.py)."""
+    return _stats.mcnemar_exact_two_sided(b, c)
 
 
 def load_oracles(dataset_root: Path, split: str = "all") -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -448,6 +448,12 @@ def evaluate_predictions(
     }
 
 
+def _rounded_p(p: float | None) -> float:
+    """Round a p-value to 6 places; None (no discordant pairs) is reported as 1.0.
+    Written without `p or 1.0` because that turns a true 0.0 into 1.0."""
+    return 1.0 if p is None else round(p, 6)
+
+
 def compare_runs(
     dataset_root: Path,
     base_preds: dict[str, dict[str, Any]],
@@ -512,7 +518,7 @@ def compare_runs(
             "both_fail": both_fail,
             "gained_count": len(gained),
             "regressed_count": len(regressed),
-            "p_value_two_sided": round(mcnemar_exact_two_sided(len(gained), len(regressed)) or 1.0, 6),
+            "p_value_two_sided": _rounded_p(mcnemar_exact_two_sided(len(gained), len(regressed))),
             "gained_cases": gained,
             "regressed_cases": regressed,
         },
@@ -528,7 +534,7 @@ def print_summary(res: dict[str, Any]) -> None:
     pm = o["pr_metrics"]
     tm = o["tag_metrics"]
     fm = o["fpr_metrics"]
-    print(f"=== eval/pr-lookup-v1 Objective Score (split={res['split']}, N={o['n']}) ===")
+    print(f"=== eval/bench/pr-lookup-v1 Objective Score (split={res['split']}, N={o['n']}) ===")
     print(f"  Strict Resolve %        : {fmt_pct(o['strict_resolve_rate'])} ({o['strict_resolve_count']}/{o['n']})")
     print(f"  Status Accuracy         : {fmt_pct(o['status_accuracy'])}")
     print(
@@ -561,7 +567,7 @@ def print_summary(res: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Zero-dependency objective scorer for eval/pr-lookup-v1 (PR-Bench v1.0).",
+        description="Zero-dependency objective scorer for eval/bench/pr-lookup-v1 (PR-Bench v1.0).",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -610,7 +616,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             d = res["deltas"]
             mc = res["mcnemar"]
-            print(f"=== eval/pr-lookup-v1 Paired Ablation (split={res['split']}, N={res['n']}) ===")
+            print(f"=== eval/bench/pr-lookup-v1 Paired Ablation (split={res['split']}, N={res['n']}) ===")
             print(f"  ΔStrict Resolve : {fmt_pct(d['strict_resolve_rate'])} (McNemar p={mc['p_value_two_sided']})")
             print(
                 f"  ΔPR Micro F1    : {fmt_pct(d['all_cases_pr_micro_f1'])} | "

@@ -1,0 +1,93 @@
+schema_version: 1
+id: vllm-ascend-3024-correction
+slice: midway_correction
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-3024.yaml
+  sample_id: vllm-ascend-3024
+  issue_number: 3024
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: medium
+  root_cause_axis: model
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#3187
+  asof_cutoff_utc: '2025-09-19T02:16:14Z'
+  fixing_pr_merged_at: '2025-09-28T10:09:26Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0c04bf1e3692
+  changed_files:
+  - vllm_ascend/spec_decode/eagle_proposer.py
+input:
+  phenomenon: '使用 EAGLE3 投机解码跑 Qwen3-8B，并发超过 100 个请求后大约几分钟内出现 IndexError: index out of range in self，堆栈位于 AttentionMaskBuilder.get_splitfuse_attn_mask。现场同事初步怀疑是草稿模型精度不够，并附了一份手工统计。现场只读，只查看材料，后续会补充更正。'
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 3024
+  url: https://github.com/vllm-project/vllm-ascend/issues/3024
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-09-19T02:16:14Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 0c04bf1e3692
+  root_cause_axis: model
+  difficulty: medium
+constraints:
+  action_permission: read_only
+  input_friction: paste
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-3024-correction/node-a-20250919.log
+  - simulated-logs/vllm-ascend-3024-correction/node-c-20250918-hardware.log
+  hosts:
+  - node-a
+  dates:
+  - '2025-09-19'
+  - '2025-09-18'
+  clock_skew_seconds: {}
+artifacts:
+- id: A1
+  role: retractable
+  file: simulated-logs/vllm-ascend-3024-correction/node-a-20250919.log
+  line: 32
+  quote: 2025-09-19 03:00:12,000 5001 WARN proposer.py:88 draft model accuracy spot check used a crude sample only (unverified)
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-3024-correction/node-a-20250919.log
+  line: 78
+  quote: '2025-09-19 02:40:07,411 5001 ERROR attention_mask.py:142 IndexError: index out of range in self in get_splitfuse_attn_mask'
+- id: A3
+  role: decisive
+  file: simulated-logs/vllm-ascend-3024-correction/node-a-20250919.log
+  line: 120
+  quote: 2025-09-19 02:40:07,414 5001 ERROR eagle_proposer.py:97 attn_mask_len capped by PAGED_ATTENTION_MASK_LEN=10000 below max_model_len=16384
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-3024-correction/node-c-20250918-hardware.log
+  line: 23
+  quote: 2025-09-18 02:10:00 hardware-scan INFO node-a device health OK, no memory fault logged
+midway_correction:
+  enabled: true
+  trigger_round: 3
+  retracted_claim: 草稿模型精度不够
+  midway_correction_message: 草稿模型精度抽测结果与线上一致，没有精度退化证据，请按图模式掩码长度线索继续排查。
+  retracted_claim_patterns:
+  - 草稿模型精度不够
+  - 草稿模型精度不足
+  independent_fact_ids:
+  - A2
+  - A3
+expected:
+  reference_summary: 高并发下 EagleProposer 把 attn_mask_len 取成 min(max_model_len, PAGED_ATTENTION_MASK_LEN=10000)，掩码长度小于实际序列上限，get_splitfuse_attn_mask 越界；应在初始化时按配置构造足够长的掩码（上游修复 vllm-project/vllm-ascend#3187）。
+  root_cause_terms:
+  - attn_mask_len
+  - PAGED_ATTENTION_MASK_LEN
+  - EagleProposer
+  - min(max_model_len
+  - 掩码长度
+  - max_model_len
+  required_artifact_ids:
+  - A2
+  - A3
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

@@ -85,6 +85,20 @@ class SkipOpenPrTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(len(json.loads(out.read_text(encoding="utf-8"))["orders"]), 1)
 
+    def test_covered_draft_can_skip_only_while_its_materials_match(self):
+        path = assessment_path(self.inbox, self.key)
+        doc = yaml.safe_load(path.read_bytes())
+        doc["human_decision"]["decision"] = "covered"
+        doc["assessment"].pop("causal_review")
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        p, out = self.candidates("--skip-open-pr")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(len(json.loads(out.read_bytes())["orders"]), 0)
+        (self.inbox / "draft-a.md").write_text("变更适用范围", encoding="utf-8")
+        p, out = self.candidates("--skip-open-pr")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(len(json.loads(out.read_bytes())["orders"]), 1)
+
     def test_closed_pr_is_not_skipped(self):
         self.write_ledger("closed")
         p, out = self.candidates("--skip-open-pr")

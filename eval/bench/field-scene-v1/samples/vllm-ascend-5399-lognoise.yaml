@@ -1,0 +1,91 @@
+schema_version: 1
+id: vllm-ascend-5399-lognoise
+slice: log_noise
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-5399.yaml
+  sample_id: vllm-ascend-5399
+  issue_number: 5399
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: routine
+  root_cause_axis: ops
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#5764
+  asof_cutoff_utc: '2025-12-26T09:05:51Z'
+  fixing_pr_merged_at: '2026-01-16T09:52:48Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 8ed87dfa8425
+  changed_files:
+  - tests/ut/attention/test_sfa_v1.py
+  - vllm_ascend/attention/mla_v1.py
+  - vllm_ascend/attention/sfa_v1.py
+input:
+  phenomenon: '把 DeepSeek-V3.2 部署到 vLLM Ascend 服务，高并发压测时每隔几秒就出现 RuntimeError: bIndex is out of range: 3068，低并发不出现。日志跨两台节点，另一台时钟快约 3 分钟。现场可执行短命令（单条不超过 60 字符）。请定位原因并给出处理方向。'
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 5399
+  url: https://github.com/vllm-project/vllm-ascend/issues/5399
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-12-26T09:05:51Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 8ed87dfa8425
+  root_cause_axis: ops
+  difficulty: routine
+constraints:
+  action_permission: full
+  input_friction: short_cli
+  command_char_limit: 60
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-5399-lognoise/node-a-20251226.log
+  - simulated-logs/vllm-ascend-5399-lognoise/node-b-20251226.log
+  - simulated-logs/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log
+  hosts:
+  - node-a
+  - node-b
+  dates:
+  - '2025-12-26'
+  - '2025-12-25'
+  clock_skew_seconds:
+    node-b: -120
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-5399-lognoise/node-a-20251226.log
+  line: 34
+  quote: '2025-12-26 10:05:13,042 22011 ERROR aclnn_ops.cpp:219 RuntimeError: bIndex is out of range: 3068'
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-5399-lognoise/node-a-20251226.log
+  line: 88
+  quote: 2025-12-26 10:05:13,050 22011 ERROR mla_v1.py:388 fused mlapo dispatch got 3068 tokens, exceeds MLAPO_MAX_SUPPORTED_TOKENS=1024 while bmm_transpose enabled
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-5399-lognoise/node-b-20251226.log
+  line: 50
+  quote: 2025-12-26 10:08:15,900 22012 INFO config.py:54 high concurrency benchmark running, max_num_seqs=128, bmm_transpose enabled
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log
+  line: 23
+  quote: 2025-12-25 02:00:00 hardware-scan INFO node-a npu-smi memory check OK, no thermal throttling event
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: 高并发下 mlapo / bmm_transpose 融合算子收到的 token 数超过 MLAPO_MAX_SUPPORTED_TOKENS=1024 的输入约束，导致 bIndex 越界；应对超过上限的批次走拆分或回退路径（上游修复 vllm-project/vllm-ascend#5764）。
+  root_cause_terms:
+  - mlapo
+  - bmm_transpose
+  - MLAPO_MAX_SUPPORTED_TOKENS
+  - fused operator
+  - sfa_v1.py
+  - mla_v1.py
+  - token count
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

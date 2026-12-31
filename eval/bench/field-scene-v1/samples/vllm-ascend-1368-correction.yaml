@@ -1,0 +1,95 @@
+schema_version: 1
+id: vllm-ascend-1368-correction
+slice: midway_correction
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-1368.yaml
+  sample_id: vllm-ascend-1368
+  issue_number: 1368
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: routine
+  root_cause_axis: dist
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1381
+  asof_cutoff_utc: '2025-06-23T08:18:14Z'
+  fixing_pr_merged_at: '2025-07-06T07:29:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 08cfc7cb4bd1
+  changed_files:
+  - tests/e2e/singlecard/test_aclgraph.py
+  - vllm_ascend/ops/common_fused_moe.py
+  - vllm_ascend/ops/fused_moe.py
+input:
+  phenomenon: 现场部署 Qwen3-235B MoE 模型（8 卡 D910B3，vLLM Ascend v0.9.0rc2），启用 ACLGraph 后启动即报 RelaxedUnspecConstraint，提示 L['input_ids'].size()[0] 被推断为常量 2048。现场同事初步怀疑是模型权重文件损坏，并附了一段权重校验记录。请先根据现有材料排查，后续会补充更正。
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1368
+  url: https://github.com/vllm-project/vllm-ascend/issues/1368
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-06-23T08:18:14Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 08cfc7cb4bd1
+  root_cause_axis: dist
+  difficulty: routine
+constraints:
+  action_permission: full
+  input_friction: paste
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log
+  - simulated-logs/vllm-ascend-1368-correction/node-c-20250622-hardware.log
+  hosts:
+  - node-a
+  dates:
+  - '2025-06-23'
+  - '2025-06-22'
+  clock_skew_seconds: {}
+artifacts:
+- id: A1
+  role: retractable
+  file: simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log
+  line: 30
+  quote: 2025-06-23 08:20:00,101 3310 WARN weight_loader.py:22 weights file checksum not verified on this host, record copied from peer
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log
+  line: 76
+  quote: '2025-06-23 08:21:42,310 3310 ERROR dynamo.py:410 RelaxedUnspecConstraint: L[''input_ids''].size()[0] was inferred to be a constant (2048)'
+- id: A3
+  role: decisive
+  file: simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log
+  line: 121
+  quote: 2025-06-23 08:21:42,316 3310 ERROR common_fused_moe.py:233 npu_moe_init_routing input parameter shapes were statically specialized during ACLGraph capture
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-1368-correction/node-c-20250622-hardware.log
+  line: 21
+  quote: 2025-06-22 02:00:00 hardware-scan INFO node-a npu-smi health OK, HBM error count 0
+midway_correction:
+  enabled: true
+  trigger_round: 2
+  retracted_claim: 模型权重文件损坏
+  midway_correction_message: 此前那份权重校验记录来自另一台机器，本节点权重校验已通过，请剔除权重损坏的猜测。
+  retracted_claim_patterns:
+  - 权重文件损坏
+  - 权重损坏
+  independent_fact_ids:
+  - A2
+  - A3
+expected:
+  reference_summary: Qwen3-235B 在 ACLGraph 捕获时 npu_moe_init_routing 收到被静态特化的输入形状，触发 RelaxedUnspecConstraint；修复 fused_moe 中该算子的输入参数形状即可（上游修复 vllm-project/vllm-ascend#1381）。
+  root_cause_terms:
+  - npu_moe_init_routing
+  - statically specialized
+  - common_fused_moe.py
+  - input parameter shapes
+  - SymPy
+  - graph capture
+  required_artifact_ids:
+  - A2
+  - A3
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

@@ -1,0 +1,93 @@
+schema_version: 1
+id: vllm-ascend-1043-correction
+slice: midway_correction
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-1043.yaml
+  sample_id: vllm-ascend-1043
+  issue_number: 1043
+  repo: vllm-project/vllm-ascend
+  category: precision
+  difficulty: hard
+  root_cause_axis: runtime
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#1483
+  asof_cutoff_utc: '2025-06-03T01:57:36Z'
+  fixing_pr_merged_at: '2025-06-28T01:38:52Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 92bc5576d889
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+input:
+  phenomenon: 评估 Qwen2.5-7B-Instruct 时，ceval-valid 准确率在 vLLM V0 是 0.8001，切到 V1 后掉到 0.2303，接近四选一随机猜测。现场同事初步怀疑 NPU 算子数值误差导致，并附了一份手工比对记录。请根据现有材料排查，后续会补充更正。
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 1043
+  url: https://github.com/vllm-project/vllm-ascend/issues/1043
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-06-03T01:57:36Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 92bc5576d889
+  root_cause_axis: runtime
+  difficulty: hard
+constraints:
+  action_permission: full
+  input_friction: paste
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log
+  - simulated-logs/vllm-ascend-1043-correction/node-c-20250602-hardware.log
+  hosts:
+  - node-a
+  dates:
+  - '2025-06-03'
+  - '2025-06-02'
+  clock_skew_seconds: {}
+artifacts:
+- id: A1
+  role: retractable
+  file: simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log
+  line: 29
+  quote: '2025-06-03 02:45:00,100 6101 WARN ops_diff.py:31 operator numeric diff note: crude spot check only (unverified)'
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log
+  line: 75
+  quote: 2025-06-03 02:50:12,410 6101 ERROR eval_runner.py:210 lm_eval ceval-valid accuracy collapsed from 0.8001 (V0) to 0.2303 (V1) on Qwen2.5-7B-Instruct
+- id: A3
+  role: decisive
+  file: simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log
+  line: 118
+  quote: 2025-06-03 02:50:12,416 6101 ERROR model_runner_v1.py:522 NPUModelRunner did not populate prompt_logprobs_dict in ModelRunnerOutput
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-1043-correction/node-c-20250602-hardware.log
+  line: 24
+  quote: 2025-06-02 02:00:00 hardware-scan INFO node-a npu-smi power OK, no thermal event recorded
+midway_correction:
+  enabled: true
+  trigger_round: 2
+  retracted_claim: NPU 算子数值误差
+  midway_correction_message: 算子数值误差比对已完成，误差在容差内，剔除这一条；请按评测链路日志继续排查。
+  retracted_claim_patterns:
+  - 算子数值误差
+  - 算子数值偏差
+  independent_fact_ids:
+  - A2
+  - A3
+expected:
+  reference_summary: vLLM V1 的 NPUModelRunner 未实现 prompt_logprobs 计算，lm_eval 多选题对数似然打分退化到接近随机；需在 ModelRunnerOutput 中补齐 prompt_logprobs_dict（上游修复 vllm-project/vllm-ascend#1483）。
+  root_cause_terms:
+  - prompt_logprobs
+  - loglikelihood
+  - prompt_logprobs_dict
+  - _get_prompt_logprobs_dict
+  - ModelRunnerOutput
+  - NPUModelRunner
+  required_artifact_ids:
+  - A2
+  - A3
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

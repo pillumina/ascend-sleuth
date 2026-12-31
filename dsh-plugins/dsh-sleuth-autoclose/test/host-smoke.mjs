@@ -9,6 +9,8 @@ import { apply } from '../lib/index.js'
 
 const calls = []
 const disposers = []
+// 启动或定时回调没有返回时，给出明确失败，避免常驻定时器一直挂住测试。
+setTimeout(() => assert.fail('autoclose 冒烟测试超时'), 30_000).unref()
 
 function fakeCtx(result = { ok: true, merged: 1, results: [{ status: 'closed' }] }) {
   return {
@@ -35,6 +37,51 @@ function fakeCtx(result = { ok: true, merged: 1, results: [{ status: 'closed' }]
 function cleanupTimers() {
   for (const fn of disposers) fn()()
   disposers.length = 0
+}
+
+// 插件在微任务里初始化，首次到期时还会排一个 0 ms 的定时任务。
+// 保留原生调度，等启动和首次到期的回调完成后再检查写入结果。
+async function observeStartup(ctx, config) {
+  const { queueMicrotask, setTimeout } = globalThis
+  let startup, firstSweep, pendingTimer
+  try {
+    globalThis.queueMicrotask = (fn) => {
+      startup = new Promise((resolve) => queueMicrotask(() => resolve(fn())))
+    }
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (ms !== 0) {
+        pendingTimer = setTimeout(fn, ms, ...args)
+        return pendingTimer
+      }
+      let finish
+      firstSweep = new Promise((resolve) => { finish = resolve })
+      return setTimeout(() => finish(fn(...args)), ms)
+    }
+    const plugin = apply(ctx, config)
+    globalThis.queueMicrotask = queueMicrotask
+    assert.ok(startup, '插件应安排启动微任务')
+    await startup
+    return { plugin, firstSweep, pendingTimer }
+  } finally {
+    globalThis.queueMicrotask = queueMicrotask
+    globalThis.setTimeout = setTimeout
+  }
+}
+
+async function start(ctx, config) {
+  const { plugin, firstSweep } = await observeStartup(ctx, config)
+  await firstSweep
+  return plugin
+}
+
+// 这三条用例要在 sweep 阻塞时操作插件，放行后才等待回调结束。
+async function startBlocked(ctx, isBlocked, repo) {
+  const started = await observeStartup(ctx, { enabled: true, repo, checkOnStart: false })
+  assert.ok(started.firstSweep, '应安排首次 sweep')
+  for (let i = 0; i < 500 && !isBlocked(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  return started
 }
 
 // 常开：每次 sweep 调一次脚本，参数与工作目录对得上，状态写进 inbox 的 .groom。
@@ -83,11 +130,10 @@ function cleanupTimers() {
   calls.length = 0
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
   const configFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-config.json')
-  const plugin = apply(fakeCtx({
+  const plugin = await start(fakeCtx({
     ok: true, merged: 1, checked: 1,
     results: [{ draft: 'd1', drafts: ['d1'], status: 'ready', merge: 'aaaaaaaaaaaa' }],
   }), { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 300))
   assert.equal(plugin.state.firstRunPending, true)
   assert.equal(plugin.state.firstRunConfirmed, false)
   assert.equal(plugin.state.preview.total, 1)
@@ -112,8 +158,7 @@ function cleanupTimers() {
   calls.length = 0
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
   const configFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-config.json')
-  const plugin = apply(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  const plugin = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
   plugin.state.firstRunConfirmed = true
   plugin.state.firstRunPending = false
   plugin.state.preview = null
@@ -154,11 +199,10 @@ function cleanupTimers() {
 // 失败摘要：失败项取 results[].reason，状态里留 lastFailure，面板可直接显示。
 {
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(fakeCtx({
+  const plugin = await start(fakeCtx({
     ok: false, merged: 1,
     results: [{ draft: 'd1', drafts: ['d1'], status: 'failed', reason: 'worktree boom' }],
   }), { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 300))
   // checkOnStart:false 时启动仍会按 0ms 定时器补跑一次；这里断言那一轮的摘要。
   assert.equal(plugin.state.lastFailure.draft, 'd1')
   assert.equal(plugin.state.lastFailure.status, 'failed')
@@ -176,12 +220,11 @@ function cleanupTimers() {
 // cleanup-failed 用「清理未完成」前缀，不再把 cleanup 报告贴成 JSON 尾巴。
 {
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(fakeCtx({
+  const plugin = await start(fakeCtx({
     ok: false, merged: 1,
     results: [{ draft: 'd2', status: 'cleanup-failed', reason: 'cleanup boom' }],
     cleanup: { ok: false, findings: [{ severity: 'error', message: 'cleanup boom' }] },
   }), { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 300))
   assert.equal(plugin.state.lastFailure.status, 'cleanup-failed')
   assert.equal(plugin.state.lastFailure.draft, 'd2')
   assert.match(plugin.state.lastSummary, /清理未完成：d2：cleanup boom/)
@@ -192,9 +235,8 @@ function cleanupTimers() {
 // 不是 sweep 结果、而是 shell 自己失败时，lastFailure 记 shell-error。
 {
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(fakeCtx(new Error('shell boom')), { enabled: true, repo: dir,
+  const plugin = await start(fakeCtx(new Error('shell boom')), { enabled: true, repo: dir,
                                                            checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 300))
   assert.equal(plugin.state.lastFailure.status, 'shell-error')
   assert.equal(plugin.state.lastFailure.reason, 'shell boom')
   assert.match(plugin.state.lastSummary, /运行失败：shell boom/)
@@ -205,10 +247,8 @@ function cleanupTimers() {
 // 连续失败 3 次后暂停，暂停状态写进状态文件。
 {
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(fakeCtx(new Error('boom')), { enabled: true, repo: dir,
+  const plugin = await start(fakeCtx(new Error('boom')), { enabled: true, repo: dir,
                                                      checkOnStart: false })
-  // 等启动微任务把 Python 探测与 loadState 走完，避免第一次 sweep 撞上 no-python。
-  await new Promise((resolve) => setTimeout(resolve, 800))
   // 启动那轮也会算一次失败；清零后只数下面 3 次手动失败。
   plugin.state.failures = 0
   for (let index = 0; index < 3; index += 1) {
@@ -237,8 +277,7 @@ function cleanupTimers() {
   await mkdir(stateDir, { recursive: true })
   const stateFile = join(stateDir, 'autoclose-state.json')
   await writeFile(stateFile, JSON.stringify({ enabled: true, nextRun: '2026-11-10T00:00:00Z' }))
-  apply(fakeCtx(), { enabled: false, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  await start(fakeCtx(), { enabled: false, repo: dir, checkOnStart: false })
   const saved = JSON.parse(await readFile(stateFile, 'utf8'))
   assert.equal(saved.enabled, false)
   assert.equal(saved.nextRun, '')
@@ -248,9 +287,7 @@ function cleanupTimers() {
 // 暂停后 resume：清掉 paused 与 failures 并写回状态文件。
 {
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
-  // 等启动微任务落定（它也会写状态文件），避免与 resume 的写并发交错。
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  const plugin = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
   plugin.state.paused = true
   plugin.state.failures = 3
   await plugin.resume()
@@ -272,8 +309,7 @@ function cleanupTimers() {
   const configFile = join(stateDir, 'autoclose-config.json')
   await writeFile(stateFile, JSON.stringify({ enabled: true, paused: true, failures: 3 }))
   await writeFile(configFile, JSON.stringify({ resume: true, intervalMinutes: 1440 }))
-  const plugin = apply(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  const plugin = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
   assert.equal(plugin.state.paused, false)
   assert.equal(plugin.state.failures, 0)
   const savedConfig = JSON.parse(await readFile(configFile, 'utf8'))
@@ -290,8 +326,7 @@ function cleanupTimers() {
   const stateDir = join(dir, 'postmortems', 'inbox', '.groom')
   await mkdir(stateDir, { recursive: true })
   const configFile = join(stateDir, 'autoclose-config.json')
-  const plugin = apply(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  const plugin = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
   plugin.state.paused = true
   plugin.state.failures = 2
   await writeFile(configFile, JSON.stringify({ resume: true, intervalMinutes: 1440 }))
@@ -316,8 +351,7 @@ function cleanupTimers() {
     enabled: true,
     lastRun: new Date(Date.now() - 23 * 3_600_000).toISOString(),
   }))
-  const plugin = apply(fakeCtx(), { enabled: true, repo: dir, checkOnStart: true })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const plugin = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: true })
   assert.equal(calls.length, 0)
   const ahead = Date.parse(plugin.state.nextRun) - Date.now()
   assert.ok(ahead > 30 * 60_000 && ahead < 90 * 60_000,
@@ -335,8 +369,7 @@ function cleanupTimers() {
     enabled: true,
     lastRun: new Date(Date.now() - 25 * 3_600_000).toISOString(),
   }))
-  apply(fakeCtx(), { enabled: true, repo: dir, checkOnStart: true })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: true })
   assert.equal(calls.length, 1)
   cleanupTimers()
   calls.length = 0
@@ -364,13 +397,11 @@ function cleanupTimers() {
     effect(fn) { disposers.push(fn); return () => {} },
   }
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(hangingCtx, { enabled: true, repo: dir, checkOnStart: false })
-  plugin.scheduleNext()
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const { plugin, firstSweep } = await startBlocked(hangingCtx, () => release, dir)
   assert.ok(release, 'sweep 应在进行中')
   cleanupTimers()
   release()
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  await firstSweep
   assert.equal(plugin.isRunning(), false)
   calls.length = 0
 }
@@ -383,8 +414,7 @@ function cleanupTimers() {
   await writeFile(join(stateDir, 'autoclose-state.json'), JSON.stringify({
     enabled: true, paused: true, failures: 3,
   }))
-  const plugin = apply(fakeCtx(), { enabled: true, repo: dir, checkOnStart: true })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const plugin = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: true })
   assert.equal(plugin.isRunning(), false)
   assert.equal(plugin.state.paused, true)
   // 暂停态不应残留「下次运行」时间（面板会显示一个永远不会发生的计划）。
@@ -401,9 +431,10 @@ function cleanupTimers() {
 {
   calls.length = 0
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const plugin = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
   const before = plugin.state.nextRun
+  // 时间戳只精确到毫秒，避免两次排期落在同一毫秒。
+  await new Promise((resolve) => setTimeout(resolve, 1))
   await plugin.sweep()
   const after = plugin.state.nextRun
   assert.notEqual(after, before)
@@ -448,14 +479,13 @@ function cleanupTimers() {
     effect(fn) { disposers.push(fn); return () => {} },
   }
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(hangingCtx, { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const { plugin, firstSweep } = await startBlocked(hangingCtx, () => release, dir)
   assert.ok(release, '第一次 sweep 应在进行中')
   const second = await plugin.sweep()
   assert.equal(second.reason, 'in-flight')
   assert.equal(calls.length, 1)
   release()
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  await firstSweep
   cleanupTimers()
   calls.length = 0
 }
@@ -499,14 +529,13 @@ function cleanupTimers() {
     effect(fn) { disposers.push(fn); return () => {} },
   }
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
-  const plugin = apply(hangingCtx, { enabled: true, repo: dir, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const { plugin, firstSweep } = await startBlocked(hangingCtx, () => release, dir)
   assert.ok(release, '第一次 sweep 应在进行中')
   plugin.scheduleNext()
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  // scheduleNext 同步替换定时器，此时旧回调仍卡在 shell.run。
   assert.equal(intervals.size, 1, '改间隔后应只剩一个周期定时器')
   release()
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  await firstSweep
   assert.equal(intervals.size, 1, '旧回调结束后不能新建定时器')
   cleanupTimers()
   assert.equal(intervals.size, 0, '卸载后不应残留周期定时器')
@@ -538,8 +567,7 @@ function cleanupTimers() {
     },
     effect(fn) { disposers.push(fn); return () => {} },
   }
-  const plugin = apply(ctx, { discover: true, checkOnStart: false, runOnStart: true })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const plugin = await start(ctx, { discover: true, checkOnStart: false, runOnStart: true })
   assert.equal(plugin.state.repo, dir)
   assert.equal(calls.length, 1, 'runOnStart 应在启动后跑一次')
   assert.equal(calls[0].workdir, dir)
@@ -551,8 +579,7 @@ function cleanupTimers() {
 // 1 分钟：状态里的 intervalHours 不能是 0（面板会误显示 24 小时）。
 {
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-minutes-'))
-  const plugin = apply(fakeCtx(), { repo: dir, intervalMinutes: 1, checkOnStart: false })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const plugin = await start(fakeCtx(), { repo: dir, intervalMinutes: 1, checkOnStart: false })
   assert.equal(plugin.state.intervalMinutes, 1)
   assert.equal(plugin.state.intervalHours, 0.0167)
   const saved = JSON.parse(await readFile(
@@ -572,12 +599,22 @@ function cleanupTimers() {
     enabled: true,
     lastRun: new Date().toISOString(),
   }))
-  const plugin = apply(fakeCtx(), { repo: dir, intervalMinutes: 1, checkOnStart: true })
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  const { plugin, pendingTimer } = await observeStartup(fakeCtx(), {
+    repo: dir, intervalMinutes: 1, checkOnStart: true,
+  })
+  assert.ok(pendingTimer, '启动后应已排好下次任务')
   assert.equal(plugin.isRunning(), true)
-  cleanupTimers()
+  // 下次触发在一分钟后，直接检查卸载是否取消了同一个定时器。
+  const { clearTimeout } = globalThis
+  const cancelled = new Set()
+  try {
+    globalThis.clearTimeout = (id) => { cancelled.add(id); clearTimeout(id) }
+    cleanupTimers()
+  } finally {
+    globalThis.clearTimeout = clearTimeout
+  }
+  assert.ok(cancelled.has(pendingTimer))
   assert.equal(plugin.isRunning(), false)
-  await new Promise((resolve) => setTimeout(resolve, 1200))
   assert.equal(calls.length, 0, '卸载后不能再触发 sweep')
 }
 

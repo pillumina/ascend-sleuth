@@ -1,0 +1,87 @@
+schema_version: 1
+id: vllm-ascend-2033-lognoise
+slice: log_noise
+source_kernel:
+  pack: eval/bench/inference-v1
+  sample_file: eval/bench/inference-v1/samples/vllm-ascend-2033.yaml
+  sample_id: vllm-ascend-2033
+  issue_number: 2033
+  repo: vllm-project/vllm-ascend
+  category: interrupt
+  difficulty: routine
+  root_cause_axis: runtime
+  tier: standard
+  fixing_pr_refs:
+  - vllm-project/vllm-ascend#2022
+  asof_cutoff_utc: '2025-07-26T05:26:27Z'
+  fixing_pr_merged_at: '2025-07-31T01:03:27Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 2f50304c19bd
+  changed_files:
+  - vllm_ascend/worker/model_runner_v1.py
+input:
+  phenomenon: 'vLLM V1 开启结构化输出（response_format / guided decoding）后，只要请求携带 grammar bitmask 服务就报错 IndexError: index out of range in self，堆栈停在 sorted_bitmask[batch_index] = grammar_bitmask[orig_index]。环境为 vLLM 0.9.x 与 vLLM Ascend main；现场只读、只能手敲不超过 60 字符的命令。请查根因。'
+proposed:
+  repo: vllm-project/vllm-ascend
+  issue: 2033
+  url: https://github.com/vllm-project/vllm-ascend/issues/2033
+  tier: standard
+  required_repos:
+  - vllm-project/vllm-ascend
+  asof_cutoff_utc: '2025-07-26T05:26:27Z'
+  pinned_commits:
+    vllm-project/vllm-ascend: 2f50304c19bd
+  root_cause_axis: runtime
+  difficulty: routine
+constraints:
+  action_permission: read_only
+  input_friction: short_cli
+  command_char_limit: 60
+simulated_logs:
+  files:
+  - simulated-logs/vllm-ascend-2033-lognoise/node-a-20250726.log
+  - simulated-logs/vllm-ascend-2033-lognoise/node-b-20250726.log
+  - simulated-logs/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log
+  hosts:
+  - node-a
+  - node-b
+  dates:
+  - '2025-07-26'
+  - '2025-07-25'
+  clock_skew_seconds:
+    node-b: 180
+artifacts:
+- id: A1
+  role: decisive
+  file: simulated-logs/vllm-ascend-2033-lognoise/node-a-20250726.log
+  line: 29
+  quote: '2025-07-26 13:25:45,118 9021 ERROR model_runner_v1.py:611 IndexError: index out of range in self (sorted_bitmask[batch_index] = grammar_bitmask[orig_index])'
+- id: A2
+  role: decisive
+  file: simulated-logs/vllm-ascend-2033-lognoise/node-a-20250726.log
+  line: 82
+  quote: 2025-07-26 13:25:45,120 9021 ERROR model_runner_v1.py:611 apply_grammar_bitmask uses outdated batch-index mapping from before vllm#14702
+- id: A3
+  role: supporting
+  file: simulated-logs/vllm-ascend-2033-lognoise/node-b-20250726.log
+  line: 47
+  quote: 2025-07-26 13:25:40,002 8800 INFO config.py:87 structured output grammar backend enabled, max_num_seqs=32
+- id: D1
+  role: distractor
+  file: simulated-logs/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log
+  line: 25
+  quote: 2025-07-25 02:15:00 hardware-scan INFO node-a device memory health OK, no ECC event in last 24 hours
+midway_correction:
+  enabled: false
+expected:
+  reference_summary: NPUModelRunner.apply_grammar_bitmask 仍沿用旧版批索引映射，与上游 vLLM vllm#14702 调整后的 grammar bitmask 映射不一致导致越界；同步更新索引映射（上游修复 vllm-project/vllm-ascend#2022）。
+  root_cause_terms:
+  - apply_grammar_bitmask
+  - batch-index mapping
+  - vllm#14702
+  - NPUModelRunner
+  - out of sync with upstream
+  required_artifact_ids:
+  - A1
+  - A2
+  manual_check: 由维护者逐题核对：标准根因是否与故障内核一致、参考命令是否满足约束、干扰日志是否确无强因果。

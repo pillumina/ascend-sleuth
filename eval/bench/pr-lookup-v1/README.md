@@ -24,16 +24,18 @@ python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
 DATASET PASS: 60 cases (20 Dev + 40 OOD), 0 seal errors, 0 leakage errors, 0 blacklist hits, 0 cross-split overlaps.
 ```
 
-若本机有昇腾全栈源码镜像（`<mirrors-dir>/<owner>/<repo>`，可重复传入多个根目录），可追加实时 git Commit / Tag / 祖先链核验：
+若本机有昇腾全栈源码镜像（`<mirrors-dir>/<owner>/<repo>`，可重复传入多个根目录），可追加实时 git Commit / Tag / 祖先链核验。校验器另有一项「被测对象视角」检查：runner 交给被测对象的元数据视图不得含 `track`、`symptom_type` 与任何 oracle 键（见第 3.1 节）：
 
 ```bash
 python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py --mirrors-dir /path/to/mirrors
 ```
 
-### 1.2 运行自带单元测试
+### 1.2 运行单元测试
+
+本包的测试与另两套包、公共模块 `scripts/eval_bench/` 的测试放在一起：
 
 ```bash
-python3 -m unittest discover -s eval/bench/pr-lookup-v1/tests -p 'test_*.py' -v
+python3 -m unittest discover -s tests/bench -p 'test_*.py' -v
 ```
 
 ---
@@ -109,12 +111,32 @@ python3 eval/bench/pr-lookup-v1/scripts/score_objective.py compare \
 
 ---
 
+### 3.3 接入协议、运行记录与退出码
+
+`cmd` 后端每题起一个子进程：stdin 是题面加结构化输出要求（`--cmd-json` 时是 `{"case_id", "meta", "prompt"}`），环境变量如下。
+
+| 变量 | 含义 |
+|---|---|
+| `EVAL_CASE_ID` | 题目 id |
+| `EVAL_PROMPT_MD` | 题面文件路径 |
+| `EVAL_CASE_META` | 脱敏后的元数据文件路径（见下） |
+| `EVAL_ASOF_CUTOFF` | 截止时间 |
+| `EVAL_TARGET_TAGS` | 待判定的版本 Tag 列表（JSON 数组） |
+| `EVAL_REPOS_DIR` | as-of 源码快照目录；没给 `--repo-path` 时为空串 |
+| `EVAL_TRACE` | 可选的 trace 输出路径，格式见 [PROTOCOL.md](../PROTOCOL.md) 第 2 节 |
+
+`cases/<id>/case_meta.json` 里的 `track` 与 `symptom_type` 写的是答案类别（例如 `T4a_unfixed_neg` 表示「截至截止时间没有修复」，`clean_control` 表示「配置是安全的」）。磁盘文件保留它们供分层统计与评分使用，但 runner 交给被测对象的是脱敏视图，只含 `case_id`、`split`、`domain`、`hardware`、`asof_cutoff_utc`、`target_tags`、`paired_arms`，写在输出目录的 `meta_views/<id>.json`。此前直接把原文件路径交给被测对象，只读 `track` 字段不作任何推理就能拿到 Strict Resolve 11.7%、负样本误报率 0%。
+
+给 `--repo-path owner/repo=/本地路径`（可重复）后，运行器为每道题按其 `asof_cutoff_utc` 导出无 `.git` 历史的源码快照，透出 `EVAL_REPOS_DIR`，并把 oracle 里的修复 commit 作为禁止祖先：快照里已含修复就拒绝交给被测对象（记录 `sandbox setup failed`）。默认跑完即删快照，`--keep-sandbox` 保留。`openai-api` 后端默认 `temperature: 0.0`，`--seed` 给了才发送。
+
+每次运行在输出目录写 `run_meta.json`，并把同一份内容放进 `score_summary.json`：`runner_version`、被测模型、temperature、seed、系统提示与题库的哈希、沙箱方式、运行时间。退出码：0 正常结束；2 参数错误、筛选为空、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）；1 数据集体检失败。
+
 ## 4 目录结构与相关文档
 
 - 数据与预测格式契约：[SCHEMA.md](SCHEMA.md)
 - 选题目录与真值总览：[CATALOG.md](CATALOG.md)
 - 封存总清单与 SHA-256 哈希：[manifest.json](manifest.json)
-- `eval/inference-v1` 90 题排除黑名单：[blacklist_inference_v1.json](blacklist_inference_v1.json)
+- `eval/bench/inference-v1` 90 题排除黑名单：[blacklist_inference_v1.json](blacklist_inference_v1.json)
 - 能力评测总览与运行协议：[eval/bench/README.md](../README.md)
 - 候选剔除审计账本：[excluded_audit.json](excluded_audit.json)
 - 兄弟评估包：[inference-v1](../inference-v1/README.md) · [expert-qa-v1](../expert-qa-v1/README.md)

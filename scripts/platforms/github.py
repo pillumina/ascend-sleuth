@@ -86,10 +86,12 @@ def fetch(pr):
     number = str((pr or {}).get("number") or "")
     if not repo or not number:
         return {"ok": False, "detail": "缺 repo 或 number"}
+    fields = "state,mergedAt,url,mergeCommit,baseRefName,headRefOid"
+    if "groom" not in pr:
+        fields += ",body"
     try:
         proc = subprocess.run(
-            ["gh", "pr", "view", number, "--repo", repo,
-             "--json", "state,mergedAt,url,body,mergeCommit,baseRefName,headRefOid"],
+            ["gh", "pr", "view", number, "--repo", repo, "--json", fields],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=TIMEOUT_S,
         )

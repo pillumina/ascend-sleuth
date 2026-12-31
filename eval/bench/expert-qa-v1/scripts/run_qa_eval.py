@@ -16,20 +16,17 @@ Anti-leakage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 import threading
-import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +41,13 @@ def _find_repo_root(start: Path) -> Path:
 
 
 REPO_ROOT = _find_repo_root(PACK_DIR)
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from eval_bench import runner  # noqa: E402
+
+RUNNER_VERSION = runner.RUNNER_VERSION
+DEFAULT_TEMPERATURE = runner.DEFAULT_TEMPERATURE  # fixed so the same model produces comparable answers across runs
 
 NEUTRAL_SYSTEM_PROMPT = """\
 你是一位华为昇腾（Ascend / CANN / vLLM-Ascend / MindIE / openUBMC / 昇腾硬件与驱动）全栈领域专家。
@@ -80,42 +84,7 @@ Return STRICT JSON ONLY (no markdown fences):
 """
 
 
-@dataclass
-class CandidateResult:
-    """Single-task execution output captured from a contestant backend."""
-
-    answer: str
-    exit_code: int
-    elapsed_s: float
-    prompt_tokens: int = 0
-    cached_tokens: int = 0
-    completion_tokens: int = 0
-    error: str | None = None
-
-
-def _post_chat_completions(
-    base_url: str,
-    api_key: str,
-    payload: dict[str, Any],
-    timeout_s: float,
-) -> dict[str, Any]:
-    clean_base = base_url.rstrip("/")
-    if not clean_base.startswith(("http://", "https://")):
-        msg = f"API base URL must start with http:// or https://, got {base_url!r}"
-        raise ValueError(msg)
-    url = f"{clean_base}/chat/completions"
-    # Scheme is explicitly validated above to http(s) only.
-    req = urllib.request.Request(  # noqa: S310
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310
-        return json.loads(resp.read().decode("utf-8"))
+ContestantResult = runner.ContestantResult
 
 
 def run_openai_api_contestant(
@@ -126,46 +95,20 @@ def run_openai_api_contestant(
     api_key: str,
     no_system_prompt: bool = False,
     timeout_s: int = 300,
-) -> CandidateResult:
-    """Query any OpenAI-compatible model/API contestant with pure question text.
-
-    Args:
-        task: Task dict containing `id` and `prompt`.
-        model: Target model identifier.
-        api_base: Base URL of the OpenAI-compatible endpoint (e.g., `https://api.example.com/v1`).
-        api_key: Bearer token for the endpoint.
-        no_system_prompt: When True, send only the raw user question with no system prompt.
-        timeout_s: HTTP request timeout in seconds.
-
-    Returns:
-        `CandidateResult` capturing answer text, exit status, latency, and token usage.
-    """
-    messages: list[dict[str, str]] = []
-    if not no_system_prompt:
-        messages.append({"role": "system", "content": NEUTRAL_SYSTEM_PROMPT})
-    messages.append({"role": "user", "content": str(task["prompt"])})
-
-    started = time.monotonic()
-    try:
-        body = _post_chat_completions(api_base, api_key, {"model": model, "messages": messages}, float(timeout_s))
-        content = str(body["choices"][0]["message"].get("content") or "")
-        usage = body.get("usage") or {}
-        prompt_details = usage.get("prompt_tokens_details") or {}
-        return CandidateResult(
-            answer=content,
-            exit_code=0,
-            elapsed_s=round(time.monotonic() - started, 2),
-            prompt_tokens=int(usage.get("prompt_tokens") or 0),
-            cached_tokens=int(usage.get("prompt_cache_hit_tokens") or prompt_details.get("cached_tokens") or 0),
-            completion_tokens=int(usage.get("completion_tokens") or 0),
-        )
-    except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
-        return CandidateResult(
-            answer="",
-            exit_code=1,
-            elapsed_s=round(time.monotonic() - started, 2),
-            error=str(exc),
-        )
+    temperature: float | None = DEFAULT_TEMPERATURE,
+    seed: int | None = None,
+) -> ContestantResult:
+    """Query any OpenAI-compatible model/API contestant with the pure question text (shared runner)."""
+    return runner.openai_contestant(
+        str(task["prompt"]),
+        model=model,
+        api_base=api_base,
+        api_key=api_key,
+        system_prompt=None if no_system_prompt else NEUTRAL_SYSTEM_PROMPT,
+        temperature=temperature,
+        seed=seed,
+        timeout_s=float(timeout_s),
+    )
 
 
 def run_cmd_contestant(
@@ -174,52 +117,18 @@ def run_cmd_contestant(
     cmd: str,
     cmd_json: bool = False,
     timeout_s: int = 900,
-) -> CandidateResult:
-    """Run any external CLI contestant by piping question text (or JSON) to stdin.
-
-    Args:
-        task: Task dict containing `id`, `prompt`, and optional `asof_cutoff_utc`.
-        cmd: Command line string parsed via `shlex.split`.
-        cmd_json: When True, pass JSON `{"id", "question", "asof_cutoff_utc"}` instead of raw text.
-        timeout_s: Subprocess timeout in seconds.
-
-    Returns:
-        `CandidateResult` capturing stdout answer, exit code, latency, and stderr on error.
-    """
+    trace_path: Path | None = None,
+) -> ContestantResult:
+    """Run any external CLI contestant by piping question text (or JSON) to stdin (shared runner)."""
     payload = (
         json.dumps(
-            {
-                "id": task["id"],
-                "question": task["prompt"],
-                "asof_cutoff_utc": task.get("asof_cutoff_utc"),
-            },
+            {"id": task["id"], "question": task["prompt"], "asof_cutoff_utc": task.get("asof_cutoff_utc")},
             ensure_ascii=False,
         )
         if cmd_json
         else str(task["prompt"])
     )
-    started = time.monotonic()
-    try:
-        proc = subprocess.run(
-            shlex.split(cmd),
-            input=payload.encode("utf-8"),
-            capture_output=True,
-            timeout=timeout_s,
-            check=False,
-        )
-        return CandidateResult(
-            answer=proc.stdout.decode("utf-8", errors="replace").strip(),
-            exit_code=proc.returncode,
-            elapsed_s=round(time.monotonic() - started, 2),
-            error=(proc.stderr.decode("utf-8", errors="replace").strip() or None) if proc.returncode != 0 else None,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        return CandidateResult(
-            answer="",
-            exit_code=1,
-            elapsed_s=round(time.monotonic() - started, 2),
-            error=str(exc),
-        )
+    return runner.cmd_contestant(payload, cmd=cmd, timeout_s=float(timeout_s), trace_path=trace_path)
 
 
 def judge_answer(
@@ -261,12 +170,12 @@ def judge_answer(
         ensure_ascii=False,
         indent=2,
     )
-    body = _post_chat_completions(
+    body = runner.call_chat_completions(
         judge_base,
         judge_key,
         {
             "model": judge_model,
-            "temperature": 0.0,
+            **runner.sampling_params(0.0, None),
             "messages": [
                 {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
                 {"role": "user", "content": payload_user},
@@ -375,6 +284,34 @@ def _preflight(args: argparse.Namespace, task_count: int) -> int:
     return 0 if ok else 1
 
 
+def build_run_meta(
+    *,
+    model: str,
+    temperature: float | None,
+    judge_model: str,
+    system_prompt: str | None,
+    tasks: list[dict[str, Any]],
+    pack_dir: Path,
+    seed: int | None = None,
+) -> dict[str, Any]:
+    """Collect everything needed to decide later whether two runs are comparable."""
+    h = hashlib.sha256()
+    for task in sorted(tasks, key=lambda t: str(t["id"])):
+        h.update(f"{task['id']}:{hashlib.sha256(str(task['prompt']).encode('utf-8')).hexdigest()}\n".encode("utf-8"))
+    return {
+        "runner_version": RUNNER_VERSION,
+        "contestant_backend_model": model,
+        "temperature": temperature,
+        "seed": seed,
+        "judge_models": [judge_model] if judge_model else [],
+        "system_prompt_sha256": hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest(),
+        "pack_sha256": h.hexdigest(),
+        "sleuth_commit": runner.git_head(pack_dir),
+        "sandbox": "none",
+        "created_at": runner.now_iso(),
+    }
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Contestant-agnostic evaluation runner for Ascend-Expert-QA.")
     parser.add_argument("--pack-dir", type=Path, default=PACK_DIR)
@@ -389,6 +326,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-base", default=None, help="Base URL for openai-api (or CONTESTANT_BASE_URL).")
     parser.add_argument("--api-key", default=None, help="API key for openai-api (or CONTESTANT_API_KEY).")
     parser.add_argument("--no-system-prompt", action="store_true", help="Send raw question text with no system prompt.")
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=DEFAULT_TEMPERATURE,
+        help=f"Sampling temperature for the contestant model (default {DEFAULT_TEMPERATURE}; pass a negative value to omit it).",
+    )
     parser.add_argument("--out-dir", type=Path, default=None, help="Output directory (defaults to runs/<run-name>).")
     parser.add_argument("--run-name", default=None, help="Optional run name.")
     parser.add_argument("--judge", action="store_true", help="Also score answers with an OpenAI-compatible judge.")
@@ -396,6 +339,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--judge-base", default=None, help="Judge API base URL (or QA_JUDGE_BASE_URL).")
     parser.add_argument("--judge-key", default=None, help="Judge API key (or QA_JUDGE_API_KEY).")
     parser.add_argument("--preflight-only", action="store_true", help="Verify runner setup without executing tasks.")
+    parser.add_argument("--append", action="store_true", help="Allow appending to an existing results.jsonl (default refuses).")
+    parser.add_argument("--seed", type=int, default=None, help="Sampling seed for the contestant model (default: not sent).")
     return parser
 
 
@@ -429,13 +374,25 @@ def main(argv: list[str] | None = None) -> int:
         print("--judge requires --judge-model and judge API credentials (QA_JUDGE_*).", file=sys.stderr)
         return 2
 
-    now = datetime.now(tz=UTC)
-    day = now.strftime("%Y-%m-%d")
-    ts = now.strftime("%Y%m%dT%H%M%SZ")
-    run_name = args.run_name or f"{args.split}-{args.backend}-{ts}"
-    run_dir = args.out_dir or (REPO_ROOT / "eval-reports" / "bench" / day / f"expert-qa-v1-{run_name}")
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_name = args.run_name or f"{args.split}-{args.backend}-{runner.now_iso()[:19].replace('-', '').replace(':', '')}Z"
+    default_root = REPO_ROOT / "eval-reports" / "bench" / runner.now_iso()[:10]
+    try:
+        run_dir = runner.open_run_dir(default_root, f"expert-qa-v1-{run_name}", out_dir=args.out_dir, append=args.append)
+    except SystemExit as exc:
+        return int(exc.code or 2)
     results_jsonl = run_dir / "results.jsonl"
+    temperature: float | None = None if args.temperature < 0 else args.temperature
+    system_prompt = None if args.no_system_prompt or args.backend == "cmd" else NEUTRAL_SYSTEM_PROMPT
+    run_meta = build_run_meta(
+        model=args.model if args.backend == "openai-api" else f"cmd:{args.cmd}",
+        temperature=temperature if args.backend == "openai-api" else None,
+        judge_model=args.judge_model if args.judge else "",
+        seed=args.seed,
+        system_prompt=system_prompt,
+        tasks=tasks,
+        pack_dir=args.pack_dir,
+    )
+    run_meta_sha = runner.write_run_meta(run_dir, run_meta)
     sealed = args.split == "ood"
 
     records: list[dict[str, Any]] = []
@@ -444,16 +401,20 @@ def main(argv: list[str] | None = None) -> int:
     def _run_one(task: dict[str, Any]) -> dict[str, Any]:
         tid = str(task["id"])
         if args.backend == "cmd":
-            res = run_cmd_contestant(task, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s)
+            res = run_cmd_contestant(
+                task, cmd=args.cmd, cmd_json=args.cmd_json, timeout_s=args.timeout_s, trace_path=run_dir / "traces" / f"{tid}.yaml"
+            )
         else:
-            res = run_openai_api_contestant(
-                task,
+                res = run_openai_api_contestant(
+                    task,
                 model=args.model,
                 api_base=api_base,
                 api_key=api_key,
-                no_system_prompt=args.no_system_prompt,
-                timeout_s=args.timeout_s,
-            )
+                    no_system_prompt=args.no_system_prompt,
+                    timeout_s=args.timeout_s,
+                    temperature=temperature,
+                    seed=args.seed,
+                )
 
         grade: dict[str, Any] | None = None
         if args.judge and res.answer.strip():
@@ -471,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
 
         rec: dict[str, Any] = {
             "id": tid,
+            "run_meta_sha256": run_meta_sha,
             "split": task["split"],
             "backend": args.backend,
             "domain": task["domain"],
@@ -488,8 +450,7 @@ def main(argv: list[str] | None = None) -> int:
             "grade": grade,
         }
         with write_lock:
-            with results_jsonl.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            runner.write_jsonl(results_jsonl, [rec])
             score_str = f" score={grade['score']:.2f}" if isinstance(grade, dict) and "score" in grade else ""
             extra = "" if sealed else f" subtopic={task['subtopic']}"
             print(f"  [done] {tid}{extra} exit={res.exit_code} t={res.elapsed_s:.1f}s{score_str}", flush=True)
@@ -500,7 +461,8 @@ def main(argv: list[str] | None = None) -> int:
         records.extend(fut.result() for fut in as_completed(futs))
 
     summary = summarize_records(records, run_name=run_name, split=args.split, backend=args.backend)
-    (run_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    summary["run_meta"] = run_meta
+    runner.write_json(run_dir / "summary.json", summary)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 

@@ -79,6 +79,11 @@ def source_texts(path: Path, case=None) -> dict:
         inbox = path.parent
     else:
         return {}
+    # 收尾先把草稿移至 inbox/.done/<key>/ 再校验，诊断记录仍在原共享目录。
+    if inbox.name == ".done":
+        inbox = inbox.parent
+    elif inbox.parent.name == ".done":
+        inbox = inbox.parent.parent
     texts = _trace_evidence(inbox, case or {})
     for p in paths:
         if p.is_symlink():
@@ -94,13 +99,27 @@ def source_hashes(texts):
 
 
 def _pointer(text):
-    """只识别整段为定位符或结单词的情形，编号后带具体观测时仍由审核人判断。"""
+    """逐行判断。仅有定位符、结单词和空行的整段文字不能作证。"""
+    return all(_pointer_line(line) for line in text.splitlines())
+
+
+def _pointer_line(text):
     return not text.strip() or bool(re.fullmatch(
         r"(?:#*\s*原文见\s*[:：]\s*[^\n]+|#*\s*https?://\S+"
         r"|(?:issue|pr|pull request|工单)\s*#?\d+|(?:[\w.-]+/[\w.-]+)?#\d+"
         r"|(?:status\s*[:：]\s*)?(?:resolved|closed|merged|已结单|已解决|已合入)"
         r"|\S+\.(?:md|txt|log|yaml|json|pdf)(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)?)",
         text.strip(), re.IGNORECASE))
+
+
+class _SourceLoader(yaml.SafeLoader):
+    """证据不能被同名条目静默覆盖。"""
+
+    def construct_mapping(self, node, deep=False):
+        data = super().construct_mapping(node, deep)
+        if len(data) != len(node.value):
+            raise ValueError(f"第 {node.start_mark.line + 1} 行开始的映射有重复键")
+        return data
 
 
 def review_sources(texts, issues):
@@ -114,13 +133,24 @@ def review_sources(texts, issues):
             continue
         if _pointer(text):
             continue
+        if name != "sources.yaml" and not name.endswith(".sources.yaml"):
+            sources[name] = [text]
+            continue
         try:
-            doc = yaml.safe_load(text) if name == "sources.yaml" or name.endswith(".sources.yaml") else None
+            doc = yaml.load(text, Loader=_SourceLoader)
+        except ValueError as exc:
+            issues.append(f"{name} 无法解析，{exc}")
+            continue
         except yaml.YAMLError:
             issues.append(f"{name} 无法解析，请核对来源记录")
             continue
         if not isinstance(doc, dict) or "evidence_map" not in doc:
-            sources[name] = [text]
+            # 旧目录稿只读明确的 detail，不能把 claim、origin 等元数据当作用户原文。
+            detail = _text(doc.get("detail")) if isinstance(doc, dict) else ""
+            if not detail or _pointer(detail) or any(k in doc for k in ("claim", "origin", "quote")):
+                issues.append(f"{name} 缺少 evidence_map，请按出处补录原文")
+            else:
+                sources[name] = [detail]
             continue
         entries = doc["evidence_map"]
         if not isinstance(entries, dict) or not entries:
@@ -136,6 +166,67 @@ def review_sources(texts, issues):
             else:
                 issues.append(f"{name} 的 {key} 缺少结论、出处或原文")
     return sources
+
+
+def case_sources(case, texts, issues):
+    """只在没有随附原文时回退到验证记录。采集命令和预期输出不充当来源。"""
+    sources = review_sources(texts, issues)
+    if not sources:
+        detail = dict(case_evidence(case)).get("verification.detail")
+        sources["verification.detail"] = [s for s in _strings(detail) if not _pointer(s)]
+    return sources
+
+
+def numbered_sources(sources):
+    """按来源和原文顺序编号。每行来自同一段，不拼接，保留缩进和空行。"""
+    rows = {}
+    n = 0
+    for name, excerpts in sources.items():
+        rows[name] = {}
+        for excerpt in excerpts:
+            for line in excerpt.split("\n"):
+                n += 1
+                rows[name][n] = line
+    return rows
+
+
+def resolve_evidence(review, sources):
+    """从已核对版本的本地原文还原引用。复核和升格仍按原句校验。"""
+    if not isinstance(review, dict):
+        return review
+    refs = {n: (name, line) for name, rows in numbered_sources(sources).items()
+            for n, line in rows.items()}
+
+    def resolve(item):
+        if not isinstance(item, dict) or "source_ref" not in item:
+            return item
+        item = dict(item)
+        n = item.pop("source_ref")
+        if type(n) is not int or n not in refs or "source" in item or "quote" in item:
+            # 不允许越界、布尔值或以原句覆盖无效编号。
+            return {**item, "source": "", "quote": ""}
+        return {**item, "source": refs[n][0], "quote": refs[n][1]}
+
+    review = dict(review)
+    if isinstance(review.get("links"), list):
+        review["links"] = [resolve(link) for link in review["links"]]
+    if "fix_effect" in review:
+        review["fix_effect"] = resolve(review["fix_effect"])
+    return review
+
+
+def preflight(case, texts):
+    """派发前只找确定阻止入库的缺项，不判断因果关系或效果。"""
+    issues = []
+    sources = case_sources(case, texts, issues)
+    for field, label in REQUIRED_FIELDS.items():
+        if not any(s.strip() for s in _strings(case.get(field))):
+            issues.append(f"草稿缺少{label}（{field}）")
+    if not any(_text(s) for _, v in case_evidence(case) for s in _strings(v)):
+        issues.append("缺少可引用的诊断判据或验证记录")
+    if not any(not _pointer(line) for rows in numbered_sources(sources).values() for line in rows.values()):
+        issues.append("请补充现场原文或 verification.detail，链接和结单状态不能作证")
+    return issues
 
 
 def case_evidence(case):
@@ -207,7 +298,16 @@ def _draft_claim(link, value):
 def _check_quote(item, sources, label, issues):
     source = _text(item.get("source"))
     quote = _text(item.get("quote"))
-    if not quote or _pointer(quote) or not any(quote in s for s in sources.get(source, [])):
+    # 原句可以跨连续正文行。定位符单独占行时，截取其中的编号也不能充当原文。
+    def contains(excerpt):
+        if quote not in excerpt:
+            return False
+        for valid, rows in groupby(excerpt.split("\n"), key=lambda line: not line.strip() or not _pointer_line(line)):
+            if valid and quote in "\n".join(rows):
+                return True
+        return False
+
+    if not quote or _pointer(quote) or not any(contains(s) for s in sources.get(source, [])):
         issues.append(f"quote-mismatch：{label}的来源引文缺失或与指定原文不符")
 
 
@@ -228,53 +328,41 @@ def source_questions(assessment):
     return [f"请判断原文的根因推测能否采信：{reason}" for reason in dict.fromkeys(reasons)]
 
 
-def review_issues(review, case, texts, *, quote_issues=None):
-    """记录时单列定位错误。批准与升格复查时合并返回所有阻断项。"""
-    if not isinstance(review, dict) or not review:
-        return ["缺少单案例因果审核，请重跑 groom"]
-    if review.get("schema") != REVIEW_SCHEMA:
-        return ["缺少逐段证据，请用新版工作单重跑 groom"]
+def claim_issues(review, claims, sources, required, mismatches, *, observations, cause):
+    """各域提供待核字段、观测字段和根因字段。这里仅核实原文、字段覆盖和证据缺口。"""
     issues = []
-    mismatches = issues if quote_issues is None else quote_issues
-    observations_by_key = dict(case_evidence(case))
-    sources = review_sources(texts, issues)
-    if not sources:
-        detail = observations_by_key.get("verification.detail")
-        sources["verification.detail"] = [s for s in _strings(detail) if not _pointer(s)]
-    evidence = _text(review.get("case_quote"))
-    if ("case_ref" in review or not evidence
-            or not any(evidence in s for s in _strings(observations_by_key))):
-        mismatches.append("quote-mismatch：案例引文缺失或不在诊断判据、验证记录中，请补全证据")
-
     links = review.get("links")
     seen = set()
-    observations = {s.strip() for s in _strings(case.get("symptoms"))}
+    observed = {s.strip() for s in _strings(claims.get(observations))}
     cause_quotes = set()
     for i, link in enumerate(links if isinstance(links, list) else [], 1):
         if not isinstance(link, dict):
             issues.append(f"第 {i} 项缺少结论和出处")
             continue
         field = _text(link.get("field"))
-        claim = _draft_claim(link, case.get(field))
-        label = f"第 {i} 项（{REQUIRED_FIELDS.get(field, field)}）"
+        claim = _draft_claim(link, claims.get(field))
+        label = f"第 {i} 项（{required.get(field, field)}）"
+        if field not in required:
+            issues.append(f"第 {i} 项的审核字段不在本稿要求中")
+            continue
         if not claim:
             mismatches.append(f"quote-mismatch：{label}的结论无法定位，请检查字段内的条目编号或原句")
         seen.add(field)
         reason = _text(link.get("reason"))
         # 只有原文中的根因推测可交人裁定。无引文、草稿自行推断、反证仍须改稿或补证。
         verdict = link.get("verdict")
-        if verdict != "supported" and not (field == "root_cause" and verdict == "source_uncertain"):
+        if verdict != "supported" and not (field == cause and verdict == "source_uncertain"):
             issues.append(f"{label}：{reason or '缺证据或有矛盾'}")
             continue
         _check_quote(link, sources, label, mismatches)
-        if field == "root_cause" and _text(link.get("quote")):
+        if field == cause and _text(link.get("quote")):
             cause_quotes.add(_text(link.get("quote")))
         if not reason or reason.split() in (claim.split(), _text(link.get("quote")).split()):
             issues.append(f"{label}：请说明引文如何支持结论，不能只复述原句")
-    for field, label in REQUIRED_FIELDS.items():
+    for field, label in required.items():
         if field not in seen:
             issues.append(f"缺少{label}的证据核对")
-    if cause_quotes and all(any(q in symptom for symptom in observations) for q in cause_quotes):
+    if cause_quotes and all(any(q in symptom for symptom in observed) for q in cause_quotes):
         issues.append("根因只引用了现象片段，请补上联系现象与根因的证据")
 
     coverage = review.get("coverage")
@@ -291,6 +379,27 @@ def review_issues(review, case, texts, *, quote_issues=None):
             issues.append("缺少来源与草稿的遗漏对照")
         elif missing:
             issues.extend(f"草稿遗漏：{_text(item) or '请说明缺失的条件或步骤'}" for item in missing)
+
+    return issues
+
+
+def review_issues(review, case, texts, *, quote_issues=None):
+    """记录时单列定位错误。批准与升格复查时合并返回所有阻断项。"""
+    if not isinstance(review, dict) or not review:
+        return ["缺少单案例因果审核，请重跑 groom"]
+    if review.get("schema") != REVIEW_SCHEMA:
+        return ["缺少逐段证据，请用新版工作单重跑 groom"]
+    issues = []
+    mismatches = issues if quote_issues is None else quote_issues
+    observations_by_key = dict(case_evidence(case))
+    sources = case_sources(case, texts, issues)
+    evidence = _text(review.get("case_quote"))
+    if ("case_ref" in review or not evidence
+            or not any(evidence in s for s in _strings(observations_by_key))):
+        mismatches.append("quote-mismatch：案例引文缺失或不在诊断判据、验证记录中，请补全证据")
+
+    issues.extend(claim_issues(review, case, sources, REQUIRED_FIELDS, mismatches,
+                               observations="symptoms", cause="root_cause"))
 
     effect = review.get("fix_effect")
     unverified = any("效果未验证" in s for s in _strings(case.get("fix")))
@@ -312,7 +421,7 @@ def review_issues(review, case, texts, *, quote_issues=None):
 
 
 def promotion_issue(doc, path: Path, case: dict, *, deciding=False):
-    """批准、升格和生成 PR 标记时重读材料，旧决定不能沿用到新内容。"""
+    """批准、升格和本地登记时重读材料，旧决定不能沿用到新内容。"""
     a = doc.get("assessment") or {}
     if not doc.get("assessment_id") or not a.get("causal_review"):
         return "缺少有效的单案例因果审核，请重跑 groom"
