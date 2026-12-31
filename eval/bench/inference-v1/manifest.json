@@ -3044,6 +3044,11 @@
           "dimension": "correctness",
           "name": "inference_resolve",
           "version": "inference-score-v2"
+        },
+        {
+          "dimension": "efficiency",
+          "name": "usage",
+          "version": "usage-v1"
         }
       ]
     }

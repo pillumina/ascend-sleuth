@@ -228,7 +228,13 @@ class RunMetaFieldsTest(unittest.TestCase):
             self.assertEqual(meta["arm"], "bare")
             self.assertEqual(meta["env_arm"], task["env"]["bare"])
             self.assertEqual(meta["task_fingerprint"], tasks.task_fingerprint(task))
-            self.assertEqual(meta["scorers"], [{"name": "field_scene", "version": "field-scene-v1"}])
+            self.assertEqual(
+                meta["scorers"],
+                [
+                    {"name": "field_scene", "version": "field-scene-v1"},
+                    {"name": "usage", "version": "usage-v1"},
+                ],
+            )
             self.assertEqual(len(meta["case_ids_sha256"]), 64)
             self.assertEqual(len(meta["kb_digest"]), 64)
             self.assertEqual(len(meta["strip_set_sha256"]), 64)
@@ -299,7 +305,13 @@ class RunMetaFieldsTest(unittest.TestCase):
             self.assertEqual(meta["cmd_sha256"], hashlib.sha256(own_cmd.encode("utf-8")).hexdigest())
             self.assertEqual(meta["sandbox"], "custom-sandbox")
             self.assertEqual(meta["score_version"], "qa-rubric-v1")
-            self.assertEqual(meta["scorers"], [{"name": "qa_rubric", "version": "qa-rubric-v1"}])
+            self.assertEqual(
+                meta["scorers"],
+                [
+                    {"name": "qa_rubric", "version": "qa-rubric-v1"},
+                    {"name": "usage", "version": "usage-v1"},
+                ],
+            )
             self.assertEqual(meta["case_ids_sha256"], tasks.case_ids_sha256(["DEV-D1-01"]))
             self.assertEqual(len(meta["kb_digest"]), 64)
             self.assertEqual(len(meta["strip_set_sha256"]), 64)
@@ -373,7 +385,16 @@ class CompareCliTest(unittest.TestCase):
             self.assertTrue(summary["baseline"]["small_sample"])
             self.assertTrue(summary["candidate"]["small_sample"])
             self.assertIsNotNone(summary["baseline"]["resolve_ci95"])
-            self.assertEqual(summary["quadrants"], {"gained": 1, "regressed": 1, "both_pass": 1, "both_fail": 0})
+            self.assertEqual(
+                summary["quadrants"],
+                {
+                    "capability_up_efficiency_up": 0,
+                    "capability_up_efficiency_down": 0,
+                    "capability_down_efficiency_up": 0,
+                    "capability_down_efficiency_down": 0,
+                    "unrecorded": 3,
+                },
+            )
             self.assertIn("mcnemar_p", summary)
             self.assertEqual(summary["common_n"], 3)
             self.assertIn("efficiency_median", summary)
@@ -867,6 +888,7 @@ def score(inp: ScoreInput) -> ScoreRecord:
                 tests_root.mkdir()
                 # 第二处：评分器测试文件（预检只检查存在）
                 (tests_root / "test_scorer_field_scene.py").write_text("", encoding="utf-8")
+                (tests_root / "test_scorer_usage.py").write_text("", encoding="utf-8")
                 (tests_root / f"test_scorer_{fixture_name}.py").write_text("", encoding="utf-8")
                 pack_dir = tmp / "pack"
                 shutil.copytree(ROOT / "eval" / "bench" / "field-scene-v1", pack_dir)

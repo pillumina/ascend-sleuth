@@ -325,7 +325,13 @@ class IdentityFieldsTest(unittest.TestCase):
             self.assertNotEqual(meta["kb_digest"], asof.kb_digest(sandbox))
             self.assertEqual(meta["strip_set_sha256"], asof.strip_set_sha256())
             self.assertNotEqual(meta["kb_digest"], meta["strip_set_sha256"])
-            self.assertEqual(meta["scorers"], [{"name": "inference_resolve", "version": "inference-score-v2"}])
+            self.assertEqual(
+                meta["scorers"],
+                [
+                    {"name": "inference_resolve", "version": "inference-score-v2"},
+                    {"name": "usage", "version": "usage-v1"},
+                ],
+            )
             self.assertEqual(meta["judge_models"], [])
             self.assertEqual(meta["case_ids_sha256"], tasks.case_ids_sha256(["vllm-ascend-8427"]))
             self.assertEqual(meta["contestant_backend"], "mock")
@@ -417,7 +423,13 @@ class IdentityFieldsTest(unittest.TestCase):
             self.assertEqual(meta["kb_digest"], asof.kb_digest(src))
             self.assertNotEqual(meta["kb_digest"], asof.kb_digest(sandbox))
             self.assertEqual(len(meta["strip_set_sha256"]), 64)
-            self.assertEqual(meta["scorers"], [{"name": "pr_lookup_strict", "version": "pr-lookup-score-v1"}])
+            self.assertEqual(
+                meta["scorers"],
+                [
+                    {"name": "pr_lookup_strict", "version": "pr-lookup-score-v1"},
+                    {"name": "usage", "version": "usage-v1"},
+                ],
+            )
             self.assertEqual(meta["case_ids_sha256"], tasks.case_ids_sha256(["dev_t4_01"]))
             self.assertEqual(meta["contestant_backend"], "mock")
             self.assertEqual(meta["model_id"], "mock")

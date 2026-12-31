@@ -98,6 +98,11 @@
           "dimension": "correctness",
           "name": "qa_rubric",
           "version": "qa-rubric-v1"
+        },
+        {
+          "dimension": "efficiency",
+          "name": "usage",
+          "version": "usage-v1"
         }
       ]
     }

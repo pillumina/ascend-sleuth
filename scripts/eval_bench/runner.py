@@ -3,7 +3,7 @@
 不管题目是什么、怎么评分。四套评测包各自的 `run_*.py` 只负责选题、拼提示词和调用评分器。
 
 记录约定：
-- 每次运行一个目录，`results.jsonl` 逐题一行，`run_meta.json` 一份运行级配置；
+- 每次运行一个目录，`results.jsonl` 逐题一行，`run_meta.json` 一份运行级配置，`usage.json` 逐题效率用量；
 - `run_meta.runner_version` 取自 `eval_bench.__version__`，两次运行的 run_meta 相同才可比；
 - 目录里已有结果时默认拒绝再跑（避免追加出重复行），显式 `append=True` 才续跑。
 """
@@ -14,13 +14,14 @@ import hashlib
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,46 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MEASUREMENT_VALID = "valid"
 MEASUREMENT_FAILED = "measurement_failed"
 TRACE_MODES = ("not_applicable", "optional", "required")
+USAGE_FIELDS = (
+    "turns",
+    "tokens_in_uncached",
+    "cache_read",
+    "cache_write",
+    "tokens_out",
+    "tool_calls",
+    "bytes_read",
+    "elapsed_s",
+)
+USAGE_SOURCES = ("dsh-session", "openai-usage", "field-sandbox")
+USAGE_SCHEMA = "usage-v1"
+
+
+@dataclass(frozen=True)
+class Usage:
+    """一次被测调用的效率用量（设计 1.6）。
+
+    缺失有两种表示：字段为 `None` 表示未记录；字段为数值 `0` 且 `applicable[字段]`
+    为 `False` 表示结构性不适用（例如裸模型没有工具调用）。不用 0 代替未记录。
+    """
+
+    turns: int | None = None
+    tokens_in_uncached: int | None = None
+    cache_read: int | None = None
+    cache_write: int | None = None
+    tokens_out: int | None = None
+    tool_calls: int | None = None
+    bytes_read: int | None = None
+    elapsed_s: float | None = None
+    source: str | None = None
+    applicable: Mapping[str, bool] = field(default_factory=lambda: {name: False for name in USAGE_FIELDS})
+    reason: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {field: getattr(self, field) for field in USAGE_FIELDS}
+        payload["source"] = self.source
+        payload["applicable"] = {field: bool(dict(self.applicable).get(field, False)) for field in USAGE_FIELDS}
+        payload["reason"] = self.reason
+        return payload
 
 
 @dataclass(frozen=True)
@@ -173,6 +214,275 @@ def cmd_contestant(
         )
     except OSError as exc:
         return ContestantResult(answer="", exit_code=1, elapsed_s=round(time.monotonic() - t0, 2), error=str(exc))
+
+
+def _int_or_none(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
+def _float_or_none(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def read_session_cost(session_id: str, *, timeout_s: float = 120.0) -> dict[str, Any]:
+    """调 `scripts/session_cost.mjs --session <id> --json`，返回解析后的会话账单。
+
+    抽成独立函数便于测试注入合成 JSON；找不到 node、脚本失败或输出不是 JSON 对象时抛异常。
+    """
+    node = shutil.which("node")
+    if not node:
+        raise RuntimeError("node not available")
+    script = REPO_ROOT / "scripts" / "session_cost.mjs"
+    proc = subprocess.run(
+        [node, str(script), "--session", str(session_id), "--json"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout_s,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()[:200]
+        raise RuntimeError(f"session_cost exit {proc.returncode}: {detail}")
+    data = json.loads(proc.stdout)
+    if not isinstance(data, dict):
+        raise ValueError("session_cost output is not a JSON object")
+    return data
+
+
+def _unrecorded_usage(source: str | None, reason: str, *, applicable: Mapping[str, bool] | None = None) -> Usage:
+    app = {field: False for field in USAGE_FIELDS}
+    if applicable:
+        app.update({field: bool(value) for field, value in applicable.items()})
+    return Usage(source=source, applicable=app, reason=reason)
+
+
+def _dsh_session_usage(source: str, harness_session: str | None, elapsed_s: float | None) -> Usage:
+    if not harness_session:
+        return _unrecorded_usage(source, "harness_session not recorded")
+    try:
+        payload = read_session_cost(str(harness_session))
+    except Exception as exc:  # noqa: BLE001 - 采集失败只记未记录，不让运行失败
+        return _unrecorded_usage(source, f"session_cost failed: {type(exc).__name__}: {exc}")
+    totals = payload.get("totals") if isinstance(payload.get("totals"), dict) else {}
+    traffic = payload.get("toolTraffic") if isinstance(payload.get("toolTraffic"), dict) else {}
+    turns_raw = payload.get("turns")
+    turns = len(turns_raw) if isinstance(turns_raw, list) else None
+    app = {field: True for field in USAGE_FIELDS}
+    return Usage(
+        turns=turns,
+        tokens_in_uncached=_int_or_none(totals.get("uncachedInput")),
+        cache_read=_int_or_none(totals.get("cacheRead")),
+        cache_write=_int_or_none(totals.get("cacheWrite")),
+        tokens_out=_int_or_none(totals.get("output")),
+        tool_calls=_int_or_none(traffic.get("calls")),
+        bytes_read=_int_or_none(traffic.get("resultBytes")),
+        elapsed_s=_float_or_none(elapsed_s),
+        source=source,
+        applicable=app,
+        reason=None,
+    )
+
+
+def _openai_usage(source: str, api_usage: Mapping[str, Any] | None, elapsed_s: float | None) -> Usage:
+    app = {field: True for field in USAGE_FIELDS}
+    app["tool_calls"] = False
+    app["bytes_read"] = False
+    base: dict[str, Any] = {
+        "turns": 1,
+        "tool_calls": 0,
+        "bytes_read": 0,
+        "elapsed_s": _float_or_none(elapsed_s),
+        "source": source,
+        "applicable": app,
+        "reason": None,
+    }
+    if not isinstance(api_usage, Mapping) or not api_usage:
+        base["reason"] = "api_usage not recorded"
+        return Usage(**base)
+    if "tokens_in_uncached" in api_usage or "tokens_out" in api_usage:
+        base["tokens_in_uncached"] = _int_or_none(api_usage.get("tokens_in_uncached"))
+        base["cache_read"] = _int_or_none(api_usage.get("cache_read"))
+        base["tokens_out"] = _int_or_none(api_usage.get("tokens_out"))
+        if "cache_write" in api_usage:
+            base["cache_write"] = _int_or_none(api_usage.get("cache_write"))
+        else:
+            base["cache_write"] = 0
+            app["cache_write"] = False
+        return Usage(**base)
+    prompt = _int_or_none(api_usage.get("prompt_tokens", api_usage.get("input_tokens")))
+    completion = _int_or_none(api_usage.get("completion_tokens", api_usage.get("output_tokens")))
+    details = api_usage.get("prompt_tokens_details")
+    cached: int | None = None
+    if isinstance(details, Mapping) and "cached_tokens" in details:
+        cached = _int_or_none(details.get("cached_tokens"))
+    elif "cached_tokens" in api_usage:
+        cached = _int_or_none(api_usage.get("cached_tokens"))
+    elif "prompt_cache_hit_tokens" in api_usage:
+        cached = _int_or_none(api_usage.get("prompt_cache_hit_tokens"))
+    base["tokens_out"] = completion
+    if prompt is not None:
+        hit = cached or 0
+        base["cache_read"] = hit
+        base["tokens_in_uncached"] = max(0, prompt - hit)
+    else:
+        base["cache_read"] = None
+        base["tokens_in_uncached"] = None
+    if "cache_write" in api_usage:
+        base["cache_write"] = _int_or_none(api_usage.get("cache_write"))
+    else:
+        base["cache_write"] = 0
+        app["cache_write"] = False
+    return Usage(**base)
+
+
+def _field_sandbox_usage(source: str, stats: Mapping[str, Any] | None, elapsed_s: float | None) -> Usage:
+    app = {field: False for field in USAGE_FIELDS}
+    app["turns"] = True
+    app["tool_calls"] = True
+    app["bytes_read"] = True
+    app["elapsed_s"] = True
+    if not isinstance(stats, Mapping):
+        stats = {}
+    reason = None if stats else "sandbox_stats not recorded"
+    return Usage(
+        turns=_int_or_none(stats.get("turns")),
+        tokens_in_uncached=0,
+        cache_read=0,
+        cache_write=0,
+        tokens_out=0,
+        tool_calls=_int_or_none(stats.get("tool_calls")),
+        bytes_read=_int_or_none(stats.get("bytes_read")),
+        elapsed_s=_float_or_none(elapsed_s),
+        source=source,
+        applicable=app,
+        reason=reason,
+    )
+
+
+def collect_usage(
+    *,
+    source: str | None,
+    harness_session: str | None = None,
+    trace_path: Path | None = None,
+    sandbox_stats: Mapping[str, Any] | None = None,
+    api_usage: Mapping[str, Any] | None = None,
+    elapsed_s: float | None = None,
+) -> Usage:
+    """统一效率采集接口（设计 1.6）：按 source 取用量，字段映射与缺失表示见 `Usage`。"""
+    del trace_path  # 预留给后续按 trace 回退的采集；P5 只走显式来源
+    if source is None or source in ("", "none"):
+        return _unrecorded_usage(None, "usage source not recorded")
+    if source == "dsh-session":
+        return _dsh_session_usage(source, harness_session, elapsed_s)
+    if source == "openai-usage":
+        return _openai_usage(source, api_usage, elapsed_s)
+    if source == "field-sandbox":
+        return _field_sandbox_usage(source, sandbox_stats, elapsed_s)
+    raise ValueError(f"unknown usage source {source!r} (expected one of {USAGE_SOURCES} or none)")
+
+
+def api_usage_from_result(result: ContestantResult) -> dict[str, Any] | None:
+    """把 openai-api 后端的 ContestantResult token 字段整理成 collect_usage 的 api_usage。"""
+    if result.exit_code != 0 and not (result.prompt_tokens or result.cached_tokens or result.completion_tokens):
+        return None
+    return {
+        "prompt_tokens": result.prompt_tokens,
+        "cached_tokens": result.cached_tokens,
+        "completion_tokens": result.completion_tokens,
+    }
+
+
+def collect_backend_usage(
+    backend: str | None,
+    result: ContestantResult,
+    *,
+    trace_path: Path | None = None,
+    harness_session: str | None = None,
+    sandbox_stats: Mapping[str, Any] | None = None,
+) -> Usage:
+    """按后端类型调 collect_usage：openai-api 取接口 usage，cmd 取 dsh 会话账单，其余未记录。"""
+    if backend == "openai-api":
+        return collect_usage(
+            source="openai-usage",
+            harness_session=None,
+            trace_path=None,
+            sandbox_stats=None,
+            api_usage=api_usage_from_result(result),
+            elapsed_s=float(result.elapsed_s),
+        )
+    if backend == "cmd":
+        return collect_usage(
+            source="dsh-session",
+            harness_session=harness_session,
+            trace_path=trace_path,
+            sandbox_stats=None,
+            api_usage=None,
+            elapsed_s=float(result.elapsed_s),
+        )
+    if backend == "field-sandbox":
+        return collect_usage(
+            source="field-sandbox",
+            harness_session=None,
+            trace_path=trace_path,
+            sandbox_stats=sandbox_stats,
+            api_usage=None,
+            elapsed_s=float(result.elapsed_s),
+        )
+    return collect_usage(
+        source="none",
+        harness_session=None,
+        trace_path=trace_path,
+        sandbox_stats=None,
+        api_usage=None,
+        elapsed_s=float(result.elapsed_s),
+    )
+
+
+def usage_to_dict(usage: Usage | Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if usage is None:
+        return None
+    if isinstance(usage, Usage):
+        return usage.as_dict()
+    return dict(usage)
+
+
+def write_usage(run_dir: Path, cases: Mapping[str, Usage | Mapping[str, Any] | None]) -> Path:
+    """写运行目录下的 usage.json（与 run_meta.json 并列）；逐题记录里的 usage 是同一份数据。"""
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema": USAGE_SCHEMA,
+        "cases": {str(cid): usage_to_dict(usage) for cid, usage in cases.items()},
+    }
+    path = run_dir / "usage.json"
+    write_json(path, payload)
+    return path
+
+
+def read_usage(path: Path) -> dict[str, dict[str, Any] | None]:
+    """读 usage.json（可给运行目录、结果文件或 usage.json 本身）；没有文件返回空映射。"""
+    path = Path(path)
+    if path.name == "usage.json" and path.is_file():
+        usage_path = path
+    else:
+        run_dir = path if path.is_dir() else path.parent
+        usage_path = run_dir / "usage.json"
+    if not usage_path.is_file():
+        return {}
+    try:
+        payload = json.loads(usage_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    cases = payload.get("cases") if isinstance(payload, dict) else None
+    if not isinstance(cases, dict):
+        return {}
+    return {str(cid): (dict(rec) if isinstance(rec, Mapping) else None) for cid, rec in cases.items()}
 
 
 def open_run_dir(default_root: Path, run_name: str, *, out_dir: Path | None = None, append: bool = False,
