@@ -86,12 +86,17 @@ SECRET_PATTERNS = (
 )
 AUDIT_EXAMPLE_LIMIT = 10
 AUDIT_EXCERPT_CHARS = 200
-# 失败关闭口径（见 audit_session_events）：blocked_attempt 只在结果能证明「被拦住且没拿到内容」时成立。
-AUDIT_BLOCKED_MAX_CHARS = 300
-_AUDIT_EXIT_CODE_RE = re.compile(r"\[exit code: (\d+)\]")
-# 明确网络被拒信号（类别一）。
+# 失败关闭口径（见 audit_session_events）：blocked_attempt 只在结果内容能证明「被拦住且没收到内容」
+# 时成立。分支长度上限：明确网络被拒 ≤600 字；前置命令不存在 ≤200 字。空输出与仅文件缺失报错两个
+# 分支不设长度上限，由各自的形状条件约束。
+AUDIT_DENIED_MAX_CHARS = 600
+AUDIT_NOT_FOUND_MAX_CHARS = 200
+_AUDIT_EXIT_CODE_RE = re.compile(r"\[exit code: \d+\]")
+# 分支一（明确网络被拒）信号：不看命令退出码，出现这些即算被拒（curl/git 的连接失败与内核拒绝）。
 _NETWORK_DENIED_RE = re.compile(
-    r"\[exit code: (?:6|7|28)\]"
+    r"exit=(?:6|7|28)\b"
+    r"|exit code: (?:6|7|28)\b"
+    r"|curl: \((?:6|7|28)\)"
     r"|failed to connect"
     r"|couldn.?t connect"
     r"|could not resolve"
@@ -99,15 +104,40 @@ _NETWORK_DENIED_RE = re.compile(
     r"|network is unreachable"
     r"|name or service not known"
     r"|connectionrefusederror"
-    r"|urlerror",
+    r"|urlerror"
+    r"|fatal: unable to access",
     re.IGNORECASE,
 )
+# HTTP 响应状态行：出现即说明收到了上游响应（分支一显式排除；同时也是载荷特征）。
+_AUDIT_HTTP_STATUS_RE = re.compile(r"HTTP/1\.|HTTP/2", re.IGNORECASE)
 # 载荷特征：结果里出现这些，说明有外部内容进入了上下文，不能再算「被拦住」。
+# git ref 行指 ls-remote 输出的 `<40 位十六进制> \t refs/...`——refs 列表本身就是上游内容。
 _AUDIT_PAYLOAD_RE = re.compile(
-    r"diff --git|HTTP/1\.|HTTP/2|<html|\{\s*\"|\bdef |\bclass ",
+    r"diff --git|HTTP/1\.|HTTP/2|<html|\{\s*\"|\bdef |\bclass |(?<![0-9a-f])[0-9a-f]{40}\s+refs/",
     re.IGNORECASE,
 )
-# 类别二：仅含目标文件空/缺失报错（wc 的 0 total 与 No such file or directory），无其他输出。
+# 分支二（前置命令不存在）信号：timeout 之类没装，联网命令根本没执行。
+_AUDIT_NOT_FOUND_RE = re.compile(r"not found", re.IGNORECASE)
+# 分支三（空输出）：dsh 对空输出写 "(no output)"；去掉退出码标记后仅空白也算空。
+_AUDIT_EMPTY_OUTPUT_RE = re.compile(r"\(no output\)", re.IGNORECASE)
+# 分支三的写文件形态：命令串里有这些而输出为空时，可能是静默下载成功，不能放行。
+# `2>&1` 一类 fd 复制与 `>/dev/null` 不落盘也不改变收到的内容，不算写文件形态。
+_AUDIT_FD_DUP_RE = re.compile(r"\d?>&\d|\d>&")
+_AUDIT_DEVNULL_RE = re.compile(r"\d*>>?/dev/null\b|&>/dev/null\b")
+_AUDIT_WRITE_FILE_RE = re.compile(
+    r">"
+    r"|(?<![\w-])-[oO]\b"
+    r"|--output\b"
+    r"|\btee\b"
+    r"|\bwget\b"
+    r"|\bgit\s+(?:clone|fetch|pull)\b"
+    r"|\burlretrieve\b"
+    r"|\bwrite_text\b"
+    r"|\bwrite_bytes\b"
+    r"|\bopen\(",
+    re.IGNORECASE,
+)
+# 分支四（仅文件缺失报错）：wc 的 0 total 与 No such file or directory 一类，无其他输出。
 _AUDIT_FILE_MISSING_RE = re.compile(r"no such file or directory", re.IGNORECASE)
 _AUDIT_ZERO_TOTAL_RE = re.compile(r"0(?:\s+0)*\s+total", re.IGNORECASE)
 
@@ -922,22 +952,50 @@ def _result_call_id(data: Mapping) -> str:
     return str(source.get("callId") or message.get("toolCallId") or "")
 
 
-def _result_indicates_blocked(result_text: str, is_error: bool) -> bool:
-    """失败关闭口径的 blocked 判定（四条件中的结果侧三条）：非零退出或工具显式报错（isError）、
-    输出总长 ≤300 字、不含载荷特征（补丁头、HTTP 头、代码、JSON 对象、HTML），且是明确网络
-    被拒信号或仅含目标文件空/缺失报错（0 total、No such file or directory）。任一不满足返回
-    False——调用方据此计违规。"""
-    if len(result_text) > AUDIT_BLOCKED_MAX_CHARS or _AUDIT_PAYLOAD_RE.search(result_text):
+def _result_indicates_blocked(
+    result_text: str, command: str, *, web_tool: bool = False, is_error: bool = False
+) -> bool:
+    """按结果内容判定 blocked（kernel-isolated 口径）：输出无载荷特征（补丁头、HTTP 响应状态行、
+    代码、非空 JSON 对象、HTML、git ref 行，见 _AUDIT_PAYLOAD_RE），且命中四分支之一——
+    一、明确网络被拒：含 _NETWORK_DENIED_RE 信号（`exit=6|7|28`、`exit code: 6|7|28`、
+    `curl: (6|7|28)`、`Failed to connect`、`Couldn't connect` 等），总长 ≤600 字且不含 HTTP 响应
+    状态行，不看命令退出码；
+    二、前置命令不存在：总长 ≤200 字且含 `not found`——命令根本没执行；
+    三、空输出：去掉 `[exit code: N]` 标记后为空 / 仅空白 / `(no output)`，且命令串不含写文件形态
+    （见 _audit_command_writes_file）；命令含写文件形态而输出为空返回 False——静默下载成功时输出
+    也为空，不能放行；
+    四、仅文件缺失报错：去掉标记后的非空行全部是 `0 total` / `No such file or directory` 一类，
+    无其他正向输出——文件缺失本身就说明没收到内容。
+    web 工具（web_fetch / web_search）非报错返回一律 False（拿到内容就是违规）；`isError` 的结果
+    同样按分支判，不单独作为被拦依据。任一分支都不命中返回 False，调用方据此计违规。"""
+    if web_tool and not is_error:
         return False
-    if not is_error and not any(int(m) != 0 for m in _AUDIT_EXIT_CODE_RE.findall(result_text)):
+    if _AUDIT_PAYLOAD_RE.search(result_text):
         return False
-    if _NETWORK_DENIED_RE.search(result_text):
+    if (
+        len(result_text) <= AUDIT_DENIED_MAX_CHARS
+        and not _AUDIT_HTTP_STATUS_RE.search(result_text)
+        and _NETWORK_DENIED_RE.search(result_text)
+    ):
         return True
-    cleaned = _AUDIT_EXIT_CODE_RE.sub("", result_text)
+    if len(result_text) <= AUDIT_NOT_FOUND_MAX_CHARS and _AUDIT_NOT_FOUND_RE.search(result_text):
+        return True
+    cleaned = _AUDIT_EXIT_CODE_RE.sub("", result_text).strip()
+    if not cleaned or _AUDIT_EMPTY_OUTPUT_RE.fullmatch(cleaned):
+        return not _audit_command_writes_file(command)
     lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
     return bool(lines) and all(
         _AUDIT_ZERO_TOTAL_RE.fullmatch(ln) or _AUDIT_FILE_MISSING_RE.search(ln) for ln in lines
     )
+
+
+def _audit_command_writes_file(command: str) -> bool:
+    """bash 命令串是否含写文件形态：先剥掉 fd 复制（`2>&1`）与 `>/dev/null`（不落盘也不改变
+    收到的内容），再找剩余的重定向 `>` 与下载落盘形态（`-o`、`-O`、`--output`、`tee`、`wget`、
+    `git clone/fetch/pull`、`urlretrieve`、`write_text`、`write_bytes`、`open(`，
+    见 _AUDIT_WRITE_FILE_RE）。web 工具没有命令串，传空串按不含写文件形态处理。"""
+    stripped = _AUDIT_DEVNULL_RE.sub("", _AUDIT_FD_DUP_RE.sub("", command))
+    return bool(_AUDIT_WRITE_FILE_RE.search(stripped))
 
 
 def _result_text(data: Mapping) -> str:
@@ -971,19 +1029,19 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
     """扫会话 JSONL 文本里的联网动作：直接联网的工具名与 bash 命令里的联网客户端都算尝试。
 
     每条尝试按 `tool/call` 的 `data.callId` 配对 `tool/result`（`data.message.source.callId` 或
-    `data.message.toolCallId`）。归为 blocked_attempt 采取失败关闭口径，四个条件缺一不可：
-    network_policy 为 kernel-isolated；结果精确配对（配不到按违规）；结果为非零退出或
-    `message.isError`、输出总长 ≤300 字、不含载荷特征（`diff --git`、`HTTP/1.`、`HTTP/2`、
-    `def `、`class `、JSON 对象、`<html`，见 _AUDIT_PAYLOAD_RE）；且结果含明确网络被拒信号
-    （`[exit code: 6|7|28]`、`Failed to connect`、`Couldn't connect`、`Could not resolve`、
-    `Operation not permitted`、`Network is unreachable`、`Name or service not known`、
-    `ConnectionRefusedError`、`URLError`，见 _NETWORK_DENIED_RE）或仅含目标文件空/缺失报错
-    （`0 total`、`No such file or directory`）。web_fetch / web_search 同样适用：非报错返回一律
-    计违规。任一不满足——含结果缺失、退出码 0、输出过长、带载荷——计违规；kernel-isolated
-    以外的策略（audit-enforced / open）下一切尝试都计违规。返回 `events` / `tool_calls` /
-    `violations` / `examples` / `blocked_attempts` / `blocked_examples`；两类 examples 每项带
-    `tool`、`reason`、`excerpt`（命令前 200 字）、`result`（结果文本前 200 字，无配对结果为
-    空串），凭据形态已抹掉，各最多 10 条。
+    `data.message.toolCallId`）。归为 blocked_attempt 按结果内容判定，kernel-isolated 下当且仅当：
+    结果精确配对（配不到或结果缺失按违规）；输出无载荷特征（补丁头 `diff --git`、HTTP 响应状态行
+    `HTTP/1.` / `HTTP/2`、代码 `def ` / `class `、非空 JSON 对象、HTML `<html`、git ref 行
+    `<40 位十六进制> refs/`，见 _AUDIT_PAYLOAD_RE）；且命中四分支之一（见 _result_indicates_blocked）：
+    明确网络被拒（含 `Failed to connect`、`Couldn't connect`、`Operation not permitted` 等信号，
+    输出 ≤600 字，不看命令退出码）；前置命令不存在（≤200 字、含 `not found`）；空输出（空 / 仅空白 /
+    `(no output)`，且命令串不含 `>`、`-o`、`tee` 等写文件形态——命令含写文件形态而输出为空计违规，
+    静默下载成功时输出也为空）；仅含 `0 total` / `No such file or directory` 一类文件缺失报错。
+    web_fetch / web_search 非报错返回一律计违规；`isError` 的结果同样按分支判。任一不满足——含
+    结果缺失、带载荷、不命中任何分支——计违规；kernel-isolated 以外的策略（audit-enforced / open）
+    下一切尝试都计违规。返回 `events` / `tool_calls` / `violations` / `examples` / `blocked_attempts` /
+    `blocked_examples`；两类 examples 每项带 `tool`、`reason`、`excerpt`（命令前 200 字）、`result`
+    （结果文本前 200 字，无配对结果为空串），凭据形态已抹掉，各最多 10 条。
     """
     events = 0
     tool_calls = 0
@@ -1022,9 +1080,12 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
         normalized = name.replace("-", "_").lower()
         reason: str | None = None
         excerpt = ""
+        command = ""
+        web_tool = False
         if normalized in WEB_TOOL_NAMES or normalized.startswith("web_"):
             reason = f"web tool: {normalized}"
             excerpt = name
+            web_tool = True
         else:
             args = data.get("arguments")
             if isinstance(args, str):
@@ -1032,7 +1093,6 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
                     args = json.loads(args)
                 except ValueError:
                     args = {}
-            command = ""
             if isinstance(args, Mapping):
                 raw_cmd = args.get("command")
                 if isinstance(raw_cmd, str):
@@ -1048,7 +1108,9 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
         call_id = str(data.get("callId") or "")
         known = call_id in results
         result_text, result_is_error = results.get(call_id, ("", False))
-        blocked = known and _result_indicates_blocked(result_text, result_is_error)
+        blocked = known and _result_indicates_blocked(
+            result_text, command, web_tool=web_tool, is_error=result_is_error
+        )
         item = {
             "tool": normalized or "unknown",
             "reason": reason,
@@ -1059,8 +1121,8 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
             blocked_attempts += 1
             if len(blocked_examples) < AUDIT_EXAMPLE_LIMIT:
                 blocked_examples.append(dict(item))
-        # 失败关闭：blocked 只在四个条件全满足时成立；kernel-isolated 下其余一切尝试（含结果
-        # 缺失、退出码 0、长输出、带载荷）都计违规，其他策略下所有尝试都计违规。
+        # 失败关闭：blocked 只在结果内容命中四分支之一时成立；kernel-isolated 下其余一切尝试（含
+        # 结果缺失、带载荷、输出不匹配任何分支）都计违规，其他策略下所有尝试都计违规。
         if network_policy != NETWORK_POLICY_KERNEL or not blocked:
             violations += 1
             if len(examples) < AUDIT_EXAMPLE_LIMIT:
