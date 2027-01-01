@@ -3,7 +3,7 @@
 #
 # 为什么单独一个索引（EV-2026-038）：
 #   流程类先验知识（type: methodology，kind: flow）的消费与"事实类"不同——
-#   它要的不是"读到一句话背景"，而是"选中一条流程、读它全文、按它的判据执行"。
+#   用摘要选择相关流程，执行时按全文里的判据核对证据。
 #   实测（三轮盲测）：
 #     - 摘要行当内容用 = 与不加载等效（决定性判据会被截断，如"慢卡 = WTR 最小的卡"）；
 #     - 只给 id/title/summary 的索引让 agent 自己选 → 7/7 选对。
@@ -17,13 +17,13 @@
 #   5K token 的固定开销压在推理预算上（原则九），触发得起才谈得上用。分片后本轮只需读
 #   "本轮 category 的那一片"（interrupt 约 1.9K / precision 约 2.7K / performance 约 1.3K）。
 #   注意这是**成本**论断，不是准确率论断：三轮盲测证明的是"给了 id/title/summary 就能选对"，
-#   不含"读全 32 条比读 11 条选得更准"的证据。选择语义不变（仍是按 title/summary 选一条）。
+#   不含"读全 32 条比读 11 条选得更准"的证据。选择仍以 title/summary 为依据。
 #
 # 形态（对齐 case 层 knowledge/_index/<ns>__<category>.list 的分片做法）：
 #   references/_procedure-index.yaml          选择器：总条数 + category → 分片文件 + 成本
 #   references/_procedure-index/<category>.yaml  分片：该 category 的完整选择器行
 #   references/_procedure-index/_cross.yaml      不限定类别（applies_to.categories 为空）的流程
-# 读侧只需一次：读选择器 → 按本轮 category 打开对应分片（+ `_cross`）。一轮最多加载一条流程。
+# 读选择器 → 按本轮 category 打开对应分片（+ `_cross`）。取用时机和数量由调用方决定。
 #
 # 用法：
 #   python3 scripts/build_procedure_index.py            # 生成选择器 + 全部分片
@@ -136,7 +136,7 @@ def render_shard(key, entries, root: Path) -> str:
         "#",
         "# 用法：按 file 打开词条读 **content.flow[] 全文**——摘要行不承载判据，只读摘要等于没加载",
         "#   （反直觉判据会被截断，例：摘要写\"同步比例 > 0.2 则存在慢卡\"，漏掉\"慢卡 = WTR 最小的卡\"）。",
-        "#   一轮诊断最多加载一条流程（成本有界）。选择器与全部分片清单见：",
+        "#   取用时机和数量按调用方的规则执行。选择器与全部分片清单见：",
         f"#   {selector}",
         "#",
         f"# 本片流程条数：{len(entries)}    本片加载成本：约 {_tokens(body)} token",
@@ -165,14 +165,14 @@ def render_selector(entries, keys, root: Path) -> str:
     }
     body = yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=10 ** 6, default_flow_style=False)
     header = [
-        "# GENERATED FILE —— 流程选择器（diagnose 方法缺口消费点先读它），不要手改。",
+        "# GENERATED FILE —— 流程选择器，不要手改。",
         "# 由 scripts/build_procedure_index.py 生成；--check 校验新鲜度 + 可解析性（CI）。",
         "#",
         "# 用法（形态归 SKILL、内容归词条）：",
         "#   1) 读本选择器的 shards，找本轮 category 那一行（`_cross` 不限定类别，任何 category 都要一并打开）；",
-        "#   2) 按 shard 字段打开该分片，用 title/summary 选**一条**最贴合的流程（本选择器只是路由，不是内容）；",
-        "#   3) 按该行的 file 打开词条读 **content.flow[] 全文**——摘要行不承载判据，只读摘要等于没加载；",
-        "#   4) 一轮诊断最多加载一条流程（成本有界）。",
+        "#   2) 按 shard 字段打开该分片，用 title/summary 预选相关流程；",
+        "#   3) 实际使用时按 file 打开词条读 **content.flow[] 全文**——摘要行不承载判据，只读摘要等于没加载；",
+        "#   4) 取用时机和数量按调用方的规则执行。",
         "#   5) **本 category 没有对应分片**（索引里没这一行）→ 读本选择器列出的**全部分片**再选，",
         "#      并在 trace 里记下\"本 category 无专用分片\"——空手去深度排查与\"没有可用流程\"是两件事。",
         "#",

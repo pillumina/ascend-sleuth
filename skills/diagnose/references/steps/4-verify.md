@@ -1,8 +1,10 @@
 # 步骤 4：验证 diagnosis checks
 
 > **何时读**：候选加载后逐条验证时。
-> **完成判据**：每条候选有 pass / fail / conflict / 先验否决 结论与 `compat_state`；不匹配的进 `excluded_cases`；`match` 且检查通过进入步骤 6；`mismatch` / `unknown` 只当线索；没有命中时全路进入步骤 5 核验现场版本源码。
-> **本步产出**：`run_check` / `hit` / `miss` 事件、`excluded_cases` 与顶层 `cases_used`。
+> **完成判据**：每条候选有 pass / fail / conflict / 先验否决 结论与 `compat_state`；不匹配的进 `excluded_cases`；`match` 且通过本步核验才确认命中，进入步骤 6；`mismatch` / `unknown` 只当线索；没有命中时全路进入步骤 5 核验现场版本源码。
+> **本步产出**：按需记录 `reference_lookup` / `procedure_follow`，以及 `run_check` / `hit` / `miss` 事件、`excluded_cases` 与顶层 `cases_used`。
+
+**全路先对照步骤 2 的预选方向与现场证据**。多个解释会改变下一步，或缺少判读标准时，按 [排查流程](../reference-gaps.md#排查流程) 核对正文。验证中出现新证据时重新判断，别等到案例全部排除后才查。即使候选符合报错签名，关键检查缺数据也要先给待验证的假设和区分办法，不能提前记 `hit`。
 
 顺序验证候选 case 的 `diagnosis` 检查项（**对照已提供的信息**，不跳步）。每步：
 - 把 `command_template`（按 `rank_selector` 指的 rank）当作「要确认的检查」——在已提供的日志/输出里找；没有就让客户跑这条 command 并贴回输出
@@ -18,7 +20,7 @@
 - `mismatch`：任一已填维度有现场值，且不在区间内；
 - `unknown`：其余情况——没有可比较的维度（`compat` 缺失、`ranges: []` 或只有读不懂的文字也算）、现场没报那一维、版本串读不懂或比不了（`master` 提交、自由文本、`0.9.0.dev1+ge4e9ea0` 这类）。缺值不算匹配，空 `ranges` 不算通过；只要有一个已填维度是空 `ranges` 或读不懂，整条 case 记 `unknown`，不因别的维度不匹配改记 `mismatch`。
 
-`match` 照原流程验证 `diagnosis` 检查项，通过即 `hit`。`mismatch` / `unknown` 的 case **不算命中、不记 `hit`**，只当定位线索：可引用 `quickly_check`、`diagnosis` 的检查命令与 `expected`（只当待核验的判据）、`source_ref`、`symptoms`、`platforms`、`category`；`root_cause` 只能作为待验证的假设引用；禁止引用 `fix`、`fix_on_mismatch`、`fix_type`、`upstream` 里的修复动作与 PR 号，以及它的 fix-methodology 依据（不读这条 case 的 `ref_knowledge`）；`related_entries` 只取定位信息，条目的动作不输出。
+`match` 时逐项验证 `diagnosis`。检查通过、已有背景事实未否决修复前提，且没有缺失的关键证据影响原因判断，才记 `hit`。`mismatch` / `unknown` 的 case **不算命中、不记 `hit`**，只当定位线索：可引用 `quickly_check`、`diagnosis` 的检查命令与 `expected`（只当待核验的判据）、`source_ref`、`symptoms`、`platforms`、`category`；`root_cause` 只能作为待验证的假设引用；禁止引用 `fix`、`fix_on_mismatch`、`fix_type`、`upstream` 里的修复动作与 PR 号，以及它的 fix-methodology 依据（不读这条 case 的 `ref_knowledge`）；`related_entries` 只取定位信息，条目的动作不输出。
 
 线索之后按路径走：
 

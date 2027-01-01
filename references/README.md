@@ -10,7 +10,7 @@
 references/
 ├── _types.yaml               # type 注册表（渐进登记；CI 强校验的 schema 依据）
 ├── _summary-index.yaml       # 生成物：背景类（platform-fact/software-fact/tool）行化索引（diagnose 步骤 2 收尾，先于候选加载）
-├── _procedure-index.yaml     # 生成物：流程选择器（methodology；diagnose 步骤 5）——只有 category→分片一行
+├── _procedure-index.yaml     # 生成物：流程选择器（methodology，软件域全路在步骤 2 预选）——只有 category→分片一行
 ├── _procedure-index/         # 生成物：^^ 的分片（按 category 一片，本轮只读自己那片）
 
 ├── errors/                   # type: error-code（表形态，按组件分族：cann-runtime/hccl/aicpu/driver）
@@ -103,16 +103,11 @@ status: active | pending-review | deprecated | draft   # 新产出即 active（P
 **实测基线**（2026-09-29 现算）：141 条背景类词条里 63 条 `summary` 超过 300 字符，最长 2656 字符——
 这些条目的判据大半落在截断线之外。写新词条时的自检：`summary` 超过 200 字符就问一句"这里有没有判据该挪到 `content`"。
 
-**流程类的消费方式与事实类不同**（三轮盲测结论）：`methodology` 不进背景 summary 层，
-走独立的流程选择器——**只用来挑"本轮读哪条流程"，选定后必须读 `content.flow[]` 全文**。
-实测：只读摘要行与不读等效（决定性判据会被截断），给全文才改变结论；只给 id/title/summary 索引让 agent
-自己挑则 7/7 选对。**选择器按 category 分片**：`_procedure-index.yaml` 只有一张
-`category → 分片 + 条数 + 成本` 表（每次整读，故须小），本轮按 category 打开自己那一片；
-分片是完整的选择器行（title/summary 不截断），多 category 的流程有意出现在多片。
-生成：`python3 scripts/build_procedure_index.py`（`--check` 校验新鲜度、可解析、**分片与词条集合一一对应**
-——"某条流程既不在这片也不在那片"是分片最危险的失败模式：索引全绿而流程静默消失）。
+**排查流程**（`methodology`）单独建索引。软件域全路在分类后读 `_procedure-index.yaml`，按类别打开分片。一个流程可以适用于多个类别。标题和摘要用来选方向，摘要可能截断，实际检查要读 `content.flow[]` 全文。
 
-**三个缺口、五个触发点**：reference 不参与候选路由/排序（不是第四检索层），但按流程里的**缺口**在五个确定的时点被消费——**数据缺口**（缺测量数据 → tool 的采集面，`skills/diagnose/references/collect-gates.yaml` 绑定，诊断步骤 1）、**判断缺口的理解侧**（证据里有错误码 / 故障签名 / 环境变量名 / 版本组合 → 查表族，诊断步骤 2 收尾，**先于候选加载**）、**判断缺口的背景侧**（证据里有平台 / 组件 / 版本词 → 背景层 ≤5 行，**步骤 2 收尾，与候选是否命中无关**）、**修复依据**（候选命中 → 带 `ref_knowledge` 的候选按 role 必读，诊断步骤 3 阶段 2.5）、**方法缺口**（候选全未命中 → 流程选择器，诊断步骤 5）。四处都只读 `active`，且每次触发都留 `hit|miss|skipped` 三态（`skipped` 写理由）——不查不记录时，消费率无法归因。
+诊断在验证案例前对照现场证据。多种原因都能解释现象时，先找能区分它们的检查。缺少判读标准时也可以读流程。进入深度排查时复用已经做过的检查。具体条件、读取上限和记录方式见 [排查流程](../skills/diagnose/references/reference-gaps.md#排查流程)。
+
+**五个读取时机**见 [诊断中的先验查询](../skills/diagnose/references/reference-gaps.md)。只读 `active` 词条，流程不参与案例路由和排序。
 
 生成物校验（CI）：`build_ref_summary_index.py --check`（背景索引新鲜度）+
 `build_procedure_index.py --check`（流程索引新鲜度 **且可解析**——只比文本的自证式校验发现不了结构损坏，已踩过）+

@@ -59,7 +59,7 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 
 ### `reference_lookup` 事件（五个先验触发点 + 跨面读取 + 三态）
 
-先验层的五个触发点各记一条，字段 `{action, purpose, outcome, ref_id, platform, output, reason}`；背景层允许多记一条 `new-evidence` 补查（这一次诊断上限一次，规则见 `steps/4-verify.md`）：
+先验层按触发点记录（流程按实际使用的词条分别记），字段 `{action, purpose, outcome, ref_id, platform, output, reason}`；背景层允许多记一条 `new-evidence` 补查（这一次诊断上限一次，规则见 `steps/4-verify.md`）：
 
 | `purpose` | 触发点（时点） | `ref_id` |
 |---|---|---|
@@ -67,7 +67,7 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 | `signature` | 键触发：证据里的错误码 / 故障签名 / 环境变量名 / 版本组合（步骤 2 收尾，**先于候选加载**） | 命中的族表 / 词条 id |
 | `background` | 背景层：平台 / 软件 / 工具事实（**步骤 2 收尾，与键触发同一时点，先于候选加载**；**与候选是否命中无关**；验证中出现新检索键时可补查一次） | 读到的背景词条 id，或 `null` |
 | `fix` | 修复依据：候选命中后按 `ref_knowledge.role` 或工具名取修复路径的依据（步骤 3 阶段 2.5） | 读到的词条 id，或 `null` |
-| `procedure` | 方法缺口：候选全未命中后的流程取用（步骤 5，与 `procedure_follow` 成对） | 流程词条 id |
+| `procedure` | 全路步骤 4 核对不同解释或判读标准，步骤 5 复用或补选。实际使用时与 `procedure_follow` 成对 | 流程词条 id，未取用时为 `null` |
 | `cross_domain` | 跨面读取：软件 case 确认命中后按 `related_entries` 读设备面条目（步骤 4） | 硬件条目 id |
 
 **`cross_domain` 不是先验层触发点**：它读的是知识层的硬件条目，只为记账留同一个事件形态。
@@ -79,7 +79,7 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
 
 - `hit`：查到并用于本次推理（`output` 记"用了哪个事实"，不是"读了整页"）；
 - `miss`：查了，但没有相关词条（`reason` 写清按什么键查的、为何无关）——它记的是**知识库的覆盖缺口**；
-- `skipped`：**没有查**（`reason` 必写为什么）。两种常见情形：本触发点不在本轮路径上（如候选全未命中时的 2.5 修复依据那一半）、证据里没有可检索键（框架自定义断言文本、Python traceback、业务日志）。**背景层几乎总能查到词**（平台 / 组件名在证据里），所以它的正常负结果是 `miss` 而不是 `skipped`；只有连平台都判不出时才写 `skipped`。
+- `skipped`：**没有查**（流程只预选、没有取用正文也属此类，`reason` 必写为什么）。两种常见情形：本触发点不在本轮路径上（如候选全未命中时的 2.5 修复依据那一半）、证据里没有可检索键（框架自定义断言文本、Python traceback、业务日志）。**背景层几乎总能查到词**（平台 / 组件名在证据里），所以它的正常负结果是 `miss` 而不是 `skipped`；只有连平台都判不出时才写 `skipped`。
 
 **为什么要有 `skipped`**：不查不记录时，"查了没命中"与"根本没查"在数据上完全同形——消费率无法归因，也就分不清该改知识库（覆盖缺口）还是改流程（执行错）。`skipped` 不计入 reference 引用次数（那按「查过」计）。
 
@@ -152,7 +152,7 @@ sediment_candidates:
 
 ### `procedure_follow` 事件（方法缺口消费点）
 
-流程闸门命中后，按流程执行时记一条：
+步骤 2 只预选，把流程 id 和要核对的问题写在 `triage.reason`，不记 `procedure` 命中。步骤 4 或 5 每采用一条不同流程，各记一对 `reference_lookup` 和 `procedure_follow`，用相同的 `ref_id`。补选时在 `reason` 写明新增的证据或检查。复用已有步骤不重复计数。若全程未用流程，收尾时按 [排查流程](reference-gaps.md#排查流程) 记一次 `miss` 或 `skipped` 并说明原因，不写 `procedure_follow`。
 
 ```yaml
 - {step: N, action: procedure_follow, ref_id: msprof-comm-bottleneck-thresholds,
@@ -160,7 +160,7 @@ sediment_candidates:
 ```
 
 - `ref_id`：本轮加载并按之执行的流程词条（对应一条 `reference_lookup` 事件，purpose: `procedure`）；
-- `steps_executed`：实际走完的 step 序号；**跳步要写理由**（`skipped` 字段，如 `{2: "本导出无计算列"}`）；
+- `steps_executed`：实际走完的 step 序号。跳步要写理由，如 `skipped: {2: "本导出无计算列"}`。使用 `trace_note` 时把跳步序号和理由写在 `reason`，省略值为空的可选字段。
 - `branch_taken`：流程给出分流时的实际分支（如"慢卡" / "链路异常"）；无分流写 `null`；
 - `gap`：流程某步所需数据不在手上时如实记缺口（缺什么、怎么补），**不臆断分支结论**；
 - `conflict`：流程的前提/分支与现场证据**明确矛盾**时记该矛盾（如"流程假设可采到逐卡计算耗时，本导出无此列"）——
