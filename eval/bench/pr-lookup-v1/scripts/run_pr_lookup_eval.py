@@ -168,6 +168,12 @@ def build_run_meta(
         "scorers": task_fields["scorers"],
         "task_fingerprint": task_fields["task_fingerprint"],
         "cmd_sha256": hashlib.sha256(cmd.encode("utf-8")).hexdigest() if cmd else None,
+        # 与 inference-v1 同一套推导；本包不接预算参数，两个预算键恒 null。
+        "network_policy": runner.network_policy_from_cmd(
+            cmd, contestant_backend, agent_cmd=os.environ.get("SLEUTH_AGENT_CMD")
+        ),
+        "reasoning_effort": None,
+        "max_tokens": None,
     }
 
 

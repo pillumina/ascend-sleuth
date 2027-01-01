@@ -37,6 +37,9 @@ stdin 默认是题面原文（pr-lookup-v1 会在末尾追加结构化输出要�
 | `EVAL_WORK_DIR` | 本题工作目录 | ✓ | 不透出 | 不透出 |
 | `EVAL_TARGET_TAGS` | 待判定的版本 Tag 列表（JSON 数组） | 不透出 | ✓ | 不透出 |
 | `EVAL_TRACE` | 可选的 trace 输出路径 | ✓ | ✓ | ✓ |
+| `EVAL_SLEUTH_SOURCE_ROOT` | 剥离前的源检出根（`--sleuth-root`），桥做读隔离时禁掉它的答案目录 | ✓ | 不透出 | 不透出 |
+| `EVAL_TIMEOUT_S` | 被测对象的时间预算：`--timeout-s` 减去留给桥回写的一段（最多 30 秒、不少于 10%），早于运行器的硬超时 | ✓ | 不透出 | 不透出 |
+| `EVAL_REASONING_EFFORT` / `EVAL_MAX_TOKENS` | `--reasoning-effort` / `--max-tokens` 的值，不给为空串 | ✓ | 不透出 | 不透出 |
 
 field-scene-v1 的 `cmd` 后端额外透出 `FIELD_SCENE_SAMPLE_ID`、`FIELD_SCENE_PROBLEM_MD`、`FIELD_SCENE_LOGS_DIR`、`FIELD_SCENE_ASOF_CUTOFF`、`EVAL_MODEL_ID`、`EVAL_SLEUTH_DIR`（`--truncate-sleuth` 时为逐题剥离沙箱，否则空串）与 `EVAL_TRACE`；桥可在 `$(dirname "$EVAL_TRACE")/run_meta_partial.json` 回传 `harness_session` 或 `bridge_failed`，退出码 125 或 `bridge_failed` 为真时该题记 `measurement_failed`、`flags=[]`。
 
@@ -61,6 +64,10 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 
 修改这类规则会改变沙箱内容。`run_meta.json` 的 `sleuth_commit` 记录运行器所在的提交，修改前后的运行由它机械隔离，不能混比；`strip_set_sha256` 与 `kb_digest` 的计算方式不随剥离规则变化。
 
+### 断网怎么强制
+
+运行协议要求的断网由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉：它把 dsh 放进 macOS Seatbelt（`/usr/bin/sandbox-exec`）运行，网络只放行到桥起的本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)，只转发到 `EVAL_LLM_UPSTREAM` 指定的那一个模型域名，不支持 CONNECT，不记 Authorization 与请求体），文件写入只放行本题目录、`$DSH_HOME/sessions`、`$DSH_HOME/storages`、`/private/tmp`、`/private/var/folders`、`/dev` 与 dsh 的 `profiles/headless/cordis.yml`；读侧禁掉源仓库的 `knowledge/`、`references/`、`postmortems/`、`eval/bench/`、`eval/golden/`、`oracles/`、整个运行报告树（本题目录除外）与 `$DSH_HOME/.credentials.yaml`、`.env`。隔离强度记在 `run_meta.network_policy` 与逐题记录的 `network_policy`，取值与比较矩阵见 [README.md](README.md) 5.2。非 macOS 或没有 `sandbox-exec` 时启动器写 `bridge_failed` 并退 125，不降级成不隔离。桥在 agent 退出后另扫一遍会话日志（`session.v4.jsonl`，`.zstd` 结尾先用 `zstd -dc` 解压）里的 `web_fetch` / `web_search` 工具调用与 bash 命令里的 `curl`、`wget`、`git fetch` 一类联网客户端，违例数写进 `run_meta_partial.json` 的 `network_audit`，大于 0 时另写 `network_violation: true`、该题记 `measurement_failed` + `network_violation`；隔离生效时这项应恒为 0，它是第二道防线。
+
 ### `EVAL_TRACE`（可选）
 
 运行器为每道题给出一个文件路径，被测对象可以把诊断或检索过程写进去，不写也不影响评分。格式沿用 `skills/diagnose/references/diagnosis-trace.md` 的事件结构（顶层 `session_id`、`trace` 列表，每个事件带 `role` 与内容）。写进去的好处是评审可以用 `python3 scripts/verify_evidence.py <trace> --root <快照目录>` 核对引文与原件是否一致，inference-v1 以后可以据此加一项不依赖评委的确定性检查。
@@ -74,17 +81,17 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 | pr-lookup-v1 | 末尾一个 ```json 块，字段见 `pr-lookup-v1/SCHEMA.md` 第 4 节 | 依次尝试：整段是 JSON → 最后一个能解析的围栏块 → 最后一个括号配对的对象；都没有记为空答卷（`parse_ok=false`） |
 | field-scene-v1 | 整段结果 JSON（`turns` 与 `final`） | 整段解析为 JSON 对象；空输出记 `blank`，解析失败记 `parse_failed`，均为 `measurement=valid` |
 
-退出码：被测对象退非 0 且 stdout 为空，inference-v1 记为 `refusal`；超时记 124；其他情况照常解析 stdout。pr-lookup-v1 的沙箱准备失败（例如镜像里已经包含修复 commit 或逐题知识库沙箱准备失败）记为 `sandbox setup failed`，不交给被测对象。被测对象退出码 125 是接入桥自身失败的保留码（避开 124 超时）：inference-v1 与 pr-lookup-v1 在 `refusal` / `parse_failed` 判定之前先记该题 `measurement_failed`、`flags=[]`。
+退出码：被测对象退非 0 且 stdout 为空，inference-v1 记为 `refusal`；超时记 124；其他情况照常解析 stdout。退出码 124 分两支：桥回传的 `run_meta_partial.json` 带 `budget_exhausted: true` 且已有过程记录或会话号，是被测对象时间预算耗尽，记 `measurement=valid` + `flags=["budget_exhausted"]`，计入分母并保留会话用量；没有这份回传（运行器自己把子进程杀掉）是基础设施超时，记 `measurement_failed`。pr-lookup-v1 的沙箱准备失败（例如镜像里已经包含修复 commit 或逐题知识库沙箱准备失败）记为 `sandbox setup failed`，不交给被测对象。被测对象退出码 125 是接入桥自身失败的保留码（避开 124 超时）：inference-v1 与 pr-lookup-v1 在 `refusal` / `parse_failed` 判定之前先记该题 `measurement_failed`、`flags=[]`。
 
 ## 4 运行记录
 
 每次运行一个目录，默认在 `eval-reports/bench/<日期>/<包>-<run-name>/`（`--out-dir` 可改）。目录里固定有：
 
 - `results.jsonl`（expert-qa-v1、inference-v1）或 `predictions.jsonl` + `raw_runs.jsonl`（pr-lookup-v1）：逐题一行，含答卷、退出码、耗时、token 用量、评委原始输出。
-- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `asof-repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
-- 逐题记录的 `harness_session` 与 `model_id`（桥回传的模型标识）来自桥写回的 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（逐题 JSON 文件，不合并进 `run_meta.json`，因此 `run_meta_sha256` 不变）。正常为 `{"harness_session": "<会话号>", "model_id": "<--model-id>"}`；桥退出码 0 而文件缺失时两字段写 `null`（未记录）；文件带 `{"bridge_failed": true, "reason": "..."}` 或子进程退出码 125 时该题记 `measurement=measurement_failed`、`flags=[]`，不先判成 `valid` 加 `blank`。
+- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `asof-repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。另有三样由运行器记、`compare` 按矩阵校验：`network_policy`（`not_applicable` / `kernel-isolated` / `audit-enforced` / `open`，按后端与命令串推导，取值见 README 5.2）、`reasoning_effort` 与 `max_tokens`（`--reasoning-effort` / `--max-tokens` 的值，不给记 `null`，pr-lookup-v1 恒 `null`）。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
+- 逐题记录的 `harness_session` 与 `model_id`（桥回传的模型标识）来自桥写回的 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（逐题 JSON 文件，不合并进 `run_meta.json`，因此 `run_meta_sha256` 不变）。正常为 `{"harness_session": "<会话号>", "model_id": "<--model-id>", "network_policy": "<观测到的隔离强度>", "network_audit": {"scanned", "violations", "examples"}}`；桥退出码 0 而文件缺失时前两字段写 `null`（未记录），逐题记录的 `network_policy` 按 `open` 记；文件带 `{"bridge_failed": true, "reason": "..."}` 或子进程退出码 125 时该题记 `measurement=measurement_failed`、`flags=[]`，不先判成 `valid` 加 `blank`。桥以 124 退出且文件带 `budget_exhausted: true` 时该题记 `measurement=valid`、`flags=["budget_exhausted"]`；文件带 `network_violation: true` 时记 `measurement_failed` + `flags=["network_violation"]`。
 
-  `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退 2），组别相同也拒绝。`env_arm` 只比结构（同为 dict、键集合相同且都在 `{kb_mode, repos, trace, budget}`、取值在允许枚举/取值域，`budget: null` 合法），不要求不同组别的值相同；有任务声明时还要求 `env_arm` 与该臂声明全等，逐题记录若带 `arm`/`env` 也要与任务声明逐值核对，启用后不一致或缺失退 2。结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）。采样参数（`temperature`、`seed`）只在两侧 `contestant_backend` 相同且非 `mock` 时要求相等；跨后端不拒绝，根因结果带 `same_backend` / `cross_backend` 与并排的 `sampling_pair`。`mock` 不是被测对象，与任何一侧混合或自身的比较都拒绝。`model_id` 两侧必须字符串完全相同（openai-api 取 `--model` 或 `--model-id`，cmd 取 `--model-id`；不给记 `unknown` 并拒绝，不猜别名）；命令串只记在 `cmd_sha256` 作溯源。沙箱随组别不同不拒绝，原样写进 `sandbox_pair`。旧运行的 `run_meta` 缺这些新键，一律 `unknown`，因此旧结果与新结果不可比较。任一侧没有正确性数据（例如无评委运行、分母为 0）时，`compare` 输出 JSON 的 `summary` 带 `no_correctness_data: true`，stdout 在 JSON 前打印「无评委，无正确性数据（不是 0%）」；有数据时不出现该字段。
+  `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退 2），组别相同也拒绝。`env_arm` 只比结构（同为 dict、键集合相同且都在 `{kb_mode, repos, trace, budget}`、取值在允许枚举/取值域，`budget: null` 合法），不要求不同组别的值相同；有任务声明时还要求 `env_arm` 与该臂声明全等，逐题记录若带 `arm`/`env` 也要与任务声明逐值核对，启用后不一致或缺失退 2。结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）。采样参数（`temperature`、`seed`）只在两侧 `contestant_backend` 相同且非 `mock` 时要求相等；跨后端不拒绝，根因结果带 `same_backend` / `cross_backend` 与并排的 `sampling_pair`。`mock` 不是被测对象，与任何一侧混合或自身的比较都拒绝。`model_id` 两侧必须字符串完全相同（openai-api 取 `--model` 或 `--model-id`，cmd 取 `--model-id`；不给记 `unknown` 并拒绝，不猜别名）；命令串只记在 `cmd_sha256` 作溯源。沙箱随组别不同不拒绝，原样写进 `sandbox_pair`。旧运行的 `run_meta` 缺这些新键，一律 `unknown`，因此旧结果与新结果不可比较。对照键之外还有两道校验：`network_policy` 任一侧缺失退 2，`openai-api` 一侧记 `not_applicable` 可与任何 `cmd` 一侧比较，任一 `cmd` 一侧为 `open` 退 2，两侧都是 `cmd` 而隔离强度不同退 2，结果里并排给出 `network_policy_pair`；`reasoning_effort` / `max_tokens` 两侧都声明而不同退 2，一侧缺省可比，结果里并排给出 `budget_pair`。任一侧没有正确性数据（例如无评委运行、分母为 0）时，`compare` 输出 JSON 的 `summary` 带 `no_correctness_data: true`，stdout 在 JSON 前打印「无评委，无正确性数据（不是 0%）」；有数据时不出现该字段。
 
 field-scene-v1 的逐题记录在 `results.jsonl` 与 `cases/<题号>/{result.json,score.json}`（`score.json` 写 `passed`、`measurement`、`flags`、`usage`、`harness_session`），运行器只产包内原生结果；维度评分由 `run_task` 读回后调用 `scorers/` 并写 `dimension_scores.jsonl` 与 `summary.dimensions`。`measurement_failed` 的题不进 `compare` 的分母。
 
@@ -96,7 +103,9 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 |---|---|
 | 0 | 正常结束 |
 | 1 | 数据集体检失败，或预检失败（expert-qa-v1） |
-| 2 | 参数错误、筛选为空、输出目录已有记录、评分输入不是 outcomes 格式、`compare` 两侧评分版本不同 |
+| 2 | 参数错误、筛选为空、输出目录已有记录、评分输入不是 outcomes 格式、`compare` 两侧评分版本不同、`network_policy` 或预算参数不合矩阵 |
+| 124 | 被测对象时间预算耗尽：桥回传了已有 trace 与会话号并记 `budget_exhausted`，该题 `measurement=valid` + `budget_exhausted`（计入分母）；没有回传时是运行器硬超时，记 `measurement_failed`。这是桥与被测对象的退出码，不是 `run_*.py` 的 |
+| 125 | 接入桥自身失败（缺环境变量、非 macOS 没有 `sandbox-exec`、拿不到会话号），该题记 `measurement_failed` |
 
 ## 6 与 `scripts/agent_adapter.py` 的关系
 
@@ -106,7 +115,12 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 - 桥用到的环境变量：
   - `EVAL_SLEUTH_DIR`（必需）：逐题剥离沙箱根；未设或空串即退 125，不回退到桥所在检出。沙箱只含读侧目录、没有 `scripts/`。
   - `EVAL_MODEL_ID`（必需）：`cmd` 后端的 `--model-id` 值，写进建单命令的 `--model`，与 `run_meta.contestant_backend_model` 同值；空串退 125。
-  - `EVAL_TRACE`：过程记录路径，也透出为 `SLEUTH_TRACE`。
+  - `EVAL_TRACE`：过程记录路径，也透出为 `SLEUTH_TRACE`；所在目录就是本题目录，覆盖文件、partial 都写在这里。
+  - `EVAL_TIMEOUT_S`：透出为 `agent_adapter.py --timeout`（被测对象的时间预算）；运行器设为 `--timeout-s` 减去回写余量，未设时桥用 600。
+  - `EVAL_SLEUTH_SOURCE_ROOT`：剥离前的源检出根；桥做读隔离时与 `$MAIN_CHECKOUT` 一起禁掉答案目录。
+  - `EVAL_REASONING_EFFORT` / `EVAL_MAX_TOKENS`：预算参数，桥原样透给隔离启动器，自己不用。
+  - `EVAL_LLM_UPSTREAM`（默认 `open.bigmodel.cn`）、`EVAL_LLM_UPSTREAM_PORT`（默认 443）、`EVAL_LLM_PROXY_PATH`（默认 `/api/coding/paas/v4`）：本地反代转发的唯一上游与路径。
+- 隔离插件只在 `SLEUTH_AGENT_CMD` 指向 `dsh_isolated.sh` 时接上：桥起反代（`llm_proxy.py`，随机端口，退出时关掉）、生成 Seatbelt profile，导出 `EVAL_SANDBOX_PROFILE`、`EVAL_LLM_PROXY_BASE`、`EVAL_DSH_OVERLAY`（本题目录内的覆盖文件路径）、`EVAL_LLM_PROVIDER`（默认 `zai-coding-cn`）与 `EVAL_LLM_API_KEY_ENV`（默认 `ZAI_CODING_CN_API_KEY`）给启动器消费，并清掉大小写代理变量、设 `GIT_CONFIG_GLOBAL=/dev/null` 与 `GIT_CONFIG_NOSYSTEM=1` 让联网命令快速失败。此时 partial 的 `network_policy` 记 `kernel-isolated`；agent 不是隔离启动器时桥只做会话审计，记 `audit-enforced`。
 - 建单命令：桥取 `$MAIN_CHECKOUT`（`git -C <桥脚本目录> rev-parse --show-toplevel`，不看 cwd；取不到就报错退出 125），把展开后的绝对路径命令写进 `$WORK/prompt.md`：
 
   ```bash

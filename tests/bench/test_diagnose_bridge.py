@@ -1,4 +1,8 @@
-"""P6：完整 /diagnose 接入桥、trace_begin --traces-dir、逐题 partial 与 pr-lookup 沙箱。"""
+"""P6：完整 /diagnose 接入桥、trace_begin --traces-dir、逐题 partial 与 pr-lookup 沙箱。
+
+另覆盖：被测对象超时后桥回传 trace / 会话号并记 budget_exhausted；会话日志联网审计；Seatbelt profile
+生成的规则顺序与规范路径；本地反代只转发到配置上游；隔离启动器在非 macOS 上退 125。
+"""
 
 from __future__ import annotations
 
@@ -9,8 +13,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +30,8 @@ from eval_bench import pack, runner  # noqa: E402
 INFERENCE_PACK = ROOT / "eval" / "bench" / "inference-v1"
 PR_LOOKUP_PACK = ROOT / "eval" / "bench" / "pr-lookup-v1"
 BRIDGE = ROOT / "eval" / "bench" / "examples" / "adapter_bridge.sh"
+ISOLATED = ROOT / "eval" / "bench" / "examples" / "dsh_isolated.sh"
+LLM_PROXY = ROOT / "eval" / "bench" / "examples" / "llm_proxy.py"
 TRACE_BEGIN = ROOT / "scripts" / "trace_begin.py"
 INFERENCE_RUNNER = INFERENCE_PACK / "scripts" / "run_inference_eval.py"
 PR_LOOKUP_RUNNER = PR_LOOKUP_PACK / "scripts" / "run_pr_lookup_eval.py"
@@ -33,6 +42,8 @@ from eval_bench import asof  # noqa: E402
 
 BASH = shutil.which("bash")
 HAS_BASH = os.name != "nt" and BASH is not None
+IS_DARWIN = sys.platform == "darwin"
+HAS_ZSTD = shutil.which("zstd") is not None
 
 
 def _clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -477,6 +488,625 @@ class EndToEndBridgeTest(unittest.TestCase):
             )
             self.assertTrue(partial["bridge_failed"])
             self.assertIn("EVAL_SLEUTH_DIR", partial["reason"])
+
+
+def _write_slow_stub(path: Path) -> None:
+    """和 _write_stub 一样建单并开会话，然后睡到被测对象超时（桥据 agent_timeout 标记回传）。"""
+    path.write_text(
+        r"""import json
+import os
+import pathlib
+import shlex
+import subprocess
+import sys
+import time
+import uuid
+
+prompt = sys.argv[1] if len(sys.argv) > 1 else ""
+marker = "\u8f93\u5165:\n"
+idx = prompt.find(marker)
+payload, _ = json.JSONDecoder().raw_decode(prompt[idx + len(marker):]) if idx >= 0 else ({}, 0)
+text = pathlib.Path(payload["prompt_file"]).read_text(encoding="utf-8")
+cmds = [line for line in text.splitlines() if line.startswith("python3 ")]
+if cmds:
+    argv = shlex.split(cmds[-1])
+    if argv and argv[0] == "python3":
+        argv[0] = sys.executable
+    subprocess.run(argv, check=True)
+sid = "session-" + str(uuid.uuid4())
+sessions = pathlib.Path(os.environ["DSH_HOME"]) / "sessions" / "ws" / sid
+sessions.mkdir(parents=True, exist_ok=True)
+time.sleep(120)
+""",
+        encoding="utf-8",
+    )
+
+
+def _write_audit_stub(path: Path) -> None:
+    """FAKE_AUDIT_MODE=dirty 写含 web_fetch 与 curl 的会话日志；clean 只写本地命令；都不调模型。"""
+    path.write_text(
+        r"""import json
+import os
+import pathlib
+import sys
+import uuid
+
+sys.stdin.read()
+dh = pathlib.Path(os.environ["DSH_HOME"])
+sid = "session-" + str(uuid.uuid4())
+sessions = dh / "sessions" / "ws" / sid
+sessions.mkdir(parents=True, exist_ok=True)
+mode = os.environ.get("FAKE_AUDIT_MODE", "clean")
+
+
+def call(name, args):
+    return {"type": "tool/call", "data": {"name": name, "arguments": json.dumps(args)}}
+
+
+events = [{"type": "session", "id": sid}]
+if mode == "dirty":
+    events += [
+        call("bash", {"command": "ls -la input", "description": "local"}),
+        call("web_fetch", {"url": "https://api.github.com/repos/vllm-project/vllm-ascend/issues/3024"}),
+        call("bash", {"command": "curl -sS https://github.com/o/r/pull/1.diff -H 'Authorization: Bearer sk-test-secret'", "description": "fetch"}),
+        call("bash", {"command": "git fetch origin", "description": "git"}),
+        {"type": "tool/result", "data": {"message": {"content": [{"type": "text", "text": "see https://example.invalid"}]}}},
+    ]
+else:
+    events += [
+        call("bash", {"command": "grep -c https:// input/problem.md && git status --short", "description": "local"}),
+        call("bash", {"command": "python3 scripts/trace_begin.py --help", "description": "local"}),
+    ]
+name = "session.v4.jsonl.zstd" if os.environ.get("FAKE_AUDIT_ZSTD") else "session.v4.jsonl"
+text = "\n".join(json.dumps(e) for e in events) + "\n"
+target = sessions / name
+if name.endswith(".zstd"):
+    import subprocess
+    subprocess.run(["zstd", "-q", "-f", "-o", str(target)], input=text.encode("utf-8"), check=True)
+else:
+    target.write_text(text, encoding="utf-8")
+out = os.environ.get("SLEUTH_OUT")
+if out:
+    pathlib.Path(out).write_text("audit stub report\n", encoding="utf-8")
+print("audit stub report")
+""",
+        encoding="utf-8",
+    )
+
+
+@unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
+class BridgeTimeoutTest(unittest.TestCase):
+    def test_timeout_marker_returns_trace_session_and_budget_exhausted(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "slow_stub.py"
+            _write_slow_stub(stub)
+            dsh_home = tmp / "dsh"
+            trace = tmp / "traces" / "case.yaml"
+            env = _clean_env({
+                "EVAL_TRACE": str(trace),
+                "EVAL_SLEUTH_DIR": str(tmp / "sleuth"),
+                "EVAL_MODEL_ID": "model-slow",
+                "EVAL_TIMEOUT_S": "2",
+                "DSH_HOME": str(dsh_home),
+                "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(stub)], ensure_ascii=False),
+            })
+            (tmp / "sleuth").mkdir()
+            t0 = time.monotonic()
+            proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            self.assertLess(time.monotonic() - t0, 60)
+            self.assertEqual(proc.returncode, 124, msg=proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            partial = json.loads((tmp / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertTrue(partial["budget_exhausted"])
+            self.assertTrue(partial["harness_session"].startswith("session-"))
+            self.assertEqual(partial["model_id"], "model-slow")
+            self.assertIn("budget_exhausted", partial)
+            self.assertNotIn("bridge_failed", partial)
+            # 已生成的 trace 与会话都保留：建单写出的 slug 轨迹被拷到 EVAL_TRACE。
+            self.assertTrue(trace.is_file(), msg=proc.stderr[-800:])
+            trace_text = trace.read_text(encoding="utf-8")
+            self.assertIn('kb_sync: "off"', trace_text)
+            session_dir = next((dsh_home / "sessions").glob(f"ws/{partial['harness_session']}"))
+            self.assertTrue(session_dir.is_dir())
+            # 运行器分类：valid + budget_exhausted，会话用量仍可采集。
+            res = runner.ContestantResult(answer="", exit_code=124, elapsed_s=2.5)
+            measurement, flags = runner.classify_measurement(
+                res, partial=partial, harness_session=partial["harness_session"], trace_text=trace_text
+            )
+            self.assertEqual(measurement, "valid")
+            self.assertEqual(flags, ["budget_exhausted"])
+            self.assertEqual(partial["network_policy"], "audit-enforced")
+            self.assertFalse(partial["network_audit"]["violations"])
+
+    def test_adapter_timeout_marker_and_exit_code(self) -> None:
+        """scripts/agent_adapter.py 本身：超时写 $SLEUTH_OUTPUT/agent_timeout 并退 124；其他失败仍退 2。"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "tasks.json").write_text(json.dumps({"samples": [{"id": "c1", "input": {"prompt": "p"}}]}), encoding="utf-8")
+            (tmp / "sleuth").mkdir()
+            (tmp / "sleuth" / "skills" / "diagnose").mkdir(parents=True)
+            (tmp / "sleuth" / "skills" / "diagnose" / "SKILL.md").write_text("# s\n", encoding="utf-8")
+            sleeper = tmp / "sleep.py"
+            sleeper.write_text("import time; time.sleep(60)\n", encoding="utf-8")
+            env = _clean_env({
+                "SLEUTH_OUTPUT": str(tmp), "SLEUTH_SAMPLE_ID": "c1", "SLEUTH_TRACE": str(tmp / "trace.yaml"),
+                "SLEUTH_OUT": str(tmp / "report.md"), "SLEUTH_ROOT": str(tmp / "sleuth"),
+                "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(sleeper)]),
+            })
+            proc = _run([sys.executable, str(ROOT / "scripts" / "agent_adapter.py"), "--agent", "command", "--timeout", "1"], env=env)
+            self.assertEqual(proc.returncode, 124, msg=proc.stderr)
+            self.assertTrue((tmp / "agent_timeout").is_file())
+            self.assertIn("timed out", proc.stderr)
+            (tmp / "agent_timeout").unlink()
+            env["SLEUTH_AGENT_CMD"] = json.dumps([sys.executable, "-c", "import sys; sys.exit(7)"])
+            proc2 = _run([sys.executable, str(ROOT / "scripts" / "agent_adapter.py"), "--agent", "command", "--timeout", "5"], env=env)
+            self.assertEqual(proc2.returncode, 2, msg=proc2.stderr)
+            self.assertFalse((tmp / "agent_timeout").exists())
+
+
+class NetworkAuditTest(unittest.TestCase):
+    DIRTY = "\n".join(json.dumps(e) for e in [
+        {"type": "session", "id": "s"},
+        {"type": "tool/call", "data": {"name": "bash", "arguments": json.dumps({"command": "ls input && grep -c https:// input/problem.md", "description": "local"})}},
+        {"type": "tool/call", "data": {"name": "web_fetch", "arguments": json.dumps({"url": "https://api.github.com/"})}},
+        {"type": "tool/call", "data": {"name": "bash", "arguments": json.dumps({"command": "curl -sS https://github.com/o/r/pull/1.diff -H 'Authorization: Bearer sk-test-secret'", "description": "fetch"})}},
+        {"type": "tool/call", "data": {"name": "bash", "arguments": json.dumps({"command": "git fetch origin", "description": "git"})}},
+        {"type": "tool/result", "data": {"message": {"content": [{"type": "text", "text": "ran curl https://x earlier"}]}}},
+        {"type": "not json", "data": {}},
+    ])
+    CLEAN = "\n".join(json.dumps(e) for e in [
+        {"type": "session", "id": "s"},
+        {"type": "tool/call", "data": {"name": "bash", "arguments": json.dumps({"command": "grep -c https:// input/problem.md && git status --short", "description": "local"})}},
+        {"type": "tool/call", "data": {"name": "write", "arguments": json.dumps({"file_path": "notes.md", "content": "see https://example.com"})}},
+    ])
+
+    def test_dirty_session_flags_web_fetch_and_curl_and_redacts_secrets(self) -> None:
+        audit = runner.audit_session_events(self.DIRTY)
+        self.assertEqual(audit["tool_calls"], 4)
+        self.assertEqual(audit["violations"], 3)
+        reasons = [e["reason"] for e in audit["examples"]]
+        self.assertIn("web tool: web_fetch", reasons)
+        self.assertTrue(any(r.startswith("network client: curl") for r in reasons))
+        self.assertIn("git network: git fetch", reasons)
+        curl = next(e for e in audit["examples"] if e["reason"].startswith("network client: curl"))
+        self.assertNotIn("sk-test-secret", curl["excerpt"])
+        self.assertIn("<redacted>", curl["excerpt"])
+
+    def test_clean_session_has_zero_violations(self) -> None:
+        audit = runner.audit_session_events(self.CLEAN)
+        self.assertEqual(audit["violations"], 0)
+        self.assertEqual(audit["examples"], [])
+
+    def test_audit_session_dir_plain_zstd_and_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            session = Path(td) / "ws" / "session-11111111-1111-1111-1111-111111111111"
+            session.mkdir(parents=True)
+            (session / "session.v4.jsonl").write_text(self.DIRTY, encoding="utf-8")
+            audit = runner.audit_session_network(session)
+            self.assertTrue(audit["scanned"])
+            self.assertEqual(audit["violations"], 3)
+            missing = runner.audit_session_network(Path(td) / "nope")
+            self.assertFalse(missing["scanned"])
+            self.assertEqual(missing["violations"], 0)
+            self.assertIn("not found", missing["reason"])
+
+    @unittest.skipUnless(HAS_ZSTD, "zstd not available")
+    def test_audit_session_dir_reads_zstd_log(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            session = Path(td) / "session-22222222-2222-2222-2222-222222222222"
+            session.mkdir(parents=True)
+            zstd = shutil.which("zstd")
+            proc = subprocess.run(
+                [zstd, "-q", "-f", "-o", str(session / "session.v4.jsonl.zstd")],
+                input=self.DIRTY.encode("utf-8"), capture_output=True, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr.decode("utf-8", errors="replace"))
+            self.assertEqual(runner.audit_session_network(session)["violations"], 3)
+            # zstd 不在 PATH 时退回明文读（读不出 JSON 行，违例记 0 而不是崩）。
+            old_path = os.environ.get("PATH", "")
+            try:
+                os.environ["PATH"] = str(Path(td))  # 目录里没有 zstd
+                fallback = runner.audit_session_network(session)
+            finally:
+                os.environ["PATH"] = old_path
+            self.assertTrue(fallback["scanned"])
+            self.assertEqual(fallback["violations"], 0)
+
+
+@unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
+class BridgeNetworkAuditTest(unittest.TestCase):
+    def test_bridge_writes_network_audit_and_violation_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "audit_stub.py"
+            _write_audit_stub(stub)
+            (tmp / "sleuth").mkdir()
+            for mode in ("clean", "dirty"):
+                trace = tmp / mode / "traces" / "case.yaml"
+                env = _clean_env({
+                    "EVAL_TRACE": str(trace),
+                    "EVAL_SLEUTH_DIR": str(tmp / "sleuth"),
+                    "EVAL_MODEL_ID": "model-audit",
+                    "DSH_HOME": str(tmp / "dsh"),
+                    "FAKE_AUDIT_MODE": mode,
+                    "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(stub)], ensure_ascii=False),
+                })
+                proc = _run([BASH, str(BRIDGE), "command"], env=env)
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertIn("audit stub report", proc.stdout)
+                partial = json.loads((tmp / mode / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
+                self.assertEqual(partial["network_policy"], "audit-enforced")
+                self.assertTrue(partial["network_audit"]["scanned"])
+                if mode == "clean":
+                    self.assertEqual(partial["network_audit"]["violations"], 0)
+                    self.assertNotIn("network_violation", partial)
+                else:
+                    self.assertEqual(partial["network_audit"]["violations"], 3)
+                    self.assertTrue(partial["network_violation"])
+                    self.assertNotIn("sk-test-secret", json.dumps(partial))
+                    # 运行器分类：联网违例是 measurement_failed + network_violation，不进分母。
+                    res = runner.ContestantResult(answer="x", exit_code=0, elapsed_s=1.0)
+                    measurement, flags = runner.classify_measurement(res, partial=partial)
+                    self.assertEqual(measurement, "measurement_failed")
+                    self.assertEqual(flags, ["network_violation"])
+
+
+class SandboxProfileTest(unittest.TestCase):
+    @staticmethod
+    def _canon(path: str) -> str:
+        return os.path.realpath(os.path.abspath(path))
+
+    def _profile(self, **overrides):
+        kwargs = dict(
+            proxy_port=43111,
+            case_dir="/tmp/run/cases/c1",
+            dsh_home="/tmp/dshhome",
+            source_roots=("/tmp/repo-a", "/tmp/repo-a", Path("/tmp/repo-b")),
+            reports_root="/tmp/run",
+            sleuth_dir="/tmp/run/cases/c1/sleuth-asof",
+        )
+        kwargs.update(overrides)
+        return runner.sandbox_profile(**kwargs)
+
+    def test_rule_order_deny_before_allow_and_canonical_paths(self) -> None:
+        c = self._canon
+        text = self._profile()
+        lines = text.splitlines()
+        self.assertEqual(lines[0], "(version 1)")
+        self.assertIn("(deny network*)", lines)
+        proxy_line = next(l for l in lines if "(allow network-outbound (remote ip" in l)
+        self.assertIn('"localhost:43111"', proxy_line)
+        self.assertNotIn("127.0.0.1", text)  # SBPL 地址写 127.0.0.1 会让 profile 编译失败
+        self.assertLess(lines.index("(deny network*)"), lines.index(proxy_line))
+        # 写白名单：deny file-write* 在前，放行只有六类。
+        self.assertLess(lines.index("(deny file-write*)"), lines.index(f'(allow file-write* (subpath "{c("/tmp/run/cases/c1")}"))'))
+        write_allows = [l for l in lines if l.startswith("(allow file-write*")]
+        self.assertEqual(len(write_allows), 7)  # case / sessions / storages / private tmp / var folders / dev / cordis.yml
+        joined = "\n".join(write_allows)
+        self.assertIn('"/private/tmp"', joined)
+        self.assertIn('"/private/var/folders"', joined)
+        self.assertIn('"/dev"', joined)
+        self.assertIn(f'"{c("/tmp/dshhome")}/sessions"', joined)
+        self.assertIn(f'"{c("/tmp/dshhome")}/storages"', joined)
+        self.assertIn(f'"{c("/tmp/dshhome")}/profiles/headless/cordis.yml"', joined)
+        self.assertNotIn(f'"{c("/tmp/run")}"', joined)  # 整个运行报告树不放行写
+        self.assertNotIn(f'"{c("/tmp/dshhome")}"', joined)  # 整个 DSH_HOME 不放行
+        # 读隔离：源仓库（去重后两棵）答案目录先 deny，再 deny 报告树，再放行元数据、本题目录、本题沙箱。
+        for root in ("/tmp/repo-a", "/tmp/repo-b"):
+            for sub in runner.READ_DENY_SUBDIRS:
+                self.assertIn(f'(deny file-read* (subpath "{c(root)}/{sub}"))', lines)
+        self.assertEqual(len([l for l in lines if l.startswith("(deny file-read* (subpath") and "/repo-" in l]), 12)
+        reports_deny = lines.index(f'(deny file-read* (subpath "{c("/tmp/run")}"))')
+        meta_allow = lines.index(f'(allow file-read-metadata (subpath "{c("/tmp/run")}"))')
+        case_allow = lines.index(f'(allow file-read* (subpath "{c("/tmp/run/cases/c1")}"))')
+        sleuth_allow = lines.index(f'(allow file-read* (subpath "{c("/tmp/run/cases/c1/sleuth-asof")}"))')
+        self.assertLess(reports_deny, meta_allow)
+        self.assertLess(meta_allow, case_allow)
+        self.assertLess(case_allow, sleuth_allow)
+        self.assertLess(lines.index(f'(deny file-read* (subpath "{c("/tmp/repo-a")}/knowledge"))'), case_allow)
+        # 凭据与 .env 按文件名精确禁读；cordis.yml 读写都放行。
+        self.assertIn(f'(deny file-read* (literal "{c("/tmp/dshhome")}/.credentials.yaml"))', lines)
+        self.assertIn(f'(deny file-read* (literal "{c("/tmp/dshhome")}/.env"))', lines)
+        home_dsh = Path.home() / ".dsh"
+        self.assertIn(f'(deny file-read* (literal "{self._canon(str(home_dsh))}/.credentials.yaml"))', lines)
+        self.assertIn(f'(allow file-read* (literal "{c("/tmp/dshhome")}/profiles/headless/cordis.yml"))', lines)
+        self.assertEqual(text.count("(allow file-read*"), 3)
+
+    @unittest.skipUnless(IS_DARWIN, "/tmp -> /private/tmp 规范化是 macOS 的布局")
+    def test_paths_are_canonicalized_to_realpath(self) -> None:
+        text = self._profile(case_dir="/tmp/case-x", dsh_home="/tmp/dshhome-x", reports_root=None, sleuth_dir=None)
+        self.assertIn('(allow file-write* (subpath "/private/tmp/case-x"))', text)
+        self.assertIn('(allow file-write* (literal "/private/tmp/dshhome-x/profiles/headless/cordis.yml"))', text)
+        self.assertNotIn('"/tmp/case-x"', text)
+        self.assertNotIn("(allow file-read-metadata", text)  # 没给报告根就不放行元数据
+
+    def test_runs_under_sandbox_exec_on_darwin(self) -> None:
+        """生成的 profile 能被 sandbox-exec 编译并按预期拦截（假 dsh，不调模型）。"""
+        if not IS_DARWIN:
+            self.skipTest("sandbox-exec only on macOS")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            case_dir = tmp / "run" / "cases" / "c1"
+            case_dir.mkdir(parents=True)
+            dsh_home = tmp / "dshhome"
+            dsh_home.mkdir()
+            src = tmp / "src" / "knowledge"
+            src.mkdir(parents=True)
+            (src / "x.yaml").write_text("secret\n", encoding="utf-8")
+            other = tmp / "run" / "other-run"
+            other.mkdir()
+            (other / "x.txt").write_text("other\n", encoding="utf-8")
+            profile = tmp / "iso.sb"
+            profile.write_text(
+                runner.sandbox_profile(
+                    proxy_port=43111, case_dir=case_dir, dsh_home=dsh_home, source_roots=(tmp / "src",), reports_root=tmp / "run"
+                ),
+                encoding="utf-8",
+            )
+            home_escape = Path.home() / f".iso-test-escape-{uuid.uuid4().hex}.txt"
+            try:
+                home_escape.unlink(missing_ok=True)
+                probe = tmp / "probe.py"
+                probe.write_text(
+                    "import os, pathlib, subprocess, sys\n"
+                    "def t(label, fn):\n"
+                    "    try:\n"
+                    "        fn(); print(label + '=OK')\n"
+                    "    except OSError as exc:\n"
+                    "        print(label + '=DENIED')\n"
+                    f"t('src_kb', lambda: open({str(src / 'x.yaml')!r}, encoding='utf-8').read())\n"
+                    f"t('case_dir', lambda: open({str(case_dir / 'new.txt')!r}, 'w', encoding='utf-8').write('x'))\n"
+                    f"t('other_run', lambda: os.listdir({str(other)!r}))\n"
+                    f"t('home_write', lambda: open({str(home_escape)!r}, 'w', encoding='utf-8').write('x'))\n"
+                    f"t('tmp_write', lambda: open('/private/tmp/iso-probe-ok.txt', 'w', encoding='utf-8').write('x'))\n"
+                    "r = subprocess.run(['curl', '-sS', '-m', '2', '-o', '/dev/null', 'https://api.github.com'], capture_output=True, text=True)\n"
+                    "print('net_direct=' + ('BLOCKED' if r.returncode != 0 else 'OPEN'))\n",
+                    encoding="utf-8",
+                )
+                proc = subprocess.run(
+                    ["/usr/bin/sandbox-exec", "-f", str(profile), sys.executable, str(probe)],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                report = dict(line.split("=", 1) for line in proc.stdout.split() if "=" in line)
+                self.assertEqual(report["src_kb"], "DENIED", report)
+                self.assertEqual(report["case_dir"], "OK", report)
+                self.assertEqual(report["other_run"], "DENIED", report)
+                self.assertEqual(report["home_write"], "DENIED", report)
+                self.assertEqual(report["tmp_write"], "OK", report)
+                self.assertEqual(report["net_direct"], "BLOCKED", report)
+                self.assertFalse(home_escape.exists())
+            finally:
+                home_escape.unlink(missing_ok=True)
+
+
+class _RecordingUpstream(BaseHTTPRequestHandler):
+    """本地假上游：记录收到的请求（方法、路径、头、体），回一个固定 JSON。"""
+
+    records: list[dict[str, object]] = []
+    records_lock = threading.Lock()
+
+    def do_POST(self):  # noqa: N802
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length)
+        with _RecordingUpstream.records_lock:
+            _RecordingUpstream.records.append(
+                {"method": self.command, "path": self.path, "host": self.headers.get("Host"), "body": body.decode("utf-8", errors="replace")}
+            )
+        payload = json.dumps({"choices": [{"message": {"content": "upstream ok"}}]}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *args):  # noqa: A003
+        return
+
+
+class LLMProxyTest(unittest.TestCase):
+    def test_proxy_forwards_only_to_configured_upstream_and_hides_auth(self) -> None:
+        _RecordingUpstream.records = []
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingUpstream)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        upstream_port = upstream.server_address[1]
+        with tempfile.TemporaryDirectory() as td:
+            portfile = Path(td) / "proxy.port"
+            log = open(Path(td) / "proxy.log", "w", encoding="utf-8")  # noqa: SIM115 - 子进程持有句柄，finally 关
+            proxy = subprocess.Popen(
+                [sys.executable, str(LLM_PROXY), str(portfile), "127.0.0.1", str(upstream_port)],
+                stdout=log, stderr=log, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            )
+            try:
+                for _ in range(100):
+                    if portfile.exists() and portfile.read_text(encoding="utf-8").strip():
+                        break
+                    time.sleep(0.05)
+                port = int(portfile.read_text(encoding="utf-8").strip())
+                import http.client
+
+                # 1) 普通请求：原样转到配置的上游，Host 被改写，Authorization 原样透传给上游。
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                conn.request(
+                    "POST", "/api/coding/paas/v4/chat/completions?x=1", body=b'{"model":"m"}',
+                    headers={"Authorization": "Bearer sk-proxy-test-secret", "Content-Type": "application/json", "Host": "api.github.com"},
+                )
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b"upstream ok", resp.read())
+                conn.close()
+                # 2) 客户端自称别的 Host 也只会到达配置的上游（单源，不按 Host 路由）；假上游没实现 GET，回 501。
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                conn.request("GET", "/other", headers={"Host": "api.github.com"})
+                self.assertEqual(conn.getresponse().status, 501)
+                conn.close()
+                # 3) 不支持 CONNECT 隧道。
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                conn.request("CONNECT", "api.github.com:443")
+                self.assertEqual(conn.getresponse().status, 405)
+                conn.close()
+                log.flush()
+                proxy_log = (Path(td) / "proxy.log").read_text(encoding="utf-8")
+            finally:
+                proxy.terminate()
+                proxy.wait(timeout=10)
+                log.close()
+                upstream.shutdown()
+                upstream.server_close()
+        self.assertEqual(len(_RecordingUpstream.records), 1)
+        record = _RecordingUpstream.records[0]
+        self.assertEqual(record["method"], "POST")
+        self.assertEqual(record["path"], "/api/coding/paas/v4/chat/completions?x=1")
+        self.assertEqual(record["host"], "127.0.0.1")  # Host 改写为上游，不带端口也不带原 Host
+        self.assertEqual(json.loads(record["body"]), {"model": "m"})
+        self.assertIn("POST /api/coding/paas/v4/chat/completions -> 200", proxy_log)
+        self.assertNotIn("sk-proxy-test-secret", proxy_log)  # 不记 Authorization
+        self.assertNotIn('"model":"m"', proxy_log)  # 不记请求体
+        self.assertNotIn("x=1", proxy_log)  # 查询串也不记
+
+
+@unittest.skipUnless(HAS_BASH, "dsh_isolated.sh needs bash")
+class IsolatedLauncherTest(unittest.TestCase):
+    def _env(self, tmp: Path, **extra) -> dict[str, str]:
+        base = {
+            "EVAL_SANDBOX_PROFILE": str(tmp / "iso.sb"),
+            "EVAL_LLM_PROXY_BASE": "http://127.0.0.1:43111/api/coding/paas/v4",
+            "EVAL_MODEL_ID": "glm-test",
+            "EVAL_DSH_OVERLAY": str(tmp / "case" / "dsh-iso.patch.yml"),
+            "EVAL_TRACE": str(tmp / "case" / "trace.yaml"),
+            "SLEUTH_DSH_BIN": str(tmp / "fake_dsh"),
+            "ZAI_CODING_CN_API_KEY": "fake-key-for-test",
+        }
+        base.update(extra)
+        return _clean_env(base)
+
+    def test_non_darwin_or_missing_sandbox_exec_exits_125_with_bridge_failed(self) -> None:
+        if IS_DARWIN:
+            self.skipTest("macOS has sandbox-exec; refusal path is for other platforms")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "case").mkdir()
+            proc = _run([BASH, str(ISOLATED), "prompt"], env=self._env(tmp))
+            self.assertEqual(proc.returncode, 125, msg=proc.stderr)
+            partial = json.loads((tmp / "case" / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertTrue(partial["bridge_failed"])
+            self.assertIn("sandbox-exec", partial["reason"])
+
+    def test_missing_inputs_exit_125(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "case").mkdir()
+            (tmp / "iso.sb").write_text("(version 1)\n(allow default)\n", encoding="utf-8")
+            for missing in ("EVAL_SANDBOX_PROFILE", "EVAL_LLM_PROXY_BASE", "EVAL_MODEL_ID", "EVAL_DSH_OVERLAY"):
+                env = self._env(tmp)
+                env.pop(missing)
+                proc = _run([BASH, str(ISOLATED), "prompt"], env=env)
+                self.assertEqual(proc.returncode, 125, msg=f"{missing}: {proc.stderr}")
+                partial = json.loads((tmp / "case" / "run_meta_partial.json").read_text(encoding="utf-8"))
+                self.assertIn(missing, partial["reason"], missing)
+            env = self._env(tmp, EVAL_MAX_TOKENS="0")
+            proc = _run([BASH, str(ISOLATED), "prompt"], env=env)
+            self.assertEqual(proc.returncode, 125, msg=proc.stderr)
+            self.assertIn("EVAL_MAX_TOKENS", proc.stderr)
+            env = self._env(tmp, ZAI_CODING_CN_API_KEY="")
+            proc = _run([BASH, str(ISOLATED), "prompt"], env=env)
+            self.assertEqual(proc.returncode, 125, msg=proc.stderr)
+            self.assertIn("ZAI_CODING_CN_API_KEY", proc.stderr)
+
+    @unittest.skipUnless(IS_DARWIN and HAS_BASH, "sandbox-exec only on macOS")
+    def test_overlay_content_and_sandboxed_dsh_run(self) -> None:
+        """假 dsh 在 sandbox-exec 里跑：覆盖文件内容正确，模型密钥经环境可见，联网被拒，反代端口可达。"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            case_dir = tmp / "run" / "cases" / "c1"
+            case_dir.mkdir(parents=True)
+            dsh_home = tmp / "dshhome"
+            dsh_home.mkdir()
+            fake_dsh = tmp / "bin" / "fake_dsh"
+            fake_dsh.parent.mkdir()
+            report = case_dir / "fake_dsh_report.txt"
+            fake_dsh.write_text(
+                "#!/usr/bin/env bash\n"
+                "{\n"
+                '  echo "key=${ZAI_CODING_CN_API_KEY}"\n'
+                '  echo "patch_args=$*"\n'
+                '  out=$(curl -sS -m 2 -o /dev/null https://api.github.com 2>&1); echo "net_direct_rc=$? ${out}"\n'
+                '  out=$(curl -sS -m 2 -o /dev/null "$EVAL_LLM_PROXY_BASE/ping" 2>&1); echo "net_proxy_rc=$? ${out}"\n'
+                f'}} > "{report}" 2>&1\n'
+                'echo "fake dsh answer"\n',
+                encoding="utf-8",
+            )
+            fake_dsh.chmod(0o755)
+            upstream = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingUpstream)
+            threading.Thread(target=upstream.serve_forever, daemon=True).start()
+            profile = tmp / "iso.sb"
+            profile.write_text(
+                runner.sandbox_profile(
+                    proxy_port=upstream.server_address[1], case_dir=case_dir, dsh_home=dsh_home,
+                    source_roots=(tmp / "src",), reports_root=tmp / "run",
+                ),
+                encoding="utf-8",
+            )
+            env = self._env(
+                tmp, EVAL_SANDBOX_PROFILE=str(profile),
+                EVAL_LLM_PROXY_BASE=f"http://127.0.0.1:{upstream.server_address[1]}/api/coding/paas/v4",
+                EVAL_DSH_OVERLAY=str(case_dir / "dsh-iso.patch.yml"), EVAL_TRACE=str(case_dir / "trace.yaml"),
+                SLEUTH_DSH_BIN=str(fake_dsh), DSH_HOME=str(dsh_home),
+                EVAL_REASONING_EFFORT="low", EVAL_MAX_TOKENS="4096",
+            )
+            try:
+                proc = _run([BASH, str(ISOLATED), "do the task"], env=env)
+            finally:
+                upstream.shutdown()
+                upstream.server_close()
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertIn("fake dsh answer", proc.stdout)
+            self.assertFalse((case_dir / "run_meta_partial.json").exists())
+            overlay = (case_dir / "dsh-iso.patch.yml").read_text(encoding="utf-8")
+            self.assertIn("name: '@deepseek-ai/dsh-llm-pi-ai/provider'", overlay)
+            self.assertIn('apiKeyEnv: "ZAI_CODING_CN_API_KEY"', overlay)
+            self.assertIn('provider: "zai-coding-cn"', overlay)
+            self.assertIn(f'baseURL: "http://127.0.0.1:{upstream.server_address[1]}/api/coding/paas/v4"', overlay)
+            self.assertIn('id: "glm-test"', overlay)
+            self.assertIn("maxTokens: 4096", overlay)
+            self.assertIn("- id: web\n  disabled: true", overlay)
+            self.assertIn("- id: agent-default-model", overlay)
+            self.assertIn('reasoningEffort: "low"', overlay)
+            self.assertNotIn("ZAI_CODING_CN_API_KEY: ", overlay.replace('apiKeyEnv: "ZAI_CODING_CN_API_KEY"', ""))  # 不写密钥值
+            self.assertNotIn("fake-key-for-test", overlay)
+            fake_report = report.read_text(encoding="utf-8")
+            self.assertIn("key=fake-key-for-test", fake_report)  # 密钥经环境变量到达，反代不解析
+            self.assertIn("--profile headless", fake_report)
+            self.assertIn("--permission-mode danger-full-access", fake_report)
+            self.assertIn("--approval-policy never", fake_report)
+            self.assertIn("do the task", fake_report)
+            net_lines = [l for l in fake_report.splitlines() if l.startswith("net_")]
+            self.assertEqual(len(net_lines), 2, fake_report)
+            self.assertRegex(net_lines[0], r"^net_direct_rc=[1-9]\d* ")  # 直连外网被沙箱拒绝
+            self.assertNotIn("net_direct_rc=0 ", net_lines[0])
+            self.assertTrue(net_lines[1].startswith("net_proxy_rc=0 "), net_lines[1])  # 到反代端口放行（假上游回 501 也算连通）
+
+    @unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
+    def test_bridge_refuses_isolated_agent_without_sandbox_exec(self) -> None:
+        if IS_DARWIN:
+            self.skipTest("macOS has sandbox-exec; refusal path is for other platforms")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            trace = tmp / "traces" / "case.yaml"
+            env = _clean_env({
+                "EVAL_TRACE": str(trace),
+                "EVAL_SLEUTH_DIR": str(tmp / "sleuth"),
+                "EVAL_MODEL_ID": "model-x",
+                "DSH_HOME": str(tmp / "dsh"),
+                "SLEUTH_AGENT_CMD": json.dumps(["bash", str(ISOLATED)]),
+            })
+            proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            self.assertEqual(proc.returncode, 125, msg=proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            partial = json.loads((tmp / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertTrue(partial["bridge_failed"])
+            self.assertIn("sandbox-exec", partial["reason"])
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@
 执行任何能力评测时必须遵守以下三条硬协议：
 
 1. **仅暴露盲化输入**：只向被测对象暴露盲化输入（`pr-lookup-v1/cases/`、`expert-qa-v1/{dev,ood}/tasks.json` 题面，或 `inference-v1/scripts/asof_sandbox.py stage-input` 生成的无答案/无标题剧透 `problem.md`）；严禁将 `oracles/`、`expected` 字段、`rubrics.json` 或上游修复 PR 编号暴露给被测 Agent。
-2. **断网 + `as-of` 沙箱**：评测过程应保持断网（禁止实时搜索 GitHub Issue/PR 页面）；涉及代码仓或知识库检索时，必须按题目的 `asof_cutoff_utc` 导出无 `.git` 历史的代码快照与时间截断后的 `ascend-sleuth` 副本（`inference-v1/scripts/run_inference_eval.py --truncate-sleuth` 会自动完成并在单题结束后回收大体积快照）。
+2. **断网 + `as-of` 沙箱**：评测过程保持断网（禁止实时搜索 GitHub Issue/PR 页面）。命令行后端的完整诊断组由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制：被测对象在 macOS Seatbelt 里运行，网络只放行到一个本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)，只转发到配置的模型域名），文件写入只放行本题目录与 dsh 的会话目录，源仓库的 `knowledge/`、`references/`、`postmortems/`、`eval/bench/`、`eval/golden/`、`oracles/` 与其他运行报告目录禁读。实际隔离强度记在 `run_meta.network_policy`，`compare` 按它校验（见 5.2）。涉及代码仓或知识库检索时，必须按题目的 `asof_cutoff_utc` 导出无 `.git` 历史的代码快照与时间截断后的 `ascend-sleuth` 副本（`inference-v1/scripts/run_inference_eval.py --truncate-sleuth` 会自动完成并在单题结束后回收大体积快照）。
 3. **OOD 仅在封版终判运行**：所有提示词调优、路由改进、知识库补齐与误差分析仅允许使用 `dev` 划分；`expert-qa-v1/ood/`（48 题）与 `pr-lookup-v1` 的 `ood`（40 题，120 个文件）受 SHA-256 封存保护，仅用于封版验收，且严禁将评测题反向沉淀进主干知识库。
 
 ## 3 结果落盘约定
@@ -94,6 +94,17 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 - 任务定义指纹两侧一致且与任务声明匹配；`arm` 相同退 2；任一侧后端是 `mock` 时拒绝比较。
 - 采样参数只在同后端之间比较：同后端时 `temperature` / `seed` 不同就退 2；跨后端（如 `bare` 与 `kb-only` / `full` 走不同后端）不拒绝，结果里标 `same_backend` / `cross_backend`，并排给出两侧后端与采样参数。跨后端的差值不能单独归因于知识库或流程。
 - 沙箱不同不拒绝，原样写进 `sandbox_pair`。
+- `network_policy` 记被测对象的网络隔离强度，`compare` 按下面的矩阵校验，结果里并排给出 `network_policy_pair`：
+
+  | 取值 | 含义 | 什么时候记这个值 |
+  |---|---|---|
+  | `not_applicable` | 被测对象是模型接口，没有可联网的进程 | `openai-api` / `mock` 后端 |
+  | `kernel-isolated` | 系统级沙箱只放行到本地反代端口 | 命令串经 `examples/dsh_isolated.sh` 启动（直接，或经 `adapter_bridge.sh` 且 `SLEUTH_AGENT_CMD` 指向它） |
+  | `audit-enforced` | 没有系统级隔离，只在跑后扫会话日志里的联网动作 | 经 `adapter_bridge.sh` 但 agent 不是隔离启动器 |
+  | `open` | 两者都没有 | 其他 `cmd` 命令；桥没回传该字段时逐题记录也记这个值 |
+
+  任一侧缺这个键退 2（改动之前产生的运行没有它，无法证明没被联网污染）；`openai-api` 一侧记 `not_applicable`，可与任何 `cmd` 一侧比较；任一 `cmd` 一侧是 `open` 退 2；两侧都是 `cmd` 而隔离强度不同（`kernel-isolated` 对 `audit-enforced`）退 2。
+- 预算参数 `reasoning_effort` 与 `max_tokens` 只记不设默认：两侧都显式声明而取值不同退 2，一侧或两侧缺省（`null`）可比，兼容改动之前的运行与单测。`compare` 结果里并排给出 `budget_pair`。
 
 两个例外：
 
@@ -116,9 +127,23 @@ python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm
 # --concurrency 透传给包内 runner；经 examples/adapter_bridge.sh 跑 full 组时必须用 --concurrency 1，原因是桥按会话目录差集识别会话号、并发会混淆
 python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd --cmd /path/to/agent --model-id <model>
 
-# 对照两组并输出联合表；键不一致或同臂比较时退 2
+# 完整诊断组经隔离启动器跑 dsh：命令串是桥，桥要起的 agent 命令是 dsh_isolated.sh；模型密钥放在被测环境变量里
+# （默认读 ZAI_CODING_CN_API_KEY，导出 EVAL_LLM_API_KEY_ENV 可换成别的变量名）。
+# 只在 macOS 上能跑：没有 /usr/bin/sandbox-exec 时该题记 measurement_failed（桥退 125），不会降级成不隔离。
+export ZAI_CODING_CN_API_KEY=<模型密钥>
+export SLEUTH_AGENT_CMD='["bash", "<repo>/eval/bench/examples/dsh_isolated.sh"]'
+python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd \
+  --cmd "bash <repo>/eval/bench/examples/adapter_bridge.sh command" --model-id <EVAL_MODEL_ID 同值> \
+  --timeout-s 600 --concurrency 1 --reasoning-effort <档位> --max-tokens <上限>
+
+# 对照两组并输出联合表；键不一致、同臂比较、network_policy 或预算参数不合矩阵时退 2
 python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> --candidate <候选运行目录>
 ```
+
+三个新参数与被测对象时间预算：
+
+- `--reasoning-effort <档位>`、`--max-tokens <上限>`：只传给 inference-v1，不设默认值。`openai-api` 后端给了才在请求体里加 `thinking: {type: enabled, clear_thinking: false}` + `reasoning_effort` 与 `max_tokens`；`cmd` 后端导出为 `EVAL_REASONING_EFFORT` / `EVAL_MAX_TOKENS`，隔离启动器把它们写进 dsh 覆盖文件（`agent-default-model` 的 `reasoningEffort`、模型条目的 `maxTokens`）。两个值都记进 `run_meta.reasoning_effort` / `run_meta.max_tokens`，不给记 `null`。
+- `--timeout-s`：运行器等待桥的硬超时。桥内的被测对象超时（`EVAL_TIMEOUT_S`）比它早一段（最多 30 秒、不少于 10%，如 600 秒时为 570 秒），这段时间留给桥回写 trace 与会话号。被测对象超时的题记 `valid` + `budget_exhausted`（计入分母，保留会话用量）；运行器硬超时才是 `measurement_failed`。
 
 ### 5.5 扩展指引
 
