@@ -5,6 +5,7 @@
 
 # ---- 共享资产：高风险双签（机制上要求两组各至少一人批；目前先落到唯一确认的维护者）----
 /triage-tree.yaml      @pillumina
+/triage-tree.d/        @pillumina
 /knowledge/common/     @pillumina
 
 # ---- 方法论框架：体系维护人 ----

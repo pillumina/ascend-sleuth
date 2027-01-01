@@ -1,9 +1,11 @@
 # eval/bench/ —— 能力评测集（Capability Bench · Experimental）
 
-`eval/bench/` 是 `ascend-sleuth` 的**能力评测层（capability bench）**，与现有的 [eval/golden/](../golden/)、[eval/holdout.yaml](../holdout.yaml)、[eval/scorecard.yaml](../scorecard.yaml) 回归门禁并列存在、完全解耦。
+`eval/bench/` 是 `ascend-sleuth` 的**能力评测层（capability bench）**。它与现有的回归门禁并列存在、完全解耦：
+
+[eval/golden/](../golden/)、[eval/holdout.yaml](../holdout.yaml)、[eval/scorecard.yaml](../scorecard.yaml)
 
 > **定位声明**
-> - **这是 capability bench，不是性能压测**：度量 Agent / 知识库在源码根因排障、专家问答与已有 PR 盲查上的正确率与抗幻觉能力，**不度量**吞吐、首字时延或推理算力（避免与 `vllm-ascend` 的推理性能 benchmark 混淆）。
+> - **这是 capability bench，不是性能压测**：度量 Agent / 知识库在源码根因排障、专家问答与已有 PR 盲查上的正确率与抗幻觉能力。**不度量**吞吐、首字时延或推理算力（避免与 `vllm-ascend` 的推理性能 benchmark 混淆）。
 > - **当前状态：`experimental`**：不参与仓库主干的 `golden` / `holdout` / `scorecard` 准入门禁，不阻塞常规知识库或 skill 变更 PR。
 
 ## 1 四套互补子集与数据来源
@@ -12,9 +14,9 @@
 
 | 子目录 | 题量 | 核心评测能力 | 来源分支与 Commit（`Delva0/ascend-sleuth`） | 成熟度 |
 |---|---:|---|---|---|
-| [inference-v1/](inference-v1/README.md) | 90（50 基线 + 40 高难跨仓） | **修前零日排障与补丁**：`asof_cutoff < pr.merged_at`，测源码级根因定位、安全补丁与零同情分 `Resolve %` | `eval/inference-v1` @ `e4667450` | `experimental` |
-| [expert-qa-v1/](expert-qa-v1/README.md) | 96（48 Dev + 48 OOD 封存） | **全栈专家问答与 KB 覆盖体检**：6 域 × 8 形态 × 4 代硬件、673 条源码锚点，测 `/ask` 准确度与抗错前提诱导 | `eval/expert-qa-v1` @ `fed61f9e` | `experimental` |
-| [pr-lookup-v1/](pr-lookup-v1/README.md) | 60（20 Dev + 40 OOD 封存） | **已有 PR 盲查与上线前排雷**：Post-Merge PR 召回/F1、76 个发布 Tag 判准、未修负样本与纯安全对照误报率（FPR） | `eval/pr-lookup-v1` @ `14d48c15` | `experimental` |
+| [inference-v1/](inference-v1/README.md) | 90（50 基线 + 40 高难跨仓） | **修前零日排障与补丁**；`asof_cutoff < pr.merged_at`，测源码级根因定位、安全补丁与零同情分 `Resolve %` | `eval/inference-v1` @ `e4667450` | `experimental` |
+| [expert-qa-v1/](expert-qa-v1/README.md) | 96（48 Dev + 48 OOD 封存） | **全栈专家问答与 KB 覆盖体检**；6 域 × 8 形态 × 4 代硬件、673 条源码锚点，测 `/ask` 准确度与抗错前提诱导 | `eval/expert-qa-v1` @ `fed61f9e` | `experimental` |
+| [pr-lookup-v1/](pr-lookup-v1/README.md) | 60（20 Dev + 40 OOD 封存） | **已有 PR 盲查与上线前排雷**；Post-Merge PR 召回/F1、76 个发布 Tag 判准、未修负样本与纯安全对照误报率（FPR） | `eval/pr-lookup-v1` @ `14d48c15` | `experimental` |
 | [field-scene-v1/](field-scene-v1/README.md) | 14（dev 试点） | **多轮受限现场诊断**：大日志去噪 6、中途证伪 4、受限现场 4；确定性状态机 + 7 条机械一票否决，不用 LLM 模拟器 | 复用 `inference-v1` standard 层故障内核 | `experimental` |
 
 `expert-qa-v1` 只声明并运行 `bare` 组（题目没有可剥离的 issue 号，`kb-only` 与 `full` 不成立），不经 `examples/adapter_bridge.sh`，不进 `bare` / `kb-only` / `full` 三组减法，其单组结果也不与其他组做 `compare` 对照。
@@ -24,7 +26,13 @@
 执行任何能力评测时必须遵守以下三条硬协议：
 
 1. **仅暴露盲化输入**：只向被测对象暴露盲化输入（`pr-lookup-v1/cases/`、`expert-qa-v1/{dev,ood}/tasks.json` 题面，或 `inference-v1/scripts/asof_sandbox.py stage-input` 生成的无答案/无标题剧透 `problem.md`）；严禁将 `oracles/`、`expected` 字段、`rubrics.json` 或上游修复 PR 编号暴露给被测 Agent。
-2. **断网 + `as-of` 沙箱**：评测过程保持断网（禁止实时搜索 GitHub Issue/PR 页面）。命令行后端的完整诊断组由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉。它做三件事：被测对象在 macOS Seatbelt 里运行；网络只放行到一个本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)），反代只转发到配置的模型域名；文件写入只放行本题目录与 dsh 的会话目录，源仓库的答案目录与其他运行报告目录禁读（规则清单见 [PROTOCOL.md](PROTOCOL.md) 第 2 节「断网怎么强制」）。实际隔离强度记在 `run_meta.network_policy`，`compare` 按它校验（见 5.2）。涉及代码仓或知识库检索时，必须按题目的 `asof_cutoff_utc` 导出无 `.git` 历史的代码快照与时间截断后的 `ascend-sleuth` 副本（`inference-v1/scripts/run_inference_eval.py --truncate-sleuth` 会自动完成并在单题结束后回收大体积快照）。
+2. **断网 + `as-of` 沙箱**：评测过程保持断网（禁止实时搜索 GitHub Issue/PR 页面）。命令行后端的完整诊断组由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉。它做三件事：
+
+   - 被测对象在 macOS Seatbelt 里运行。
+   - 网络只放行到一个本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)），反代只转发到配置的模型域名。
+   - 文件写入只放行本题目录与 dsh 的会话目录，源仓库的答案目录与其他运行报告目录禁读（规则清单见 [PROTOCOL.md](PROTOCOL.md) 第 2 节「断网怎么强制」）。
+
+   实际隔离强度记在 `run_meta.network_policy`，`compare` 按它校验（见 5.2）。涉及代码仓或知识库检索时，必须按题目的 `asof_cutoff_utc` 导出无 `.git` 历史的代码快照与时间截断后的 `ascend-sleuth` 副本（`inference-v1/scripts/run_inference_eval.py --truncate-sleuth` 会自动完成并在单题结束后回收大体积快照）。
 3. **OOD 仅在封版终判运行**：所有提示词调优、路由改进、知识库补齐与误差分析仅允许使用 `dev` 划分；`expert-qa-v1/ood/`（48 题）与 `pr-lookup-v1` 的 `ood`（40 题，120 个文件）受 SHA-256 封存保护，仅用于封版验收，且严禁将评测题反向沉淀进主干知识库。
 
 ## 3 结果落盘约定
@@ -55,7 +63,7 @@ python3 eval/bench/pr-lookup-v1/scripts/run_pr_lookup_eval.py --split mini-dev -
 python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backend mock --preflight-only
 ```
 
-四套运行器的公共部分（调模型、开运行目录、写记录、as-of 沙箱、统计、哈希、解析）在 `scripts/eval_bench/`。任务声明与评分器注册表在 `scripts/eval_bench/tasks.py` 与 `scripts/eval_bench/scorers/`：包内 runner 只产原生逐题结果，统一入口 `scripts/eval_bench/run_task.py` 按任务声明调用评分器，把逐题分数写入 `dimension_scores.jsonl`、把分列维度汇总写入 summary 的 `dimensions`（`measurement_failed` 不进分母，`applicable=false` / `recorded=false` 单列计数）。加一个维度只改三处：新建评分器模块、新建对应测试、在任务声明加一行，不碰 `run_*.py`。被测对象的接入协议（环境变量、stdin/stdout 契约、`EVAL_TRACE`、运行记录）见 [PROTOCOL.md](PROTOCOL.md)。用 stage runner 的 agent 跑完整 `/diagnose` 可用 [examples/adapter_bridge.sh](examples/adapter_bridge.sh)：桥要求 `EVAL_SLEUTH_DIR` 与 `EVAL_MODEL_ID`，经 `prompt.md` 下发带 `--traces-dir` 与 `--no-sync` 的绝对路径建单命令，逐题把 `harness_session` / `model_id` 回传到 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`；桥失败退 125 并记该题 `measurement_failed`。
+四套运行器的公共部分（调模型、开运行目录、写记录、as-of 沙箱、统计、哈希、解析）在 `scripts/eval_bench/`。任务声明与评分器注册表在 `scripts/eval_bench/tasks.py` 与 `scripts/eval_bench/scorers/`：包内 runner 只产原生逐题结果，统一入口 `scripts/eval_bench/run_task.py` 按任务声明调用评分器，把逐题分数写入 `dimension_scores.jsonl`、把分列维度汇总写入 summary 的 `dimensions`（`measurement_failed` 不进分母，`applicable=false` / `recorded=false` 单列计数）。加一个维度只改三处：新建评分器模块、新建对应测试、在任务声明加一行，不碰 `run_*.py`。被测对象的接入协议（环境变量、stdin/stdout 契约、`EVAL_TRACE`、运行记录）见 [PROTOCOL.md](PROTOCOL.md)。用 stage runner 的 agent 跑完整 `/diagnose` 可用 [examples/adapter_bridge.sh](examples/adapter_bridge.sh)。桥要求 `EVAL_SLEUTH_DIR` 与 `EVAL_MODEL_ID`，经 `prompt.md` 下发带 `--traces-dir` 与 `--no-sync` 的绝对路径建单命令。逐题把 `harness_session` / `model_id` 回传到 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`；桥失败退 125 并记该题 `measurement_failed`。
 
 各子集的完整 Runner 参数、客观评分细则与配对消融命令，请分别查看：
 - [inference-v1/README.md](inference-v1/README.md)
@@ -87,12 +95,12 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 
 三组被测配置是 `bare`（只给题面的裸模型）、`kb-only`（拿到剥离本题的知识库但不跑流程）、`full`（跑完整 `/diagnose` 的 ascend-sleuth）。`inference-v1`、`pr-lookup-v1`、`field-scene-v1` 都声明三组，可以做同题对照；`expert-qa-v1` 只声明 `bare`。
 
-`compare` 的对照键有七样：数据集名、题目 id 集合、评分器名与版本、`model_id`、评委模型、`sleuth_commit`、`kb_digest`。缺失或为 `unknown` 一律退 2，其余规则如下：
+`compare` 的对照键有七样：数据集名、题目 id 集合、评分器名与版本、`model_id`、评委模型、`sleuth_commit`、`kb_digest`。缺失或为 `unknown` 一律以退出码 2 退出，其余规则如下：
 
 - `model_id` 是唯一的模型比较键；`contestant_backend_model` 只存后端原始模型名，不进比较键。
-- 环境比结构：字段名与取值范围（`kb_mode`、`repos`、`trace`、`budget`）合法且两侧字段集合相同即可，不要求各臂的值相同；`run_meta.env_arm` 还须与任务声明里该臂的 `env` 逐值相等，否则退 2。逐题记录的 `arm` / `env` 与任务声明不符也退 2。
-- 任务定义指纹两侧一致且与任务声明匹配；`arm` 相同退 2；任一侧后端是 `mock` 时拒绝比较。
-- 采样参数只在同后端之间比较：同后端时 `temperature` / `seed` 不同就退 2；跨后端（如 `bare` 与 `kb-only` / `full` 走不同后端）不拒绝，结果里标 `same_backend` / `cross_backend`，并排给出两侧后端与采样参数。跨后端的差值不能单独归因于知识库或流程。
+- 环境比结构：字段名与取值范围（`kb_mode`、`repos`、`trace`、`budget`）合法且两侧字段集合相同即可，不要求各组的值相同；`run_meta.env_arm` 还须与任务声明里该组的 `env` 逐值相等，否则以退出码 2 退出。逐题记录的 `arm` / `env` 与任务声明不符也以退出码 2 退出。
+- 任务定义指纹两侧一致且与任务声明匹配；`arm` 相同以退出码 2 退出；任一侧后端是 `mock` 时拒绝比较。
+- 采样参数只在同后端之间比较：同后端时 `temperature` / `seed` 不同就以退出码 2 退出；跨后端（如 `bare` 与 `kb-only` / `full` 走不同后端）不拒绝，结果里标 `same_backend` / `cross_backend`，并排给出两侧后端与采样参数。跨后端的差值不能单独归因于知识库或流程。
 - 沙箱不同不拒绝，原样写进 `sandbox_pair`。
 - `network_policy` 记被测对象的网络隔离强度，`compare` 按下面的矩阵校验，结果里并排给出 `network_policy_pair`：
 
@@ -103,13 +111,13 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
   | `audit-enforced` | 没有系统级隔离，只在跑后扫会话日志里的联网动作 | 经 `adapter_bridge.sh` 但 agent 不是隔离启动器 |
   | `open` | 两者都没有 | 其他 `cmd` 命令；桥没回传该字段时逐题记录也记这个值 |
 
-  任一侧缺这个键退 2（改动之前产生的运行没有它，无法证明没被联网污染）；`openai-api` 一侧记 `not_applicable`，可与任何 `cmd` 一侧比较；任一 `cmd` 一侧是 `open` 退 2；两侧都是 `cmd` 而隔离强度不同（`kernel-isolated` 对 `audit-enforced`）退 2。联网审计按失败关闭口径判定 `blocked_attempt`：`kernel-isolated` 下，尝试须与 `tool/call` 精确配对的 `tool/result` 证明非零退出（或 `isError`）、输出 ≤300 字、无载荷特征（补丁头、HTTP 头、代码、HTML、JSON 对象）。结果还要含明确网络被拒信号（`[exit code: 7]`、`Failed to connect` 一类）或仅有 `0 total` / `No such file or directory` 一类文件缺失报错；四个条件全满足才记 `blocked_attempts`、逐题 flag 加 `network_blocked_attempt`、测量仍有效。任一不满足——结果缺失、退出码 0、输出过长、带载荷——以及 `audit-enforced` 下的一切尝试，都计违规 `network_violation`（细则见 [PROTOCOL.md](PROTOCOL.md) 第 4 节）。
-- 预算参数 `reasoning_effort` 与 `max_tokens` 只记不设默认：两侧都显式声明而取值不同退 2，一侧或两侧缺省（`null`）可比，兼容改动之前的运行与单测。`compare` 结果里并排给出 `budget_pair`。
+  任一侧缺这个键以退出码 2 退出（改动之前产生的运行没有它，无法证明没被联网污染）；`openai-api` 一侧记 `not_applicable`，可与任何 `cmd` 一侧比较；任一 `cmd` 一侧是 `open` 以退出码 2 退出；两侧都是 `cmd` 而隔离强度不同（`kernel-isolated` 对 `audit-enforced`）以退出码 2 退出。联网审计按失败关闭口径判定 `blocked_attempt`：`kernel-isolated` 下，尝试须与 `tool/call` 精确配对的 `tool/result` 证明非零退出（或 `isError`）、输出 ≤300 字、无载荷特征（补丁头、HTTP 头、代码、HTML、JSON 对象）。结果还要含明确网络被拒信号（`[exit code: 7]`、`Failed to connect` 一类）或仅有 `0 total` / `No such file or directory` 一类文件缺失报错；四个条件全满足才记 `blocked_attempts`、逐题 flag 加 `network_blocked_attempt`、测量仍有效。任一不满足——结果缺失、退出码 0、输出过长、带载荷——以及 `audit-enforced` 下的一切尝试，都计违规 `network_violation`（细则见 [PROTOCOL.md](PROTOCOL.md) 第 4 节）。
+- 预算参数 `reasoning_effort` 与 `max_tokens` 只记不设默认：两侧都显式声明而取值不同以退出码 2 退出，一侧或两侧缺省（`null`）可比，兼容改动之前的运行与单测。`compare` 结果里并排给出 `budget_pair`。
 
 两个例外：
 
 - `expert-qa-v1` 只声明并运行 `bare` 组，不经 `examples/adapter_bridge.sh`，不进 `bare` / `kb-only` / `full` 三组减法，其单组结果也不与其他组做 `compare` 对照。
-- `field-scene-v1` 走 `--truncate-sleuth --kb-mode` 时由 `run_task` 对 `kb-only` / `full` 自动传入（`bare` 不传），用 `asof.stage_sleuth_asof` 为每道题 stage 逐题剥离沙箱并在题结束后回收，剥离清单取本包 `source_kernel` 与 `inference-v1` 清单的并集。`tests/bench/test_pack_field_scene.py` 现有 34 项测试，由 `python3 -m unittest discover -s tests/bench -p 'test*.py' -v` 运行，CI 的 `bench-checks` job 覆盖。
+- `field-scene-v1` 走 `--truncate-sleuth --kb-mode` 时由 `run_task` 对 `kb-only` / `full` 自动传入（`bare` 不传），用 `asof.stage_sleuth_asof` 为每道题 stage 逐题剥离沙箱并在题结束后回收。剥离清单取本包 `source_kernel` 与 `inference-v1` 清单的并集。`tests/bench/test_pack_field_scene.py` 现有 34 项测试，由 `python3 -m unittest discover -s tests/bench -p 'test*.py' -v` 运行，CI 的 `bench-checks` job 覆盖。
 
 ### 5.3 待首批数据
 
@@ -117,14 +125,14 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 
 ### 5.4 执行模型与怎么跑
 
-统一入口是 `scripts/eval_bench/run_task.py`。`run` 先做零 API 开销的预检，核对任务声明、评分器版本与对应测试文件，再按任务声明分派给包内 runner 产出原生逐题结果；包内 runner 只产原生结果，不 import 评分器注册表。runner 正常返回后，`run_task` 按任务声明的 `scorers` 逐题调用评分器，把逐题 `scores` 写进包内记录与运行目录的 `dimension_scores.jsonl`，把维度聚合（分母、测量状态计数、比率或均值、Wilson 区间、小样本标记、`flags` 计数、评分器清单）写进 `summary.json` 的 `dimensions`（`pr-lookup-v1` 写进 `score_summary.json` 的 `dimensions`）。
+统一入口是 `scripts/eval_bench/run_task.py`。`run` 先做零 API 开销的预检，核对任务声明、评分器版本与对应测试文件，再按任务声明分派给包内 runner 产出原生逐题结果；包内 runner 只产原生结果，不 import 评分器注册表。runner 正常返回后，`run_task` 按任务声明的 `scorers` 逐题调用评分器，把逐题 `scores` 写进包内记录与运行目录的 `dimension_scores.jsonl`。维度聚合（分母、测量状态计数、比率或均值、Wilson 区间、小样本标记、`flags` 计数、评分器清单）写进 `summary.json` 的 `dimensions`（`pr-lookup-v1` 写进 `score_summary.json` 的 `dimensions`）。
 
 ```bash
 # 预检（只有 bare 的 expert-qa 可省略 --arm）
 python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd --preflight-only
 
 # 跑一组（cmd 后端必须显式给 --model-id；不传 --out-dir 时落到 eval-reports/bench/<日期>/<任务>-<时间>/）
-# --concurrency 透传给包内 runner；经 examples/adapter_bridge.sh 跑 full 组时必须用 --concurrency 1，原因是桥按会话目录差集识别会话号、并发会混淆
+# --concurrency 原样传给包内 runner；经 examples/adapter_bridge.sh 跑 full 组时必须用 --concurrency 1，原因是桥按会话目录差集识别会话号、并发会混淆
 python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd --cmd /path/to/agent --model-id <model>
 
 # 完整诊断组经隔离启动器跑 dsh：命令串是桥，桥要起的 agent 命令是 dsh_isolated.sh；模型密钥放在被测环境变量里
@@ -136,7 +144,7 @@ python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm
   --cmd "bash <repo>/eval/bench/examples/adapter_bridge.sh command" --model-id <EVAL_MODEL_ID 同值> \
   --timeout-s 600 --concurrency 1 --reasoning-effort <档位> --max-tokens <上限>
 
-# 对照两组并输出联合表；键不一致、同臂比较、network_policy 或预算参数不合矩阵时退 2
+# 对照两组并输出联合表；键不一致、同组比较、network_policy 或预算参数不合矩阵时以退出码 2 退出
 python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> --candidate <候选运行目录>
 ```
 
@@ -150,7 +158,7 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 新增一个评测维度只改三处，不碰任何 `run_*.py`，也不改包内 runner 或评分器注册表：
 
 1. 新建 `scripts/eval_bench/scorers/<评分器名>.py`，顶层导出 `DIMENSION`、`SCORER_VERSION`、`REQUIRES_TRACE` 与 `score(inp)`。
-2. 新建 `tests/bench/test_scorer_<评分器名>.py`，至少含一个合成坏样本必红用例；跑前预检按评分器 `name` 找这个测试文件。
+2. 新建 `tests/bench/test_scorer_<评分器名>.py`，至少含一个合成坏样本必须报错的用例；跑前预检按评分器 `name` 找这个测试文件。
 3. 在用到的任务声明的 `scorers` 列表加一行 `{dimension, name, version}`，其中 `version` 与 `SCORER_VERSION` 一致。
 
 加一道题（已有包内）：题目文件加进该包数据目录，`manifest.json` 的 `cases` 加一条；封存包按包内校验脚本更新封存字段（如 `sample_sha256`、`splits.dev.files` / `splits.ood.files`、`ood_seal.files`）。
@@ -159,7 +167,7 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 
 ## 6 弱基线（确定性、零 API）
 
-四套包各有一组确定性弱基线夹具，放在 `tests/bench/fixtures/<包名>-weak-baselines/`。它们只用于检查题目区分度：输入固定、不调任何模型、不改包内评分器，夹具本身也不属于题目数据（不进各包的 `manifest.json` 哈希与封存字段）。
+四套包各有一组确定性弱基线的固定样例，放在 `tests/bench/fixtures/<包名>-weak-baselines/`。它们只用于检查题目区分度：输入固定、不调任何模型、不改包内评分器，固定样例本身也不属于题目数据（不进各包的 `manifest.json` 哈希与封存字段）。
 
 | 包 | 弱基线 | 评分入口 | 固定读数 |
 |---|---|---|---|
@@ -168,7 +176,7 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 | `expert-qa-v1` | `all_zero` / `trap_only` / `blank` | `run_qa_eval.py summarize_records` | `avg_score` 0.0、0.0、无；`resolve_denominator` 96、96、0 |
 | `field-scene-v1` | `empty_turns` / `cite_all_logs` / `overlong_command` / `read_only_violation` | `score_field_scene.py score_result` | 通过题数 0/14、0/14、0/14、0/14；否决计数 `blank_response` 14、`citation_spam` 14、`command_too_long` 8、`read_only_violation` 10 |
 
-各包 README 的「弱基线」一节给出口径、复算命令与逐项读数。两处读数容易被误读：`pr-lookup-v1` 的 10.0% 是恒答 `NO_EXISTING_FIX` 的真实地板（6 道无修复题），不是 0；`expert-qa-v1` 的空答基线排除在分数与 resolve 的分母之外，读数是「无」而不是 0 分。`field-scene-v1` 四份基线在评分器 v2 下全部 0/14，超长命令与越权两份靠各自的否决计数（8 与 10）区分题目约束。
+各包 README 的「弱基线」一节给出口径、复算命令与逐项读数。两处读数容易被误读：`pr-lookup-v1` 的 10.0% 是恒答 `NO_EXISTING_FIX` 的真实下限（6 道无修复题），不是 0；`expert-qa-v1` 的空答基线排除在分数与 resolve 的分母之外，读数是「无」而不是 0 分。`field-scene-v1` 四份基线在评分器 v2 下全部 0/14，超长命令与越权两份靠各自的否决计数（8 与 10）区分题目约束。
 ## 7 语义泄漏抽查（只审计）
 
 `kb-only` 与 `full` 组的知识库按词法引用剥离，不剥语义相近的条目（`docs/adr/0016-eval-dimensions-and-arms.md`）。`scripts/eval_bench/leak_audit.py` 用同一套剥离逻辑逐题生成沙箱（`asof.stage_sleuth_asof`，含本题修复 PR 号 `exclude_prs`，参数与三包运行器一致，规则见 PROTOCOL 第 2 节「剥离的词法规则」；pr-lookup-v1 直接调 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`），扫沙箱内全部 `knowledge/` 与 `references/` 条目，按疑似分排队供人工三分类。脚本不改知识库、不改剥离规则、不下结论；三分类口径、特征权重、阈值 6.0 与分层抽样协议（固定种子 20261231）见 [PROTOCOL.md 第 9 节](PROTOCOL.md#9-语义泄漏抽查)。
@@ -195,5 +203,10 @@ python3 scripts/eval_bench/leak_audit.py --pack inference-v1 --limit 3 --skip-fi
 | `2026-12-31/`（含 `review.md` 初判） | `leak-audit-v1.2` | 剥离修补前（#914 之前） | 150 | 68（45.3%；inference-v1 51/90，pr-lookup-v1 17/60） | 初判 1，待终审 | 初判 49 | 初判 0/40 |
 | `2026-12-31-post-strip-fix/` | `leak-audit-v1.2` | 含 #914（本题修复 PR 号进 `references/` 剥离清单） | 150 | 67（44.7%；inference-v1 51/90，pr-lookup-v1 16/60） | 初判 0，待终审 | 初判 50 | 初判 0/40（抽样与上一行逐对相同） |
 
-两行的差别全部来自 #914 的剥离规则：重扫后只有 3 对从 `audit.csv` 消失、没有新增对——ood_t3_02 ↔ `references/_archive/ascend-mooncake-kv-transfer-triage.yaml`（9.92，初判的唯一确认泄漏，条目以 `PR 11459` 裸写引用修复，现按本题修复 PR 号剥离，该题 Top-1 降到 3.24 不再入队）、ood_t1_08 ↔ `references/_archive/vllm-ascend-startup-triage.yaml`（0.72）、vllm-ascend-9845 ↔ `references/_archive/ascend-vllm-spec-decode-mtp-triage.yaml`（6.52）；沙箱内条目上限 591 → 590，高分段入队仍是 76 对（全局 Top-30 补入 dev_t4_01 ↔ `VLLM-ASC-12430`，初判同域不同根因）。同日另有两轮只补通用词表的扫描（权重、阈值、种子未动，见 PROTOCOL 第 9.3 节）：`v1` 首扫 120/150（80.0%），`v1.1` 80/150（53.3%）；输出目录 `2026-12-31-v1-first-scan/`、`2026-12-31-v1.1-second-scan/`、`2026-12-31/`、`2026-12-31-post-strip-fix/`（本机，不入仓）。
+两行的差别全部来自 #914 的剥离规则。重扫后只有 3 对从 `audit.csv` 消失、没有新增对：
 
+- ood_t3_02 ↔ `references/_archive/ascend-mooncake-kv-transfer-triage.yaml`（9.92，初判的唯一确认泄漏；条目以 `PR 11459` 裸写引用修复，现按本题修复 PR 号剥离，该题 Top-1 降到 3.24 不再入队）
+- ood_t1_08 ↔ `references/_archive/vllm-ascend-startup-triage.yaml`（0.72）
+- vllm-ascend-9845 ↔ `references/_archive/ascend-vllm-spec-decode-mtp-triage.yaml`（6.52）
+
+沙箱内条目上限 591 → 590，高分段入队仍是 76 对（全局 Top-30 补入 dev_t4_01 ↔ `VLLM-ASC-12430`，初判同域不同根因）。同日另有两轮只补通用词表的扫描（权重、阈值、种子未动，见 PROTOCOL 第 9.3 节）：`v1` 首扫 120/150（80.0%），`v1.1` 80/150（53.3%）；输出目录 `2026-12-31-v1-first-scan/`、`2026-12-31-v1.1-second-scan/`、`2026-12-31/`、`2026-12-31-post-strip-fix/`（本机，不入仓）。
