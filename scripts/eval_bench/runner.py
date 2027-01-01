@@ -9,8 +9,9 @@
 
 网络隔离（`cmd` 后端）由 `eval/bench/examples/adapter_bridge.sh` 落地，本模块只放两段纯逻辑：
 `sandbox_profile` 生成 macOS Seatbelt 规则文本，`audit_session_network` 跑后扫会话日志里的联网动作。
-逐题的 `run_meta_partial.json` 带回 `network_policy` / `budget_exhausted` / `network_violation`，
-`classify_measurement` 据此分类，`network_policy_from_partial` 据此推导逐题观测值。
+逐题的 `run_meta_partial.json` 带回 `network_policy` / `budget_exhausted` / `blocked_attempts` /
+`network_violation`，`classify_measurement` 据此分类（kernel-isolated 下只有被拦住的尝试记
+`valid` + `network_blocked_attempt`），`network_policy_from_partial` 据此推导逐题观测值。
 """
 
 from __future__ import annotations
@@ -85,6 +86,20 @@ SECRET_PATTERNS = (
 )
 AUDIT_EXAMPLE_LIMIT = 10
 AUDIT_EXCERPT_CHARS = 200
+# tool/result 结果文本的失败特征：命中即视为「被拦住的尝试」——kernel-isolated 下内核拦住了这次
+# 联网，没有上游内容进入上下文。匹配不区分大小写。
+BLOCKED_RESULT_RE = re.compile(
+    r"\[exit code: (?:6|7|28)\]"
+    r"|couldn.?t connect"
+    r"|could not resolve"
+    r"|operation not permitted"
+    r"|connection refused"
+    r"|network is unreachable"
+    r"|no such file or directory"
+    r"|0 total"
+    r"|urlerror",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -890,6 +905,27 @@ def _redact_secret(text: str) -> str:
     return text
 
 
+def _result_call_id(data: Mapping) -> str:
+    """`tool/result` 事件对应的调用号：`data.message.source.callId` 或 `data.message.toolCallId`。"""
+    message = data.get("message") if isinstance(data.get("message"), Mapping) else {}
+    source = message.get("source") if isinstance(message.get("source"), Mapping) else {}
+    return str(source.get("callId") or message.get("toolCallId") or "")
+
+
+def _result_text(data: Mapping) -> str:
+    """`tool/result` 事件的结果文本：`data.message.content` 的 text 块拼接；content 是字符串时直接用。"""
+    message = data.get("message") if isinstance(data.get("message"), Mapping) else {}
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    parts: list[str] = []
+    if isinstance(content, list):
+        for block in content:
+            if isinstance(block, Mapping) and isinstance(block.get("text"), str):
+                parts.append(block["text"])
+    return "\n".join(parts)
+
+
 def _command_hits_network(command: str) -> str | None:
     """bash 命令串命中哪条联网规则；没命中返回 None。"""
     if NETWORK_CLIENT_RE.search(command):
@@ -903,17 +939,27 @@ def _command_hits_network(command: str) -> str | None:
     return None
 
 
-def audit_session_events(text: str) -> dict[str, Any]:
-    """扫会话 JSONL 文本里的 `tool/call` 事件：直接联网的工具名与 bash 命令里的联网客户端都算违例。
+def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) -> dict[str, Any]:
+    """扫会话 JSONL 文本里的联网动作：直接联网的工具名与 bash 命令里的联网客户端都算尝试。
 
-    返回 `{"events", "tool_calls", "violations", "examples"}`；`examples` 每项带 `tool`、`reason`、
-    `excerpt`（命令前 200 字，凭据形态已抹掉），最多 10 条。只看动作不看结果：`tool/result` 里出现的
-    URL 不算。
+    每条尝试按 `tool/call` 的 `data.callId` 配对 `tool/result`（`data.message.source.callId` 或
+    `data.message.toolCallId`；没有 callId 或找不到结果按 unknown 处理）：结果文本命中失败特征
+    （`[exit code: 6|7|28]`、`Couldn't connect`、`Connection refused` 一类，见 BLOCKED_RESULT_RE）
+    记 blocked，其他（退出码 0、HTTP 2xx/3xx、非空输出）记 success。计数口径由 `network_policy`
+    决定：kernel-isolated 下 `violations` 只计 success（内核保证内容进不来，blocked 记
+    `blocked_attempts`，unknown 不计）；其他策略（audit-enforced / open）下 blocked 与 unknown
+    一并计入 violations——没有内核隔离，无法证明任何尝试没拿到内容。返回 `events` / `tool_calls` /
+    `violations` / `examples` / `blocked_attempts` / `blocked_examples`；两类 examples 每项带 `tool`、
+    `reason`、`excerpt`（命令前 200 字）、`result`（结果文本前 200 字，unknown 为空串），凭据形态
+    已抹掉，各最多 10 条。URL 只出现在结果文本里不算动作。
     """
     events = 0
     tool_calls = 0
     violations = 0
+    blocked_attempts = 0
     examples: list[dict[str, str]] = []
+    blocked_examples: list[dict[str, str]] = []
+    parsed: list[Mapping] = []
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
@@ -922,9 +968,19 @@ def audit_session_events(text: str) -> dict[str, Any]:
             event = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(event, Mapping):
+        if isinstance(event, Mapping):
+            events += 1
+            parsed.append(event)
+    # 先按 callId 收集 tool/result 的结果文本，tool/call 配对用（结果事件在日志里排在调用之后）。
+    results: dict[str, str] = {}
+    for event in parsed:
+        if str(event.get("type") or "") != "tool/result":
             continue
-        events += 1
+        data = event.get("data") if isinstance(event.get("data"), Mapping) else {}
+        call_id = _result_call_id(data)
+        if call_id:
+            results[call_id] = _result_text(data)
+    for event in parsed:
         if str(event.get("type") or "") != "tool/call":
             continue
         data = event.get("data") if isinstance(event.get("data"), Mapping) else {}
@@ -956,16 +1012,34 @@ def audit_session_events(text: str) -> dict[str, Any]:
                     excerpt = command
         if reason is None:
             continue
-        violations += 1
-        if len(examples) < AUDIT_EXAMPLE_LIMIT:
-            examples.append(
-                {
-                    "tool": normalized or "unknown",
-                    "reason": reason,
-                    "excerpt": _redact_secret(excerpt)[:AUDIT_EXCERPT_CHARS],
-                }
-            )
-    return {"events": events, "tool_calls": tool_calls, "violations": violations, "examples": examples}
+        call_id = str(data.get("callId") or "")
+        known = call_id in results
+        result_text = results.get(call_id, "") if known else ""
+        blocked = known and bool(BLOCKED_RESULT_RE.search(result_text))
+        item = {
+            "tool": normalized or "unknown",
+            "reason": reason,
+            "excerpt": _redact_secret(excerpt)[:AUDIT_EXCERPT_CHARS],
+            "result": _redact_secret(result_text)[:AUDIT_EXCERPT_CHARS] if known else "",
+        }
+        if blocked:
+            blocked_attempts += 1
+            if len(blocked_examples) < AUDIT_EXAMPLE_LIMIT:
+                blocked_examples.append(dict(item))
+        # kernel-isolated 下只有成功访问（结果没有失败特征）才算泄漏；其他策略无法证明被拦住，
+        # blocked 与 unknown 一并计违规。
+        if network_policy != NETWORK_POLICY_KERNEL or (known and not blocked):
+            violations += 1
+            if len(examples) < AUDIT_EXAMPLE_LIMIT:
+                examples.append(dict(item))
+    return {
+        "events": events,
+        "tool_calls": tool_calls,
+        "violations": violations,
+        "examples": examples,
+        "blocked_attempts": blocked_attempts,
+        "blocked_examples": blocked_examples,
+    }
 
 
 def read_session_text(session_dir: Path | str) -> str | None:
@@ -988,13 +1062,19 @@ def read_session_text(session_dir: Path | str) -> str | None:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def audit_session_network(session_dir: Path | str) -> dict[str, Any]:
-    """跑后审计一个会话目录；目录或日志缺失时 `scanned=false` 并给出 `reason`，违例数记 0。"""
+def audit_session_network(session_dir: Path | str, network_policy: str = NETWORK_POLICY_AUDIT) -> dict[str, Any]:
+    """跑后审计一个会话目录；目录或日志缺失时 `scanned=false` 并给出 `reason`，计数记 0。"""
     text = read_session_text(session_dir)
     if text is None:
-        return {"scanned": False, "reason": f"session log not found under {session_dir}", "violations": 0, "examples": []}
-    result = audit_session_events(text)
-    return {"scanned": True, **result}
+        return {
+            "scanned": False,
+            "reason": f"session log not found under {session_dir}",
+            "violations": 0,
+            "examples": [],
+            "blocked_attempts": 0,
+            "blocked_examples": [],
+        }
+    return {"scanned": True, **audit_session_events(text, network_policy=network_policy)}
 
 
 def classify_measurement(
@@ -1016,25 +1096,43 @@ def classify_measurement(
     轮次到点）是 `valid` + `budget_exhausted`。拿不到 usage 不判轮次预算耗尽、保持 `valid`；
     判不出的归基础设施（`measurement_failed`）。
 
-    桥回传的 `partial`（`run_meta_partial.json`）补两条：`budget_exhausted` 为真且已有过程记录或
+    桥回传的 `partial`（`run_meta_partial.json`）补三条：`budget_exhausted` 为真且已有过程记录或
     会话号时，退出码 124 记 `valid` + `budget_exhausted`（ADR 0016 第 82 行：被测对象时间预算耗尽
-    计入分母、保留用量）；`network_violation` 为真记 `measurement_failed` + `network_violation`。
+    计入分母、保留用量）；`network_violation` 为真记 `measurement_failed` + `network_violation`；
+    kernel-isolated 且只有被拦住的尝试（`blocked_attempts` > 0、无违规）时测量有效、flags 加
+    `network_blocked_attempt`——内核已保证内容进不来，尝试不改变测量结论。
     """
     if result.timed_out:
         return MEASUREMENT_FAILED, []
     if partial and partial.get("network_violation"):
         return MEASUREMENT_FAILED, ["network_violation"]
+    blocked_flag = _blocked_attempt_flag(partial)
     if partial and partial.get("budget_exhausted"):
         if harness_session or trace_text is not None:
-            return MEASUREMENT_VALID, ["budget_exhausted"]
+            return MEASUREMENT_VALID, ["budget_exhausted", *blocked_flag]
         return MEASUREMENT_FAILED, []
     if required_trace_missing:
         return MEASUREMENT_FAILED, []
     if budget_exhausted_signal(result, budget, trace_text, usage=usage, backend_kind=backend_kind):
-        return MEASUREMENT_VALID, ["budget_exhausted"]
+        return MEASUREMENT_VALID, ["budget_exhausted", *blocked_flag]
     if result.exit_code == 124:
         return MEASUREMENT_FAILED, []
-    return MEASUREMENT_VALID, []
+    return MEASUREMENT_VALID, blocked_flag
+
+
+def _blocked_attempt_flag(partial: Mapping[str, Any] | None) -> list[str]:
+    """kernel-isolated 且 partial 只有被拦住的尝试（`blocked_attempts` > 0、无违规）时给
+    flag `network_blocked_attempt`；其他策略不适用——audit-enforced 下被拦住的尝试已计入
+    violations，走 `network_violation` 分支。"""
+    if not partial or partial.get("network_violation"):
+        return []
+    if str(partial.get("network_policy") or "") != NETWORK_POLICY_KERNEL:
+        return []
+    try:
+        attempts = int(partial.get("blocked_attempts") or 0)
+    except (TypeError, ValueError):
+        return []
+    return ["network_blocked_attempt"] if attempts > 0 else []
 
 
 def existing_trace_path(path: Path | None) -> str | None:

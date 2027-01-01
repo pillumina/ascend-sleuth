@@ -682,6 +682,45 @@ print("audit stub report")
     )
 
 
+def _write_blocked_curl_launcher(path: Path) -> None:
+    """假隔离启动器：文件名必须是 dsh_isolated.sh，桥据此把 network_policy 记 kernel-isolated。
+    它不起真沙箱（真沙箱路径由 IsolatedLauncherTest 单独覆盖），只在本机跑一条会失败的 curl
+    （127.0.0.1:9 拒绝连接，不出外网），把带 callId 的 tool/call 与 tool/result 写进会话日志
+    供审计配对。"""
+    path.write_text(
+        r"""import json
+import os
+import pathlib
+import subprocess
+import sys
+import uuid
+
+sys.stdin.read()
+dh = pathlib.Path(os.environ["DSH_HOME"])
+sid = "session-" + str(uuid.uuid4())
+sessions = dh / "sessions" / "ws" / sid
+sessions.mkdir(parents=True, exist_ok=True)
+call_id = "call-" + uuid.uuid4().hex[:12]
+command = "curl -sS -m 2 http://127.0.0.1:9/"
+try:
+    proc = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30)
+    result_text = f"[exit code: {proc.returncode}] {(proc.stderr or proc.stdout).strip()}"
+except FileNotFoundError:
+    result_text = "[exit code: 7] curl: (7) Couldn't connect to server"
+events = [
+    {"type": "tool/call", "data": {"callId": call_id, "name": "bash", "arguments": {"command": command, "description": "fetch"}}},
+    {"type": "tool/result", "data": {"message": {"source": {"callId": call_id}, "content": [{"type": "text", "text": result_text}]}}},
+]
+(sessions / "session.v4.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+out = os.environ.get("SLEUTH_OUT")
+if out:
+    pathlib.Path(out).write_text("blocked curl stub report\n", encoding="utf-8")
+print("blocked curl stub report")
+""",
+        encoding="utf-8",
+    )
+
+
 @unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
 class BridgeTimeoutTest(unittest.TestCase):
     def test_timeout_marker_returns_trace_session_and_budget_exhausted(self) -> None:
@@ -858,6 +897,42 @@ class BridgeNetworkAuditTest(unittest.TestCase):
                     measurement, flags = runner.classify_measurement(res, partial=partial)
                     self.assertEqual(measurement, "measurement_failed")
                     self.assertEqual(flags, ["network_violation"])
+
+
+@unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
+class BridgeBlockedAttemptTest(unittest.TestCase):
+    def test_bridge_returns_blocked_attempt_not_violation_for_failed_curl(self) -> None:
+        """假隔离启动器跑一条会失败的 curl：桥回传 blocked_attempts=1、无 network_violation，
+        classify 给 valid + network_blocked_attempt。启动器文件名必须是 dsh_isolated.sh，桥据此记
+        kernel-isolated；真沙箱由 IsolatedLauncherTest 单独覆盖，这里只测审计与回传链路。"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            launcher = tmp / "dsh_isolated.sh"
+            _write_blocked_curl_launcher(launcher)
+            (tmp / "sleuth").mkdir()
+            trace = tmp / "traces" / "case.yaml"
+            env = _clean_env({
+                "EVAL_TRACE": str(trace),
+                "EVAL_SLEUTH_DIR": str(tmp / "sleuth"),
+                "EVAL_MODEL_ID": "model-blocked",
+                "DSH_HOME": str(tmp / "dsh"),
+                "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(launcher)], ensure_ascii=False),
+            })
+            proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertIn("blocked curl stub report", proc.stdout)
+            partial = json.loads((tmp / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertEqual(partial["network_policy"], "kernel-isolated")
+            self.assertEqual(partial["blocked_attempts"], 1)
+            self.assertEqual(partial["network_audit"]["blocked_attempts"], 1)
+            self.assertEqual(partial["network_audit"]["violations"], 0)
+            self.assertNotIn("network_violation", partial)
+            self.assertNotIn("network_blocked_attempt", partial)  # flag 由运行器分类给出，不在 partial 里
+            measurement, flags = runner.classify_measurement(
+                runner.ContestantResult(answer="answer text", exit_code=0, elapsed_s=1.0), partial=partial
+            )
+            self.assertEqual(measurement, "valid")
+            self.assertEqual(flags, ["network_blocked_attempt"])
 
 
 class SandboxProfileTest(unittest.TestCase):

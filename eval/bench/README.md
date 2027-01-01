@@ -103,7 +103,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
   | `audit-enforced` | 没有系统级隔离，只在跑后扫会话日志里的联网动作 | 经 `adapter_bridge.sh` 但 agent 不是隔离启动器 |
   | `open` | 两者都没有 | 其他 `cmd` 命令；桥没回传该字段时逐题记录也记这个值 |
 
-  任一侧缺这个键退 2（改动之前产生的运行没有它，无法证明没被联网污染）；`openai-api` 一侧记 `not_applicable`，可与任何 `cmd` 一侧比较；任一 `cmd` 一侧是 `open` 退 2；两侧都是 `cmd` 而隔离强度不同（`kernel-isolated` 对 `audit-enforced`）退 2。
+  任一侧缺这个键退 2（改动之前产生的运行没有它，无法证明没被联网污染）；`openai-api` 一侧记 `not_applicable`，可与任何 `cmd` 一侧比较；任一 `cmd` 一侧是 `open` 退 2；两侧都是 `cmd` 而隔离强度不同（`kernel-isolated` 对 `audit-enforced`）退 2。联网审计只把「成功拿到外网内容」当违规：被拦住的尝试（结果文本带连接失败等特征）在 `kernel-isolated` 下记 `blocked_attempts`，逐题 flag 加 `network_blocked_attempt`、测量仍有效；`audit-enforced` 下无法证明被拦住，任何尝试仍计违规（细则见 [PROTOCOL.md](PROTOCOL.md) 第 4 节）。
 - 预算参数 `reasoning_effort` 与 `max_tokens` 只记不设默认：两侧都显式声明而取值不同退 2，一侧或两侧缺省（`null`）可比，兼容改动之前的运行与单测。`compare` 结果里并排给出 `budget_pair`。
 
 两个例外：

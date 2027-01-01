@@ -399,5 +399,69 @@ class RunMetaDeterminismTest(unittest.TestCase):
             server.server_close()
 
 
+class NetworkAuditOutcomeTest(unittest.TestCase):
+    """联网尝试按 callId 配对 tool/result 分类：被拦住的尝试在 kernel-isolated 下不算违规，
+    成功访问外网才算；audit-enforced 下无法证明被拦住，被拦住的尝试也计违规。"""
+
+    @staticmethod
+    def _session_text(call_id: str, command: str, result_text: str, call_id_field: str = "source") -> str:
+        if call_id_field == "source":
+            message = {"source": {"callId": call_id}, "content": [{"type": "text", "text": result_text}]}
+        else:
+            message = {"toolCallId": call_id, "content": [{"type": "text", "text": result_text}]}
+        events = [
+            {"type": "session", "id": "s"},
+            {"type": "tool/call", "data": {"callId": call_id, "name": "bash", "arguments": {"command": command, "description": "fetch"}}},
+            {"type": "tool/result", "data": {"message": message}},
+        ]
+        return "\n".join(json.dumps(e) for e in events) + "\n"
+
+    def test_blocked_curl_under_kernel_isolated_counts_attempt_not_violation(self) -> None:
+        text = self._session_text(
+            "c1",
+            "curl -sS http://raw.githubusercontent.com/pillumina/x/main/am.py -o am.py",
+            "[exit code: 7] curl: (7) Couldn't connect to server",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["blocked_attempts"], 1)
+        self.assertEqual(audit["violations"], 0)
+        self.assertEqual(audit["examples"], [])
+        self.assertEqual(audit["blocked_examples"][0]["tool"], "bash")
+        self.assertEqual(audit["blocked_examples"][0]["reason"], "network client: curl")
+        self.assertIn("Couldn't connect", audit["blocked_examples"][0]["result"])
+
+    def test_successful_curl_counts_violation_even_under_kernel_isolated(self) -> None:
+        text = self._session_text(
+            "c2",
+            "curl -sS https://raw.githubusercontent.com/pillumina/x/main/am.py",
+            "[exit code: 0]import os  # am.py downloaded, 200 OK",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["violations"], 1)
+        self.assertEqual(audit["blocked_attempts"], 0)
+        self.assertEqual(audit["examples"][0]["reason"], "network client: curl")
+
+    def test_blocked_curl_under_audit_enforced_still_counts_violation(self) -> None:
+        text = self._session_text(
+            "c3",
+            "curl -sS -m 2 http://127.0.0.1:9/",
+            "[exit code: 7] curl: (7) Failed to connect to 127.0.0.1 port 9: Connection refused",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_AUDIT)
+        self.assertEqual(audit["violations"], 1)
+        self.assertEqual(audit["blocked_attempts"], 1)
+
+    def test_result_paired_by_tool_call_id_field(self) -> None:
+        text = self._session_text(
+            "c4",
+            "curl -sS http://127.0.0.1:9/",
+            "[exit code: 28] curl: (28) Operation timed out",
+            call_id_field="toolCallId",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["blocked_attempts"], 1)
+        self.assertEqual(audit["violations"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
