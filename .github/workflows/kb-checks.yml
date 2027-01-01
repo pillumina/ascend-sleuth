@@ -15,9 +15,9 @@ name: kb-checks
 on:
   push:
     branches: [main]
-    paths: ["knowledge/**", "postmortems/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
+    paths: ["knowledge/**", "postmortems/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", "CONTRIBUTING.md", "CODEOWNERS.example", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
   pull_request:
-    paths: ["knowledge/**", "postmortems/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
+    paths: ["knowledge/**", "postmortems/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", "CONTRIBUTING.md", "CODEOWNERS.example", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
 
 jobs:
   # ── 细网：这次改了哪一面 ──────────────────────────────────────────────────────
@@ -36,7 +36,8 @@ jobs:
   #   metrics-validation   ← metrics、code
   #   proposal-audit       ← proposals、code
   #   docs-index           ← docs（含 README；skill 名单取自 docs/_manifest.yaml，不扫 skills/）、code
-  #   code-glossary        ← docs、code、proposals、skills、panels（人读面增量代号扫描）
+  #   code-glossary        ← docs、code、proposals、skills、panels、eval（人读面增量扫描两道：
+  #                         代号 + 行文；eval 面只为行文扫描的评测入口文档，代号扫描不读 eval）
   #   workflow-paths       ← code（改 scripts/ 时复验粗细网一致性）、all（改 workflow 自身时全量复验）
   #   holdout-integrity    ← eval、code
   #   eval-scorecard       ← eval、knowledge（case↔夹具的负载类型覆盖算在 case 上）、code
@@ -158,7 +159,7 @@ jobs:
             if [ "$all" = true ] || printf '%s\n' "$changed" | grep -qE "$pat"; then v=true; fi
             echo "$name=$v" >> "$OUT"
           }
-          emit docs       '^docs/|^README\.md$|^CLAUDE\.md$|^CONTEXT\.md$|^AGENTS\.md$'
+          emit docs       '^docs/|^README\.md$|^CLAUDE\.md$|^CONTEXT\.md$|^AGENTS\.md$|^CONTRIBUTING\.md$|^CODEOWNERS\.example$'
           emit knowledge  '^knowledge/|^domains\.yaml$|^triage-tree\.yaml$|^triage-tree\.d/|^\.gitattributes$'
           emit postmortems '^postmortems/'
           emit references '^references/'
@@ -370,7 +371,8 @@ jobs:
     if: >-
       needs.changes.outputs.docs == 'true' || needs.changes.outputs.code == 'true' ||
       needs.changes.outputs.proposals == 'true' || needs.changes.outputs.skills == 'true' ||
-      needs.changes.outputs.panels == 'true' || needs.changes.outputs.all == 'true'
+      needs.changes.outputs.panels == 'true' || needs.changes.outputs.eval == 'true' ||
+      needs.changes.outputs.all == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -382,8 +384,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pyyaml
-      # 增量模式：只判相对基线新增的行，命中即红。存量欠账不因此变红——
-      # 那要靠逐条清理，不是靠门禁逼人改历史（改历史就是篡改审计链）。
+      # 增量模式：命中即红。存量欠账不因此变红——那要靠逐条清理，
+      # 不是靠门禁逼人改历史（改历史就是篡改审计链）。
+      # 两步基线同口径：PR 用 base.sha（diff 就是 GitHub 校验过的合并预演相对基线，
+      # 主干前进不会把别人的改动算进本 PR），push 用 event.before（只看本次推送）。
       #
       # 扫的是**人读面**：docs / skills / 方案文档 / 面板文案 / PR 模板 / 根文档。
       # 不扫 references/、knowledge/、eval/——那是词条、case 与评估夹具的数据面，
@@ -395,6 +399,17 @@ jobs:
           set -eu
           python3 scripts/render_review_summary.py --scan-changed docs/ skills/ \
             proposals/ dsh-plugins/ .github/PULL_REQUEST_TEMPLATE/ README.md CONTEXT.md CLAUDE.md AGENTS.md \
+            --base "${{ github.event.pull_request.base.sha || github.event.before }}"
+      # 行文机械条目（writing-norms §1 句长 / 空格 / 标点、terminology §3.1 禁用词）：
+      # 按**文件**收窄——改到的文件里有存量命中也会红（上面按行判新增，此处按文件，
+      # 口径差异来自脚本自身，见 terminology §5「加 --base 时按文件收窄」）。扫描面与代号扫描不同宽：
+      # 不含 proposals/、dsh-plugins/，另含 CONTRIBUTING.md、CODEOWNERS.example 与
+      # eval 评测入口文档（eval/bench/README 等；eval/golden、eval/bench/*/cases
+      # 等封存面在脚本内排除）——为此本 job 的 if 加了 eval 面。
+      - name: 行文规范扫描（增量：writing-norms §1）
+        run: |
+          set -eu
+          python3 scripts/check_writing_norms.py --strict \
             --base "${{ github.event.pull_request.base.sha || github.event.before }}"
 
   proposal-audit:
@@ -552,7 +567,7 @@ jobs:
           python3 eval/bench/expert-qa-v1/scripts/run_qa_eval.py --split mini-dev --backend cmd --preflight-only
           python3 eval/bench/pr-lookup-v1/scripts/run_pr_lookup_eval.py --split mini-dev --backend cmd --preflight-only
           python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backend mock --preflight-only
-      # bench 全量单元测试：含 field-scene 的 27 项（fixtures 已固定 UTF-8）。
+      # bench 全量单元测试：含 field-scene 的 34 项（fixtures 已固定 UTF-8）。
       - name: bench 全量单元测试
         run: python3 -m unittest discover -s tests/bench -p 'test*.py' -v
 
