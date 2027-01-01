@@ -108,6 +108,44 @@ print("stub report")
     )
 
 
+def _write_slug_session_stub(path: Path) -> None:
+    """模拟 dsh 落会话目录：父目录名是本题工作目录的 dsh slug（与 adapter_bridge.sh 同一规则），
+    并发的外来会话落在别的父目录下。FAKE_SESSION_MODE：own = 本题 slug 子树建一个、外来父目录
+    ws 建一个；foreign-only = 只在 rfc915-origin-key / rfc915-ixn-freeze 两个外来父目录各建一个，
+    本题子树不建。建出的会话号以 JSON 写进 STUB_SESSION_CAPTURE 供断言。"""
+    path.write_text(
+        r"""import json
+import os
+import pathlib
+import sys
+import uuid
+
+mode = os.environ.get("FAKE_SESSION_MODE", "own")
+sessions = pathlib.Path(os.environ["DSH_HOME"]) / "sessions"
+root = os.environ.get("SLEUTH_ROOT", "")
+slug = "-" + os.path.realpath(root).replace("/", "-") + "-" if root else ""
+ids = {}
+if mode == "own":
+    ids["own"] = "session-" + str(uuid.uuid4())
+    (sessions / slug / ids["own"]).mkdir(parents=True, exist_ok=True)
+    ids["foreign"] = "session-" + str(uuid.uuid4())
+    (sessions / "ws" / ids["foreign"]).mkdir(parents=True, exist_ok=True)
+else:
+    for parent in ("rfc915-origin-key", "rfc915-ixn-freeze"):
+        ids[parent] = "session-" + str(uuid.uuid4())
+        (sessions / parent / ids[parent]).mkdir(parents=True, exist_ok=True)
+capture = os.environ.get("STUB_SESSION_CAPTURE")
+if capture:
+    pathlib.Path(capture).write_text(json.dumps(ids), encoding="utf-8")
+out = os.environ.get("SLEUTH_OUT")
+if out:
+    pathlib.Path(out).write_text("slug stub report\n", encoding="utf-8")
+print("slug stub report")
+""",
+        encoding="utf-8",
+    )
+
+
 def _write_partial_agent(path: Path) -> None:
     path.write_text(
         r"""import json
@@ -247,6 +285,62 @@ class AdapterBridgeTest(unittest.TestCase):
             slug_path = tmp / "traces" / f"{slug}.yaml"
             self.assertTrue(slug_path.is_file())
             self.assertFalse((ROOT / "traces" / f"{slug}.yaml").exists())
+
+    def test_own_subtree_session_wins_over_concurrent_foreign_session(self) -> None:
+        """运行期间别的会话父目录也新建了 session-<uuid>：会话号取本题 slug 子树里那个。
+
+        全量差集有两个候选，旧逻辑在这里退 125；子树优先后本题会话仍能被识别。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "slug_stub.py"
+            _write_slug_session_stub(stub)
+            capture = tmp / "session_ids.json"
+            sleuth_dir = tmp / "sleuth"
+            sleuth_dir.mkdir()
+            env = _clean_env({
+                "EVAL_TRACE": str(tmp / "traces" / "case.yaml"),
+                "EVAL_SLEUTH_DIR": str(sleuth_dir),
+                "EVAL_MODEL_ID": "model-subtree",
+                "DSH_HOME": str(tmp / "dsh"),
+                "STUB_SESSION_CAPTURE": str(capture),
+                "FAKE_SESSION_MODE": "own",
+                "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(stub)], ensure_ascii=False),
+            })
+            proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertIn("slug stub report", proc.stdout)
+            ids = json.loads(capture.read_text(encoding="utf-8"))
+            self.assertNotEqual(ids["own"], ids["foreign"])
+            partial = json.loads((tmp / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertEqual(partial["harness_session"], ids["own"])
+            self.assertEqual(partial["model_id"], "model-subtree")
+
+    def test_no_own_session_reason_lists_candidate_parent_dirs(self) -> None:
+        """本题子树没有新会话、两个外来父目录各建了一个：仍退 125，失败信息列出候选父目录名。"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "slug_stub.py"
+            _write_slug_session_stub(stub)
+            sleuth_dir = tmp / "sleuth"
+            sleuth_dir.mkdir()
+            env = _clean_env({
+                "EVAL_TRACE": str(tmp / "traces" / "case.yaml"),
+                "EVAL_SLEUTH_DIR": str(sleuth_dir),
+                "EVAL_MODEL_ID": "model-subtree",
+                "DSH_HOME": str(tmp / "dsh"),
+                "FAKE_SESSION_MODE": "foreign-only",
+                "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(stub)], ensure_ascii=False),
+            })
+            proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            self.assertEqual(proc.returncode, 125, msg=proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            partial = json.loads((tmp / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertTrue(partial["bridge_failed"])
+            self.assertIn("missing DSH session id", partial["reason"])
+            self.assertIn("candidate parent dirs", partial["reason"])
+            self.assertIn("rfc915-origin-key", partial["reason"])
+            self.assertIn("rfc915-ixn-freeze", partial["reason"])
 
 
 class PrLookupAdapterTest(unittest.TestCase):

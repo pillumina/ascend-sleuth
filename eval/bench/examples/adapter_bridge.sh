@@ -19,8 +19,8 @@
 #
 # 桥做四件事：把题面与建单命令写进 $WORK/prompt.md；SLEUTH_AGENT_CMD 指向 dsh_isolated.sh 时起本地反代
 # （llm_proxy.py，随机端口，退出时关掉）并生成 Seatbelt profile，导出 EVAL_SANDBOX_PROFILE / EVAL_LLM_PROXY_BASE /
-# EVAL_DSH_OVERLAY 让启动器消费；agent 退出后按会话目录差集取会话号，写 run_meta_partial.json；跑后审计会话
-# 日志里的联网动作（二道防线）。
+# EVAL_DSH_OVERLAY 让启动器消费；agent 退出后取会话号（先看本题会话子树，退回会话目录差集，见 detect_session），
+# 写 run_meta_partial.json；跑后审计会话日志里的联网动作（二道防线）。
 #
 # 回传：逐题的 harness_session 与 model_id 写到 $(dirname "$EVAL_TRACE")/run_meta_partial.json，另带
 # network_policy（kernel-isolated / audit-enforced）与 network_audit {violations, examples}；审计违例时另写
@@ -225,21 +225,44 @@ python3 scripts/agent_adapter.py --agent "$AGENT" --timeout "${EVAL_TIMEOUT_S:-6
 ADAPTER_RC=$?
 set -e
 
-# 会话号：起 agent 前后的会话目录差集里唯一的 session-<uuid>。
+# 会话号：先看本题会话子树——起 agent 前后的新增目录里，父目录名等于本题 agent 工作目录 dsh slug 的
+# session-<uuid>；子树里没有或不止一个候选时，退回原来的「全量差集且唯一」；仍不唯一就把候选父目录名
+# 写到 stderr 并输出空（调用方写 bridge_failed 退 125）。
+#
+# dsh 的会话子树目录名（slug）规则，按本机 ~/.dsh/sessions/ 下现有目录核对：取工作目录绝对路径，把 "/"
+# 全部换成 "-"，再在两侧各补一个 "-"；"." 等其余字符原样保留：
+#   /Users/x/a/b/sleuth-asof → --Users-x-a-b-sleuth-asof--
+#   /Users/daisy/.dsh/im → --Users-daisy-.dsh-im--（.dsh 里的点不动）
+#   /private/var/folders/.../T/tmp.GJtvViBdvw → --private-var-folders-...-T-tmp.GJtvViBdvw--（文件名里的点不动）
+# 工作目录取 $SLEUTH_ROOT（本题剥离沙箱根）的真实路径：agent_adapter.py 以 cwd=SLEUTH_ROOT 起 agent，进程
+# getcwd() 拿到的是解析过符号链接的物理路径（macOS 上 /tmp 解析成 /private/tmp，现有会话目录名都以
+# /private 开头），这里取 realpath 对齐；对不上时只退化成全量差集逻辑，不改变其余行为。
 detect_session() {
   BEFORE="$BEFORE_SESSIONS" AFTER="$(snapshot_sessions)" python3 - <<'PY'
-import os, re
+import os, re, sys
 before = {p for p in os.environ.get("BEFORE", "").splitlines() if p}
 after = [p for p in os.environ.get("AFTER", "").splitlines() if p and p not in before]
-names = sorted({os.path.basename(p) for p in after})
 sid_re = re.compile(r"^(?:session-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-cands = sorted({n for n in names if n.startswith("session-") or sid_re.match(n)})
-if len(cands) != 1:
+# (父目录名, 规范化后的会话目录名) 对；裸 uuid 目录名统一成 session-<uuid>。
+pairs = set()
+for p in after:
+    name = os.path.basename(p)
+    if name.startswith("session-") or sid_re.match(name):
+        pairs.add((os.path.basename(os.path.dirname(p)), name if name.startswith("session-") else "session-" + name))
+root = os.environ.get("SLEUTH_ROOT", "")
+own_slug = ""
+if root:
+    own_slug = "-" + os.path.realpath(root).replace("/", "-") + "-"
+own = sorted({name for parent, name in pairs if parent == own_slug})
+if len(own) == 1:
+    print(own[0])
     raise SystemExit(0)
-name = cands[0]
-if sid_re.match(name) and not name.startswith("session-"):
-    name = "session-" + name
-print(name)
+names = sorted({name for _, name in pairs})
+if len(names) != 1:
+    parents = sorted({parent for parent, _ in pairs})
+    sys.stderr.write("candidate parent dirs: " + (", ".join(parents) if parents else "(none)") + "\n")
+    raise SystemExit(0)
+print(names[0])
 PY
 }
 copy_trace() {
@@ -307,9 +330,10 @@ if [[ "$ADAPTER_RC" -ne 0 ]]; then
   exit "$ADAPTER_RC"
 fi
 
-SESSION_ID="$(detect_session)"
+SESSION_ID="$(detect_session 2>"$WORK/session_detect.err")"
 if [[ -z "$SESSION_ID" ]]; then
-  write_bridge_failure "missing DSH session id: no unique new session directory under $SESSIONS_ROOT"
+  DETAIL="$(cat "$WORK/session_detect.err" 2>/dev/null || true)"
+  write_bridge_failure "missing DSH session id: no unique new session directory under $SESSIONS_ROOT${DETAIL:+; $DETAIL}"
 fi
 copy_trace
 AUDIT_JSON="$(network_audit_json)"
