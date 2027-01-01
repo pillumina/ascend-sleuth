@@ -36,6 +36,7 @@ from pathlib import Path
 import yaml
 
 from _stdio import write_text_lf
+from _yaml import load_file, load_text  # 解析后端单一事实源（快路径见 _yaml.py）
 from exec_log_path import log_lock, main_checkout, resolve_rel
 
 # ---------------------------------------------------------------- 目录与文件名
@@ -355,7 +356,7 @@ def read_local_record(dir_path: Path, session_id: str):
     if not f.exists():
         return None
     try:
-        return yaml.safe_load(f.read_text(encoding="utf-8")) or None
+        return load_file(f) or None
     except yaml.YAMLError:
         return None
 
@@ -390,7 +391,7 @@ def parse_row(line: str) -> dict:
     if s.startswith("- "):
         s = s[2:]
     try:
-        doc = yaml.safe_load(s)
+        doc = load_text(s)
     except yaml.YAMLError:
         return None
     return doc if isinstance(doc, dict) else None
@@ -712,7 +713,7 @@ def library_inventory(root: Path):
             if f.name.startswith("_") or "_archive" in f.parts:
                 continue
             try:
-                d = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                d = load_file(f) or {}
             except yaml.YAMLError:
                 continue
             for c in (d.get("cases") or []):
@@ -725,7 +726,7 @@ def library_inventory(root: Path):
             if f.name.startswith("_"):
                 continue
             try:
-                d = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                d = load_file(f) or {}
             except yaml.YAMLError:
                 continue
             # 只收 `status: active`：诊断只读 active 词条，「从没被查过」这个读数说的也是
