@@ -766,6 +766,8 @@ class IngestCliTest(unittest.TestCase):
             answered = run_cli(
                 "sample", "set-answer", "--root", td, "--id", sample_id,
                 "--expected", '{"namespace": "inference/vllm-ascend"}',
+                # 脱敏记录：本地材料来源的诊断样本进评测前要附证据。
+                "--redaction", "样例脱敏项",
             )
             self.assertEqual(answered.returncode, 0, answered.stderr)
             reviewed = run_cli("sample", "review", "--root", td,
@@ -1391,8 +1393,11 @@ class SampleReviewJsonCliTest(unittest.TestCase):
                               "--source", "traces/j.yaml",
                               "--expected", '{"resolution": "r"}')
             self.assertEqual(created.returncode, 0, created.stderr)
+            # 脱敏记录：进评测的诊断样本要附证据（脱敏项清单或一次没有命中的
+            # 扫描记录），只声明「已脱敏」不算——见 evolve.samples 的脱敏记录判据。
             answer = run_cli("sample", "set-answer", "--root", td, "--id", "S-J",
                              "--resolution", "r", "--sanitized", "true",
+                             "--redaction", "样例脱敏项",
                              "--confidence", "maintainer-reviewed")
             self.assertEqual(answer.returncode, 0, answer.stderr)
             reviewed = run_cli("sample", "review", "--root", td, "--id", "S-J",
