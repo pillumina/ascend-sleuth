@@ -450,12 +450,12 @@ export function apply(ctx, config = {}) {
       }
       const confirmedDuringLoad = (!confirmedBefore && state.firstRunConfirmed)
         || (!!scopeBefore && !state.firstSubmissions && state.firstRunConfirmed)
-      // 载入配置期间可能已有一轮收尾执行完确认范围，同一份配置里的立即检查
-      // 已由那一轮完成；已确认后残留的确认钥匙也不能再次触发立即检查。
-      if (confirmedDuringLoad) {
-        runNowFlag = false
-      } else if (doc.runNow === true && doc.confirmFirstRun === true && state.firstRunConfirmed) {
-        runNowFlag = false
+      // 载入配置期间可能已有一轮收尾执行完确认范围；已确认后残留的确认钥匙也是上一轮
+      // 留下的。同一份配置里的恢复调度和立即检查不要再单独触发不限范围的收尾。
+      if (confirmedDuringLoad || (doc.confirmFirstRun === true && state.firstRunConfirmed)) {
+        const absorbed = resumeRequestFlag || runNowFlag
+        resumeRequestFlag = runNowFlag = false
+        if (absorbed) state.needsRun = false
       }
       return changed || resumeRequestFlag || runNowFlag
     } catch {

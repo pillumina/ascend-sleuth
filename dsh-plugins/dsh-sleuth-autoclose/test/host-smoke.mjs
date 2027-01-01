@@ -747,6 +747,50 @@ for (const scenario of ['normal', 'slow-config', 'busy-config']) {
   }
 }
 
+// 恢复调度与首次确认同一轮：配置写入一次失败后，下一次轮询不能补跑不限范围的收尾。
+{
+  calls.length = 0
+  const dir = await mkdtemp(join(tmpdir(), 'autoclose-resume-'))
+  const configFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-config.json')
+  const submission = 'e'.repeat(64)
+  const plugin = await start(fakeCtx({
+    ok: true, merged: 1, checked: 1,
+    draft_results: [{ draft: 'a', status: 'ready', submission_id: submission, merge: 'a'.repeat(12) }],
+  }), { enabled: true, repo: dir, checkOnStart: false })
+  assert.equal(plugin.state.firstRunPending, true)
+  plugin.state.paused = true
+  plugin.state.failures = 3
+  await writeFile(configFile, JSON.stringify({
+    enabled: true, resume: true, confirmFirstRun: true, confirmSubmissions: [submission],
+  }))
+  const originalRename = fs.rename
+  let failed = false
+  fs.rename = async (src, dest) => {
+    if (!failed && dest === configFile) {
+      failed = true
+      throw Object.assign(new Error('file busy'), { code: 'EBUSY' })
+    }
+    return originalRename(src, dest)
+  }
+  syncBuiltinESMExports()
+  calls.length = 0
+  try {
+    await plugin.configTick()
+  } finally {
+    fs.rename = originalRename
+    syncBuiltinESMExports()
+  }
+  await plugin.configTick()
+  const applies = calls.filter(call => String(call.command).includes('--apply'))
+    .map(call => String(call.command).slice(String(call.command).indexOf('--apply')))
+  assert.equal(failed, true)
+  assert.deepEqual(applies, ['--apply --submission-id ' + submission])
+  assert.equal(plugin.state.firstRunConfirmed, true)
+  assert.equal(plugin.state.paused, false)
+  cleanupTimers()
+  calls.length = 0
+}
+
 await checkPacking(start)
 await import('./drafting-smoke.mjs')
 console.log('dsh-sleuth-autoclose host-smoke: ok')
