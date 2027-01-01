@@ -32,9 +32,11 @@
 v1 只实现诊断对象的二元配对判定、样本队列与结论记录。trace 收集器与
 A3 auto-merge 不在这里；循环与组合实验已由 loops/ 与 experiment_* 承担。
 
-包外依赖只有 ``scripts/`` 下四个共享原语（``_fs`` / ``exec_log_path`` /
-``sleuth_config`` / ``trace_entry_activity``，最后一个只在
-``knowledge_usage.py`` 里惰性 import，用于按窗口读会话日志），以 ``scripts/`` 在
+包外依赖只有 ``scripts/`` 下五个共享原语（``_fs`` / ``exec_log_path`` /
+``sleuth_config`` / ``trace_entry_activity`` / ``_dsh_paths``。前四个里
+``trace_entry_activity`` 只在 ``knowledge_usage.py`` 里惰性 import，用于按窗口读
+会话日志；``_dsh_paths`` 只在 ``harness_usage.py`` 里，用量缓存层的根路径，与面板
+共用一个口径），以 ``scripts/`` 在
 sys.path 为前提；入口 ``scripts/evolve.py``
 已保证这一点，新增这类依赖要在 ``tests/self_evolution/test_architecture.py`` 的
 ``ALLOWED_SCRIPT_PRIMITIVES`` 登记，否则架构测试报红。

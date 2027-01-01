@@ -207,6 +207,8 @@ function sessionFiles(dir) {
     .map(n => join(dir, n))
 }
 function findSession(id) {
+  // 路径语义的权威说明在 scripts/_dsh_paths.py（正文层：候选根顺序、会话目录两种写法、
+  // 文件名通配）。这里按同一语义手写，只认 DSH_HOME → ~/.dsh；两边口径对不上时以那里为准。
   const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
   const roots = [join(dshHome, 'sessions')]
   for (const root of roots) {
@@ -220,6 +222,7 @@ function findSession(id) {
 }
 
 function allSessions(workspaceFilter) {
+  // 同 findSession：根的取法（DSH_HOME → ~/.dsh → sessions）以 scripts/_dsh_paths.py 为权威说明。
   const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
   const root = join(dshHome, 'sessions')
   const out = []
