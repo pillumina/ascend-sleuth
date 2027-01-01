@@ -301,6 +301,20 @@ def collect(traces, path, full, check, logs):
     if not logs and before is None and index.exists() and (legacy_index or index_members):
         index_members, legacy_index = {}, False
         atomic_write_text(index, _index_text(index_members, seen))
+    # 旧版扁平索引在第一次替换旧 ZIP 前先固化为 v2，记下替换前的实际成员。
+    # 这样发布成功而索引写入失败时，恢复的诊断仍能凭旧成员身份重新入包。
+    if not logs and before is not None and legacy_index:
+        old_members = {}
+        for sid in current:
+            manifest = previous.get(sid)
+            fp = manifest.get("fingerprint") if isinstance(manifest, dict) else None
+            if not isinstance(fp, str) or not re.fullmatch("[a-f0-9]{64}", fp):
+                fp = seen.get(sid)
+            if not isinstance(fp, str) or not re.fullmatch("[a-f0-9]{64}", fp):
+                fp = "0" * 64
+            old_members[sid] = fp
+        index_members, legacy_index = old_members, False
+        atomic_write_text(index, _index_text(index_members, seen))
     # 旧版扁平索引没有成员记录，以当前 ZIP 的成员为准；旧记录只当已转交历史。
     member_keys = (set(index_members) if not legacy_index else current) if before is not None else set()
     stale_members = member_keys - current

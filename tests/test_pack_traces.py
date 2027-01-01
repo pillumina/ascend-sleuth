@@ -518,6 +518,37 @@ class TracePackTest(unittest.TestCase):
             self.assertEqual(self.collect()["changed"], 0)
         self.assertEqual(self.zip.read_bytes(), saved)
 
+    def test_legacy_index_is_migrated_before_upgrade_replaces_archive(self):
+        one = self.trace("one")
+        self.trace("two")
+        original = one.read_bytes()
+        self.collect()
+        self.index.write_text(json.dumps(self.packed_index()["seen"]), encoding="utf-8")
+        members = self.contents()
+        with zipfile.ZipFile(self.zip, "w") as archive:
+            archive.comment = auto.V3
+            for name, body in members.items():
+                archive.writestr(name, body)
+        self.trace("one", status="in_progress", summary="")
+        write = auto.atomic_write_text
+
+        def fail_after_publish(*args, **kwargs):
+            if "one.yaml" not in self.contents():
+                raise OSError("disk full")
+            return write(*args, **kwargs)
+
+        with mock.patch.object(auto, "atomic_write_text", side_effect=fail_after_publish):
+            with self.assertRaises(OSError):
+                self.collect()
+        self.assertEqual(set(self.contents()), {"two.yaml", "two.evidence.json"})
+        payload = self.packed_index()
+        self.assertEqual(set(payload["members"]), {"one", "two"})
+        one.write_bytes(original)
+        for _ in range(2):
+            result = self.collect()
+            self.assertEqual(result["total"], 2)
+            self.assertIn("one.yaml", self.contents())
+
     def test_retry_reconciles_report_and_final_status_without_attachments(self):
         self.trace("one")
         report = self.material("one.report.md", "A")

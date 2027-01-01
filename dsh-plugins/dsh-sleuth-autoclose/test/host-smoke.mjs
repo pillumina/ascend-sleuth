@@ -2,7 +2,8 @@
 // 不依赖 DSH：fake ctx 只提供 get('shell') 与 effect()。
 
 import assert from 'node:assert'
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import fs, { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/index.js'
@@ -667,6 +668,83 @@ async function startBlocked(ctx, isBlocked, repo) {
   assert.ok(cancelled.has(pendingTimer))
   assert.equal(plugin.isRunning(), false)
   assert.equal(calls.length, 0, '卸载后不能再触发 sweep')
+}
+
+// 同一轮立即检查与首次确认合并：打包未完成时确认，配置写入正常、延迟或一次失败都只执行一轮确认范围。
+for (const scenario of ['normal', 'slow-config', 'busy-config']) {
+  const dir = await mkdtemp(join(tmpdir(), 'autoclose-race-'))
+  const groom = join(dir, 'postmortems', 'inbox', '.groom')
+  const configFile = join(groom, 'autoclose-config.json')
+  const submission = 'd'.repeat(64)
+  const applies = []
+  let signalStart, release
+  const started = new Promise(resolve => { signalStart = resolve })
+  const waiting = new Promise(resolve => { release = resolve })
+  const ctx = {
+    get(name) {
+      if (name === 'sandboxPolicy') return { resolve: () => ({ mode: 'workspace-write' }) }
+      if (name !== 'shell') return undefined
+      return { async run(spec) {
+        const command = String(spec.command)
+        if (command.includes('import sys, yaml')) {
+          return { exitCode: 0, stdout: { text: '3.12.0' }, stderr: { text: '' } }
+        }
+        if (command.includes('pack_traces.py')) {
+          signalStart()
+          await waiting
+          return { exitCode: 0, stdout: { text: JSON.stringify({ ok: true, total: 0, changed: 0, errors: [] }) } }
+        }
+        if (command.includes('--apply')) applies.push(command.slice(command.indexOf('--apply')))
+        return { exitCode: 0, stdout: { text: JSON.stringify({
+          ok: true, merged: 1, results: [{ draft: 'a', status: 'ready', submission_id: submission }],
+        }) } }
+      } }
+    },
+    effect(fn) { disposers.push(fn); return () => {} },
+  }
+  await mkdir(groom, { recursive: true })
+  await mkdir(join(dir, 'scripts'))
+  await mkdir(join(dir, 'traces'))
+  const plugin = await start(ctx, { repo: dir, python: 'python', enabled: true, checkOnStart: false })
+  try {
+    assert.equal(plugin.state.firstRunPending, true)
+    await writeFile(join(dir, 'scripts', 'pack_traces.py'), '')
+    await writeFile(join(dir, 'traces', 'packing.json'), JSON.stringify({
+      id: '7', repo: dir, enabled: true, action: 'enable', sessionId: null, sandboxMode: 'workspace-write',
+    }))
+    const packing = plugin.packing.tick()
+    await started
+    const pending = plugin.sweep()
+    await writeFile(configFile, JSON.stringify({
+      enabled: true, runNow: true, confirmFirstRun: true, confirmSubmissions: [submission],
+    }))
+    let delayed = false
+    const originalRename = fs.rename
+    fs.rename = async (src, dest) => {
+      if (scenario !== 'normal' && dest === configFile && !delayed) {
+        delayed = true
+        if (scenario === 'busy-config') throw Object.assign(new Error('file busy'), { code: 'EBUSY' })
+        release()
+        await Promise.all([pending, packing])
+      }
+      return originalRename(src, dest)
+    }
+    syncBuiltinESMExports()
+    try {
+      await plugin.configTick()
+    } finally {
+      fs.rename = originalRename
+      syncBuiltinESMExports()
+    }
+    release()
+    await Promise.all([pending, packing])
+    await plugin.configTick()
+    assert.deepEqual(applies, ['--apply --submission-id ' + submission], scenario)
+    assert.equal(plugin.state.firstRunConfirmed, true)
+  } finally {
+    release()
+    cleanupTimers()
+  }
 }
 
 await checkPacking(start)

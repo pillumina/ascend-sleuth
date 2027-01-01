@@ -359,6 +359,8 @@ export function apply(ctx, config = {}) {
 
   async function loadConfig() {
     if (!configPath) return false
+    const confirmedBefore = state.firstRunConfirmed
+    const scopeBefore = state.firstSubmissions
     try {
       const doc = JSON.parse(await readFile(configPath, 'utf8'))
       if (!doc || typeof doc !== 'object') return false
@@ -445,6 +447,15 @@ export function apply(ctx, config = {}) {
         } catch {
           // 写不回去就只在内存里生效；下一轮再读到会再执行一次，幂等。
         }
+      }
+      const confirmedDuringLoad = (!confirmedBefore && state.firstRunConfirmed)
+        || (!!scopeBefore && !state.firstSubmissions && state.firstRunConfirmed)
+      // 载入配置期间可能已有一轮收尾执行完确认范围，同一份配置里的立即检查
+      // 已由那一轮完成；已确认后残留的确认钥匙也不能再次触发立即检查。
+      if (confirmedDuringLoad) {
+        runNowFlag = false
+      } else if (doc.runNow === true && doc.confirmFirstRun === true && state.firstRunConfirmed) {
+        runNowFlag = false
       }
       return changed || resumeRequestFlag || runNowFlag
     } catch {
