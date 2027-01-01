@@ -122,18 +122,41 @@ def _strip_set_hash(entry: dict[str, Any], manifest_cases: list[dict[str, Any]],
     return asof.overlap_strip_set_sha256(manifest_cases, str(entry["id"]))
 
 
+def _strip_origin_keys(entry: dict[str, Any], manifest_cases: list[dict[str, Any]], strip_enabled: bool) -> tuple[str, ...]:
+    """本题要剥离的来源指纹：其他题的 `origin_key`（没有公开 GitHub 号的来源靠它标识）。"""
+    if not strip_enabled:
+        return ()
+    return asof.overlap_origin_keys(manifest_cases or [], str(entry["id"]))
+
+
+def _run_origin_keys(
+    entries: list[dict[str, Any]], manifest_cases: list[dict[str, Any]], strip_enabled: bool
+) -> tuple[str, ...]:
+    """整轮要剥离的来源指纹（各题指纹的并集）。"""
+    if not strip_enabled:
+        return ()
+    keys: set[str] = set()
+    for entry in entries:
+        keys.update(asof.overlap_origin_keys(manifest_cases or [], str(entry["id"])))
+    return tuple(sorted(keys))
+
+
 def _run_strip_set_hash(entries: list[dict[str, Any]], manifest_cases: list[dict[str, Any]], strip_enabled: bool) -> str:
     if not strip_enabled:
         return asof.strip_set_sha256()
     issues: set[int] = set()
     prs: set[int] = set()
     paths: set[str] = set()
+    origin_keys: set[str] = set()
     for entry in entries:
         i, p, pa = asof.overlap_strip_set(manifest_cases, str(entry["id"]))
         issues.update(i)
         prs.update(p)
         paths.update(pa)
-    return asof.strip_set_sha256(sorted(issues), sorted(prs), sorted(paths))
+        origin_keys.update(asof.overlap_origin_keys(manifest_cases or [], str(entry["id"])))
+    return asof.strip_set_sha256(
+        sorted(issues), sorted(prs), sorted(paths), origin_keys=sorted(origin_keys),
+    )
 
 
 def build_run_meta(
@@ -163,7 +186,8 @@ def build_run_meta(
     source_root = runner.source_root(sleuth_root)
     identity = runner.source_checkout_identity(source_root)
     cases = list(manifest_cases or [])
-    return {
+    origin_keys = _run_origin_keys(entries, cases, strip_enabled)
+    meta = {
         "runner_version": RUNNER_VERSION,
         "score_version": score_objective.SCORE_VERSION,
         "dataset": "inference-v1",
@@ -191,6 +215,10 @@ def build_run_meta(
         "reasoning_effort": reasoning_effort,
         "max_tokens": max_tokens,
     }
+    # 来源指纹只在真有指纹时进 run_meta：空值不写，既有哈希断言不受影响。
+    if origin_keys:
+        meta["origin_strip_set_sha256"] = asof.strip_set_sha256(origin_keys=origin_keys)
+    return meta
 
 
 def select_cases(
@@ -283,16 +311,18 @@ def prepare_case_sandbox(
     if truncate_sleuth:
         sleuth_dir = case_work_dir / "sleuth-asof"
         strip_issues, strip_prs, strip_paths = asof_sandbox.overlap_strip_set(manifest_cases or [], str(entry["id"]))
+        strip_origin_keys = asof_sandbox.overlap_origin_keys(manifest_cases or [], str(entry["id"]))
         asof_sandbox.stage_sleuth_asof(
             sleuth_root,
             sleuth_dir,
             str(entry["asof_cutoff_utc"]),
-            exclude_issue=int(entry["issue_number"]),
+            exclude_issue=int(entry["issue_number"]) if entry.get("issue_number") is not None else None,
             exclude_prs=tuple(sorted(asof._pr_numbers(entry))),  # own fix PRs: references/ is stripped by these
             kb_mode=kb_mode,
             strip_issues=strip_issues,
             strip_prs=strip_prs,
             strip_paths=strip_paths,
+            strip_origin_keys=strip_origin_keys,
         )
 
     repos_dir: Path | None = None
@@ -837,6 +867,7 @@ def main(argv: list[str] | None = None) -> int:
             outcome["arm"] = arm
             outcome["env"] = env_arm
 
+        origin_keys = _strip_origin_keys(entry, manifest_cases, args.truncate_sleuth)
         rec = {
             "id": sid,
             "alias": alias,
@@ -872,6 +903,9 @@ def main(argv: list[str] | None = None) -> int:
             "judge_errors": judge_errors,
             "outcome": outcome,
         }
+        # 来源指纹只在真有指纹时进记录：空值不写，既有哈希断言不受影响。
+        if origin_keys:
+            rec["origin_strip_set_sha256"] = asof.strip_set_sha256(origin_keys=origin_keys)
         with write_lock:
             usage_map[sid] = usage
             runner.write_jsonl(results_jsonl, [rec])

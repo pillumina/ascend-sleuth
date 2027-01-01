@@ -280,6 +280,41 @@ class AsofTest(unittest.TestCase):
             ),
         )
 
+    def test_stage_sleuth_asof_strips_entries_citing_other_case_origin_key(self):
+        # 两道 manifest case：一道有 GitHub 号，一道只有来源指纹；
+        # 知识库里放一条 fix 字面引用该指纹的条目，走 current-stripped 路径。
+        key = "internal:inc-20270101-deadbeef"
+        cases = [
+            {"id": "current", "issue_number": 1038, "fixing_pr_refs": []},
+            {"id": "internal-only", "origin_key": key, "fixing_pr_refs": []},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "src"
+            (src / "knowledge" / "inference" / "x").mkdir(parents=True)
+            leaky = src / "knowledge" / "inference" / "x" / "leaky.yaml"
+            leaky.write_text(f"id: leaky\nfix: 见 {key} 的处置\n", encoding="utf-8")
+            keep = src / "knowledge" / "inference" / "x" / "keep.yaml"
+            keep.write_text("id: keep\nfix: 与本题无关的处置\n", encoding="utf-8")
+            # 他题没有 issue_number：剥离开清单不抛，指纹走另一条通道
+            issues, prs, paths = asof.overlap_strip_set(cases, "current")
+            self.assertEqual(issues, ())
+            self.assertEqual(asof.overlap_origin_keys(cases, "current"), (key,))
+            # 不传指纹：那条条目留着
+            plain = Path(td) / "dest-plain"
+            asof.stage_sleuth_asof(src, plain, "2026-01-01T00:00:00Z", kb_mode="current-stripped")
+            self.assertTrue((plain / "knowledge" / "inference" / "x" / "leaky.yaml").exists())
+            self.assertTrue((plain / "knowledge" / "inference" / "x" / "keep.yaml").exists())
+            # 传指纹：字面引用它的条目被剥掉，别的不动
+            stripped = Path(td) / "dest-stripped"
+            stats = asof.stage_sleuth_asof(
+                src, stripped, "2026-01-01T00:00:00Z", kb_mode="current-stripped",
+                strip_origin_keys=asof.overlap_origin_keys(cases, "current"),
+            )
+            self.assertEqual(stats["truncation_method"], "current-stripped")
+            self.assertFalse((stripped / "knowledge" / "inference" / "x" / "leaky.yaml").exists())
+            self.assertTrue((stripped / "knowledge" / "inference" / "x" / "keep.yaml").exists())
+            self.assertEqual(stats["removed_case_ids"], 1)
+
     def test_origin_key_validation(self):
         for good in (
             "github:vllm-project/vllm-ascend#11459",

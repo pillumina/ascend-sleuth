@@ -770,10 +770,13 @@ def inference_stage(source_root: Path, entry: dict[str, Any], manifest_cases: li
 
     def stage(dest: Path, kb_mode: str) -> dict[str, Any]:
         strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(manifest_cases, str(entry["id"]))
+        strip_origin_keys = asof.overlap_origin_keys(manifest_cases or [], str(entry["id"]))
         return asof.stage_sleuth_asof(
-            source_root, dest, str(entry["asof_cutoff_utc"]), exclude_issue=int(entry["issue_number"]),
+            source_root, dest, str(entry["asof_cutoff_utc"]),
+            exclude_issue=int(entry["issue_number"]) if entry.get("issue_number") is not None else None,
             exclude_prs=tuple(sorted(asof._pr_numbers(entry))), kb_mode=kb_mode,
             strip_issues=strip_issues, strip_prs=strip_prs, strip_paths=strip_paths,
+            strip_origin_keys=strip_origin_keys,
         )
 
     return stage
@@ -818,17 +821,19 @@ def field_scene_strip_cases(manifest_cases: list[dict[str, Any]], inference_mani
     out: list[dict[str, Any]] = []
     for c in manifest_cases:
         sk = c.get("source_kernel") or {}
-        if not sk.get("issue_number"):
+        if not sk.get("issue_number") and not sk.get("origin_key"):
             continue
         out.append({
-            "id": str(c.get("id")), "issue_number": int(sk["issue_number"]),
+            "id": str(c.get("id")), "issue_number": int(sk["issue_number"]) if sk.get("issue_number") else None,
+            "origin_key": sk.get("origin_key"),
             "fixing_pr_refs": list(sk.get("fixing_pr_refs") or []), "upstream_kb_overlap": list(c.get("upstream_kb_overlap") or []),
         })
     for c in inference_manifest_cases:
-        if not c.get("issue_number"):
+        if not c.get("issue_number") and not c.get("origin_key"):
             continue
         out.append({
-            "id": str(c.get("id")), "issue_number": int(c["issue_number"]),
+            "id": str(c.get("id")), "issue_number": int(c["issue_number"]) if c.get("issue_number") else None,
+            "origin_key": c.get("origin_key"),
             "fixing_pr_refs": list(c.get("fixing_pr_refs") or []), "upstream_kb_overlap": list(c.get("upstream_kb_overlap") or []),
         })
     return out
@@ -865,11 +870,13 @@ def field_scene_stage(source_root: Path, entry: dict[str, Any], sk: dict[str, An
 
     def stage(dest: Path, kb_mode: str) -> dict[str, Any]:
         strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(strip_cases, str(entry["id"]))
+        strip_origin_keys = asof.overlap_origin_keys(strip_cases or [], str(entry["id"]))
         cutoff = str(sk.get("asof_cutoff_utc") or "")
         return asof.stage_sleuth_asof(
             source_root, dest, cutoff, exclude_issue=int(sk["issue_number"]) if sk.get("issue_number") else None,
             exclude_prs=tuple(sorted(asof._pr_numbers(sk))), kb_mode=kb_mode,
             strip_issues=strip_issues, strip_prs=strip_prs, strip_paths=strip_paths,
+            strip_origin_keys=strip_origin_keys,
         )
 
     return stage

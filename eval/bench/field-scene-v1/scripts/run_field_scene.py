@@ -106,12 +106,13 @@ def _strip_manifest_cases(pack_dir: Path, sleuth_root: Path) -> list[dict[str, A
         if not isinstance(c, dict):
             continue
         sk = c.get("source_kernel") or {}
-        if not sk.get("issue_number"):
+        if not sk.get("issue_number") and not sk.get("origin_key"):
             continue
         out.append(
             {
                 "id": str(c.get("id")),
-                "issue_number": int(sk.get("issue_number") or 0),
+                "issue_number": int(sk.get("issue_number")) if sk.get("issue_number") else None,
+                "origin_key": sk.get("origin_key"),
                 "fixing_pr_refs": list(sk.get("fixing_pr_refs") or []),
                 "upstream_kb_overlap": list(c.get("upstream_kb_overlap") or []),
             }
@@ -123,12 +124,13 @@ def _strip_manifest_cases(pack_dir: Path, sleuth_root: Path) -> list[dict[str, A
         except (OSError, ValueError):
             loaded = {}
         for c in loaded.get("cases") or []:
-            if not isinstance(c, dict) or not c.get("issue_number"):
+            if not isinstance(c, dict) or (not c.get("issue_number") and not c.get("origin_key")):
                 continue
             out.append(
                 {
                     "id": str(c.get("id")),
-                    "issue_number": int(c.get("issue_number") or 0),
+                    "issue_number": int(c.get("issue_number")) if c.get("issue_number") else None,
+                    "origin_key": c.get("origin_key"),
                     "fixing_pr_refs": list(c.get("fixing_pr_refs") or []),
                     "upstream_kb_overlap": list(c.get("upstream_kb_overlap") or []),
                 }
@@ -142,6 +144,25 @@ def _strip_set_hash(entry: dict[str, Any], strip_cases: list[dict[str, Any]], st
     return asof.overlap_strip_set_sha256(strip_cases, str(entry["id"]))
 
 
+def _strip_origin_keys(entry: dict[str, Any], strip_cases: list[dict[str, Any]], strip_enabled: bool) -> tuple[str, ...]:
+    """本题要剥离的来源指纹：其他题的 `origin_key`（没有公开 GitHub 号的来源靠它标识）。"""
+    if not strip_enabled:
+        return ()
+    return asof.overlap_origin_keys(strip_cases or [], str(entry["id"]))
+
+
+def _run_origin_keys(
+    entries: list[dict[str, Any]], strip_cases: list[dict[str, Any]], strip_enabled: bool
+) -> tuple[str, ...]:
+    """整轮要剥离的来源指纹（各题指纹的并集）。"""
+    if not strip_enabled:
+        return ()
+    keys: set[str] = set()
+    for entry in entries:
+        keys.update(asof.overlap_origin_keys(strip_cases or [], str(entry["id"])))
+    return tuple(sorted(keys))
+
+
 def _run_strip_set_hash(
     entries: list[dict[str, Any]], strip_cases: list[dict[str, Any]], strip_enabled: bool
 ) -> str:
@@ -150,12 +171,16 @@ def _run_strip_set_hash(
     issues: set[int] = set()
     prs: set[int] = set()
     paths: set[str] = set()
+    origin_keys: set[str] = set()
     for entry in entries:
         i, p, pa = asof.overlap_strip_set(strip_cases, str(entry["id"]))
         issues.update(i)
         prs.update(p)
         paths.update(pa)
-    return asof.strip_set_sha256(sorted(issues), sorted(prs), sorted(paths))
+        origin_keys.update(asof.overlap_origin_keys(strip_cases or [], str(entry["id"])))
+    return asof.strip_set_sha256(
+        sorted(issues), sorted(prs), sorted(paths), origin_keys=sorted(origin_keys),
+    )
 
 
 def _mock_run_one(
@@ -294,7 +319,8 @@ def build_run_meta(
         model_label = model_id or "mock"
     else:
         model_label = model_id or "unknown"
-    return {
+    origin_keys = _run_origin_keys(entries, strip_cases or [], truncate_sleuth)
+    meta = {
         "runner_version": runner.RUNNER_VERSION,
         "score_version": SCORE_VERSION,
         "dataset": "field-scene-v1",
@@ -319,6 +345,10 @@ def build_run_meta(
         "strip_set_sha256": _run_strip_set_hash(entries, strip_cases or [], truncate_sleuth),
         "cmd_sha256": hashlib.sha256(cmd.encode("utf-8")).hexdigest() if backend == "cmd" and cmd else None,
     }
+    # 来源指纹只在真有指纹时进 run_meta：空值不写，既有哈希断言不受影响。
+    if origin_keys:
+        meta["origin_strip_set_sha256"] = asof.strip_set_sha256(origin_keys=origin_keys)
+    return meta
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -404,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
                 cutoff = sk.get("asof_cutoff_utc") or (sample.get("proposed") or {}).get("asof_cutoff_utc")
                 issue_number = sk.get("issue_number")
                 strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(strip_cases, sid)
+                strip_origin_keys = asof.overlap_origin_keys(strip_cases, sid)
                 sleuth_dir = work_dir / "sleuth-asof"
                 try:
                     asof.stage_sleuth_asof(
@@ -416,6 +447,7 @@ def main(argv: list[str] | None = None) -> int:
                         strip_issues=strip_issues,
                         strip_prs=strip_prs,
                         strip_paths=strip_paths,
+                        strip_origin_keys=strip_origin_keys,
                     )
                 except Exception as exc:  # noqa: BLE001
                     print(f"  [ERROR] {sid} ({entry.get('slice')}): stage sleuth failed: {exc}", file=sys.stderr)
@@ -559,6 +591,10 @@ def main(argv: list[str] | None = None) -> int:
                 "vetoes": scored.get("vetoes") or [],
                 "error": res.error if args.backend == "cmd" else parse_error,
             }
+            # 来源指纹只在真有指纹时进记录：空值不写，既有哈希断言不受影响。
+            case_origin_keys = _strip_origin_keys(entry, strip_cases, args.truncate_sleuth)
+            if case_origin_keys:
+                rec["origin_strip_set_sha256"] = asof.strip_set_sha256(origin_keys=case_origin_keys)
             runner.write_jsonl(results_jsonl, [rec])
 
             mark = "PASS" if scored["passed"] else "FAIL"

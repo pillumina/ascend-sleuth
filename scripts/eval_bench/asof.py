@@ -511,6 +511,7 @@ def stage_sleuth_asof(
     strip_issues: tuple[int, ...] = (),
     strip_prs: tuple[int, ...] = (),
     strip_paths: tuple[str, ...] = (),
+    strip_origin_keys: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Export read-side Ascend-Sleuth assets into `dest_dir`, then scrub.
 
@@ -544,6 +545,10 @@ def stage_sleuth_asof(
         strip_prs: All evaluation cases' fixing PR numbers to strip in `current-stripped`
             (`knowledge/` and `postmortems/` only).
         strip_paths: Repo-relative files (other cases' overlap entries) to strip.
+        strip_origin_keys: Other evaluation cases' source fingerprints (`origin_key`) to strip in
+            `current-stripped`: entries citing one of them literally are removed. The historical
+            mode keeps them, like the other strip channels — that mode measures the repository as
+            it was, not a scrubbed version of it.
 
     Returns:
         Truncation statistics with `truncation_method` and `sleuth_commit`.
@@ -555,7 +560,7 @@ def stage_sleuth_asof(
         _copy_read_side(source_root, dest_dir)
         stats = truncate_sleuth_kb_asof(
             dest_dir, cutoff_utc, exclude_issue=exclude_issue, exclude_prs=exclude_prs, strip_issues=strip_issues,
-            strip_prs=strip_prs, strip_paths=strip_paths, by_date=False,
+            strip_prs=strip_prs, strip_paths=strip_paths, strip_origin_keys=strip_origin_keys, by_date=False,
         )
         stats["truncation_method"] = "current-stripped"
         stats["sleuth_commit"] = git_head(source_root)
