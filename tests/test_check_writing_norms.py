@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-"""scripts/check_writing_norms.py 的单测：扫描面、禁用词规则与增量模式。
+"""scripts/check_writing_norms.py 的单测：扫描面、禁用词规则、预警桶与增量模式。
 
-覆盖设计稿 PR 2 要求的五项：
+覆盖：
   · 「收题面」放行（子串误报回归）
   · eval/bench/*/cases/**/prompt.md 跳过（封存数据面不改）
   · 全角弯引号与术语表禁用词命中
+  · 第 40 条管理黑话命中；「对齐」放行；代码块与行内反引号跳过
+  · 超长段落预警：600 字边界、表格与代码块不算段落；预警不影响 --strict 退出码
   · --base 增量筛选
   · 可选文件缺失不崩溃
 """
@@ -23,6 +25,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_writing_norms as cwn  # noqa: E402
 from _stdio import write_text_lf  # noqa: E402
+
+PARAGRAPH_MAX = 600
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -98,6 +102,105 @@ class TerminologyRuleTest(unittest.TestCase):
         text = "行内代码里的禁词不算：`夹具`。\n\n```\n夹具\n```\n"
         hits = self._hits(text)
         self.assertNotIn("44", _rules_of(hits))
+
+
+class JargonRuleTest(unittest.TestCase):
+    """第 40 条：管理黑话动词。"""
+
+    def _hits(self, text: str) -> list:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.md"
+            write_text_lf(path, text)
+            with _InDir(tmp):
+                return cwn.check_file(Path("sample.md"))
+
+    def test_jargon_words_are_reported(self):
+        for word in ("赋能", "抓手", "拉通", "闭环"):
+            with self.subTest(word=word):
+                hits = self._hits(f"这一段里出现了{word}这个词。\n")
+                self.assertIn("40", _rules_of(hits))
+                self.assertTrue(any(word in frag for _r, _l, _d, frag in hits))
+
+    def test_dui_li_is_not_jargon(self):
+        """「对齐」在技术语境里是精确表达，不进正则。"""
+        hits = self._hits("目录名对齐之后这段就能读。\n")
+        self.assertNotIn("40", _rules_of(hits))
+
+    def test_inline_code_and_fence_are_skipped(self):
+        text = "行内代码里的不算：`闭环`。\n\n```\n闭环\n```\n"
+        hits = self._hits(text)
+        self.assertNotIn("40", _rules_of(hits))
+
+    def test_rule_own_files_are_exempt(self):
+        """规则文本所在文件的命中是原值。"""
+        for rel in ("docs/spec/writing-norms.md", "docs/spec/terminology.md",
+                    "skills/diagnose/references/report-template.md"):
+            with self.subTest(rel=rel):
+                self.assertIn(Path(rel), cwn.RULE_SELF_FILES["40"])
+
+
+class ParagraphWarningTest(unittest.TestCase):
+    """W1 预警：正文段落超 600 字。只报告，不影响 --strict 退出码。"""
+
+    def _warnings(self, text: str) -> list:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.md"
+            write_text_lf(path, text)
+            with _InDir(tmp):
+                return cwn.check_paragraphs(Path("sample.md"))
+
+    def _paragraph(self, size: int) -> str:
+        """造一个非空白字符数正好是 size 的正文段落。
+
+        句子都短于 100 字，所以这个段落只触发 W1，不触发第 25 条句长。
+        """
+        parts: list[str] = []
+        total = 0
+        while total < size:
+            take = max(1, min(49, size - total - 1))
+            parts.append("字" * take + "。")
+            total += take + 1
+        return "\n".join(parts) + "\n"
+
+    def test_long_paragraph_is_reported(self):
+        hits = self._warnings(self._paragraph(PARAGRAPH_MAX + 1))
+        self.assertEqual([rid for rid, _l, _d, _f in hits], ["W1"])
+
+    def test_boundary_is_not_reported(self):
+        """正好 600 字不报；601 字报。"""
+        self.assertEqual(self._warnings(self._paragraph(PARAGRAPH_MAX)), [])
+        self.assertEqual(len(self._warnings(self._paragraph(PARAGRAPH_MAX + 1))), 1)
+
+    def test_table_and_fence_are_not_paragraphs(self):
+        text = ("| 列 | 值 |\n|---|---|\n" + "字" * (PARAGRAPH_MAX + 10) + " |\n"
+                + "```\n" + "字" * (PARAGRAPH_MAX + 10) + "\n```\n")
+        self.assertEqual(self._warnings(text), [])
+
+    def test_list_items_are_not_paragraphs(self):
+        text = "".join(f"- 第 {i} 条：{'字' * 120}\n" for i in range(6))
+        self.assertEqual(self._warnings(text), [])
+
+    def test_warning_does_not_change_strict_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.md"
+            write_text_lf(path, self._paragraph(PARAGRAPH_MAX + 10))
+            with _InDir(tmp):
+                code, out, _err = _run_main(["--strict", "sample.md"])
+                self.assertEqual(code, 0)
+                self.assertIn("W1", out)
+                code, _out, _err = _run_main(["--strict-warnings", "sample.md"])
+                self.assertEqual(code, 1)
+
+    def test_jargon_does_not_change_strict_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.md"
+            write_text_lf(path, "这里有闭环的说法。\n")
+            with _InDir(tmp):
+                code, out, _err = _run_main(["--strict", "sample.md"])
+                self.assertEqual(code, 0)
+                self.assertIn("40", out)
+                code, _out, _err = _run_main(["--strict-warnings", "sample.md"])
+                self.assertEqual(code, 1)
 
 
 class ScanFaceTest(unittest.TestCase):
