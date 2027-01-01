@@ -25,13 +25,13 @@ input:
     tor_id=abff2de5c16d2c3bfff97ab101000000, repr=<verl.single_controller.ray.base.WorkerDict object at 0xffcf876e9190>)
     ^[[36m(TaskRunner pid=1466329)^[[0m            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     ^[[36m(TaskRunner pid=1466329)^[[0m            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    ^[[36m(TaskRunner pid=1466329)^[[0m   File "/home/ETP_daily/code/rl_qwen3_235b_32b_v0.2.0/llm_rl/qwen3/verl/single_controller/ray/base.py", line 700, in func
+    ^[[36m(TaskRunner pid=1466329)^[[0m   File "/path/to/code/rl_qwen3_235b_32b_v0.2.0/llm_rl/qwen3/verl/single_controller/ray/base.py", line 700, in func
     ^[[36m(TaskRunner pid=1466329)^[[0m     return getattr(self.worker_dict[key], name)(*args, **kwargs)
     ^[[36m(TaskRunner pid=1466329)^[[0m            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    ^[[36m(TaskRunner pid=1466329)^[[0m   File "/home/ETP_daily/code/rl_qwen3_235b_32b_v0.2.0/llm_rl/qwen3/verl/single_controller/base/decorator.py", line 433, in inner
+    ^[[36m(TaskRunner pid=1466329)^[[0m   File "/path/to/code/rl_qwen3_235b_32b_v0.2.0/llm_rl/qwen3/verl/single_controller/base/decorator.py", line 433, in inner
     ^[[36m(TaskRunner pid=1466329)^[[0m     return func(*args, **kwargs)
     ^[[36m(TaskRunner pid=1466329)^[[0m            ^^^^^^^^^^^^^^^^^^^^^
-    ^[[36m(TaskRunner pid=1466329)^[[0m   File "/home/ETP_daily/code/rl_qw
+    ^[[36m(TaskRunner pid=1466329)^[[0m   File "/path/to/code/rl_qw
   framework: vllm-ascend
 
 expected:

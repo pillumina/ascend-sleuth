@@ -155,7 +155,7 @@ entries:
     candidates: true
     raw: 本条回放结果：candidates=Y rank=1 path=primary
     recorded_before: '2026-08-27'
-  fixture_sha256: 28e7dc074c3f0682a8dce30c84f48b37eb45abf4f1404da6a7b84530ab91ee2c
+  fixture_sha256: 5007f888965ebda034e9352a2f4baf73ddeb652535bd2cfaf092d703cf745215
   case_sha256: 1ab378672204
 - fixture: VLLM-ASC-13086.fixture.yaml
   case_id: VLLM-ASC-13086
@@ -168,7 +168,7 @@ entries:
     candidates: true
     raw: 本条回放结果：candidates=Y rank=1 path=primary
     recorded_before: '2026-08-28'
-  fixture_sha256: 92a1c91846226d96767a3e0b5ef7c9b8641b091695cce60b23296486541c5cf7
+  fixture_sha256: 4be0c3a0fa42b747aad6cde82187f02a64352c6995cc32bd1667af5ee8e3aeda
   case_sha256: 70939ee09d20
 - fixture: VLLM-ASC-13329.fixture.yaml
   case_id: VLLM-ASC-13329
@@ -221,7 +221,7 @@ entries:
     raw: 回放结果（F5 后首跑）：candidates=Y rank=1 hit（fallback quickly_check 命中；
     recorded_before: '2026-09-04'
   fixture_sha256: 6d75ff76c67b6a51be428235a5fc3ef4e3ebab29e02befdf78cdb7f434e92812
-  case_sha256: d57209d69a20
+  case_sha256: 0bdb1a29e527
 - fixture: VLLM-ASC-13508.fixture.yaml
   case_id: VLLM-ASC-13508
   covers: inference/vllm-ascend/interrupt

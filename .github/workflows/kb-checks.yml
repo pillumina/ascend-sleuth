@@ -29,7 +29,9 @@ jobs:
   # 触发"取，不按"断言强不强"取，宁可多跑：
   #   index-freshness      ← knowledge（triage-tree* 归在 knowledge 组里）、code
   #   case-structure       ← knowledge、references（verify_case_draft 建 references 索引校验 ref_knowledge）、code
-  #   sensitive-scan        ← knowledge、postmortems、eval、code（客户数据面的脱敏扫描）
+  #   sensitive-scan        ← knowledge、postmortems、eval、code（客户数据面脱敏扫描；
+  #                         扫描面六处：knowledge、postmortems、eval/samples、eval/issue-replay、
+  #                         eval/golden、eval/ask，见 scripts/sanitize_scan.py 的 DEFAULT_PATHS）
   #   reference-validation ← references、knowledge（解析全部 case 算派生计数）、skills（*-gates.yaml 绑定）、code
   #   metrics-validation   ← metrics、code
   #   proposal-audit       ← proposals、code
@@ -271,8 +273,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pyyaml
-      # 扫的是客户数据面三处：knowledge 的 case、postmortems 的复盘、eval/samples
-      # 的评测样本。命中即红（默认 `--fail-on-hit`）。
+      # 扫的是客户数据面六处：knowledge 的 case、postmortems 的复盘、eval/samples 的
+      # 评测样本，加三个历史目录 eval/issue-replay（回放日志与拉起命令行）、
+      # eval/golden（夹具输入）、eval/ask（提示词样例）——同是给模型的输入文本，
+      # 历史遗留的现场值也归这道门扫。命中即红（默认 `--fail-on-hit`）。
       - run: python3 scripts/sanitize_scan.py
 
   reference-validation:

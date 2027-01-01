@@ -432,7 +432,7 @@ calibration:
       , line 2506, in all_reduce\n(VllmWorker rank=0 pid=113015) ERROR 07-13 10:41:52\
       \ [multiproc_executor.py:522]     work.wait()\n(VllmWorker rank=0 pid=113015)\
       \ ERROR 07-13 10:41:52 [multiproc_executor.py:522] RuntimeError: [/pytorch/third_party/gloo/gloo/transport/tcp/pair.cc:534]\
-      \ Connection closed by peer [192.168.2.2]:39075\n(EngineCore_1 pid=112924) ERROR\
+      \ Connection closed by peer [192.0.2.2]:39075\n(EngineCore_1 pid=112924) ERROR\
       \ 07-13 10:41:52 [core.py:588] EngineCore encountered a fatal error.\n(EngineCore_1\
       \ pid=112924) ERROR 07-13 10:41:52 [core.py:588] Traceback (most recent call\
       \ last):\n(EngineCore_1 pid=112924) ERROR 07-13 10:41:52 [core.py:588]   File\
@@ -451,7 +451,7 @@ calibration:
       , line 202, in get_response\n(EngineCore_1 pid=112924) ERROR 07-13 10:41:52\
       \ [core.py:588]     raise RuntimeError(\n(EngineCore_1 pid=112924) ERROR 07-13\
       \ 10:41:52 [core.py:588] RuntimeError: Worker failed with error '[/pytorch/third_party/gloo/gloo/transport/tcp/pair.cc:534]\
-      \ Connection closed by peer [192.168.2.2]:39075', please check the stack trace\
+      \ Connection closed by peer [192.0.2.2]:39075', please check the stack trace\
       \ above for the root cause\nINFO:     Shutting down\nINFO:     Waiting for application\
       \ shutdown.\nINFO:     Application shutdown complete.\nINFO:     Finished server\
       \ process [112640]\n/usr/local/python3.10.17/lib/python3.10/multiprocessing/resource_tracker.py:224:\

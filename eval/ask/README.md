@@ -29,7 +29,7 @@
 提示词骨架（ask turn 1）：
 
 ```text
-工作目录：/Users/huangyuxiao/projects/skills/ascend-sleuth-ask
+工作目录：/path/to/projects/skills/ascend-sleuth-ask
 以下是你要遵循的 skill 全文（skills/ask/SKILL.md）：
 <SKILL.md 全文>
 

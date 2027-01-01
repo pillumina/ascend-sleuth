@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import _sensitive_patterns as sp  # noqa: E402
+import sanitize_scan  # noqa: E402
 from evolve.contracts import Sample  # noqa: E402
 from evolve.samples import SampleStore, sanitize_record_errors  # noqa: E402
 
@@ -292,6 +293,34 @@ class ScanCliTest(unittest.TestCase):
             self.assertEqual(payload["rule_version"], sp.SCAN_RULE_VERSION)
             self.assertEqual(payload["hits"], 1)
             self.assertEqual(payload["locations"][0]["line"], 1)
+
+
+class DefaultScanScopeTest(unittest.TestCase):
+    """默认扫描面：三个历史 eval 目录也在默认范围内，仓库根默认扫描零命中。
+
+    ``eval/issue-replay``（回放日志与拉起命令行）、``eval/golden``（夹具输入）、
+    ``eval/ask``（提示词样例）与前三面一样整段放「给模型的输入文本」——
+    默认面少一处，历史遗留的现场值就多一处免检通道。
+    """
+
+    def _run(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            capture_output=True, text=True, encoding="utf-8", cwd=ROOT,
+        )
+
+    def test_default_paths_cover_historical_eval_dirs(self):
+        # 断言拼出 ``root / 路径`` 后存在：路径字面量写错时默认扫描会静默少扫一面。
+        for path in ("knowledge", "postmortems", "eval/samples",
+                     "eval/issue-replay", "eval/golden", "eval/ask"):
+            with self.subTest(path=path):
+                self.assertIn(path, sanitize_scan.DEFAULT_PATHS)
+                self.assertTrue((ROOT / path).is_dir())
+
+    def test_default_scan_at_repo_root_reports_zero_hits(self):
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("无命中", result.stdout)
 
 
 if __name__ == "__main__":

@@ -271,7 +271,7 @@ calibration:
 
       (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]     raise self._exception
 
-      (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]   File "/home/jjz_ori/vllm/vllm/v1/executor/multiproc_executor.py",
+      (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]   File "/path/to/vllm/vllm/v1/executor/multiproc_executor.py",
       line 95, in _wait_for_response
 
       (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]     response
@@ -279,7 +279,7 @@ calibration:
 
       (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]                               ^^^^^^^^^^^^^^^^^^^
 
-      (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]   File "/home/jjz_ori/vllm/vllm/v1/executor/multiproc_executor.py",
+      (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]   File "/path/to/vllm/vllm/v1/executor/multiproc_executor.py",
       line 392, in get_response
 
       (EngineCore_DP0 pid=573530) ERROR 07-28 02:02:51 [core.py:1332]     raise TimeoutError(f"RPC
@@ -605,7 +605,7 @@ calibration:
       \ [async_llm.py:707]     raise self._format_exception(outputs) from None\n(APIServer\
       \ pid=1174737) ERROR 05-30 17:00:18 [async_llm.py:707] vllm.v1.engine.exceptions.EngineDeadError:\
       \ EngineCore encountered an issue. See stack trace (above) for the root cause.\n\
-      (APIServer pid=1174737) INFO:     10.160.26.182:42196 - \"POST /v1/chat/completions\
+      (APIServer pid=1174737) INFO:     198.51.100.182:42196 - \"POST /v1/chat/completions\
       \ HTTP/1.1\" 500 Internal Server Error\n(APIServer pid=1174737) INFO:     Shutting\
       \ down\n(APIServer pid=1174737) INFO:     Waiting for application shutdown.\n\
       (APIServer pid=1174737) INFO:     Application shutdown complete.\n(APIServer\
@@ -968,21 +968,21 @@ calibration:
       \ $4 \\\n--data-parallel-address $5 \\\n--data-parallel-rpc-port $6 \\\n--tensor-parallel-size\
       \ $7 \\\n--enable-expert-parallel \\\n--seed 1024 \\\n--served-model-name DeepSeek-V4-Flash-1P1D\
       \ \\\n--max-model-len 1048576 \\\n--max-num-batched-tokens 4096 \\\n--max-num-seqs\
-      \ 16 \\\n--async-scheduling \\\n--b\n\n……（中段裁剪）……\n\nO: 10.230.100.30:32836\
+      \ 16 \\\n--async-scheduling \\\n--b\n\n……（中段裁剪）……\n\nO: 203.0.113.30:32836\
       \ - POST /v1/chat/completions HTTP/1.1 200 OK  \nLB_TIMELINE {\"request_id\"\
       : \"3bf45f62-eadd-4b5c-85cb-651fc6032956\", \"api\": \"/chat/completions\",\
-      \ \"prefiller\": \"10.230.100.33:7100\", \"decoder\": \"10.230.100.33:7100\"\
+      \ \"prefiller\": \"203.0.113.33:7100\", \"decoder\": \"203.0.113.33:7100\"\
       , \"prefill_ms\": 1852.944, \"transfer_ms\": 200.564, \"decode_ms\": 4408.502,\
       \ \"end_to_end_ms\": 6462.01, \"retry_count\": 0, \"status\": \"ok\", \"error\"\
-      : null}  \nINFO: 10.230.100.30:32848 - POST /v1/chat/completions HTTP/1.1 200\
-      \ OK  \nINFO: 10.230.100.30:35226 - POST /v1/chat/completions HTTP/1.1 200 OK\
+      : null}  \nINFO: 203.0.113.30:32848 - POST /v1/chat/completions HTTP/1.1 200\
+      \ OK  \nINFO: 203.0.113.30:35226 - POST /v1/chat/completions HTTP/1.1 200 OK\
       \  \nLB_TIMELINE {\"request_id\": \"940818a3-0ead-4f0b-a5b0-4a6373f5f8de\",\
-      \ \"api\": \"/chat/completions\", \"prefiller\": \"10.230.100.33:7100\", \"\
-      decoder\": \"10.230.100.33:7100\", \"prefill_ms\": 5654.565, \"transfer_ms\"\
+      \ \"api\": \"/chat/completions\", \"prefiller\": \"203.0.113.33:7100\", \"\
+      decoder\": \"203.0.113.33:7100\", \"prefill_ms\": 5654.565, \"transfer_ms\"\
       : 482.612, \"decode_ms\": 0.181, \"end_to_end_ms\": 6137.358, \"retry_count\"\
       : 0, \"status\": \"ok\", \"error\": null}  \nLB_TIMELINE {\"request_id\": \"\
       d7d51d46-861c-424a-9366-5348f25358\", \"api\": \"/chat/completions\", \"prefiller\"\
-      : \"10.230.100.33:7100\", \"decoder\": \"10.230.100.33:7100\", \"prefill_ms\"\
+      : \"203.0.113.33:7100\", \"decoder\": \"203.0.113.33:7100\", \"prefill_ms\"\
       : 6783.617, \"transfer_ms\": 38599.941, \"decode_ms\": 0.52, \"end_to_end_ms\"\
       : 45384.078, \"retry_count\": 0, \"status\": \"ok\", \"error\": null}\n```\n\
       最后波动是到45秒，导致客户服务不能正常使用。"
