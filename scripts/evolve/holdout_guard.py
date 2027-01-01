@@ -2,6 +2,10 @@
 
 holdout 的判据是 fixture 的 issue 号；这里只做“来源是否在封存集”的硬检查，
 不改 holdout 清单，也不重算哈希（哈希门仍由 ``scripts/holdout.py`` 负责）。
+
+封存集里不只有 vllm-ascend 的 GitHub 号：训练域（``MSLLM-`` / ``VERL-``）、
+通用域（``COMMON-``）与硬件域（``hw-``）的编号，以及内部故障的来源指纹
+（``internal:inc-...`` / ``github:owner/repo#123``）同样要认。
 """
 
 import re
@@ -13,7 +17,16 @@ from .errors import EvolveError
 
 HOLDOUT_REL = Path("eval") / "holdout.yaml"
 _ISSUE = re.compile(
-    r"(?:VLLM-ASC|SGL[-A-Z0-9]*)-(\d+)|#(\d+)|issues/(\d+)", re.IGNORECASE,
+    r"(internal:inc-\d{8}-[0-9a-f]{6,12})"
+    r"|((?:github|gitcode):[^#\s]+#\d+)"
+    r"|(?:VLLM-ASC|SGL[-A-Z0-9]*)-(\d+)"
+    r"|MSLLM-(\d+)"
+    r"|VERL-(\d+)"
+    r"|COMMON-(\d+)"
+    r"|hw-([a-z0-9-]+)"
+    r"|#(\d+)"
+    r"|issues/(\d+)",
+    re.IGNORECASE,
 )
 
 

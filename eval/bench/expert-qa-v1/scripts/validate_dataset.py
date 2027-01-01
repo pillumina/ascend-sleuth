@@ -21,7 +21,7 @@ from typing import Any
 _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from eval_bench import seal, tasks as _tasks  # noqa: E402
+from eval_bench import asof as _asof, seal, tasks as _tasks  # noqa: E402
 
 PACK_DIR = Path(__file__).resolve().parents[1]
 
@@ -301,6 +301,11 @@ def validate_split(
                 add_err(tid, "duplicate_bundle_in_split", f"bundle {bundle!r} reused")
             else:
                 seen_bundles.add(bundle)
+        # 来源指纹：可选。没有公开 GitHub 号的题目用它标识来源。
+        origin = task.get("origin_key")
+        if origin is not None:
+            if not isinstance(origin, str) or not _asof.is_valid_origin_key(origin):
+                add_err(tid, "invalid_origin_key", f"bad origin_key {origin!r}")
 
     for idx, rubric in enumerate(rubrics):
         rid = str(rubric.get("id", f"{split.upper()}-RUBRIC-{idx}"))
@@ -318,6 +323,13 @@ def validate_split(
         for key in ("split", "domain", "subtopic"):
             if rubric.get(key) != task.get(key):
                 add_err(rid, f"rubric_{key}_mismatch", f"{rubric.get(key)!r} != {task.get(key)!r}")
+        # 来源指纹：题目与 rubric 两处必须一致（都没有也算一致）
+        if (rubric.get("origin_key") or None) != (task.get("origin_key") or None):
+            add_err(
+                rid,
+                "rubric_origin_key_mismatch",
+                f"{rubric.get('origin_key')!r} != {task.get('origin_key')!r}",
+            )
         _validate_rubric_facts(rid, rubric.get("must_hit_facts"), errors)
 
         anchors = rubric.get("source_anchors")
@@ -391,6 +403,7 @@ def check_cross_split_overlap(
     overlaps: list[dict[str, str]] = []
     dev_subs = {str(t.get("subtopic")): str(t.get("id")) for t in dev_tasks if t.get("subtopic")}
     dev_bundles = {str(t.get("source_bundle")): str(t.get("id")) for t in dev_tasks if t.get("source_bundle")}
+    dev_origins = {str(t.get("origin_key")): str(t.get("id")) for t in dev_tasks if t.get("origin_key")}
     dev_grams = [(str(t.get("id")), _char_ngrams(str(t.get("prompt", "")))) for t in dev_tasks]
 
     for ot in ood_tasks:
@@ -410,6 +423,14 @@ def check_cross_split_overlap(
                 "dev_id": dev_bundles[str(bundle)],
                 "ood_id": oid,
                 "detail": "shared source_bundle",
+            })
+        origin = ot.get("origin_key")
+        if origin and str(origin) in dev_origins:
+            overlaps.append({
+                "code": "dev_ood_origin_key_overlap",
+                "dev_id": dev_origins[str(origin)],
+                "ood_id": oid,
+                "detail": "shared origin_key",
             })
         og = _char_ngrams(str(ot.get("prompt", "")))
         if not og:
