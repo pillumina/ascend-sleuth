@@ -215,6 +215,130 @@ class AsofTest(unittest.TestCase):
             self.assertFalse((dest / "references" / "leak.yaml").exists())
             self.assertTrue((dest / "references" / "keep.yaml").exists())
 
+    def test_strip_set_hash_of_empty_set_is_fixed(self):
+        # 空清单的摘要是 sha256("[]")，逐字节固定：既有断言依赖它
+        self.assertEqual(
+            asof.strip_set_sha256(),
+            "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        )
+        self.assertEqual(asof.strip_set_entries(), [])
+        # 指纹只在非空时进清单
+        self.assertEqual(asof.strip_set_entries(), [])
+        self.assertEqual(
+            asof.strip_set_entries((), (), (), origin_keys=("internal:inc-20270101-a1b2c3d4",)),
+            ["origin:internal:inc-20270101-a1b2c3d4"],
+        )
+
+    def test_origin_key_strips_entries_citing_it(self):
+        key = "internal:inc-20270101-deadbeef"
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "knowledge" / "inference" / "x").mkdir(parents=True)
+            (ws / "knowledge" / "inference" / "x" / "internal-fix.yaml").write_text(
+                f"id: internal-fix\nfix: 见 {key} 的处置\n", encoding="utf-8")
+            (ws / "postmortems").mkdir()
+            (ws / "postmortems" / "2026-Q1-a.md").write_text(f"# 复盘\n来源 {key}\n", encoding="utf-8")
+            # 不给指纹参数：这两条留着
+            asof.truncate_sleuth_kb_asof(ws, "2026-01-01T00:00:00Z", by_date=False)
+            self.assertTrue((ws / "knowledge" / "inference" / "x" / "internal-fix.yaml").exists())
+            self.assertTrue((ws / "postmortems" / "2026-Q1-a.md").exists())
+            # 给了指纹参数：字面引用它的条目剥掉
+            stats = asof.truncate_sleuth_kb_asof(
+                ws, "2026-01-01T00:00:00Z", strip_origin_keys=(key,), by_date=False)
+            self.assertFalse((ws / "knowledge" / "inference" / "x" / "internal-fix.yaml").exists())
+            self.assertFalse((ws / "postmortems" / "2026-Q1-a.md").exists())
+            self.assertEqual(stats["removed_case_ids"], 1)
+
+    def test_overlap_helpers_skip_missing_issue_number(self):
+        cases = [
+            {"id": "a", "issue_number": 1038, "fixing_pr_refs": ["o/r#1"], "upstream_kb_overlap": ["k.yaml"]},
+            {"id": "b", "fixing_pr_refs": ["o/r#2"], "origin_key": "internal:inc-20270101-a1b2c3d4"},
+            {"id": "c", "issue_number": "not-a-number", "fixing_pr_refs": ["o/r#3"],
+             "origin_key": "github:o/r#5"},
+        ]
+        issues, prs, paths = asof.overlap_strip_set(cases, "a")
+        self.assertEqual(issues, ())  # 缺号与非整数的题都跳过，不抛
+        self.assertEqual(prs, (1, 2, 3))
+        self.assertEqual(paths, ())
+        self.assertEqual(
+            asof.overlap_origin_keys(cases, "a"),
+            ("github:o/r#5", "internal:inc-20270101-a1b2c3d4"),
+        )
+        # 没有 origin_key 时摘要与改动前一致
+        plain = [c for c in cases if "origin_key" not in c]
+        plain_issues, plain_prs, plain_paths = asof.overlap_strip_set(plain, "a")
+        self.assertEqual(
+            asof.overlap_strip_set_sha256(plain, "a"),
+            asof.strip_set_sha256(plain_issues, plain_prs, plain_paths),
+        )
+        # 有 origin_key 时指纹进清单
+        self.assertEqual(
+            asof.overlap_strip_set_sha256(cases, "a"),
+            asof.strip_set_sha256(
+                issues, prs, paths,
+                origin_keys=asof.overlap_origin_keys(cases, "a"),
+            ),
+        )
+
+    def test_stage_sleuth_asof_strips_entries_citing_other_case_origin_key(self):
+        # 两道 manifest case：一道有 GitHub 号，一道只有来源指纹；
+        # 知识库里放一条 fix 字面引用该指纹的条目，走 current-stripped 路径。
+        key = "internal:inc-20270101-deadbeef"
+        cases = [
+            {"id": "current", "issue_number": 1038, "fixing_pr_refs": []},
+            {"id": "internal-only", "origin_key": key, "fixing_pr_refs": []},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "src"
+            (src / "knowledge" / "inference" / "x").mkdir(parents=True)
+            leaky = src / "knowledge" / "inference" / "x" / "leaky.yaml"
+            leaky.write_text(f"id: leaky\nfix: 见 {key} 的处置\n", encoding="utf-8")
+            keep = src / "knowledge" / "inference" / "x" / "keep.yaml"
+            keep.write_text("id: keep\nfix: 与本题无关的处置\n", encoding="utf-8")
+            # 他题没有 issue_number：剥离开清单不抛，指纹走另一条通道
+            issues, prs, paths = asof.overlap_strip_set(cases, "current")
+            self.assertEqual(issues, ())
+            self.assertEqual(asof.overlap_origin_keys(cases, "current"), (key,))
+            # 不传指纹：那条条目留着
+            plain = Path(td) / "dest-plain"
+            asof.stage_sleuth_asof(src, plain, "2026-01-01T00:00:00Z", kb_mode="current-stripped")
+            self.assertTrue((plain / "knowledge" / "inference" / "x" / "leaky.yaml").exists())
+            self.assertTrue((plain / "knowledge" / "inference" / "x" / "keep.yaml").exists())
+            # 传指纹：字面引用它的条目被剥掉，别的不动
+            stripped = Path(td) / "dest-stripped"
+            stats = asof.stage_sleuth_asof(
+                src, stripped, "2026-01-01T00:00:00Z", kb_mode="current-stripped",
+                strip_origin_keys=asof.overlap_origin_keys(cases, "current"),
+            )
+            self.assertEqual(stats["truncation_method"], "current-stripped")
+            self.assertFalse((stripped / "knowledge" / "inference" / "x" / "leaky.yaml").exists())
+            self.assertTrue((stripped / "knowledge" / "inference" / "x" / "keep.yaml").exists())
+            self.assertEqual(stats["removed_case_ids"], 1)
+
+    def test_origin_key_validation(self):
+        for good in (
+            "github:vllm-project/vllm-ascend#11459",
+            "gitcode:owner/repo#7",
+            "internal:inc-20270101-a1b2c3d4",
+        ):
+            self.assertTrue(asof.is_valid_origin_key(good), good)
+        for bad in (
+            "VLLM-ASC-1234",
+            "internal:inc-20270101",
+            "github:owner/repo",
+            "issues/1234",
+        ):
+            self.assertFalse(asof.is_valid_origin_key(bad), bad)
+
+    def test_prefixed_reference_recognised(self):
+        self.assertTrue(asof._references_any_prefix("见 MSLLM-1234 的处置"))
+        self.assertTrue(asof._references_any_prefix("hw-board-l1-linkdown"))
+        self.assertFalse(asof._references_any_prefix("与前缀无关的正文"))
+        self.assertTrue(asof._references_prefixed("MSLLM-1234", 1234))
+        self.assertFalse(asof._references_prefixed("MSLLM-1234", 4321))
+        self.assertTrue(asof._references_origin("来源 internal:inc-20270101-a1b2c3d4", "internal:inc-20270101-a1b2c3d4"))
+        self.assertFalse(asof._references_origin("来源 internal:inc-20270101-a1b2c3d4", "internal:inc-20270101-a1b2c3d5"))
+
 
 if __name__ == "__main__":
     unittest.main()

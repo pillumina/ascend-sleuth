@@ -53,6 +53,29 @@ _STATE_FILES = (
 )
 _STATE_DIRS = ("metrics", ".s2-replay", "traces")
 
+ORIGIN_KEY_RE = re.compile(
+    r"^(?:github|gitcode):[^#\s]+#\d+$"
+    r"|^internal:inc-\d{8}-[0-9a-f]{6,12}$",
+)
+"""来源指纹的两种合法形态：开源 `github:owner/repo#123` / `gitcode:owner/repo#123`，
+内部 `internal:inc-YYYYMMDD-<hex>`。
+
+训练域（MindSpeed、verl）与硬件域的故障没有公开的 GitHub 号，此前防泄题剥离与
+封存检查对它们是盲的；这道指纹给每道题 / 每个样本一个可选的统一来源标识。
+正则整体锚定（`^` / `$`），判定入口是 `is_valid_origin_key`。
+"""
+
+_PREFIX_REF_RE = re.compile(r"\b(?:MSLLM|VERL|COMMON)-(\d+)\b|\bhw-([a-z0-9][a-z0-9-]*)")
+"""全领域前缀编号：训练域 `MSLLM-` / `VERL-`、通用域 `COMMON-`、硬件域 `hw-`。
+
+这些编号与 vllm-ascend 的 GitHub 号形态不同，剥离与封存检查原先只认 GitHub 号。
+"""
+
+
+def is_valid_origin_key(s: Any) -> bool:
+    """`s` 是否是合法来源指纹（`ORIGIN_KEY_RE` 的两种形态之一）。"""
+    return bool(ORIGIN_KEY_RE.fullmatch(str(s or "")))
+
 
 def _cutoff_date(cutoff_utc: str) -> str:
     m = re.match(r"^(\d{4}-\d{2}-\d{2})", str(cutoff_utc).strip())
@@ -79,8 +102,33 @@ def _references_issue(text: str, issue_number: int) -> bool:
     )
 
 
+def _references_origin(text: str, origin_key: str) -> bool:
+    """`text` 是否字面引用了 `origin_key`（大小写敏感）。
+
+    指纹是完整标识（`internal:inc-20270101-a1b2c3d4` 或 `github:owner/repo#123`），
+    出现即视为题面引用了那个来源。
+    """
+    key = str(origin_key or "")
+    return bool(key) and key in str(text or "")
+
+
+def _references_any_prefix(text: str) -> bool:
+    """`text` 是否引用了任一全领域前缀编号（`MSLLM-` / `VERL-` / `COMMON-` / `hw-`）。
+
+    硬件域的 `hw-` 标识没有数字部分，它靠指纹通道（`_references_origin` 的字面匹配）
+    剥离；这里只回答「题面是否出现了这类前缀编号」。
+    """
+    return bool(_PREFIX_REF_RE.search(str(text or "")))
+
+
+def _references_prefixed(text: str, number: int) -> bool:
+    """`text` 是否用训练域 / 通用域前缀引用了 `number`（如 `MSLLM-1234`）。"""
+    num = re.escape(str(number))
+    return bool(re.search(rf"\b(?:MSLLM|VERL|COMMON)-{num}\b", str(text or "")))
+
+
 _PR_CITE_RE = re.compile(r"(?:pull/|#|(?<![A-Za-z0-9_])PR\s*(?:[:#]\s*|\s+))(\d{3,6})(?![A-Za-z0-9_])")
-"""PR 引用的词法形态：`pull/N`、`#N`、`PR #N`、`PR:N`、裸写 `PR N`。
+r"""PR 引用的词法形态：`pull/N`、`#N`、`PR #N`、`PR:N`、裸写 `PR N`。
 
 单捕获组，`findall` 直接得到数字串。`PR` 分支用 ASCII 环视做边界而不是 `\b`：Python 3 默认
 Unicode 模式下 `\b` 把汉字当 `\w`，会漏掉 `含PR 11459的修复`；而 `(?<![A-Za-z0-9_])` 既放行汉字
@@ -136,10 +184,29 @@ def _quarter_after_cutoff(name: str, cutoff_day: str) -> bool:
     return q_start > cutoff_day
 
 
-def _cites_any(text: str, stem: str, issues: tuple[int, ...], prs: tuple[int, ...] = ()) -> bool:
+def _cites_any(
+    text: str,
+    stem: str,
+    issues: tuple[int, ...],
+    prs: tuple[int, ...] = (),
+    origin_keys: tuple[str, ...] = (),
+) -> bool:
+    """题面是否引用了剥离清单里的任一编号或来源指纹。
+
+    三条通道：GitHub issue 号（连同训练域 / 通用域的同号前缀形态）、修复 PR 号、
+    来源指纹（字面匹配）。指纹通道同时兜住硬件域 `hw-` 这类没有数字部分的标识。
+    """
     if any(_references_issue(text, n) or str(n) in stem for n in issues):
         return True
-    return _references_pr(text, prs)
+    if _references_pr(text, prs):
+        return True
+    if any(_references_origin(text, k) or k in stem for k in origin_keys):
+        return True
+    # 全领域前缀编号：题面引用了 `MSLLM-` / `VERL-` / `COMMON-` 形态的号，
+    # 且号与剥离清单里的号一致时也算命中（`_references_any_prefix` 先做一次快筛）。
+    if _references_any_prefix(text) and any(_references_prefixed(text, n) for n in issues):
+        return True
+    return False
 
 
 def truncate_sleuth_kb_asof(
@@ -151,6 +218,7 @@ def truncate_sleuth_kb_asof(
     strip_issues: tuple[int, ...] = (),
     strip_prs: tuple[int, ...] = (),
     strip_paths: tuple[str, ...] = (),
+    strip_origin_keys: Iterable[str] = (),
     by_date: bool = True,
 ) -> dict[str, int]:
     """Scrub a working copy of Ascend-Sleuth so the evaluated case cannot be answered from it.
@@ -182,6 +250,8 @@ def truncate_sleuth_kb_asof(
             of an evaluation case gives away its root cause even if it never cites the issue).
             Consumed by `knowledge/` and `postmortems/` only, not by `references/`.
         strip_paths: Repo-relative file paths to remove unconditionally.
+        strip_origin_keys: 来源指纹（`origin_key`）。题面字面引用了任一指纹的条目一并移除，
+            用于没有公开 GitHub 号的内部故障（训练域 / 硬件域）。
         by_date: Also remove entries dated after `cutoff_utc` (False for `current-stripped`).
 
     Returns:
@@ -192,6 +262,7 @@ def truncate_sleuth_kb_asof(
     removed_post_cutoff = 0
     kept_refs = 0
     removed_state = 0
+    origin_keys = tuple(strip_origin_keys)
 
     refs_dir = workspace / "references"
     if refs_dir.is_dir():
@@ -218,7 +289,9 @@ def truncate_sleuth_kb_asof(
             text = path.read_text(encoding="utf-8", errors="ignore")
             entry_day = _extract_entry_date(text)
             issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
-            is_excluded = bool(issues or strip_prs) and _cites_any(text, path.stem, issues, strip_prs)
+            is_excluded = bool(issues or strip_prs or origin_keys) and _cites_any(
+                text, path.stem, issues, strip_prs, origin_keys,
+            )
             rel = path.relative_to(workspace).as_posix()
             if is_excluded or rel in strip_paths or (by_date and entry_day is not None and entry_day > cutoff_day):
                 removed_ids.add(path.stem)
@@ -235,7 +308,9 @@ def truncate_sleuth_kb_asof(
                 text = child.read_text(encoding="utf-8", errors="ignore")
                 entry_day = _extract_entry_date(text)
                 issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
-                is_excluded = bool(issues or strip_prs) and _cites_any(text, child.stem, issues, strip_prs)
+                is_excluded = bool(issues or strip_prs or origin_keys) and _cites_any(
+                    text, child.stem, issues, strip_prs, origin_keys,
+                )
                 if is_excluded or (by_date and entry_day is not None and entry_day > cutoff_day):
                     child.unlink()
                     removed_post_cutoff += 1
@@ -319,11 +394,14 @@ def strip_set_entries(
     issues: tuple[int, ...] | list[int] | set[int] = (),
     prs: tuple[int, ...] | list[int] | set[int] = (),
     paths: tuple[str, ...] | list[str] | set[str] = (),
+    *,
+    origin_keys: tuple[str, ...] | list[str] | set[str] = (),
 ) -> list[str]:
-    """把剥离清单（issue 号、修复 PR 号、重叠文件路径）展开成排序后的条目。"""
+    """把剥离清单（issue 号、修复 PR 号、重叠文件路径、来源指纹）展开成排序后的条目。"""
     entries = [f"issue:{int(n)}" for n in issues]
     entries += [f"pr:{int(n)}" for n in prs]
     entries += [f"path:{p}" for p in paths]
+    entries += [f"origin:{k}" for k in origin_keys]
     return sorted(set(entries))
 
 
@@ -331,9 +409,18 @@ def strip_set_sha256(
     issues: tuple[int, ...] | list[int] | set[int] = (),
     prs: tuple[int, ...] | list[int] | set[int] = (),
     paths: tuple[str, ...] | list[str] | set[str] = (),
+    *,
+    origin_keys: tuple[str, ...] | list[str] | set[str] = (),
 ) -> str:
-    """剥离清单的确定性摘要；空清单也有确定摘要，不写成 unknown。"""
-    payload = json.dumps(strip_set_entries(issues, prs, paths), ensure_ascii=False, separators=(",", ":"))
+    """剥离清单的确定性摘要；空清单也有确定摘要，不写成 unknown。
+
+    空清单的摘要固定为 `sha256("[]")`，指纹通道只在 `origin_keys` 非空时改变摘要。
+    """
+    payload = json.dumps(
+        strip_set_entries(issues, prs, paths, origin_keys=origin_keys),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -344,9 +431,13 @@ def values_sha256(values: Any = ()) -> str:
 
 
 def overlap_strip_set_sha256(manifest_cases: list[dict[str, Any]], current_id: str) -> str:
-    """某道题在 `current-stripped` 模式下实际剥离清单的摘要。"""
+    """某道题在 `current-stripped` 模式下实际剥离清单的摘要。
+
+    题库里有 `origin_key` 时，指纹进清单，摘要随之改变；没有 `origin_key` 时与改动前一致。
+    """
     issues, prs, paths = overlap_strip_set(manifest_cases, current_id)
-    return strip_set_sha256(issues, prs, paths)
+    origin_keys = overlap_origin_keys(manifest_cases, current_id)
+    return strip_set_sha256(issues, prs, paths, origin_keys=origin_keys)
 
 
 def _pr_numbers(case: dict[str, Any]) -> set[int]:
@@ -368,6 +459,11 @@ def overlap_strip_set(
     case away just as much), plus the files listed in its `upstream_kb_overlap`; and the fixing
     PR numbers of the current case (an entry that names the fix PR gives away the root cause
     even when it never cites the issue, e.g. `VLLM-ASC-7871` for case 8427).
+
+    The return shape is unchanged: source fingerprints travel in the parallel
+    `overlap_origin_keys`. A case without an `issue_number` (an internal fault identified only by
+    its fingerprint) contributes its PRs and overlap paths but no issue number — the missing
+    field is skipped, not raised.
     """
     issues: set[int] = set()
     prs: set[int] = set()
@@ -376,10 +472,32 @@ def overlap_strip_set(
         if str(case.get("id")) == str(current_id):
             prs.update(_pr_numbers(case))
             continue
-        issues.add(int(case["issue_number"]))
+        raw_issue = case.get("issue_number")
+        if raw_issue is not None:
+            try:
+                issues.add(int(raw_issue))
+            except (TypeError, ValueError):
+                pass  # 缺号或非整数的题（内部故障用 origin_key 标识）跳过
         prs.update(_pr_numbers(case))
         paths.update(str(p) for p in case.get("upstream_kb_overlap") or [])
     return tuple(sorted(issues)), tuple(sorted(prs)), tuple(sorted(paths))
+
+
+def overlap_origin_keys(manifest_cases: list[dict[str, Any]], current_id: str) -> tuple[str, ...]:
+    """其他题的来源指纹（`origin_key`），排序后的元组。
+
+    没有 `origin_key` 的题跳过。指纹是剥离清单的第四条通道，与 `overlap_strip_set`
+    的三元组并列，不改那个元组的形状。
+    """
+    keys: set[str] = set()
+    for case in manifest_cases:
+        if str(case.get("id")) == str(current_id):
+            continue
+        key = case.get("origin_key")
+        if not key:
+            continue
+        keys.add(str(key))
+    return tuple(sorted(keys))
 
 
 def stage_sleuth_asof(
@@ -393,6 +511,7 @@ def stage_sleuth_asof(
     strip_issues: tuple[int, ...] = (),
     strip_prs: tuple[int, ...] = (),
     strip_paths: tuple[str, ...] = (),
+    strip_origin_keys: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Export read-side Ascend-Sleuth assets into `dest_dir`, then scrub.
 
@@ -426,6 +545,10 @@ def stage_sleuth_asof(
         strip_prs: All evaluation cases' fixing PR numbers to strip in `current-stripped`
             (`knowledge/` and `postmortems/` only).
         strip_paths: Repo-relative files (other cases' overlap entries) to strip.
+        strip_origin_keys: Other evaluation cases' source fingerprints (`origin_key`) to strip in
+            `current-stripped`: entries citing one of them literally are removed. The historical
+            mode keeps them, like the other strip channels — that mode measures the repository as
+            it was, not a scrubbed version of it.
 
     Returns:
         Truncation statistics with `truncation_method` and `sleuth_commit`.
@@ -437,7 +560,7 @@ def stage_sleuth_asof(
         _copy_read_side(source_root, dest_dir)
         stats = truncate_sleuth_kb_asof(
             dest_dir, cutoff_utc, exclude_issue=exclude_issue, exclude_prs=exclude_prs, strip_issues=strip_issues,
-            strip_prs=strip_prs, strip_paths=strip_paths, by_date=False,
+            strip_prs=strip_prs, strip_paths=strip_paths, strip_origin_keys=strip_origin_keys, by_date=False,
         )
         stats["truncation_method"] = "current-stripped"
         stats["sleuth_commit"] = git_head(source_root)

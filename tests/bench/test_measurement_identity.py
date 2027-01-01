@@ -387,6 +387,44 @@ class IdentityFieldsTest(unittest.TestCase):
             ):
                 self.assertEqual(meta_a[key], meta_b[key])
 
+    def test_origin_strip_set_hash_written_only_when_fingerprints_exist(self) -> None:
+        # 来源指纹只在真有指纹时进 run_meta：空值不写，既有哈希断言不受影响。
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "source"
+            _init_source_checkout(src)
+            cases = json.loads((INFERENCE_PACK / "manifest.json").read_text(encoding="utf-8"))["cases"]
+            args = dict(
+                model="mock",
+                temperature=None,
+                judge_models=[],
+                system_prompt=None,
+                pack_dir=INFERENCE_PACK,
+                entries=cases[:1],
+                sleuth_root=src,
+                sandbox="none",
+                arm="bare",
+                manifest_cases=cases,
+                contestant_backend="mock",
+                model_id="mock",
+            )
+            # 不启用沙箱：空清单摘要，既有断言的口径
+            plain = inference_runner.build_run_meta(**args)
+            self.assertEqual(plain["strip_set_sha256"], asof.strip_set_sha256())
+            self.assertNotIn("origin_strip_set_sha256", plain)
+            # 启用沙箱但题库没有指纹：键仍不写
+            stripped = inference_runner.build_run_meta(**args, strip_enabled=True)
+            self.assertNotIn("origin_strip_set_sha256", stripped)
+            # 题库带了指纹：键写出来，等于指纹那一段清单的摘要
+            fingerprinted = [dict(c, origin_key="internal:inc-20270101-a1b2c3d4") for c in cases]
+            keyed = inference_runner.build_run_meta(
+                **{**args, "manifest_cases": fingerprinted}, strip_enabled=True,
+            )
+            self.assertEqual(
+                keyed["origin_strip_set_sha256"],
+                asof.strip_set_sha256(origin_keys=("internal:inc-20270101-a1b2c3d4",)),
+            )
+            self.assertNotEqual(keyed["strip_set_sha256"], stripped["strip_set_sha256"])
+
     def test_pr_lookup_identity_fields_and_source_checkout_not_sandbox(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

@@ -93,11 +93,26 @@ def adapt_manifest_cases(manifest_cases: list[dict[str, Any]]) -> list[dict[str,
             {
                 "id": cid,
                 "issue_number": issue,
+                "origin_key": entry.get("origin_key"),
                 "fixing_pr_refs": prs,
                 "upstream_kb_overlap": [],
             },
         )
     return adapted
+
+
+def _run_origin_keys(
+    cases: list[dict[str, Any]],
+    adapted_manifest_cases: list[dict[str, Any]],
+    strip_enabled: bool,
+) -> tuple[str, ...]:
+    """整轮要剥离的来源指纹（各题指纹的并集）。"""
+    if not strip_enabled:
+        return ()
+    keys: set[str] = set()
+    for case in cases:
+        keys.update(asof.overlap_origin_keys(adapted_manifest_cases, str(case["case_id"])))
+    return tuple(sorted(keys))
 
 
 def _run_strip_set_hash(
@@ -111,12 +126,16 @@ def _run_strip_set_hash(
     issues: set[int] = set()
     prs: set[int] = set()
     paths: set[str] = set()
+    origin_keys: set[str] = set()
     for case in cases:
         i, p, pa = asof.overlap_strip_set(adapted_manifest_cases, str(case["case_id"]))
         issues.update(i)
         prs.update(p)
         paths.update(pa)
-    return asof.strip_set_sha256(sorted(issues), sorted(prs), sorted(paths))
+        origin_keys.update(asof.overlap_origin_keys(adapted_manifest_cases, str(case["case_id"])))
+    return asof.strip_set_sha256(
+        sorted(issues), sorted(prs), sorted(paths), origin_keys=sorted(origin_keys),
+    )
 
 
 def build_run_meta(
@@ -144,7 +163,9 @@ def build_run_meta(
     task_fields = _tasks.run_meta_task_fields(dataset_root, arm=arm, task_id=task_id)
     source_root = runner.source_root(sleuth_root)
     identity = runner.source_checkout_identity(source_root)
-    return {
+    adapted = list(manifest_cases or [])
+    origin_keys = _run_origin_keys(cases, adapted, strip_enabled)
+    meta = {
         "runner_version": RUNNER_VERSION,
         "score_version": scorer.SCORE_VERSION,
         "dataset": "pr-lookup-v1",
@@ -175,6 +196,10 @@ def build_run_meta(
         "reasoning_effort": None,
         "max_tokens": None,
     }
+    # 来源指纹只在真有指纹时进 run_meta：空值不写，既有哈希断言不受影响。
+    if origin_keys:
+        meta["origin_strip_set_sha256"] = asof.strip_set_sha256(origin_keys=origin_keys)
+    return meta
 
 
 def _pin_utf8_stdio() -> None:
@@ -473,6 +498,7 @@ def stage_sleuth_sandbox(
     cid = str(case["case_id"])
     entry = case.get("manifest_entry") or {}
     strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(adapted_manifest_cases, cid)
+    strip_origin_keys = asof.overlap_origin_keys(adapted_manifest_cases, cid)
     cutoff = str(case["meta"].get("asof_cutoff_utc") or entry.get("asof_cutoff_utc") or "")
     return asof.stage_sleuth_asof(
         source_root,
@@ -484,6 +510,7 @@ def stage_sleuth_sandbox(
         strip_issues=strip_issues,
         strip_prs=strip_prs,
         strip_paths=strip_paths,
+        strip_origin_keys=strip_origin_keys,
     )
 
 
@@ -892,6 +919,10 @@ def main(argv: list[str] | None = None) -> int:
             "prediction": pred,
             "raw_answer": res.answer,
         }
+        # 来源指纹只在真有指纹时进记录：空值不写，既有哈希断言不受影响。
+        case_origin_keys = asof.overlap_origin_keys(adapted_manifest_cases, cid)
+        if case_origin_keys:
+            raw_rec["origin_strip_set_sha256"] = asof.strip_set_sha256(origin_keys=case_origin_keys)
         with write_lock:
             usage_map[cid] = usage
             runner.write_jsonl(preds_jsonl, [pred])

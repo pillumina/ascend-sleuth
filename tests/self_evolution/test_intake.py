@@ -229,6 +229,46 @@ class IntakeTest(unittest.TestCase):
             self.assertEqual(result["state"], "duplicate")
             self.assertIn("eval:12345", result["duplicates"])
 
+    def test_internal_source_is_absorbed_by_origin_key(self):
+        # 没有 GitHub 号的内部故障：来源身份由 origin_key 承担
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            knowledge = root / "knowledge" / "inference" / "x"
+            knowledge.mkdir(parents=True)
+            (knowledge / "VLLM-ASC-4242.yaml").write_text(
+                "cases: []\norigin_key: internal:inc-20270101-a1b2c3d4\n", encoding="utf-8")
+            payload = {
+                "id": "S-INC", "object_type": "diagnosis",
+                "source": "internal:inc-20270101-a1b2c3d4",
+                "purpose": "evaluation", "expected": {"resolution": "r"},
+                "expected_kind": "resolution",
+                "provenance": {"trigger": "postmortem", "sanitized": True,
+                               "redactions": [], "confidence": "maintainer-reviewed",
+                               "extraction": "auto"},
+            }
+            result = completeness(make_sample(payload), root=root)
+            self.assertEqual(result["state"], "absorbed")
+
+    def test_internal_source_duplicates_holdout_by_origin_key(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            holdout = root / "eval" / "holdout.yaml"
+            holdout.parent.mkdir()
+            holdout.write_text(yaml.safe_dump({"entries": [
+                {"fixture": "internal:inc-20270101-a1b2c3d4.fixture.yaml"}]}), encoding="utf-8")
+            payload = {
+                "id": "S-INC-2", "object_type": "diagnosis",
+                "source": "internal:inc-20270101-a1b2c3d4",
+                "purpose": "evaluation", "expected": {"resolution": "r"},
+                "expected_kind": "resolution",
+                "provenance": {"trigger": "postmortem", "sanitized": True,
+                               "redactions": [], "confidence": "maintainer-reviewed",
+                               "extraction": "auto"},
+            }
+            result = completeness(make_sample(payload), root=root)
+            self.assertEqual(result["state"], "duplicate")
+            self.assertIn("holdout:internal:inc-20270101-a1b2c3d4", result["duplicates"])
+
     def test_unsanitized_cannot_review_as_evaluation(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

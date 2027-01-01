@@ -204,6 +204,8 @@ def validate_dataset(
     seen_ids: set[str] = set()
     dev_issues: set[str] = set()
     ood_issues: set[str] = set()
+    dev_origins: set[str] = set()
+    ood_origins: set[str] = set()
     dev_prs: set[str] = set()
     ood_prs: set[str] = set()
     seen_ood_pr_owner: dict[str, str] = {}
@@ -273,7 +275,7 @@ def validate_dataset(
         # Consistency between manifest, case_meta, oracle
         errors.extend(
             f"{cid}: field {field!r} mismatch across manifest/meta/oracle"
-            for field in ("case_id", "split", "track", "domain", "hardware", "asof_cutoff_utc", "target_tags")
+            for field in ("case_id", "split", "track", "domain", "hardware", "asof_cutoff_utc", "target_tags", "origin_key")
             if meta.get(field) != entry.get(field) or oracle.get(field) != entry.get(field)
         )
 
@@ -343,6 +345,12 @@ def validate_dataset(
                 errors.append(f"[BLACKLIST] {cid}: source_issue {src_issue} overlaps eval/bench/inference-v1")
                 blacklist_hits += 1
             (dev_issues if split == "dev" else ood_issues).add(src_norm)
+
+        # 来源指纹：没有公开 GitHub 号的样本用它标识来源，跨集重复即查重
+        src_origin = entry.get("origin_key")
+        if src_origin:
+            origin_norm = str(src_origin).strip().lower()
+            (dev_origins if split == "dev" else ood_origins).add(origin_norm)
 
         expected_fixes = oracle.get("expected_fixes", [])
         if status in ("ALREADY_FIXED", "CROSS_REPO_ALREADY_FIXED") and not expected_fixes:
@@ -417,10 +425,13 @@ def validate_dataset(
     # 3. Cross-split overlap checks
     shared_issues = dev_issues & ood_issues
     shared_prs = dev_prs & ood_prs
+    shared_origins = dev_origins & ood_origins
     if shared_issues:
         errors.append(f"[OVERLAP] dev & ood share issues: {sorted(shared_issues)}")
     if shared_prs:
         errors.append(f"[OVERLAP] dev & ood share PRs: {sorted(shared_prs)}")
+    if shared_origins:
+        errors.append(f"[OVERLAP] dev & ood share source fingerprints: {sorted(shared_origins)}")
 
     # 4. OOD bundle SHA-256 seal check
     ood_seal = manifest.get("ood_seal", {})
@@ -478,7 +489,7 @@ def validate_dataset(
         "seal_errors": seal_errors,
         "leak_errors": leak_errors,
         "blacklist_hits": blacklist_hits,
-        "cross_split_overlaps": len(shared_issues) + len(shared_prs),
+        "cross_split_overlaps": len(shared_issues) + len(shared_prs) + len(shared_origins),
         "mirror_stats": mirror_stats,
         "errors": errors,
     }

@@ -73,8 +73,13 @@ def sha256_file(path: Path) -> str:
     return seal.sha256_file(path)
 
 
-def _overlap_issue_numbers(sleuth_root: Path) -> dict[str, set[int]]:
-    """收集主干封存与回归资产里出现过的 issue 号，用于零重合检查。"""
+def _overlap_issue_numbers(sleuth_root: Path) -> dict[str, set[str]]:
+    """收集主干封存与回归资产里出现过的来源编号，用于零重合检查。
+
+    编号统一成字符串：GitHub 号（`issues/1234` / `VLLM-ASC-1234` / `vllm-ascend-1234`）、
+    训练域与通用域的同族号（`MSLLM-1234` / `VERL-1234` / `COMMON-1234`）、硬件域的标识
+    （`hw-xxx`），以及来源指纹本身（`github:owner/repo#123` / `internal:inc-...`）。
+    """
     sources: dict[str, list[Path]] = {
         "knowledge": sorted((sleuth_root / "knowledge").rglob("*.yaml")) if (sleuth_root / "knowledge").is_dir() else [],
         "eval_golden": sorted((sleuth_root / "eval" / "golden").glob("*.yaml"))
@@ -88,18 +93,36 @@ def _overlap_issue_numbers(sleuth_root: Path) -> dict[str, set[int]]:
         if (sleuth_root / "eval" / "test-stage.yaml").is_file()
         else [],
     }
-    ref_re = re.compile(r"(?:issues|pull)/(\d+)\b|VLLM-ASC-(\d+)\b|vllm-ascend-(\d+)\b")
-    out: dict[str, set[int]] = {}
+    ref_re = re.compile(
+        r"(?:issues|pull)/(?P<num>\d+)\b"
+        r"|VLLM-ASC-(?P<vllm>\d+)\b"
+        r"|vllm-ascend-(?P<slug>\d+)\b"
+        r"|(?:MSLLM|VERL|COMMON)-(?P<domain>\d+)\b"
+        r"|(?P<hw>\bhw-[a-z0-9][a-z0-9-]*)"
+        r"|(?P<origin>(?:github|gitcode):[^#\s]+#\d+|internal:inc-\d{8}-[0-9a-f]{6,12})",
+    )
+    out: dict[str, set[str]] = {}
     for name, files in sources.items():
-        nums: set[int] = set()
+        nums: set[str] = set()
         for p in files:
             text = p.read_text(encoding="utf-8", errors="ignore")
             for m in ref_re.finditer(text):
-                nums.add(int(next(g for g in m.groups() if g)))
+                origin = m.group("origin")
+                if origin:
+                    nums.add(origin)
+                    num = re.search(r"#(\d+)$", origin)
+                    if num:
+                        nums.add(num.group(1))
+                    continue
+                num = m.group("num") or m.group("vllm") or m.group("slug") or m.group("domain")
+                if num:
+                    nums.add(num)
+                if m.group("hw"):
+                    nums.add(m.group("hw"))
             if name == "eval_test_stage":
                 # pool 里是裸数字字符串，单独抓出来
                 for m in re.finditer(r'"(\d{3,6})"', text):
-                    nums.add(int(m.group(1)))
+                    nums.add(m.group(1))
         out[name] = nums
     return out
 
@@ -186,6 +209,7 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             {
                 "id": c.get("id"),
                 "issue_number": ck.get("issue_number"),
+                "origin_key": ck.get("origin_key"),
                 "fixing_pr_refs": list(ck.get("fixing_pr_refs") or []),
                 "upstream_kb_overlap": list(c.get("upstream_kb_overlap") or []),
             }
@@ -224,6 +248,7 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
                 errors.append(f"{eid}: 故障内核必须来自 inference-v1 standard 层，实际 {infer_entry.get('tier')}")
             checks = {
                 "issue_number": infer_entry.get("issue_number"),
+                "origin_key": infer_entry.get("origin_key"),
                 "repo": infer_entry.get("repo"),
                 "category": infer_entry.get("category"),
                 "difficulty": infer_entry.get("difficulty"),
@@ -237,14 +262,26 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
                     errors.append(f"{eid}: source_kernel.{field_name} 与 inference-v1 不一致")
             if infer_entry.get("sample_file") and not (sleuth_root / "eval" / "bench" / "inference-v1" / infer_entry["sample_file"]).is_file():
                 errors.append(f"{eid}: inference-v1 源样本不存在：{infer_entry.get('sample_file')}")
-            issue_num = int(infer_entry.get("issue_number") or 0)
+            issue_num = str(infer_entry.get("issue_number") or "")
+            origin_key = str(infer_entry.get("origin_key") or "")
+            if not issue_num and not origin_key:
+                errors.append(f"{eid}: 缺来源指纹（既无 issue_number 也无 origin_key）")
             for group, nums in overlap.items():
-                if issue_num in nums:
+                if issue_num and issue_num in nums:
                     errors.append(f"{eid}: 内核 issue #{issue_num} 与 {group} 重合（要求零重合）")
-            # 剥离清单一致性：复用公共 overlap_strip_set，核对本题与他题的 issue / 修复 PR / 重叠路径
+                if origin_key and origin_key in nums:
+                    errors.append(f"{eid}: 内核来源指纹 {origin_key} 与 {group} 重合（要求零重合）")
+            # 剥离清单一致性：复用公共 overlap_strip_set，核对本题与他题的 issue / 修复 PR / 重叠路径 / 来源指纹
             strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(strip_cases, eid)
-            if issue_num in strip_issues:
-                errors.append(f"{eid}: 剥离清单错误地包含本题 issue #{issue_num}")
+            strip_origin_keys = asof.overlap_origin_keys(strip_cases, eid)
+            issue_int: int | None = None
+            if infer_entry.get("issue_number") is not None:
+                try:
+                    issue_int = int(infer_entry["issue_number"])
+                except (TypeError, ValueError):
+                    issue_int = None
+            if issue_int is not None and issue_int in strip_issues:
+                errors.append(f"{eid}: 剥离清单错误地包含本题 issue #{issue_int}")
             other_issues = {
                 int((c.get("source_kernel") or {}).get("issue_number") or 0)
                 for c in cases
@@ -253,6 +290,17 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             if not other_issues.issubset(set(strip_issues)):
                 missing = sorted(other_issues - set(strip_issues))
                 errors.append(f"{eid}: 剥离清单缺少他题 issue：{missing}")
+            other_origins = {
+                str((c.get("source_kernel") or {}).get("origin_key"))
+                for c in cases
+                if str(c.get("id")) != eid and (c.get("source_kernel") or {}).get("origin_key")
+            }
+            if not other_origins.issubset(set(strip_origin_keys)):
+                missing = sorted(other_origins - set(strip_origin_keys))
+                errors.append(f"{eid}: 剥离清单缺少他题来源指纹：{missing}")
+            own_origin = str(sk.get("origin_key") or "")
+            if own_origin and own_origin in set(strip_origin_keys):
+                errors.append(f"{eid}: 剥离清单错误地包含本题来源指纹 {own_origin}")
             own_prs = {
                 int(m.group(1))
                 for ref in (sk.get("fixing_pr_refs") or [])
@@ -317,6 +365,9 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             issue_num = str(infer_entry.get("issue_number") or "")
             if issue_num and re.search(rf"(?<!\d){re.escape(issue_num)}(?!\d)", phenomenon):
                 errors.append(f"{eid}: 首轮题面出现上游 issue 号 {issue_num}")
+            origin_key = str(infer_entry.get("origin_key") or "")
+            if origin_key and origin_key in phenomenon:
+                errors.append(f"{eid}: 首轮题面出现来源指纹 {origin_key}")
             for sha in [infer_entry.get("fixing_pr_merge_sha")] + list(infer_entry.get("fixing_pr_merge_shas") or []):
                 if sha and str(sha).casefold() in fold_phen:
                     errors.append(f"{eid}: 首轮题面出现修复 commit")

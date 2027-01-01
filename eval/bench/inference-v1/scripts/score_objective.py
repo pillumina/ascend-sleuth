@@ -40,7 +40,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from eval_bench import runner as _runner, seal, stats as _stats, tasks as _tasks  # noqa: E402
+from eval_bench import asof as _asof, runner as _runner, seal, stats as _stats, tasks as _tasks  # noqa: E402
 
 ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
 PATCH_USABLE_ENUM = (
@@ -417,15 +417,61 @@ def _collect_existing_sleuth_overlaps(sleuth_root: Path) -> tuple[set[int], set[
     return kb_nums, eval_nums
 
 
+def _origin_key_scan_files(sleuth_root: Path) -> tuple[list[Path], list[Path]]:
+    """(知识库侧, 评测侧) 用于查来源指纹的文件清单。
+
+    知识库侧是 `knowledge/` 下的全部 yaml；评测侧是 `eval/` 下的文件，但不含 `eval/bench/`
+    ——评测包本身是被审对象，不是上游资产，一份样本写着自己的指纹不算重合。
+    """
+    kb_dir = sleuth_root / "knowledge"
+    kb_files = sorted(kb_dir.rglob("*.yaml")) if kb_dir.is_dir() else []
+    eval_dir = sleuth_root / "eval"
+    eval_files: list[Path] = []
+    if eval_dir.is_dir():
+        for path in sorted(eval_dir.rglob("*")):
+            if not path.is_file():
+                continue
+            if "bench" in path.relative_to(eval_dir).parts:
+                continue
+            eval_files.append(path)
+    return kb_files, eval_files
+
+
+def _origin_key_overlap(sleuth_root: Path, origin_key: str) -> tuple[list[str], list[str]]:
+    """`origin_key` 在知识库 / 评测资产里出现的位置（知识库侧、评测侧）。
+
+    判据复用 `asof._references_origin`：指纹字面出现即算引用。
+    """
+    kb_files, eval_files = _origin_key_scan_files(sleuth_root)
+    kb_hits = [str(p.relative_to(sleuth_root)) for p in kb_files if _asof._references_origin(p.read_text(encoding="utf-8", errors="ignore"), origin_key)]
+    eval_hits = [str(p.relative_to(sleuth_root)) for p in eval_files if _asof._references_origin(p.read_text(encoding="utf-8", errors="ignore"), origin_key)]
+    return kb_hits, eval_hits
+
+
 def _check_overlap_policy(
     entry: dict[str, Any],
     sleuth_root: Path,
     kb_issues: set[int],
     eval_issues: set[int],
 ) -> list[str]:
-    """Enforce zero overlap on `standard` tier and exact declared overlaps on `hard_cross_repo`."""
+    """Enforce zero overlap on `standard` tier and exact declared overlaps on `hard_cross_repo`.
+
+    A case identifies its source either by a GitHub issue number or by a source fingerprint
+    (`origin_key`); both are optional, but at least one must be present.
+    """
     sid = str(entry["id"])
-    issue = int(entry["issue_number"])
+    raw_issue = entry.get("issue_number")
+    origin_key = entry.get("origin_key")
+    issue: int | None = None
+    if raw_issue is not None:
+        try:
+            issue = int(raw_issue)
+        except (TypeError, ValueError):
+            issue = None
+    if issue is None and not origin_key:
+        return [
+            f"Missing source fingerprint for {sid}: neither issue_number nor origin_key is present",
+        ]
     tier = str(entry.get("tier") or "standard")
     decl_kb = list(entry.get("upstream_kb_overlap") or [])
     decl_eval = list(entry.get("upstream_eval_overlap") or [])
@@ -436,19 +482,38 @@ def _check_overlap_policy(
     ]
 
     if tier == "standard":
-        if issue in kb_issues or issue in eval_issues:
-            errs.append(f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval issue #{issue}")
+        if issue is not None:
+            if issue in kb_issues or issue in eval_issues:
+                errs.append(f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval issue #{issue}")
+        elif origin_key:
+            kb_hits, eval_hits = _origin_key_overlap(sleuth_root, str(origin_key))
+            if kb_hits or eval_hits:
+                errs.append(
+                    f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval source fingerprint {origin_key}",
+                )
         if decl_kb or decl_eval:
             errs.append(f"Standard sample {sid} must not declare upstream overlaps")
         return errs
 
-    if (issue in kb_issues) != bool(decl_kb):
+    if issue is not None:
+        if (issue in kb_issues) != bool(decl_kb):
+            errs.append(
+                f"KB overlap mismatch for {sid}: actual={issue in kb_issues}, declared={decl_kb}",
+            )
+        if (issue in eval_issues) != bool(decl_eval):
+            errs.append(
+                f"Eval overlap mismatch for {sid}: actual={issue in eval_issues}, declared={decl_eval}",
+            )
+        return errs
+
+    kb_hits, eval_hits = _origin_key_overlap(sleuth_root, str(origin_key))
+    if bool(kb_hits) != bool(decl_kb):
         errs.append(
-            f"KB overlap mismatch for {sid}: actual={issue in kb_issues}, declared={decl_kb}",
+            f"KB overlap mismatch for {sid}: actual={bool(kb_hits)}, declared={decl_kb}",
         )
-    if (issue in eval_issues) != bool(decl_eval):
+    if bool(eval_hits) != bool(decl_eval):
         errs.append(
-            f"Eval overlap mismatch for {sid}: actual={issue in eval_issues}, declared={decl_eval}",
+            f"Eval overlap mismatch for {sid}: actual={bool(eval_hits)}, declared={decl_eval}",
         )
     return errs
 

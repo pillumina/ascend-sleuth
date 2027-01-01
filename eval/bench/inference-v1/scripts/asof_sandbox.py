@@ -31,6 +31,7 @@ from eval_bench.asof import (  # noqa: E402
     _SLEUTH_READ_SIDE,
     _discover_mirrors,
     _find_repo_root,
+    overlap_origin_keys,
     overlap_strip_set,
     opaque_alias,
     prepare_repo_asof,
@@ -142,6 +143,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--kb-mode", choices=("current-stripped", "asof-git"), default="current-stripped",
         help="current-stripped: today's KB minus the stripped cases; asof-git: the repository as it was at the cutoff.",
     )
+    p_kb.add_argument(
+        "--strip-origin-key",
+        action="append",
+        default=[],
+        help="Source fingerprint of another evaluation case (repeatable); entries citing it are scrubbed.",
+    )
 
     p_repo = sub.add_parser("prepare-repo", help="Export a single history-free source snapshot at cutoff/SHA.")
     p_repo.add_argument("--mirror", type=Path, required=True, help="Local git repo/mirror path.")
@@ -190,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "truncate-kb":
         stats = stage_sleuth_asof(
             args.source, args.dest, args.cutoff, exclude_issue=args.exclude_issue, exclude_prs=tuple(args.exclude_pr),
-            kb_mode=args.kb_mode,
+            kb_mode=args.kb_mode, strip_origin_keys=tuple(args.strip_origin_key),
         )
         print(json.dumps(stats, ensure_ascii=False))
     elif args.cmd == "prepare-repo":
