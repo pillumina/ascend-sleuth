@@ -132,6 +132,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_kb.add_argument("--cutoff", required=True, help="ISO-8601 UTC cutoff timestamp.")
     p_kb.add_argument("--exclude-issue", type=int, default=None, help="Issue number to scrub unconditionally.")
     p_kb.add_argument(
+        "--exclude-pr",
+        type=int,
+        action="append",
+        default=[],
+        help="Fixing PR number of the evaluated case (repeatable); entries citing it are scrubbed.",
+    )
+    p_kb.add_argument(
         "--kb-mode", choices=("current-stripped", "asof-git"), default="current-stripped",
         help="current-stripped: today's KB minus the stripped cases; asof-git: the repository as it was at the cutoff.",
     )
@@ -182,7 +189,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"problem_md": str(out)}, ensure_ascii=False))
     elif args.cmd == "truncate-kb":
         stats = stage_sleuth_asof(
-            args.source, args.dest, args.cutoff, exclude_issue=args.exclude_issue, kb_mode=args.kb_mode
+            args.source, args.dest, args.cutoff, exclude_issue=args.exclude_issue, exclude_prs=tuple(args.exclude_pr),
+            kb_mode=args.kb_mode,
         )
         print(json.dumps(stats, ensure_ascii=False))
     elif args.cmd == "prepare-repo":

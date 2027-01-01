@@ -131,7 +131,19 @@ python3 eval/bench/pr-lookup-v1/scripts/score_objective.py compare \
 
 每次运行在输出目录写 `run_meta.json`，并把同一份内容放进 `score_summary.json`：`runner_version`、被测模型、temperature、seed、系统提示与题库的哈希、沙箱方式、运行时间。退出码：0 正常结束；2 参数错误、筛选为空、输出目录已有记录（重跑请换 `--out-dir`，续跑同一目录加 `--append`）；1 数据集体检失败。
 
-### 3.4 弱基线（确定性、零 API）
+### 3.4 知识库沙箱剥离了什么（词法规则）
+
+`--truncate-sleuth` 的逐题沙箱按词法引用删条目，不做语义判断。一条条目只要引用了下面任一编号就整条删除：本题的上游 issue 号（`source_issue` 里的数字）、本题的修复 PR 号（`expected_pr_refs` 里的数字）、清单登记的重叠文件路径（本包固定为空）。
+
+PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` 的裸写 `PR N`；`PR` 与数字之间可以换行，所以 YAML 折行的 `fix PR` 换行后缩进写 `11459` 也算引用。`PR` 前面紧挨英文字母或数字的不算，例如昇腾芯片算力表里的 `950PR 1784/1561`。
+
+`knowledge/` 与 `references/` 两层用的清单不同。`knowledge/` 下一份文件只讲一个案例，所以按全部评测题剥离：本题与其他 59 题的 issue 号与修复 PR 号都删。`references/` 下是多主题的先验文档，一份文档会同时提到几十个 PR，只按本题自己的 issue 号、修复 PR 号与登记路径删；其他题的修复 PR 号不进这一层的清单，否则任一题的一个三位跨仓 PR 号就能让一份活跃文档在全部 60 题下被删。两种沙箱方式（`current-stripped`、`asof-git`）都按这个规则剥离。
+
+本包 60 题里，`T2_preflight_audit` 与 `T3_hotfix_release` 两轨（上线前体检、热修复发布）的 24 题（40%）没有上游 issue 号，`source_issue` 为空，这几题只能靠修复 PR 号剥离 `references/`。其余 36 题有 issue 号，但一样可能泄漏：引用修复 PR 而不提 issue 号的参考文档，只按 issue 号删不掉。
+
+剥离规则的变化会改变沙箱内容。`run_meta.json` 的 `sleuth_commit` 记录运行器所在的提交，规则修改前后的运行由它机械隔离，不能混比；`strip_set_sha256` 的计算方式不变。
+
+### 3.5 弱基线（确定性、零 API）
 
 三份恒定预测夹具放在 [tests/bench/fixtures/pr-lookup-weak-baselines/](../../../tests/bench/fixtures/pr-lookup-weak-baselines/)，格式是 `score_objective.py score` 可直接读的预测文件（`score_version` 加 `predictions`）。放在 `tests/bench` 下是因为这三份文件只用于检查题目区分度，不属于题目数据；`manifest.json` 的样本哈希与 OOD 封存字段都不包含它们。
 

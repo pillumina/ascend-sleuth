@@ -282,6 +282,7 @@ def prepare_case_sandbox(
             sleuth_dir,
             str(entry["asof_cutoff_utc"]),
             exclude_issue=int(entry["issue_number"]),
+            exclude_prs=tuple(sorted(asof._pr_numbers(entry))),  # own fix PRs: references/ is stripped by these
             kb_mode=kb_mode,
             strip_issues=strip_issues,
             strip_prs=strip_prs,

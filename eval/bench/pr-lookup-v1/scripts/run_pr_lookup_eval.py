@@ -460,6 +460,9 @@ def stage_sleuth_sandbox(
 
     Strip set comes from the adapted manifest (adapt_manifest_cases): other cases' issue numbers
     and fixing PRs, plus this case's own fixing PRs; upstream_kb_overlap is always empty here.
+    `exclude_prs` is this case's own fixing PRs: `references/` docs are stripped by the case's own
+    issue / fixing PRs only, and for T2/T3 cases without a `source_issue` the fixing PR is the
+    only handle that can remove a doc citing the fix.
     """
     cid = str(case["case_id"])
     entry = case.get("manifest_entry") or {}
@@ -470,6 +473,7 @@ def stage_sleuth_sandbox(
         dest,
         cutoff,
         exclude_issue=_source_issue_number(entry),
+        exclude_prs=tuple(sorted(asof._pr_numbers({"fixing_pr_refs": _expected_pr_refs(entry)}))),
         kb_mode=kb_mode,
         strip_issues=strip_issues,
         strip_prs=strip_prs,
