@@ -784,6 +784,10 @@ jobs:
       # 都不依赖 DSH、不跑真 Python，fixtures 即全部输入。
       - run: node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
       - run: node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
+      # loader 幂等检查：panel_from_file「重复调用=重载」的匹配规则、loader 源文件实现标记
+      # 与 ev-panel 两半的成对 RPC 一致性；unused 的调用方扫描面已扩到 dsh-plugins 树下所有
+      # host.call 文件，跨插件消费方（dsh-sleuth-panels、sleuth-console）调用的 ascend-* handler 不再误报。
+      - run: node scripts/check_loader_idempotency.js
 
   # Windows 默认管道编码是 cp936，而 Node 按 UTF-8 解码 Python 的输出；只有真正在 Windows 上跑
   # 才会暴露「两个进程对同一段字节的编码假设不同」。只改插件的 PR 不会触发 unit-tests-windows
