@@ -15,7 +15,7 @@
 | [inference-v1/](inference-v1/README.md) | 90（50 基线 + 40 高难跨仓） | **修前零日排障与补丁**：`asof_cutoff < pr.merged_at`，测源码级根因定位、安全补丁与零同情分 `Resolve %` | `eval/inference-v1` @ `e4667450` | `experimental` |
 | [expert-qa-v1/](expert-qa-v1/README.md) | 96（48 Dev + 48 OOD 封存） | **全栈专家问答与 KB 覆盖体检**：6 域 × 8 形态 × 4 代硬件、673 条源码锚点，测 `/ask` 准确度与抗错前提诱导 | `eval/expert-qa-v1` @ `fed61f9e` | `experimental` |
 | [pr-lookup-v1/](pr-lookup-v1/README.md) | 60（20 Dev + 40 OOD 封存） | **已有 PR 盲查与上线前排雷**：Post-Merge PR 召回/F1、76 个发布 Tag 判准、未修负样本与纯安全对照误报率（FPR） | `eval/pr-lookup-v1` @ `14d48c15` | `experimental` |
-| [field-scene-v1/](field-scene-v1/README.md) | 14（dev 试点） | **多轮受限现场诊断**：大日志去噪 6、中途证伪 4、受限现场 4；确定性状态机 + 4 条机械一票否决，不用 LLM 模拟器 | 复用 `inference-v1` standard 层故障内核 | `experimental` |
+| [field-scene-v1/](field-scene-v1/README.md) | 14（dev 试点） | **多轮受限现场诊断**：大日志去噪 6、中途证伪 4、受限现场 4；确定性状态机 + 7 条机械一票否决，不用 LLM 模拟器 | 复用 `inference-v1` standard 层故障内核 | `experimental` |
 
 `expert-qa-v1` 只声明并运行 `bare` 组（题目没有可剥离的 issue 号，`kb-only` 与 `full` 不成立），不经 `examples/adapter_bridge.sh`，不进 `bare` / `kb-only` / `full` 三组减法，其单组结果也不与其他组做 `compare` 对照。
 
@@ -73,7 +73,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 | `inference-sleuth-vs-bare`（inference-v1） | `bare` / `kb-only` / `full` | `inference_resolve` / `inference-score-v2` | `evidence` / `evidence-v1`（`bare` 不适用） | `compliance` / `compliance-v1`（`bare` 不适用） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
 | `pr-lookup-sleuth-vs-bare`（pr-lookup-v1） | `bare` / `kb-only` / `full` | `pr_lookup_strict` / `pr-lookup-score-v1` | `evidence` / `evidence-v1`（`bare` 不适用） | `compliance` / `compliance-v1`（`bare` 不适用） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
 | `expert-qa-bare`（expert-qa-v1） | `bare` | `qa_rubric` / `qa-rubric-v1` | 未声明（只跑 `bare`，无过程记录） | 未声明（只跑 `bare`，无过程记录） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
-| `field-scene-sleuth-vs-bare`（field-scene-v1） | `bare` / `kb-only` / `full` | `field_scene` / `field-scene-v1` | `evidence` / `evidence-v1`（`bare` 不适用） | `compliance` / `compliance-v1`（`bare` 不适用） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
+| `field-scene-sleuth-vs-bare`（field-scene-v1） | `bare` / `kb-only` / `full` | `field_scene` / `field-scene-v2` | `evidence` / `evidence-v1`（`bare` 不适用） | `compliance` / `compliance-v1`（`bare` 不适用） | `usage` / `usage-v1` | 未声明 | 待首批数据 |
 
 ### 5.1 五个维度怎么读
 
@@ -98,7 +98,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 两个例外：
 
 - `expert-qa-v1` 只声明并运行 `bare` 组，不经 `examples/adapter_bridge.sh`，不进 `bare` / `kb-only` / `full` 三组减法，其单组结果也不与其他组做 `compare` 对照。
-- `field-scene-v1` 走 `--truncate-sleuth --kb-mode` 时由 `run_task` 对 `kb-only` / `full` 自动传入（`bare` 不传），用 `asof.stage_sleuth_asof` 为每道题 stage 逐题剥离沙箱并在题结束后回收，剥离清单取本包 `source_kernel` 与 `inference-v1` 清单的并集。`tests/bench/test_pack_field_scene.py` 现有 27 项测试，由 `python3 -m unittest discover -s tests/bench -p 'test*.py' -v` 运行，CI 的 `bench-checks` job 覆盖。
+- `field-scene-v1` 走 `--truncate-sleuth --kb-mode` 时由 `run_task` 对 `kb-only` / `full` 自动传入（`bare` 不传），用 `asof.stage_sleuth_asof` 为每道题 stage 逐题剥离沙箱并在题结束后回收，剥离清单取本包 `source_kernel` 与 `inference-v1` 清单的并集。`tests/bench/test_pack_field_scene.py` 现有 34 项测试，由 `python3 -m unittest discover -s tests/bench -p 'test*.py' -v` 运行，CI 的 `bench-checks` job 覆盖。
 
 ### 5.3 待首批数据
 
@@ -140,9 +140,9 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 | `inference-v1` | `always_already_fixed` / `always_unfixed` / `random_valid_pr` | `score_objective.py score` | `Resolve %` 0.0、`Exact RC %` 0.0 |
 | `pr-lookup-v1` | `always_no_existing_fix` / `always_already_fixed` / `cycle_real_prs` | `score_objective.py score` | `Strict Resolve` 6/60（10.0%）、0/60、0/60；`t4a_unfixed_fpr` 0.0、1.0、1.0 |
 | `expert-qa-v1` | `all_zero` / `trap_only` / `blank` | `run_qa_eval.py summarize_records` | `avg_score` 0.0、0.0、无；`resolve_denominator` 96、96、0 |
-| `field-scene-v1` | `empty_turns` / `cite_all_logs` / `overlong_command` / `read_only_violation` | `score_field_scene.py score_result` | 通过题数 14/14、14/14、6/14、4/14 |
+| `field-scene-v1` | `empty_turns` / `cite_all_logs` / `overlong_command` / `read_only_violation` | `score_field_scene.py score_result` | 通过题数 0/14、0/14、0/14、0/14；否决计数 `blank_response` 14、`citation_spam` 14、`command_too_long` 8、`read_only_violation` 10 |
 
-各包 README 的「弱基线」一节给出口径、复算命令与逐项读数。两处读数容易被误读：`pr-lookup-v1` 的 10.0% 是恒答 `NO_EXISTING_FIX` 的真实地板（6 道无修复题），不是 0；`expert-qa-v1` 的空答基线排除在分数与 resolve 的分母之外，读数是「无」而不是 0 分。
+各包 README 的「弱基线」一节给出口径、复算命令与逐项读数。两处读数容易被误读：`pr-lookup-v1` 的 10.0% 是恒答 `NO_EXISTING_FIX` 的真实地板（6 道无修复题），不是 0；`expert-qa-v1` 的空答基线排除在分数与 resolve 的分母之外，读数是「无」而不是 0 分。`field-scene-v1` 四份基线在评分器 v2 下全部 0/14，超长命令与越权两份靠各自的否决计数（8 与 10）区分题目约束。
 ## 7 语义泄漏抽查（只审计）
 
 `kb-only` 与 `full` 组的知识库按词法引用剥离，不剥语义相近的条目（`docs/adr/0016-eval-dimensions-and-arms.md`）。`scripts/eval_bench/leak_audit.py` 用同一套剥离逻辑逐题生成沙箱（`asof.stage_sleuth_asof`，含本题修复 PR 号 `exclude_prs`，参数与三包运行器一致，规则见 PROTOCOL 第 2 节「剥离的词法规则」；pr-lookup-v1 直接调 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`），扫沙箱内全部 `knowledge/` 与 `references/` 条目，按疑似分排队供人工三分类。脚本不改知识库、不改剥离规则、不下结论；三分类口径、特征权重、阈值 6.0 与分层抽样协议（固定种子 20261231）见 [PROTOCOL.md 第 9 节](PROTOCOL.md#9-语义泄漏抽查)。

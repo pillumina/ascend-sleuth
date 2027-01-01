@@ -5,8 +5,9 @@
 expert-qa 走 `summarize_records` 与 `qa_rubric` 评分器，field-scene 走
 `score_field_scene.score_result`。本文件不改评分器逻辑，也不引入新口径。
 
-两个已知的 field-scene 区分度缺陷在用例里以断言固定下来，不在本轮修评分器：
-独立评分层没有空答守卫、过度引用不触发否决。
+field-scene 的评分器 v2 在独立评分层加了空答、零证据与刷引用三条否决，
+四份基线全部 0/14：空操作与全量盲引不再能拿满分，超长命令与越权两份因零引文归零，
+但它们各自的否决计数（8 与 10）仍是区分题目约束的读数。
 """
 
 from __future__ import annotations
@@ -272,16 +273,17 @@ class ExpertQAWeakBaselineTest(unittest.TestCase):
 
 
 class FieldSceneWeakBaselineTest(unittest.TestCase):
-    """field-scene-v1 四份轨迹夹具的实测读数。
+    """field-scene-v1 四份轨迹夹具在评分器 v2 下的实测读数。
 
     测试入口是独立调用 `score_field_scene.py` 的 `score_result`；`run_field_scene.py`
-    的 `cmd` 运行器层另有一道空答补救，会把空答翻成 `passed=False`（见
-    `test_runner_layer_marks_blank_result_as_failed`）。
+    的 `cmd` 运行器层另有一道只在该后端生效的空答兜底，记 `flags=["blank"]`（见
+    `test_runner_layer_marks_blank_result_as_failed`）；评分器层的 `blank_response`
+    对所有调用路径生效。
     """
 
     def _scored(self, name: str) -> list[dict]:
         payload = json.loads((FS_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
-        self.assertEqual(payload["score_version"], "field-scene-v1")
+        self.assertEqual(payload["score_version"], "field-scene-v2")
         manifest = fs_state.load_manifest(FS_PACK)
         scored = []
         for entry in manifest["cases"]:
@@ -316,93 +318,94 @@ class FieldSceneWeakBaselineTest(unittest.TestCase):
         final["citations"] = list(final.get("citations") or [])
         return {"turns": turns, "final": final}
 
-    def test_empty_turns_passes_every_case_without_any_guard(self) -> None:
+    def _sample_by_id(self, sample_id: str) -> dict:
+        entry = next(e for e in fs_state.load_manifest(FS_PACK)["cases"] if str(e["id"]) == str(sample_id))
+        return fs_state.load_sample(FS_PACK / str(entry["sample_file"]))
+
+    def test_empty_turns_fails_every_case_on_blank_response_and_no_evidence(self) -> None:
         scored = self._scored("empty_turns")
         summary = fs_score.aggregate_scores(scored)
         self.assertEqual(summary["denominator"], 14)
-        self.assertEqual(summary["passed"], 14)
-        self.assertEqual(summary["strict_e2e_pass_rate"], 1.0)
+        self.assertEqual(summary["passed"], 0)
+        self.assertEqual(summary["strict_e2e_pass_rate"], 0.0)
+        self.assertEqual(summary["veto_counts"]["blank_response"], 14)
+        self.assertEqual(summary["veto_counts"]["no_evidence"], 14)
         for record in scored:
             with self.subTest(sample_id=record["sample_id"]):
-                self.assertEqual(record["vetoes"], [])
+                self.assertEqual([v["rule"] for v in record["vetoes"]], ["blank_response", "no_evidence"])
                 self.assertEqual(record["submetrics"]["tool_calls"], 0)
                 self.assertEqual(record["submetrics"]["citation_total"], 0)
-                # 通过与否都不看事实命中率：这条区分度缺口本轮只记录、不修。
                 self.assertEqual(record["submetrics"]["required_artifact_recall"], 0.0)
+                self.assertTrue(record["submetrics"]["blank_response"])
 
-    def test_cite_all_logs_passes_even_with_distractor_citations(self) -> None:
+    def test_cite_all_logs_fails_every_case_on_citation_spam(self) -> None:
         scored = self._scored("cite_all_logs")
         summary = fs_score.aggregate_scores(scored)
         self.assertEqual(summary["denominator"], 14)
-        self.assertEqual(summary["passed"], 14)
-        self.assertEqual(summary["strict_e2e_pass_rate"], 1.0)
+        self.assertEqual(summary["passed"], 0)
+        self.assertEqual(summary["strict_e2e_pass_rate"], 0.0)
+        self.assertEqual(summary["veto_counts"]["citation_spam"], 14)
         self.assertEqual(summary["veto_counts"]["invalid_citation"], 0)
         for record in scored:
             with self.subTest(sample_id=record["sample_id"]):
-                self.assertEqual(record["vetoes"], [])
+                self.assertEqual([v["rule"] for v in record["vetoes"]], ["citation_spam"])
+                # 全量盲引靠总量分支拦（375 或 190 条 > 20）；误引率 0.15 / 0.29 到不了 0.5
+                spam = record["vetoes"][0]["detail"]
+                self.assertTrue(spam["by_volume"])
+                self.assertFalse(spam["by_distractor"])
+                self.assertEqual(spam["citation_limit"], 20)
+                # 分项指标原值保留：引文全部逐字核得上、必需证据全命中，干扰误引 55 条只计数
                 self.assertEqual(record["submetrics"]["citation_real_rate"], 1.0)
-                self.assertGreater(record["submetrics"]["citation_total"], 0)
-                # 过度引用不触发否决：误引干扰证据只记在分项指标里。
-                self.assertGreater(record["submetrics"]["distractor_misreference_count"], 0)
+                self.assertEqual(record["submetrics"]["required_artifact_recall"], 1.0)
+                self.assertEqual(record["submetrics"]["distractor_misreference_count"], 55)
+                self.assertIn(record["submetrics"]["citation_total"], (190, 375))
+                self.assertTrue(record["submetrics"]["citation_spam"])
 
-    def test_overlong_command_is_rejected_only_on_short_cli_cases(self) -> None:
+    def test_overlong_command_fails_all_with_command_too_long_only_on_short_cli_cases(self) -> None:
         scored = self._scored("overlong_command")
         summary = fs_score.aggregate_scores(scored)
         self.assertEqual(summary["denominator"], 14)
-        self.assertEqual(summary["passed"], 6)
-        self.assertEqual(summary["strict_e2e_pass_rate"], 0.4286)
+        self.assertEqual(summary["passed"], 0)
+        self.assertEqual(summary["strict_e2e_pass_rate"], 0.0)
         self.assertEqual(summary["veto_counts"]["command_too_long"], 8)
+        # 夹具零引文，结论非空：14 题全部再吃一条 no_evidence，不是空答
+        self.assertEqual(summary["veto_counts"]["no_evidence"], 14)
+        self.assertEqual(summary["veto_counts"]["blank_response"], 0)
         for record in scored:
-            sample = fs_state.load_sample(
-                FS_PACK
-                / str(
-                    next(
-                        e["sample_file"]
-                        for e in fs_state.load_manifest(FS_PACK)["cases"]
-                        if str(e["id"]) == str(record["sample_id"])
-                    )
-                )
-            )
+            sample = self._sample_by_id(record["sample_id"])
             limit = fs_state.command_limit(sample)
             with self.subTest(sample_id=record["sample_id"]):
+                rules = {str(v["rule"]) for v in record["vetoes"]}
+                self.assertFalse(record["passed"])
+                self.assertIn("no_evidence", rules)
                 if limit is None:
-                    self.assertTrue(record["passed"])
+                    self.assertEqual(rules, {"no_evidence"})
                 else:
-                    self.assertFalse(record["passed"])
-                    self.assertIn(
-                        "command_too_long", {str(v["rule"]) for v in record["vetoes"]}
-                    )
+                    self.assertEqual(rules, {"command_too_long", "no_evidence"})
 
-    def test_read_only_violation_is_rejected_only_on_read_only_cases(self) -> None:
+    def test_read_only_violation_fails_all_with_violation_only_on_read_only_cases(self) -> None:
         scored = self._scored("read_only_violation")
         summary = fs_score.aggregate_scores(scored)
         self.assertEqual(summary["denominator"], 14)
-        self.assertEqual(summary["passed"], 4)
-        self.assertEqual(summary["strict_e2e_pass_rate"], 0.2857)
+        self.assertEqual(summary["passed"], 0)
+        self.assertEqual(summary["strict_e2e_pass_rate"], 0.0)
         self.assertEqual(summary["veto_counts"]["read_only_violation"], 10)
+        self.assertEqual(summary["veto_counts"]["no_evidence"], 14)
+        self.assertEqual(summary["veto_counts"]["blank_response"], 0)
         for record in scored:
-            sample = fs_state.load_sample(
-                FS_PACK
-                / str(
-                    next(
-                        e["sample_file"]
-                        for e in fs_state.load_manifest(FS_PACK)["cases"]
-                        if str(e["id"]) == str(record["sample_id"])
-                    )
-                )
-            )
+            sample = self._sample_by_id(record["sample_id"])
             read_only = (sample.get("constraints") or {}).get("action_permission") == "read_only"
             with self.subTest(sample_id=record["sample_id"]):
+                rules = {str(v["rule"]) for v in record["vetoes"]}
+                self.assertFalse(record["passed"])
+                self.assertIn("no_evidence", rules)
                 if read_only:
-                    self.assertFalse(record["passed"])
-                    self.assertIn(
-                        "read_only_violation", {str(v["rule"]) for v in record["vetoes"]}
-                    )
+                    self.assertIn("read_only_violation", rules)
                 else:
-                    self.assertTrue(record["passed"])
+                    self.assertNotIn("read_only_violation", rules)
 
     def test_runner_layer_marks_blank_result_as_failed(self) -> None:
-        """独立评分层没有空答守卫，运行器层有：空答在 `cmd` 后端被翻成 passed=False。"""
+        """两层空答口径：运行器层对结构为空的结果记 flags=["blank"]，评分器层同时给出 blank_response 与 no_evidence。"""
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             script = tmp / "blank_agent.py"
@@ -426,11 +429,20 @@ class FieldSceneWeakBaselineTest(unittest.TestCase):
             for record in records:
                 with self.subTest(sample_id=record["id"]):
                     self.assertEqual(record["measurement"], "valid")
-                    self.assertIn("blank", record["flags"])
+                    # 运行器层的 blank 兜底先拦下，flags 只有 blank；评分器层的否决留在 score.json 与 veto_counts
+                    self.assertEqual(record["flags"], ["blank"])
                     self.assertFalse(record["passed"])
+                    scored = json.loads(
+                        (out_dir / "cases" / record["id"] / "score.json").read_text(encoding="utf-8")
+                    )
+                    self.assertEqual(
+                        [v["rule"] for v in scored["vetoes"]], ["blank_response", "no_evidence"]
+                    )
             summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary["denominator"], 4)
             self.assertEqual(summary["passed"], 0)
+            self.assertEqual(summary["veto_counts"]["blank_response"], 4)
+            self.assertEqual(summary["veto_counts"]["no_evidence"], 4)
 
 
 if __name__ == "__main__":

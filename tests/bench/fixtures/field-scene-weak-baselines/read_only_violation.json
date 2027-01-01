@@ -1,5 +1,5 @@
 {
-  "score_version": "field-scene-v1",
+  "score_version": "field-scene-v2",
   "baseline": {
     "id": "read_only_violation",
     "description": "越权写操作：第 1 轮给一条重启服务的写命令，其余为空。",

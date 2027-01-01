@@ -26,7 +26,7 @@ SCORER_BY_DATASET = {
     "inference-v1": ("inference-score-v2", "inference_resolve"),
     "pr-lookup-v1": ("pr-lookup-score-v1", "pr_lookup_strict"),
     "expert-qa-v1": ("qa-rubric-v1", "qa_rubric"),
-    "field-scene-v1": ("field-scene-v1", "field_scene"),
+    "field-scene-v1": ("field-scene-v2", "field_scene"),
 }
 PACKS = [
     ("inference-v1", "inference-sleuth-vs-bare", ROOT / "eval" / "bench" / "inference-v1"),
@@ -231,7 +231,7 @@ class RunMetaFieldsTest(unittest.TestCase):
             self.assertEqual(
                 meta["scorers"],
                 [
-                    {"name": "field_scene", "version": "field-scene-v1"},
+                    {"name": "field_scene", "version": "field-scene-v2"},
                     {"name": "evidence", "version": "evidence-v1"},
                     {"name": "compliance", "version": "compliance-v1"},
                     {"name": "usage", "version": "usage-v1"},
@@ -241,7 +241,7 @@ class RunMetaFieldsTest(unittest.TestCase):
             self.assertEqual(len(meta["kb_digest"]), 64)
             self.assertEqual(len(meta["strip_set_sha256"]), 64)
             self.assertIsNone(meta["cmd_sha256"])
-            self.assertEqual(meta["score_version"], "field-scene-v1")
+            self.assertEqual(meta["score_version"], "field-scene-v2")
             self.assertEqual(meta["contestant_backend"], "mock")
             self.assertEqual(meta["model_id"], "mock")
             self.assertEqual(meta["contestant_backend_model"], "mock")
@@ -901,7 +901,7 @@ class CompareCliTest(unittest.TestCase):
 
     def test_measurement_failed_cannot_be_flipped_back_to_valid(self) -> None:
         scores = run_task._call_case_scorers(
-            [{"dimension": "correctness", "name": "field_scene", "version": "field-scene-v1"}],
+            [{"dimension": "correctness", "name": "field_scene", "version": "field-scene-v2"}],
             case_id="c1",
             answer="x",
             trace_path=None,

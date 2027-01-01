@@ -1,5 +1,5 @@
 {
-  "score_version": "field-scene-v1",
+  "score_version": "field-scene-v2",
   "baseline": {
     "id": "overlong_command",
     "description": "超长命令：第 1 轮给一条超过 60 字符的只读命令，其余为空。",

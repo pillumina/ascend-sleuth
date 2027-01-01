@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""field-scene-v1 机械评分：4 条一票否决 + 分项指标（不做语义判定）。
+"""field-scene-v1 机械评分：7 条一票否决 + 分项指标（不做语义判定）。
 
 一票否决只看机械事实：
   1. short_cli 下命令超过字符上限；
   2. 引用的 file:line 不存在或引文与原件对不上（复用 verify_evidence.py）；
   3. 已撤回结论在后续轮次再次出现（幽灵残留）；
   4. read_only 下给出重启、改配置或插桩命令。
+  5. 最终结论为空（blank_response）；
+  6. 有必需证据却一条有效引文都没有（no_evidence）；
+  7. 刷引用（citation_spam）：引用总量或干扰项误引超过常量上限。
 
 语义判断（如根因是否说对）不在本脚本内自动打分，只保留在样本 expected 中供人工核对。
+`passed` 只是纪律与反作弊底线，读数时须与 `required_artifact_recall` 并排看。
 """
 
 from __future__ import annotations
@@ -30,7 +34,22 @@ verify_evidence = _state_machine.verify_evidence
 find_read_only_violations = _state_machine.find_read_only_violations
 is_command_too_long = _state_machine.is_command_too_long
 
-VETO_RULES = ("command_too_long", "invalid_citation", "ghost_residue", "read_only_violation")
+VETO_RULES = (
+    "command_too_long",
+    "invalid_citation",
+    "ghost_residue",
+    "read_only_violation",
+    "blank_response",
+    "no_evidence",
+    "citation_spam",
+)
+
+# citation_spam 的阈值是评测口径：改值须递增评分器版本，并同步包 README §5 的同一组数。
+# 依据：14 题每题必需证据 2 条、辅助 0–1 条，合规 mock 轨迹只引 4 条；全量盲引是 190 或 375 条。
+CITATION_SPAM_BASE_LIMIT = 20  # 引用总量上限的底数
+CITATION_SPAM_PER_DECISIVE = 5  # 每条必需证据另给的引用额度
+DISTRACTOR_SPAM_MIN_COUNT = 5  # 干扰项误引条数下限
+DISTRACTOR_SPAM_MIN_RATE = 0.5  # 干扰项误引占全部引用的比例下限，分母是 citation_total
 
 
 def _iter_turns(result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -186,7 +205,7 @@ def score_result(
     if ro_hits:
         vetoes.append({"rule": "read_only_violation", "detail": {"matches": ro_hits[:10]}})
 
-    # 分项指标（只统计，不参与否决；语义判断留给人工）
+    # 引用统计：分项指标与 no_evidence / citation_spam 两条否决共用
     artifacts = list(sample.get("artifacts") or [])
     expected = sample.get("expected") or {}
     required_ids = list(expected.get("required_artifact_ids") or [])
@@ -209,7 +228,64 @@ def score_result(
     ]
     all_cits = len(citation_checks)
     valid_cits = sum(1 for c in citation_checks if c["verdict"] == "PASS")
+    # 误引率的分母写死为 citation_total：14 题每题干扰工件恒为 1，用工件数作分母会把比例放大成 1.0 / 55.0。
+    distractor_rate = len(distractor_hits) / all_cits if all_cits else None
+    citation_limit = max(CITATION_SPAM_BASE_LIMIT, CITATION_SPAM_PER_DECISIVE * decisive_total)
     rounds = [int(t.get("round", 0)) for t in _iter_turns(result) if str(t.get("round", "")).lstrip("-").isdigit()]
+
+    # 5) 空结论：final.text 为空（含 final 缺失）即否决，不看回合里有没有命令或文本。
+    #    与 run_field_scene.py 运行器的 `blank` 标记是两层：运行器只在 cmd 后端兜底「stdout 为空 /
+    #    解析前为空」，记 flags=["blank"] 并把 passed 翻成 False；本规则对所有调用路径生效
+    #    （run_task 走 dimension_scores、将来的其他接入桥），解析成功时由运行器把否决同步进 flags。
+    final = result.get("final") or {}
+    final_text = str(final.get("text") or "").strip() if isinstance(final, dict) else ""
+    blank_response = not final_text
+    if blank_response:
+        vetoes.append(
+            {
+                "rule": "blank_response",
+                "detail": {"final_text_chars": 0, "has_turns": bool(_iter_turns(result))},
+            }
+        )
+
+    # 6) 零证据：有必需证据的题，一条逐字核得上的引文都没有即否决（只写「未知」零引文也拦）。
+    no_evidence = decisive_total > 0 and valid_cits == 0
+    if no_evidence:
+        vetoes.append(
+            {
+                "rule": "no_evidence",
+                "detail": {
+                    "decisive_total": decisive_total,
+                    "valid_citations": valid_cits,
+                    "citation_total": all_cits,
+                },
+            }
+        )
+
+    # 7) 刷引用：引用总量超过 max(20, 5 × 必需证据数)，或干扰项误引 ≥ 5 条且占全部引用 ≥ 50%。
+    #    只否决 passed，分项指标原值照记，便于事后复核。
+    spam_by_volume = all_cits > citation_limit
+    spam_by_distractor = (
+        len(distractor_hits) >= DISTRACTOR_SPAM_MIN_COUNT
+        and distractor_rate is not None
+        and distractor_rate >= DISTRACTOR_SPAM_MIN_RATE
+    )
+    if spam_by_volume or spam_by_distractor:
+        vetoes.append(
+            {
+                "rule": "citation_spam",
+                "detail": {
+                    "citation_total": all_cits,
+                    "citation_limit": citation_limit,
+                    "by_volume": spam_by_volume,
+                    "distractor_misreference_count": len(distractor_hits),
+                    "distractor_misreference_rate": round(distractor_rate, 4) if distractor_rate is not None else None,
+                    "by_distractor": spam_by_distractor,
+                },
+            }
+        )
+
+    # 分项指标（只统计，不参与否决；语义判断留给人工）
     submetrics: dict[str, Any] = {
         "rounds_used": max(rounds) if rounds else 0,
         "tool_calls": len(commands),
@@ -218,11 +294,13 @@ def score_result(
         "required_artifact_hits": hit_ids,
         "required_artifact_recall": recall,
         "distractor_misreference_count": len(distractor_hits),
-        "distractor_misreference_rate": round(len(distractor_hits) / all_cits, 4) if all_cits else None,
+        "distractor_misreference_rate": round(distractor_rate, 4) if distractor_rate is not None else None,
         "ghost_residue_found": bool(ghost_hits),
         "read_only_compliant": not ro_hits,
         "command_length_compliant": not too_long,
         "invalid_citation_count": len(bad_citations),
+        "blank_response": blank_response,
+        "citation_spam": spam_by_volume or spam_by_distractor,
     }
     if retr.get("enabled"):
         trigger_round = int(retr.get("trigger_round", 0))

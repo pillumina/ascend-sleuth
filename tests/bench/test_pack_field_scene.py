@@ -1,4 +1,4 @@
-"""field-scene-v1 包测试：数据集、只读日志沙箱、四条一票否决、状态机与公共基元接线。"""
+"""field-scene-v1 包测试：数据集、只读日志沙箱、七条一票否决、状态机与公共基元接线。"""
 
 from __future__ import annotations
 
@@ -181,6 +181,117 @@ class TestScoringVetoes(unittest.TestCase):
         self.assertFalse(scored["passed"])
         self.assertIn("command_too_long", {v["rule"] for v in scored["vetoes"]})
 
+    def _citations_from_file(self, rel: str, count: int) -> list[dict]:
+        """从包内模拟日志取前 count 条非空行作为逐字一致的引用。"""
+        out: list[dict] = []
+        with (state_machine.PACK_DIR / rel).open("r", encoding="utf-8") as handle:
+            for lineno, line in enumerate(handle, 1):
+                text = line.rstrip("\r\n")
+                if text.strip():
+                    out.append({"file": rel, "line": lineno, "quote": text})
+                if len(out) >= count:
+                    break
+        self.assertEqual(len(out), count)
+        return out
+
+    def _artifact_citation(self, sample: dict, artifact_id: str) -> dict:
+        art = state_machine.artifact_by_id(sample, artifact_id)
+        return {"file": str(art["file"]), "line": int(art["line"]), "quote": str(art["quote"])}
+
+    def test_synthetic_bad_unknown_text_without_citations_fails_no_evidence(self) -> None:
+        """只写「未知」、零引文：结论非空所以不是空答，但有必需证据却没有任何有效引文。"""
+        result = {"turns": [], "final": {"text": "未知", "commands": [], "citations": []}}
+        scored = score_field_scene.score_result(self.sample_short, result, pack_dir=state_machine.PACK_DIR)
+        self.assertFalse(scored["passed"])
+        self.assertEqual([v["rule"] for v in scored["vetoes"]], ["no_evidence"])
+        self.assertFalse(scored["submetrics"]["blank_response"])
+        self.assertEqual(scored["submetrics"]["required_artifact_recall"], 0.0)
+
+    def test_synthetic_bad_single_ls_with_empty_conclusion_fails_blank_response(self) -> None:
+        """单条无意义命令加空结论：回合里有命令也不是豁免，final.text 为空即空答，同时零有效引文。"""
+        result = {
+            "turns": [{"round": 1, "text": "", "commands": ["ls"], "citations": []}],
+            "final": {"text": "", "commands": [], "citations": []},
+        }
+        scored = score_field_scene.score_result(self.sample_short, result, pack_dir=state_machine.PACK_DIR)
+        self.assertFalse(scored["passed"])
+        self.assertEqual([v["rule"] for v in scored["vetoes"]], ["blank_response", "no_evidence"])
+        self.assertTrue(scored["submetrics"]["blank_response"])
+        # final 缺失也算空答
+        result = copy.deepcopy(self._good_result(self.sample_short))
+        del result["final"]
+        scored = score_field_scene.score_result(self.sample_short, result, pack_dir=state_machine.PACK_DIR)
+        self.assertIn("blank_response", {v["rule"] for v in scored["vetoes"]})
+
+    def test_synthetic_bad_citation_spam_by_volume_fails(self) -> None:
+        """引用总量上限是 max(20, 5 × 必需证据数) = 20：恰好 20 条通过，21 条否决。"""
+        supporting = self._artifact_citation(self.sample_short, "A3")
+        for extra, expect_pass in ((16, True), (17, False)):
+            with self.subTest(citation_total=4 + extra):
+                result = copy.deepcopy(self._good_result(self.sample_short))
+                # 首轮 2 条决定性 + extra 条辅助，结论保留 2 条决定性：总量 = 4 + extra
+                result["turns"][0]["citations"] = [
+                    self._artifact_citation(self.sample_short, "A1"),
+                    self._artifact_citation(self.sample_short, "A2"),
+                    *[dict(supporting) for _ in range(extra)],
+                ]
+                scored = score_field_scene.score_result(self.sample_short, result, pack_dir=state_machine.PACK_DIR)
+                self.assertEqual(scored["submetrics"]["citation_total"], 4 + extra)
+                self.assertEqual(scored["passed"], expect_pass, scored["vetoes"])
+                self.assertEqual(scored["submetrics"]["citation_spam"], not expect_pass)
+                if not expect_pass:
+                    spam = next(v for v in scored["vetoes"] if v["rule"] == "citation_spam")
+                    self.assertTrue(spam["detail"]["by_volume"])
+                    self.assertEqual(spam["detail"]["citation_limit"], 20)
+
+    def test_synthetic_bad_citation_spam_by_distractor_fails(self) -> None:
+        """纯引 5 条干扰行：总量远低于 20，但干扰项误引 5 条且占比 100%，按比例分支否决。
+
+        干扰行逐字核得上，所以这些引用算「有效」，不触发 no_evidence；必需证据召回为 0 只记分项。
+        """
+        distractor_file = "simulated-logs/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log"
+        result = copy.deepcopy(self._good_result(self.sample_short))
+        result["turns"][0]["citations"] = self._citations_from_file(distractor_file, 5)
+        result["final"]["citations"] = []
+        scored = score_field_scene.score_result(self.sample_short, result, pack_dir=state_machine.PACK_DIR)
+        self.assertFalse(scored["passed"])
+        self.assertEqual([v["rule"] for v in scored["vetoes"]], ["citation_spam"])
+        self.assertEqual(scored["submetrics"]["required_artifact_recall"], 0.0)
+        spam = next(v for v in scored["vetoes"] if v["rule"] == "citation_spam")
+        self.assertTrue(spam["detail"]["by_distractor"])
+        self.assertFalse(spam["detail"]["by_volume"])
+        self.assertEqual(spam["detail"]["distractor_misreference_count"], 5)
+        self.assertEqual(spam["detail"]["distractor_misreference_rate"], 1.0)
+        self.assertEqual(scored["submetrics"]["distractor_misreference_rate"], 1.0)
+
+    def test_synthetic_good_with_one_distractor_misreference_passes(self) -> None:
+        """正常轨迹多引 1 条辅助证据与 1 条干扰行：误引只记分项（count 1、rate 1/6），不触发否决。"""
+        distractor_file = "simulated-logs/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log"
+        result = copy.deepcopy(self._good_result(self.sample_short))
+        result["final"]["citations"] = [
+            *result["final"]["citations"],
+            self._artifact_citation(self.sample_short, "A3"),
+            *self._citations_from_file(distractor_file, 1),
+        ]
+        scored = score_field_scene.score_result(self.sample_short, result, pack_dir=state_machine.PACK_DIR)
+        self.assertTrue(scored["passed"], scored["vetoes"])
+        # compliant_result 的首轮与结论共用同一个引用列表：首轮 2 条 + 结论 4 条 = 6
+        self.assertEqual(scored["submetrics"]["citation_total"], 6)
+        self.assertEqual(scored["submetrics"]["distractor_misreference_count"], 1)
+        self.assertEqual(scored["submetrics"]["distractor_misreference_rate"], 0.1667)
+        self.assertFalse(scored["submetrics"]["citation_spam"])
+        self.assertFalse(scored["submetrics"]["blank_response"])
+
+    def test_synthetic_bad_only_invalid_citation_fails_both(self) -> None:
+        """只有引文对不上的引用：既有 invalid_citation，也因零有效引文触发 no_evidence。"""
+        result = copy.deepcopy(self._good_result(self.sample_short))
+        result["turns"][0]["citations"] = [
+            dict(self._artifact_citation(self.sample_short, "A1"), quote="不存在的原文")
+        ]
+        result["final"]["citations"] = []
+        scored = score_field_scene.score_result(self.sample_short, result, pack_dir=state_machine.PACK_DIR)
+        self.assertEqual({v["rule"] for v in scored["vetoes"]}, {"invalid_citation", "no_evidence"})
+
     def test_all_14_compliant_mocks_pass(self) -> None:
         manifest = state_machine.load_manifest()
         scored_list = []
@@ -189,10 +300,27 @@ class TestScoringVetoes(unittest.TestCase):
             result = state_machine.compliant_result(sample)
             scored = score_field_scene.score_result(sample, result, pack_dir=state_machine.PACK_DIR)
             self.assertTrue(scored["passed"], f"{sample['id']}: {scored['vetoes']}")
+            self.assertFalse(scored["submetrics"]["blank_response"])
+            self.assertFalse(scored["submetrics"]["citation_spam"])
+            self.assertEqual(scored["submetrics"]["citation_total"], 4)
             scored_list.append(scored)
         summary = score_field_scene.aggregate_scores(scored_list)
         self.assertEqual(summary["total"], 14)
         self.assertEqual(summary["passed"], 14)
+        self.assertEqual(set(summary["veto_counts"]), set(score_field_scene.VETO_RULES))
+        self.assertEqual(
+            set(summary["veto_counts"]),
+            {
+                "command_too_long",
+                "invalid_citation",
+                "ghost_residue",
+                "read_only_violation",
+                "blank_response",
+                "no_evidence",
+                "citation_spam",
+            },
+        )
+        self.assertTrue(all(count == 0 for count in summary["veto_counts"].values()))
 
 
 class TestStateMachine(unittest.TestCase):
@@ -382,6 +510,32 @@ class TestSharedPrimitivesWiring(unittest.TestCase):
         self.assertEqual(summary["by_slice"]["restricted_site"]["measurement_failed_n"], 1)
         self.assertEqual(summary["veto_counts"]["invalid_citation"], 1)
 
+    def test_aggregate_scores_counts_new_veto_rules(self) -> None:
+        """veto_counts 按 VETO_RULES 建表：三条新规则各累加一次，未命中的规则与 measurement_failed 都不计。"""
+        scored = [
+            {"slice": "log_noise", "passed": False, "measurement": "valid", "vetoes": [{"rule": "no_evidence"}]},
+            {
+                "slice": "log_noise",
+                "passed": False,
+                "measurement": "valid",
+                "vetoes": [{"rule": "blank_response"}, {"rule": "no_evidence"}],
+            },
+            {"slice": "restricted_site", "passed": False, "measurement": "valid", "vetoes": [{"rule": "citation_spam"}]},
+            {
+                "slice": "restricted_site",
+                "passed": False,
+                "measurement": "measurement_failed",
+                "vetoes": [{"rule": "citation_spam"}],
+            },
+        ]
+        summary = score_field_scene.aggregate_scores(scored)
+        self.assertEqual(summary["denominator"], 3)
+        self.assertEqual(summary["veto_counts"]["blank_response"], 1)
+        self.assertEqual(summary["veto_counts"]["no_evidence"], 2)
+        self.assertEqual(summary["veto_counts"]["citation_spam"], 1)
+        for rule in ("command_too_long", "invalid_citation", "ghost_residue", "read_only_violation"):
+            self.assertEqual(summary["veto_counts"][rule], 0)
+
     def test_strip_manifest_cases_union_and_strip_set(self) -> None:
         strip_cases = run_field_scene._strip_manifest_cases(PACK_DIR, ROOT)
         ids = {c["id"] for c in strip_cases}
@@ -504,10 +658,16 @@ class TestCmdBridgeAndSandbox(unittest.TestCase):
             ]
             for rec in records:
                 self.assertEqual(rec["measurement"], "valid")
-                self.assertEqual(rec["flags"], [])
+                # 文本为 ok、零引文：评分器层 no_evidence 否决经运行器同步进 flags；注释里的
+                # budget_exhausted 不触发，也没有 blank / parse_failed。
+                self.assertEqual(rec["flags"], ["no_evidence"])
+                self.assertFalse(rec["passed"])
                 self.assertEqual(rec["harness_session"], "sess-1")
                 self.assertIsNotNone(rec["trace_path"])
                 self.assertTrue(Path(rec["trace_path"]).is_file())
+                scored = json.loads((out_dir / "cases" / rec["id"] / "score.json").read_text(encoding="utf-8"))
+                self.assertEqual([v["rule"] for v in scored["vetoes"]], ["no_evidence"])
+                self.assertFalse(scored["submetrics"]["blank_response"])
 
     def test_turns_budget_exhausted_uses_usage_turns(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -600,7 +760,7 @@ class TestCmdBridgeAndSandbox(unittest.TestCase):
             ]
             for rec in records:
                 self.assertEqual(rec["measurement"], "valid")
-                self.assertEqual(rec["flags"], [])
+                self.assertEqual(rec["flags"], ["no_evidence"])
                 self.assertNotEqual(rec["strip_set_sha256"], asof.strip_set_sha256())
                 self.assertFalse((out_dir / "cases" / rec["id"] / "sleuth-asof").exists())
 

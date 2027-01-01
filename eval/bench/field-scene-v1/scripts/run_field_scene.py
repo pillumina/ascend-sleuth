@@ -44,7 +44,7 @@ SandboxError = _log_sandbox.SandboxError
 aggregate_scores = _score_field_scene.aggregate_scores
 score_result = _score_field_scene.score_result
 
-SCORE_VERSION = "field-scene-v1"
+SCORE_VERSION = "field-scene-v2"
 
 
 def select_samples(pack_dir: Path, *, mini_dev: bool = False) -> list[dict[str, Any]]:
@@ -508,6 +508,10 @@ def main(argv: list[str] | None = None) -> int:
                 scored["passed"] = False
             else:
                 if args.backend == "cmd":
+                    # 运行器层空答兜底：只在 cmd 后端生效，管「stdout 为空 / 解析前为空」，记 flags=["blank"]。
+                    # 评分器 score_field_scene.score_result 的 blank_response / no_evidence 对所有调用路径生效，
+                    # 两层口径不同：这里的 blank 不进 veto_counts；下面 else 分支把解析成功后的评分器否决
+                    # （含 v2 新增三条）同步进 flags。
                     if not parse_ok and "parse_failed" not in flags:
                         flags = [*flags, "parse_failed"]
                     blank = not res.answer.strip() or (result is not None and _result_is_blank(result))
