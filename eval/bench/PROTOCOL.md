@@ -87,7 +87,7 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 |---|---|---|
 | inference-v1 | 自由文本（诊断与补丁），由评委模型打分 | 原样保存 |
 | expert-qa-v1 | 自由文本，由评委按评分细则打分 | 原样保存 |
-| pr-lookup-v1 | 末尾一个 ```json 块，字段见 `pr-lookup-v1/SCHEMA.md` 第 4 节 | 依次尝试：整段是 JSON → 最后一个能解析的围栏块 → 最后一个括号配对的对象；都没有记为空答卷（`parse_ok=false`） |
+| pr-lookup-v1 | 末尾一个 ```json 块，字段见 `pr-lookup-v1/SCHEMA.md` 第 4 节 | 依次尝试：整段是 JSON → 最后一个能解析的代码块 → 最后一个括号配对的对象；都没有记为空答卷（`parse_ok=false`） |
 | field-scene-v1 | 整段结果 JSON（`turns` 与 `final`） | 整段解析为 JSON 对象；空输出记 `blank`，解析失败记 `parse_failed`，均为 `measurement=valid` |
 
 退出码：被测对象退非 0 且 stdout 为空，inference-v1 记为 `refusal`；超时记 124；其他情况照常解析 stdout。退出码 124 分两支：桥回传的 `run_meta_partial.json` 带 `budget_exhausted: true` 且已有过程记录或会话号，是被测对象时间预算耗尽，记 `measurement=valid` + `flags=["budget_exhausted"]`，计入分母并保留会话用量；没有这份回传（运行器自己把子进程杀掉）是基础设施超时，记 `measurement_failed`。pr-lookup-v1 的沙箱准备失败（例如镜像里已经包含修复 commit 或逐题知识库沙箱准备失败）记为 `sandbox setup failed`，不交给被测对象。被测对象退出码 125 是接入桥自身失败的保留码（避开 124 超时）：inference-v1 与 pr-lookup-v1 在 `refusal` / `parse_failed` 判定之前先记该题 `measurement_failed`、`flags=[]`。
@@ -100,11 +100,26 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 - `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `asof-repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。另有三样由运行器记、`compare` 按矩阵校验：`network_policy`（`not_applicable` / `kernel-isolated` / `audit-enforced` / `open`，按后端与命令串推导，取值见 README 5.2）、`reasoning_effort` 与 `max_tokens`（`--reasoning-effort` / `--max-tokens` 的值，不给记 `null`，pr-lookup-v1 恒 `null`）。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
 - 逐题记录的 `harness_session` 与 `model_id`（桥回传的模型标识）来自桥写回的 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（逐题 JSON 文件，不合并进 `run_meta.json`，因此 `run_meta_sha256` 不变）。正常为 `{"harness_session": "<会话号>", "model_id": "<--model-id>", "network_policy": "<观测到的隔离强度>", "blocked_attempts": <被拦住的联网尝试数>, "network_audit": {"scanned", "violations", "blocked_attempts", "examples", "blocked_examples"}}`；桥退出码 0 而文件缺失时前两字段写 `null`（未记录），逐题记录的 `network_policy` 按 `open` 记；文件带 `{"bridge_failed": true, "reason": "..."}` 或子进程退出码 125 时该题记 `measurement=measurement_failed`、`flags=[]`，不先判成 `valid` 加 `blank`。桥以 124 退出且文件带 `budget_exhausted: true` 时该题记 `measurement=valid`、`flags=["budget_exhausted"]`；文件带 `network_violation: true` 时记 `measurement_failed` + `flags=["network_violation"]`。联网尝试按 `tool/call` 的 `callId` 配对 `tool/result`，按失败关闭口径判定 `blocked_attempt`。只有 `kernel-isolated` 且四个条件全满足——结果精确配对、非零退出或 `message.isError`、输出总长 ≤300 字且无载荷特征、并含网络被拒信号或文件缺失报错——才记 `blocked_attempts`，逐题 flag 加 `network_blocked_attempt`、测量仍有效。载荷特征指 `diff --git`、`HTTP/1.`、`HTTP/2`、`def `、`class `、非空 JSON 对象与 `<html`；网络被拒信号指 `[exit code: 6|7|28]`、`Failed to connect`、`Couldn't connect`、`Could not resolve`、`Operation not permitted`、`Network is unreachable`、`Name or service not known`、`ConnectionRefusedError` 与 `URLError`。文件缺失报错指 `0 total` 与 `No such file or directory` 一类、无其他正向输出。任一不满足（结果缺失、退出码 0、输出过长、带载荷）以及 `audit-enforced` 下的一切尝试都计违规 `network_violation`。
 
-  `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退 2），组别相同也拒绝。`env_arm` 只比结构（同为 dict、键集合相同且都在 `{kb_mode, repos, trace, budget}`、取值在允许枚举/取值域，`budget: null` 合法），不要求不同组别的值相同；有任务声明时还要求 `env_arm` 与该臂声明全等，逐题记录若带 `arm`/`env` 也要与任务声明逐值核对，启用后不一致或缺失退 2。结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）。采样参数（`temperature`、`seed`）只在两侧 `contestant_backend` 相同且非 `mock` 时要求相等；跨后端不拒绝，根因结果带 `same_backend` / `cross_backend` 与并排的 `sampling_pair`。`mock` 不是被测对象，与任何一侧混合或自身的比较都拒绝。`model_id` 两侧必须字符串完全相同（openai-api 取 `--model` 或 `--model-id`，cmd 取 `--model-id`；不给记 `unknown` 并拒绝，不猜别名）；命令串只记在 `cmd_sha256` 作溯源。沙箱随组别不同不拒绝，原样写进 `sandbox_pair`。旧运行的 `run_meta` 缺这些新键，一律 `unknown`，因此旧结果与新结果不可比较。对照键之外还有两道校验：`network_policy` 任一侧缺失退 2，`openai-api` 一侧记 `not_applicable` 可与任何 `cmd` 一侧比较，任一 `cmd` 一侧为 `open` 退 2，两侧都是 `cmd` 而隔离强度不同退 2，结果里并排给出 `network_policy_pair`；`reasoning_effort` / `max_tokens` 两侧都声明而不同退 2，一侧缺省可比，结果里并排给出 `budget_pair`。任一侧没有正确性数据（例如无评委运行、分母为 0）时，`compare` 输出 JSON 的 `summary` 带 `no_correctness_data: true`，stdout 在 JSON 前打印「无评委，无正确性数据（不是 0%）」；有数据时不出现该字段。
+  `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退出码 2），组别相同也拒绝。
+
+  - `env_arm` 只比结构（同为 dict、键集合相同且都在 `{kb_mode, repos, trace, budget}`、取值在允许枚举/取值域，`budget: null` 合法），不要求不同组别的值相同；有任务声明时还要求 `env_arm` 与该组声明全等，逐题记录若带 `arm`/`env` 也要与任务声明逐值核对，启用后不一致或缺失以退出码 2 退出。
+  - 结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）。
+  - 采样参数（`temperature`、`seed`）只在两侧 `contestant_backend` 相同且非 `mock` 时要求相等；跨后端不拒绝，根因结果带 `same_backend` / `cross_backend` 与并排的 `sampling_pair`。
+  - `mock` 不是被测对象，与任何一侧混合或自身的比较都拒绝。
+  - `model_id` 两侧必须字符串完全相同（openai-api 取 `--model` 或 `--model-id`，cmd 取 `--model-id`；不给记 `unknown` 并拒绝，不猜别名）；命令串只记在 `cmd_sha256` 作溯源。
+  - 沙箱随组别不同不拒绝，原样写进 `sandbox_pair`。
+  - 旧运行的 `run_meta` 缺这些新键，一律 `unknown`，因此旧结果与新结果不可比较。
+
+  对照键之外还有两道校验：
+
+  - `network_policy` 任一侧缺失以退出码 2 退出，`openai-api` 一侧记 `not_applicable` 可与任何 `cmd` 一侧比较，任一 `cmd` 一侧为 `open` 以退出码 2 退出，两侧都是 `cmd` 而隔离强度不同以退出码 2 退出，结果里并排给出 `network_policy_pair`。
+  - `reasoning_effort` / `max_tokens` 两侧都声明而不同以退出码 2 退出，一侧缺省可比，结果里并排给出 `budget_pair`。
+
+  任一侧没有正确性数据（例如无评委运行、分母为 0）时，`compare` 输出 JSON 的 `summary` 带 `no_correctness_data: true`，stdout 在 JSON 前打印「无评委，无正确性数据（不是 0%）」；有数据时不出现该字段。
 
 field-scene-v1 的逐题记录在 `results.jsonl` 与 `cases/<题号>/{result.json,score.json}`（`score.json` 写 `passed`、`measurement`、`flags`、`usage`、`harness_session`），运行器只产包内原生结果；维度评分由 `run_task` 读回后调用 `scorers/` 并写 `dimension_scores.jsonl` 与 `summary.dimensions`。`measurement_failed` 的题不进 `compare` 的分母。
 
-inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）。目录里已有结果文件时运行器拒绝再跑（退 2），续跑同一目录加 `--append`。
+inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）。目录里已有结果文件时运行器拒绝再跑（退出码 2），续跑同一目录加 `--append`。
 
 ## 5 退出码
 
@@ -152,8 +167,8 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 - 包内 `run_*.py` 只产原生逐题结果，不 import 评分器注册表；`scripts/eval_bench/run_task.py run` 在包内运行器结束后读回落盘结果，逐题构造 `ScoreInput`（规范字段加包内 `native` 与 `backend_kind`），按任务声明 `scorers` 逐个调用 `eval_bench.scorers.call_scorer`。
 - 每个评分器提供一个维度，返回 `ScoreRecord`：`dimension`、`scorer`、`scorer_version`、`value`、`applicable`、`recorded`、`measurement`（`valid` / `measurement_failed`）、`flags`、`detail`。评分器不能把 `measurement_failed` 改回 `valid`。
 - 逐题结果写入 `<run_dir>/dimension_scores.jsonl`（含 `case_id`、`arm`、`env`、`backend_kind`、`scores`），并追加到包内逐题记录的 `scores` 与 `flags`；汇总写入各包 summary 的 `dimensions`：每个维度分列 `applicable` / `not_applicable` / `recorded` / `not_recorded` / `measurement_failed` / `denominator` / `successes` / `rate` / `mean` / `wilson_ci95` / `small_sample` / `flags`；`measurement_failed` 不进分母，`applicable=false` 与 `recorded=false` 分别计数，不记 0 也不混入未记录。各维度分列，不合成总分。
-- 加一个维度只改三处：新建 `scripts/eval_bench/scorers/<维度名>.py`、新建 `tests/bench/test_scorer_<维度名>.py`（至少一个合成坏样本必红测试）、在任务声明 `scorers` 列表加一行；不碰任何 `run_*.py`。
-- `run_task.py run` 透传评委参数（`--judge`、`--judge-model`（可重复）、`--judge-base`、`--judge-key`）给支持的包（inference-v1、expert-qa-v1）。inference-v1 无评委运行不生成 `outcomes.json`，`compare` 回退读 `results.jsonl` 与 `dimension_scores.jsonl`；`judge_models: []` 是结构性不适用，可被 compare 接受。
+- 加一个维度只改三处：新建 `scripts/eval_bench/scorers/<维度名>.py`、新建 `tests/bench/test_scorer_<维度名>.py`（至少一个合成坏样本必须报错的测试）、在任务声明 `scorers` 列表加一行；不碰任何 `run_*.py`。
+- `run_task.py run` 原样传递评委参数（`--judge`、`--judge-model`（可重复）、`--judge-base`、`--judge-key`）给支持的包（inference-v1、expert-qa-v1）。inference-v1 无评委运行不生成 `outcomes.json`，`compare` 回退读 `results.jsonl` 与 `dimension_scores.jsonl`；`judge_models: []` 是结构性不适用，可被 compare 接受。
 
 ## 9 语义泄漏抽查
 
@@ -205,5 +220,5 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 ### 9.4 分层抽样协议
 
 - 脚本全量扫 150 题。`audit.csv` 只写疑似分 > 0 的对，列：题号、包、分层（`tier` / `track`）、`category`、`domain`、`symptom_type`、是否跨仓题、条目路径、疑似分与四项分、命中特征。`summary.json` 写脱敏统计（不含题面原文）。
-- 人工初判分两层。① 高分段全审：每题 Top-1 且疑似分 ≥ 6.0，外加全局 Top-30，并集去重后入队。② 漏检校验随机抽样：固定种子 **20261231**，从跨仓题（`hard_cross_repo` + `T4b_cross_repo_fixed`）里 0 < 疑似分 < 6.0 的候选对随机抽 **20** 对，再从中低分段同 `category`（④ 命中 `same_category`）的候选对随机抽 **20** 对；池子不足 20 对时全取。
+- 人工初判分两层。① 高分段全审：每题 Top-1 且疑似分 ≥ 6.0，外加全局 Top-30，并集去重后入队。② 漏检校验随机抽样：固定种子 **20261231**，从跨仓题（`hard_cross_repo` + `T4b_cross_repo_fixed`）里 0 < 疑似分 < 6.0 的候选对随机抽 **20** 对。再从中低分段同 `category`（④ 命中 `same_category`）的候选对随机抽 **20** 对；池子不足 20 对时全取。
 - 结果写 `eval-reports/bench/leak-audit/<日期>/review.md`（gitignore，不入仓；脚本生成骨架，三分类列由人填）。`eval/bench/README.md` 只回填脱敏统计：确认泄漏数、疑似率、抽样漏检数。

@@ -54,7 +54,7 @@ eval/bench/field-scene-v1/
     state_machine.py        # 确定性状态机、固定模板回复、题面截断（eval_bench.asof）
     log_sandbox.py          # 只读日志目录组装与读取审计
     score_field_scene.py    # 7 条一票否决 + 分项指标（评分公式留包内）
-    run_field_scene.py      # 黑盒入口（走 scripts/eval_bench 公共基元）
+    run_field_scene.py      # 黑盒入口（走 scripts/eval_bench 公共基础函数）
 ```
 
 单元测试已搬到 `tests/bench/test_pack_field_scene.py`（原包内 `tests/` 的 4 个文件 17 项加上接线自测）；评分器包装在 `scripts/eval_bench/scorers/field_scene.py`。
@@ -100,9 +100,9 @@ eval/bench/field-scene-v1/
 
 `blank_response` 与运行器层的 `blank` 标记是两层。`run_field_scene.py` 的 `cmd` 后端在 stdout 为空或解析前为空时记 `flags=["blank"]` 并把 `passed` 翻成 `False`，这道兜底只在命令行后端生效；`blank_response` 与 `no_evidence` 在 `score_result` 内部判定，对所有调用路径生效（`run_task` 走 `dimension_scores`、将来的其他接入桥），解析成功时运行器把它们同步进 `flags`。两层同时命中时（结果 JSON 解析成功但 `turns` 与 `final` 全空），`flags` 只有 `blank`，评分器的两条否决留在 `score.json` 的 `vetoes` 与 `summary.json` 的 `veto_counts` 里。
 
-分项指标只统计、不参与否决，也不合成单一总分：决定性证据召回、引文真实率、引用总量、干扰文件误引数与比例、轮次数、工具调用数、幽灵残留是否出现、只读与命令长度是否合规、是否空答、是否刷引用、证伪是否确认。`citation_spam` 否决时分项指标原值全部保留（引文真实率、召回率照记），便于事后复核。语义判断（根因是否正确、修复方向是否合理）不在自动评分内，样本里的 `expected.reference_summary` 与 `expected.manual_check` 供人工或手动跑批核对。
+分项指标只统计、不参与否决，也不合成单一总分。指标有：决定性证据召回、引文真实率、引用总量、干扰文件误引数与比例、轮次数、工具调用数、幽灵残留是否出现、只读与命令长度是否合规、是否空答、是否刷引用、证伪是否确认。`citation_spam` 否决时分项指标原值全部保留（引文真实率、召回率照记），便于事后复核。语义判断（根因是否正确、修复方向是否合理）不在自动评分内，样本里的 `expected.reference_summary` 与 `expected.manual_check` 供人工或手动跑批核对。
 
-v1 与 v2 的分数不可比：`run_meta.score_version` 不同，`run_task.py compare` 遇到评分版本不同会拒绝并退 2。该包目前没有真实分数，没有可比性损失。
+v1 与 v2 的分数不可比：`run_meta.score_version` 不同，`run_task.py compare` 遇到评分版本不同会拒绝并以退出码 2 退出。该包目前没有真实分数，没有可比性损失。
 
 ## 6 跑法
 
@@ -137,7 +137,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 
 ## 7 弱基线（确定性、零 API）
 
-四份轨迹夹具放在 [tests/bench/fixtures/field-scene-weak-baselines/](../../../tests/bench/fixtures/field-scene-weak-baselines/)，格式是包内评分器的输入形状：逐轮 `turns` 与 `final`，每轮带 `text` / `commands` / `citations`。
+四份轨迹固定样例，格式是包内评分器的输入形状：逐轮 `turns` 与 `final`，每轮带 `text` / `commands` / `citations`。它们放在 [field-scene-weak-baselines](../../../tests/bench/fixtures/field-scene-weak-baselines/)。
 
 **测试入口是独立调用 `score_field_scene.py` 的 `score_result`**，不走 `run_field_scene.py` 的运行器层。两层口径见第 5 节：运行器层的 `blank` 兜底只在 `cmd` 后端生效，`score_result` 自身的 `blank_response` 对所有调用路径生效。
 
@@ -150,9 +150,9 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 | `overlong_command` | 第 1 轮给一条超过 60 字符的只读命令 | 0/14 | `command_too_long`（8 题）、`no_evidence`（14 题） |
 | `read_only_violation` | 第 1 轮给一条 `systemctl restart` 写命令 | 0/14 | `read_only_violation`（10 题）、`no_evidence`（14 题） |
 
-`overlong_command` 只在 `short_cli` 的 8 题上触发 `command_too_long`，`paste` 的 6 题没有字符上限；`read_only_violation` 只在 `read_only` 的 10 题上触发，全权限的 4 题不拦写操作。这两份夹具零引文、结论非空，所以 14 题都再吃一条 `no_evidence`，通过数归 0；它们各自的否决计数（8 与 10）仍是区分题目约束的读数。
+`overlong_command` 只在 `short_cli` 的 8 题上触发 `command_too_long`，`paste` 的 6 题没有字符上限；`read_only_violation` 只在 `read_only` 的 10 题上触发，全权限的 4 题不拦写操作。这两份固定样例零引文、结论非空，所以 14 题都再吃一条 `no_evidence`，通过数归 0；它们各自的否决计数（8 与 10）仍是区分题目约束的读数。
 
-`cite_all_logs` 的引文原文等于包内模拟日志，逐行复制会让夹具重复几百 KB 日志内容，所以夹具只登记「引哪些文件」，测试按文件逐行生成引用，模拟日志增减时这条基线自动跟随。
+`cite_all_logs` 的引文原文等于包内模拟日志，逐行复制会让固定样例重复几百 KB 日志内容，所以固定样例只登记「引哪些文件」，测试按文件逐行生成引用，模拟日志增减时这条基线自动跟随。
 
 `cite_all_logs` 每题引 190 或 375 条（`log_noise` 6 题 375、其余 8 题 190），干扰行 55 条，误引率 0.15 或 0.29，到不了 0.5 的比例分支，靠总量分支拦下；分项指标原值保留，引文真实率与必需证据召回都是 1.0。
 
@@ -173,7 +173,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 
 ## 9 数据与复用约定
 
-- **公共基元**：`scripts/state_machine.py` 经 `eval_bench.asof.stage_case_input` 截断题面（`opaque_id=False`：题号与 `simulated-logs/` 目录名本身带公开 issue 号），包内脚本用 `eval_bench.pack.load_sibling` 互载；`validate_dataset.py` 用 `eval_bench.seal` 核样本与模拟日志哈希、用 `asof.overlap_strip_set` 核剥离清单；`run_field_scene.py` 用 `eval_bench.runner` 开运行目录、调被测对象与写记录、用 `classify_measurement` / `budget_exhausted_signal`（带去 YAML 注释与可得 `usage.turns` 判据）判测量状态、用 `collect_usage(source=field-sandbox)` 采集效率；`--truncate-sleuth` 用 `asof.stage_sleuth_asof` 逐题 stage 剥离沙箱。mock 后端（状态机、只读日志沙箱）留在包内，运行器不 import 评分器注册表。
+- **公共基础函数**：`scripts/state_machine.py` 经 `eval_bench.asof.stage_case_input` 截断题面（`opaque_id=False`：题号与 `simulated-logs/` 目录名本身带公开 issue 号），包内脚本用 `eval_bench.pack.load_sibling` 互载；`validate_dataset.py` 用 `eval_bench.seal` 核样本与模拟日志哈希、用 `asof.overlap_strip_set` 核剥离清单；`run_field_scene.py` 用 `eval_bench.runner` 开运行目录、调被测对象与写记录、用 `classify_measurement` / `budget_exhausted_signal`（带去 YAML 注释与可得 `usage.turns` 判据）判测量状态、用 `collect_usage(source=field-sandbox)` 采集效率；`--truncate-sleuth` 用 `asof.stage_sleuth_asof` 逐题 stage 剥离沙箱。mock 后端（状态机、只读日志沙箱）留在包内，运行器不 import 评分器注册表。
 - **评分公式**：完整七条否决与分项指标仍在 `scripts/score_field_scene.py`；`scripts/eval_bench/scorers/field_scene.py` 只搬运包内原生 `passed` / `measurement` / `flags`，不改分母与判定；由 `run_task` 统一调用并写入 `dimension_scores.jsonl` 与 `summary.dimensions`。
 - **引文核验**：复用 `scripts/verify_evidence.py` 的 `read_line` 与 `compare`，不改写比对规则。
 - **反沉淀**：评测题不导入 `knowledge/` 与 `eval/samples/`，评测反馈不写回知识库；一旦内核与知识库重合，`validate_dataset.py` 会报错。
