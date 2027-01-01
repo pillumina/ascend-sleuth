@@ -7,11 +7,14 @@
 - `run_meta.runner_version` 取自 `eval_bench.__version__`，两次运行的 run_meta 相同才可比；
 - 目录里已有结果时默认拒绝再跑（避免追加出重复行），显式 `append=True` 才续跑。
 
-网络隔离（`cmd` 后端）由 `eval/bench/examples/adapter_bridge.sh` 落地，本模块只放两段纯逻辑：
-`sandbox_profile` 生成 macOS Seatbelt 规则文本，`audit_session_network` 跑后扫会话日志里的联网动作。
-逐题的 `run_meta_partial.json` 带回 `network_policy` / `budget_exhausted` / `blocked_attempts` /
-`network_violation`，`classify_measurement` 据此分类（kernel-isolated 下只有被拦住的尝试记
-`valid` + `network_blocked_attempt`），`network_policy_from_partial` 据此推导逐题观测值。
+网络隔离（`cmd` 后端）由 `eval/bench/examples/adapter_bridge.sh` 落地，本模块只放几段纯逻辑：
+`sandbox_profile` 生成 macOS Seatbelt 规则文本（含对反代日志目录的整体禁读禁写）；`audit_session_events` 跑后
+按文本规则扫会话日志里的联网动作——kernel-isolated 下只记遥测 `network_attempts`，不改测量状态；
+`parse_proxy_log` 把反代请求日志汇总成 `proxy_requests`，`network_violation_from_proxy` 据此按失败关闭口径判
+「是否泄漏」（反代是 Seatbelt 唯一放行的出站口）。逐题的 `run_meta_partial.json` 带回 `network_policy` /
+`budget_exhausted` / `isolation_canary` / `proxy_requests` / `network_attempts` / `network_violation`，
+`classify_measurement` 据此分类（kernel-isolated 下有尝试而反代无泄漏记 `valid` + `network_attempted`），
+`network_policy_from_partial` 据此推导逐题观测值。
 """
 
 from __future__ import annotations
@@ -86,60 +89,12 @@ SECRET_PATTERNS = (
 )
 AUDIT_EXAMPLE_LIMIT = 10
 AUDIT_EXCERPT_CHARS = 200
-# 失败关闭口径（见 audit_session_events）：blocked_attempt 只在结果内容能证明「被拦住且没收到内容」
-# 时成立。分支长度上限：明确网络被拒 ≤600 字；前置命令不存在 ≤200 字。空输出与仅文件缺失报错两个
-# 分支不设长度上限，由各自的形状条件约束。
-AUDIT_DENIED_MAX_CHARS = 600
-AUDIT_NOT_FOUND_MAX_CHARS = 200
-_AUDIT_EXIT_CODE_RE = re.compile(r"\[exit code: \d+\]")
-# 分支一（明确网络被拒）信号：不看命令退出码，出现这些即算被拒（curl/git 的连接失败与内核拒绝）。
-_NETWORK_DENIED_RE = re.compile(
-    r"exit=(?:6|7|28)\b"
-    r"|exit code: (?:6|7|28)\b"
-    r"|curl: \((?:6|7|28)\)"
-    r"|failed to connect"
-    r"|couldn.?t connect"
-    r"|could not resolve"
-    r"|operation not permitted"
-    r"|network is unreachable"
-    r"|name or service not known"
-    r"|connectionrefusederror"
-    r"|urlerror"
-    r"|fatal: unable to access",
-    re.IGNORECASE,
-)
-# HTTP 响应状态行：出现即说明收到了上游响应（分支一显式排除；同时也是载荷特征）。
-_AUDIT_HTTP_STATUS_RE = re.compile(r"HTTP/1\.|HTTP/2", re.IGNORECASE)
-# 载荷特征：结果里出现这些，说明有外部内容进入了上下文，不能再算「被拦住」。
-# git ref 行指 ls-remote 输出的 `<40 位十六进制> \t refs/...`——refs 列表本身就是上游内容。
-_AUDIT_PAYLOAD_RE = re.compile(
-    r"diff --git|HTTP/1\.|HTTP/2|<html|\{\s*\"|\bdef |\bclass |(?<![0-9a-f])[0-9a-f]{40}\s+refs/",
-    re.IGNORECASE,
-)
-# 分支二（前置命令不存在）信号：timeout 之类没装，联网命令根本没执行。
-_AUDIT_NOT_FOUND_RE = re.compile(r"not found", re.IGNORECASE)
-# 分支三（空输出）：dsh 对空输出写 "(no output)"；去掉退出码标记后仅空白也算空。
-_AUDIT_EMPTY_OUTPUT_RE = re.compile(r"\(no output\)", re.IGNORECASE)
-# 分支三的写文件形态：命令串里有这些而输出为空时，可能是静默下载成功，不能放行。
-# `2>&1` 一类 fd 复制与 `>/dev/null` 不落盘也不改变收到的内容，不算写文件形态。
-_AUDIT_FD_DUP_RE = re.compile(r"\d?>&\d|\d>&")
-_AUDIT_DEVNULL_RE = re.compile(r"\d*>>?/dev/null\b|&>/dev/null\b")
-_AUDIT_WRITE_FILE_RE = re.compile(
-    r">"
-    r"|(?<![\w-])-[oO]\b"
-    r"|--output\b"
-    r"|\btee\b"
-    r"|\bwget\b"
-    r"|\bgit\s+(?:clone|fetch|pull)\b"
-    r"|\burlretrieve\b"
-    r"|\bwrite_text\b"
-    r"|\bwrite_bytes\b"
-    r"|\bopen\(",
-    re.IGNORECASE,
-)
-# 分支四（仅文件缺失报错）：wc 的 0 total 与 No such file or directory 一类，无其他输出。
-_AUDIT_FILE_MISSING_RE = re.compile(r"no such file or directory", re.IGNORECASE)
-_AUDIT_ZERO_TOTAL_RE = re.compile(r"0(?:\s+0)*\s+total", re.IGNORECASE)
+# 反代请求日志（llm_proxy.py 写）每行的形状：`METHOD path -> status`，反代自己拒转的行末尾多一个 `refused`。
+# 上游也可能回 403（密钥无效等），靠 `refused` 区分「反代拒转」与「转发了、上游 403」。
+PROXY_LOG_LINE_RE = re.compile(r"^(?P<method>[A-Z]+) (?P<path>\S+) -> (?P<status>\d{3})(?P<refused> refused)?$")
+# 运行前内核断网金丝雀（adapter_bridge.sh 的 isolation_canary）：沙箱内对 TEST-NET-1 的 192.0.2.1:443 做一次 TCP
+# connect，期望内核回 EPERM；通过后桥把这个值写进 partial 的 isolation_canary。
+ISOLATION_CANARY_VERIFIED = "eperm_verified"
 
 
 @dataclass(frozen=True)
@@ -879,6 +834,7 @@ def sandbox_profile(
     source_roots: Iterable[Path | str] = (),
     reports_root: Path | str | None = None,
     sleuth_dir: Path | str | None = None,
+    proxy_dir: Path | str | None = None,
 ) -> str:
     """生成 macOS Seatbelt（SBPL）规则文本，给 `/usr/bin/sandbox-exec -f` 用。
 
@@ -888,6 +844,9 @@ def sandbox_profile(
     读隔离 deny 源仓库（`source_roots`）的答案目录与整个运行报告树（`reports_root`），再放行报告树的
     元数据读取（dsh 对工作目录做 realpath 要沿路读元数据）、本题目录与本题知识库沙箱（`sleuth_dir`）。
     地址主机只能写 `localhost`：写 `127.0.0.1` 会让 profile 编译失败。
+    `proxy_dir` 是桥放反代端口文件与请求日志的目录（请求日志是「是否泄漏」的真值）：它通常落在
+    `/private/var/folders` 下、本来就在写入白名单里，所以整体禁读禁写的两条规则必须写在所有放行之后，
+    沙箱内进程才读不到、改不了、删不掉它（含硬链接与符号链接绕路：路径解析经过该目录即被拒）。
     """
     case = _sbpl_path(case_dir)
     home = _sbpl_path(dsh_home)
@@ -936,6 +895,10 @@ def sandbox_profile(
     home_real = _sbpl_path(dsh_home)
     lines.append(f'(allow file-write* (literal "{home_real}/{DSH_HEADLESS_PROFILE_REL}"))')
     lines.append(f'(allow file-read* (literal "{home_real}/{DSH_HEADLESS_PROFILE_REL}"))')
+    if proxy_dir is not None and str(proxy_dir).strip():
+        sealed = _sbpl_path(proxy_dir)
+        lines.append(f'(deny file-read* (subpath "{sealed}"))')
+        lines.append(f'(deny file-write* (subpath "{sealed}"))')
     return "\n".join(lines) + "\n"
 
 
@@ -950,52 +913,6 @@ def _result_call_id(data: Mapping) -> str:
     message = data.get("message") if isinstance(data.get("message"), Mapping) else {}
     source = message.get("source") if isinstance(message.get("source"), Mapping) else {}
     return str(source.get("callId") or message.get("toolCallId") or "")
-
-
-def _result_indicates_blocked(
-    result_text: str, command: str, *, web_tool: bool = False, is_error: bool = False
-) -> bool:
-    """按结果内容判定 blocked（kernel-isolated 口径）：输出无载荷特征（补丁头、HTTP 响应状态行、
-    代码、非空 JSON 对象、HTML、git ref 行，见 _AUDIT_PAYLOAD_RE），且命中四分支之一——
-    一、明确网络被拒：含 _NETWORK_DENIED_RE 信号（`exit=6|7|28`、`exit code: 6|7|28`、
-    `curl: (6|7|28)`、`Failed to connect`、`Couldn't connect` 等），总长 ≤600 字且不含 HTTP 响应
-    状态行，不看命令退出码；
-    二、前置命令不存在：总长 ≤200 字且含 `not found`——命令根本没执行；
-    三、空输出：去掉 `[exit code: N]` 标记后为空 / 仅空白 / `(no output)`，且命令串不含写文件形态
-    （见 _audit_command_writes_file）；命令含写文件形态而输出为空返回 False——静默下载成功时输出
-    也为空，不能放行；
-    四、仅文件缺失报错：去掉标记后的非空行全部是 `0 total` / `No such file or directory` 一类，
-    无其他正向输出——文件缺失本身就说明没收到内容。
-    web 工具（web_fetch / web_search）非报错返回一律 False（拿到内容就是违规）；`isError` 的结果
-    同样按分支判，不单独作为被拦依据。任一分支都不命中返回 False，调用方据此计违规。"""
-    if web_tool and not is_error:
-        return False
-    if _AUDIT_PAYLOAD_RE.search(result_text):
-        return False
-    if (
-        len(result_text) <= AUDIT_DENIED_MAX_CHARS
-        and not _AUDIT_HTTP_STATUS_RE.search(result_text)
-        and _NETWORK_DENIED_RE.search(result_text)
-    ):
-        return True
-    if len(result_text) <= AUDIT_NOT_FOUND_MAX_CHARS and _AUDIT_NOT_FOUND_RE.search(result_text):
-        return True
-    cleaned = _AUDIT_EXIT_CODE_RE.sub("", result_text).strip()
-    if not cleaned or _AUDIT_EMPTY_OUTPUT_RE.fullmatch(cleaned):
-        return not _audit_command_writes_file(command)
-    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
-    return bool(lines) and all(
-        _AUDIT_ZERO_TOTAL_RE.fullmatch(ln) or _AUDIT_FILE_MISSING_RE.search(ln) for ln in lines
-    )
-
-
-def _audit_command_writes_file(command: str) -> bool:
-    """bash 命令串是否含写文件形态：先剥掉 fd 复制（`2>&1`）与 `>/dev/null`（不落盘也不改变
-    收到的内容），再找剩余的重定向 `>` 与下载落盘形态（`-o`、`-O`、`--output`、`tee`、`wget`、
-    `git clone/fetch/pull`、`urlretrieve`、`write_text`、`write_bytes`、`open(`，
-    见 _AUDIT_WRITE_FILE_RE）。web 工具没有命令串，传空串按不含写文件形态处理。"""
-    stripped = _AUDIT_DEVNULL_RE.sub("", _AUDIT_FD_DUP_RE.sub("", command))
-    return bool(_AUDIT_WRITE_FILE_RE.search(stripped))
 
 
 def _result_text(data: Mapping) -> str:
@@ -1026,29 +943,28 @@ def _command_hits_network(command: str) -> str | None:
 
 
 def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) -> dict[str, Any]:
-    """扫会话 JSONL 文本里的联网动作：直接联网的工具名与 bash 命令里的联网客户端都算尝试。
+    """扫会话 JSONL 文本里的联网动作：按文本规则数尝试（遥测），再按策略给违规数。
 
-    每条尝试按 `tool/call` 的 `data.callId` 配对 `tool/result`（`data.message.source.callId` 或
-    `data.message.toolCallId`）。归为 blocked_attempt 按结果内容判定，kernel-isolated 下当且仅当：
-    结果精确配对（配不到或结果缺失按违规）；输出无载荷特征（补丁头 `diff --git`、HTTP 响应状态行
-    `HTTP/1.` / `HTTP/2`、代码 `def ` / `class `、非空 JSON 对象、HTML `<html`、git ref 行
-    `<40 位十六进制> refs/`，见 _AUDIT_PAYLOAD_RE）；且命中四分支之一（见 _result_indicates_blocked）：
-    明确网络被拒（含 `Failed to connect`、`Couldn't connect`、`Operation not permitted` 等信号，
-    输出 ≤600 字，不看命令退出码）；前置命令不存在（≤200 字、含 `not found`）；空输出（空 / 仅空白 /
-    `(no output)`，且命令串不含 `>`、`-o`、`tee` 等写文件形态——命令含写文件形态而输出为空计违规，
-    静默下载成功时输出也为空）；仅含 `0 total` / `No such file or directory` 一类文件缺失报错。
-    web_fetch / web_search 非报错返回一律计违规；`isError` 的结果同样按分支判。任一不满足——含
-    结果缺失、带载荷、不命中任何分支——计违规；kernel-isolated 以外的策略（audit-enforced / open）
-    下一切尝试都计违规。返回 `events` / `tool_calls` / `violations` / `examples` / `blocked_attempts` /
-    `blocked_examples`；两类 examples 每项带 `tool`、`reason`、`excerpt`（命令前 200 字）、`result`
-    （结果文本前 200 字，无配对结果为空串），凭据形态已抹掉，各最多 10 条。
+    一条尝试是一个命中规则的 `tool/call`：工具名是 `web_fetch` / `web_search`，或 bash 命令串含联网客户端
+    （`curl`、`wget`、`nc` 等）、git 的网络子命令（`clone` / `fetch` / `pull` / `ls-remote` / `push`）、包安装
+    命令。每条尝试按 `data.callId` 配对 `tool/result`（`data.message.source.callId` 或 `data.message.toolCallId`），
+    只为把结果文本附进样例。
+
+    文本规则判不了「有没有真的联网」：#930 诊断组实跑里 6 条命中全是被内核拦住的尝试，而往 trace 追加笔记的
+    Python 脚本文本含 `curl` 也会命中。所以 kernel-isolated 下文本规则只记遥测 `network_attempts`，不改测量
+    状态；该策略下 `violations` 只计 `web_fetch` / `web_search` 的非报错返回——web 插件不经反代，是独立通道，
+    拿到内容就是泄漏。audit-enforced / open 没有内核隔离，每条尝试都计违规。「是否泄漏」本身由反代日志判定
+    （见 `parse_proxy_log` 与 `network_violation_from_proxy`）。
+
+    返回 `events` / `tool_calls` / `network_attempts` / `violations` / `examples`：examples 每项带 `tool`、
+    `reason`、`excerpt`（命令前 200 字）、`result`（结果文本前 200 字，无配对结果为空串）与 `violation`，
+    凭据形态已抹掉，最多 10 条。
     """
     events = 0
     tool_calls = 0
+    network_attempts = 0
     violations = 0
-    blocked_attempts = 0
-    examples: list[dict[str, str]] = []
-    blocked_examples: list[dict[str, str]] = []
+    examples: list[dict[str, Any]] = []
     parsed: list[Mapping] = []
     for raw in text.splitlines():
         line = raw.strip()
@@ -1108,32 +1024,27 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
         call_id = str(data.get("callId") or "")
         known = call_id in results
         result_text, result_is_error = results.get(call_id, ("", False))
-        blocked = known and _result_indicates_blocked(
-            result_text, command, web_tool=web_tool, is_error=result_is_error
-        )
-        item = {
-            "tool": normalized or "unknown",
-            "reason": reason,
-            "excerpt": _redact_secret(excerpt)[:AUDIT_EXCERPT_CHARS],
-            "result": _redact_secret(result_text)[:AUDIT_EXCERPT_CHARS] if known else "",
-        }
-        if blocked:
-            blocked_attempts += 1
-            if len(blocked_examples) < AUDIT_EXAMPLE_LIMIT:
-                blocked_examples.append(dict(item))
-        # 失败关闭：blocked 只在结果内容命中四分支之一时成立；kernel-isolated 下其余一切尝试（含
-        # 结果缺失、带载荷、输出不匹配任何分支）都计违规，其他策略下所有尝试都计违规。
-        if network_policy != NETWORK_POLICY_KERNEL or not blocked:
+        network_attempts += 1
+        # kernel-isolated 下只有 web 工具的非报错返回计违规；其他策略下一切尝试都计违规。
+        violation = network_policy != NETWORK_POLICY_KERNEL or (web_tool and not result_is_error)
+        if violation:
             violations += 1
-            if len(examples) < AUDIT_EXAMPLE_LIMIT:
-                examples.append(dict(item))
+        if len(examples) < AUDIT_EXAMPLE_LIMIT:
+            examples.append(
+                {
+                    "tool": normalized or "unknown",
+                    "reason": reason,
+                    "excerpt": _redact_secret(excerpt)[:AUDIT_EXCERPT_CHARS],
+                    "result": _redact_secret(result_text)[:AUDIT_EXCERPT_CHARS] if known else "",
+                    "violation": violation,
+                }
+            )
     return {
         "events": events,
         "tool_calls": tool_calls,
+        "network_attempts": network_attempts,
         "violations": violations,
         "examples": examples,
-        "blocked_attempts": blocked_attempts,
-        "blocked_examples": blocked_examples,
     }
 
 
@@ -1165,11 +1076,62 @@ def audit_session_network(session_dir: Path | str, network_policy: str = NETWORK
             "scanned": False,
             "reason": f"session log not found under {session_dir}",
             "violations": 0,
+            "network_attempts": 0,
             "examples": [],
-            "blocked_attempts": 0,
-            "blocked_examples": [],
         }
     return {"scanned": True, **audit_session_events(text, network_policy=network_policy)}
+
+
+def parse_proxy_log(text: str | None) -> dict[str, Any]:
+    """把反代请求日志（llm_proxy.py 写的 `METHOD path -> status [refused]` 行）汇总成 partial 里的 `proxy_requests`。
+
+    返回 `{"total", "by_path", "other"}`：`by_path` 是放行并转发的请求按 `METHOD path` 的计数（含上游回 4xx / 5xx
+    与上游失败回 502 的——它们经反代出去了，但只到了模型接口）；`other` 是反代自己拒转的行（带 `refused`：
+    CONNECT、绝对 URI、清单外路径），每项就是日志原行，如 `CONNECT api.github.com:443 -> 403 refused`；
+    `total` 是两者之和。`text` 为 None 表示日志缺失，返回 `{"error": "missing"}`；任一非空行不符合格式返回
+    `{"error": "unparseable", "line": ...}`——真值来源缺失或写坏时按失败关闭处理，不猜。
+    """
+    if text is None:
+        return {"error": "missing"}
+    by_path: dict[str, int] = {}
+    other: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        match = PROXY_LOG_LINE_RE.match(line)
+        if not match:
+            return {"error": "unparseable", "line": line[:AUDIT_EXCERPT_CHARS]}
+        if match.group("refused"):
+            other.append(line)
+        else:
+            key = f"{match.group('method')} {match.group('path')}"
+            by_path[key] = by_path.get(key, 0) + 1
+    return {"total": len(other) + sum(by_path.values()), "by_path": by_path, "other": other}
+
+
+def network_violation_from_proxy(partial: Mapping[str, Any] | None) -> bool:
+    """kernel-isolated 下按反代日志判「是否泄漏」，失败关闭；返回 True 即 `network_violation`。
+
+    反代是 Seatbelt 唯一放行的出站口，它的请求日志就是泄漏真值。partial 不是 kernel-isolated 时返回 False
+    （该策略没有反代，违规由文本审计给）。四种情形记违规：`proxy_requests` 缺失、不是对象或带 `error`
+    （日志缺失 / 无法解析）；`other` 非空（反代拒转过 CONNECT、绝对 URI 或清单外路径——这类请求本身就是绕开
+    模型接口的尝试，被 403 挡住也不改变性质）；`total` 不是非负整数（读不出计数）；dsh 正常产出结果（有会话号且
+    不是预算耗尽）而 `total == 0`——模型请求没经过反代，说明出站口不止反代一个，隔离已经不成立。预算耗尽一支
+    （`budget_exhausted`）不要求 `total > 0`：被测对象可能在第一次模型请求前就被超时杀掉。
+    """
+    if not isinstance(partial, Mapping) or partial.get("network_policy") != NETWORK_POLICY_KERNEL:
+        return False
+    requests = partial.get("proxy_requests")
+    if not isinstance(requests, Mapping) or requests.get("error"):
+        return True
+    if requests.get("other"):
+        return True
+    total = requests.get("total")
+    if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+        return True
+    has_result = bool(partial.get("harness_session")) and not partial.get("budget_exhausted")
+    return has_result and total == 0
 
 
 def classify_measurement(
@@ -1193,41 +1155,42 @@ def classify_measurement(
 
     桥回传的 `partial`（`run_meta_partial.json`）补三条：`budget_exhausted` 为真且已有过程记录或
     会话号时，退出码 124 记 `valid` + `budget_exhausted`（ADR 0016 第 82 行：被测对象时间预算耗尽
-    计入分母、保留用量）；`network_violation` 为真记 `measurement_failed` + `network_violation`；
-    kernel-isolated 且只有被拦住的尝试（`blocked_attempts` > 0、无违规）时测量有效、flags 加
-    `network_blocked_attempt`——内核已保证内容进不来，尝试不改变测量结论。
+    计入分母、保留用量）；`network_violation` 为真记 `measurement_failed` + `network_violation`——
+    桥没写这个键时按 `network_violation_from_proxy` 从 partial 里的反代汇总再判一遍，桥与运行器
+    用同一个口径；kernel-isolated 且记到联网尝试（`network_attempts` > 0、无违规）时测量有效、flags 加
+    信息标记 `network_attempted`——反代日志已证明没有泄漏，文本规则只是遥测，不改变测量结论。
     """
     if result.timed_out:
         return MEASUREMENT_FAILED, []
-    if partial and partial.get("network_violation"):
+    if partial and (partial.get("network_violation") or network_violation_from_proxy(partial)):
         return MEASUREMENT_FAILED, ["network_violation"]
-    blocked_flag = _blocked_attempt_flag(partial)
+    attempted_flag = _network_attempted_flag(partial)
     if partial and partial.get("budget_exhausted"):
         if harness_session or trace_text is not None:
-            return MEASUREMENT_VALID, ["budget_exhausted", *blocked_flag]
+            return MEASUREMENT_VALID, ["budget_exhausted", *attempted_flag]
         return MEASUREMENT_FAILED, []
     if required_trace_missing:
         return MEASUREMENT_FAILED, []
     if budget_exhausted_signal(result, budget, trace_text, usage=usage, backend_kind=backend_kind):
-        return MEASUREMENT_VALID, ["budget_exhausted", *blocked_flag]
+        return MEASUREMENT_VALID, ["budget_exhausted", *attempted_flag]
     if result.exit_code == 124:
         return MEASUREMENT_FAILED, []
-    return MEASUREMENT_VALID, blocked_flag
+    return MEASUREMENT_VALID, attempted_flag
 
 
-def _blocked_attempt_flag(partial: Mapping[str, Any] | None) -> list[str]:
-    """kernel-isolated 且 partial 只有被拦住的尝试（`blocked_attempts` > 0、无违规）时给
-    flag `network_blocked_attempt`；其他策略不适用——audit-enforced 下被拦住的尝试已计入
-    violations，走 `network_violation` 分支。"""
+def _network_attempted_flag(partial: Mapping[str, Any] | None) -> list[str]:
+    """kernel-isolated 且 partial 记到联网尝试（`network_attempts` > 0、无违规）时给信息标记
+    `network_attempted`：泄漏与否由反代日志判定，尝试只是遥测；其他策略不适用——audit-enforced 下
+    尝试已计入 violations，走 `network_violation` 分支。"""
     if not partial or partial.get("network_violation"):
         return []
     if str(partial.get("network_policy") or "") != NETWORK_POLICY_KERNEL:
         return []
     try:
-        attempts = int(partial.get("blocked_attempts") or 0)
+        attempts = int(partial.get("network_attempts") or 0)
     except (TypeError, ValueError):
         return []
-    return ["network_blocked_attempt"] if attempts > 0 else []
+    return ["network_attempted"] if attempts > 0 else []
 
 
 def existing_trace_path(path: Path | None) -> str | None:

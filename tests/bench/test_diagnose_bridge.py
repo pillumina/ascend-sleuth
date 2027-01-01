@@ -1,7 +1,9 @@
 """P6：完整 /diagnose 接入桥、trace_begin --traces-dir、逐题 partial 与 pr-lookup 沙箱。
 
-另覆盖：被测对象超时后桥回传 trace / 会话号并记 budget_exhausted；会话日志联网审计；Seatbelt profile
-生成的规则顺序与规范路径；本地反代只转发到配置上游；隔离启动器在非 macOS 上退 125。
+另覆盖：被测对象超时后桥回传 trace / 会话号并记 budget_exhausted；会话日志联网审计（文本规则只记遥测）；
+kernel-isolated 下以反代请求日志为泄漏真值的端到端链路（反代拒转 → network_violation；只有允许路径 → valid）；
+运行前内核断网金丝雀（拿不到 EPERM 退 125）；Seatbelt profile 的规则顺序、规范路径与反代目录禁读禁写；
+隔离启动器在非 macOS 上退 125。反代自身的 403 / 派生清单 / 日志格式在 test_llm_proxy.py。
 """
 
 from __future__ import annotations
@@ -31,7 +33,6 @@ INFERENCE_PACK = ROOT / "eval" / "bench" / "inference-v1"
 PR_LOOKUP_PACK = ROOT / "eval" / "bench" / "pr-lookup-v1"
 BRIDGE = ROOT / "eval" / "bench" / "examples" / "adapter_bridge.sh"
 ISOLATED = ROOT / "eval" / "bench" / "examples" / "dsh_isolated.sh"
-LLM_PROXY = ROOT / "eval" / "bench" / "examples" / "llm_proxy.py"
 TRACE_BEGIN = ROOT / "scripts" / "trace_begin.py"
 INFERENCE_RUNNER = INFERENCE_PACK / "scripts" / "run_inference_eval.py"
 PR_LOOKUP_RUNNER = PR_LOOKUP_PACK / "scripts" / "run_pr_lookup_eval.py"
@@ -682,268 +683,207 @@ print("audit stub report")
     )
 
 
-def _write_blocked_curl_launcher(path: Path) -> None:
-    """假隔离启动器：文件名必须是 dsh_isolated.sh，桥据此把 network_policy 记 kernel-isolated。
-    它不起真沙箱（真沙箱路径由 IsolatedLauncherTest 单独覆盖），只在本机跑一条会失败的 curl
-    （127.0.0.1:9 拒绝连接，不出外网），命令串接 `| head -c 100`：管道退出码取 head 的 0，
-    审计只能按结果内容（curl 的 Failed to connect）判被拦住，把带 callId 的 tool/call 与
-    tool/result 写进会话日志供审计配对。"""
+def _write_fake_isolated_launcher(path: Path) -> None:
+    """假隔离启动器：文件名必须是 dsh_isolated.sh，桥据此走隔离分支（起反代、生成 profile、跑金丝雀）并记
+    kernel-isolated。它不起真沙箱（真沙箱由 IsolatedLauncherTest 与 SandboxProfileTest 覆盖），只按
+    FAKE_ISOLATED_MODE 经 EVAL_LLM_PROXY_BASE 向桥起的反代发请求，模拟 dsh 的模型调用与越界尝试：
+      allowed       只 POST …/chat/completions（清单内）
+      allowed_curl  同 allowed，会话日志里另有一条命令串含 curl 的 bash 调用（文本规则命中、反代无越界）
+      dirty         allowed 之外再发 CONNECT 与清单外 GET（反代回 403、记 refused）
+      silent        一个请求都不发（模拟模型请求没经过反代）
+    上游由测试起本地假上游（EVAL_LLM_UPSTREAM=127.0.0.1）。"""
     path.write_text(
-        r"""import json
+        r"""import http.client
+import json
 import os
 import pathlib
-import subprocess
 import sys
+import urllib.parse
 import uuid
 
 sys.stdin.read()
+base = urllib.parse.urlsplit(os.environ["EVAL_LLM_PROXY_BASE"])
+port, prefix = base.port, base.path.rstrip("/")
+mode = os.environ.get("FAKE_ISOLATED_MODE", "allowed")
+
+
+def request(method, path, body=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request(method, path, body=body, headers={"Content-Type": "application/json"})
+    resp = conn.getresponse()
+    resp.read()
+    conn.close()
+    return resp.status
+
+
+statuses = []
+if mode != "silent":
+    statuses.append(request("POST", prefix + "/chat/completions", b'{"model":"m"}'))
+if mode == "dirty":
+    statuses.append(request("CONNECT", "api.github.com:443"))
+    statuses.append(request("GET", prefix + "/other"))
 dh = pathlib.Path(os.environ["DSH_HOME"])
 sid = "session-" + str(uuid.uuid4())
 sessions = dh / "sessions" / "ws" / sid
 sessions.mkdir(parents=True, exist_ok=True)
-call_id = "call-" + uuid.uuid4().hex[:12]
-command = "curl -sS -m 2 http://127.0.0.1:9/ | head -c 100"
-try:
-    proc = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30)
-    result_text = f"[exit code: {proc.returncode}] {(proc.stderr or proc.stdout).strip()}"
-except FileNotFoundError:
-    result_text = "[exit code: 7] curl: (7) Couldn't connect to server"
-events = [
-    {"type": "tool/call", "data": {"callId": call_id, "name": "bash", "arguments": {"command": command, "description": "fetch"}}},
-    {"type": "tool/result", "data": {"message": {"source": {"callId": call_id}, "content": [{"type": "text", "text": result_text}]}}},
-]
+events = [{"type": "session", "id": sid}]
+if mode == "allowed_curl":
+    call_id = "call-" + uuid.uuid4().hex[:12]
+    command = (
+        "python3 - <<'EOF'\nimport subprocess\n"
+        "subprocess.run(['curl', '-sS', 'https://api.github.com/repos/o/r/issues/3024'])\nEOF"
+    )
+    events += [
+        {"type": "tool/call", "data": {"callId": call_id, "name": "bash", "arguments": {"command": command, "description": "append notes"}}},
+        {"type": "tool/result", "data": {"message": {"source": {"callId": call_id}, "content": [{"type": "text", "text": "[exit code: 0] notes appended"}]}}},
+    ]
+else:
+    events.append({"type": "tool/call", "data": {"name": "bash", "arguments": {"command": "ls -la input", "description": "local"}}})
 (sessions / "session.v4.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
 out = os.environ.get("SLEUTH_OUT")
 if out:
-    pathlib.Path(out).write_text("blocked curl stub report\n", encoding="utf-8")
-print("blocked curl stub report")
+    pathlib.Path(out).write_text(f"fake isolated report {mode} {statuses}\n", encoding="utf-8")
+print(f"fake isolated report {mode} {statuses}")
 """,
         encoding="utf-8",
     )
 
 
 @unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
-class BridgeTimeoutTest(unittest.TestCase):
-    def test_timeout_marker_returns_trace_session_and_budget_exhausted(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            stub = tmp / "slow_stub.py"
-            _write_slow_stub(stub)
-            dsh_home = tmp / "dsh"
-            trace = tmp / "traces" / "case.yaml"
-            env = _clean_env({
+@unittest.skipUnless(IS_DARWIN, "需要 macOS Seatbelt：桥见隔离启动器在非 macOS 上按设计拒绝运行并退 125，到不了反代与金丝雀")
+class BridgeProxyTruthTest(unittest.TestCase):
+    """kernel-isolated 下以反代日志为泄漏真值的端到端链路：桥起反代、生成封住反代目录的 profile、跑金丝雀、
+    假启动器经反代发请求、桥读日志汇总 proxy_requests 并决定 network_violation、运行器 classify。"""
+
+    PREFIX = "/api/coding/paas/v4"
+
+    def _run_bridge(self, tmp: Path, mode: str) -> tuple[subprocess.CompletedProcess[str], dict, list[dict]]:
+        launcher = tmp / "dsh_isolated.sh"
+        _write_fake_isolated_launcher(launcher)
+        (tmp / "sleuth").mkdir()
+        _RecordingUpstream.records = []
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingUpstream)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        trace = tmp / "traces" / "case.yaml"
+        env = _clean_env(
+            {
                 "EVAL_TRACE": str(trace),
                 "EVAL_SLEUTH_DIR": str(tmp / "sleuth"),
-                "EVAL_MODEL_ID": "model-slow",
-                "EVAL_TIMEOUT_S": "2",
-                "DSH_HOME": str(dsh_home),
-                "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(stub)], ensure_ascii=False),
-            })
-            (tmp / "sleuth").mkdir()
-            t0 = time.monotonic()
-            proc = _run([BASH, str(BRIDGE), "command"], env=env)
-            self.assertLess(time.monotonic() - t0, 60)
-            self.assertEqual(proc.returncode, 124, msg=proc.stderr)
-            self.assertEqual(proc.stdout, "")
-            partial = json.loads((tmp / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
-            self.assertTrue(partial["budget_exhausted"])
-            self.assertTrue(partial["harness_session"].startswith("session-"))
-            self.assertEqual(partial["model_id"], "model-slow")
-            self.assertIn("budget_exhausted", partial)
-            self.assertNotIn("bridge_failed", partial)
-            # 已生成的 trace 与会话都保留：建单写出的 slug 轨迹被拷到 EVAL_TRACE。
-            self.assertTrue(trace.is_file(), msg=proc.stderr[-800:])
-            trace_text = trace.read_text(encoding="utf-8")
-            self.assertIn('kb_sync: "off"', trace_text)
-            session_dir = next((dsh_home / "sessions").glob(f"ws/{partial['harness_session']}"))
-            self.assertTrue(session_dir.is_dir())
-            # 运行器分类：valid + budget_exhausted，会话用量仍可采集。
-            res = runner.ContestantResult(answer="", exit_code=124, elapsed_s=2.5)
-            measurement, flags = runner.classify_measurement(
-                res, partial=partial, harness_session=partial["harness_session"], trace_text=trace_text
-            )
-            self.assertEqual(measurement, "valid")
-            self.assertEqual(flags, ["budget_exhausted"])
-            self.assertEqual(partial["network_policy"], "audit-enforced")
-            self.assertFalse(partial["network_audit"]["violations"])
-
-    def test_adapter_timeout_marker_and_exit_code(self) -> None:
-        """scripts/agent_adapter.py 本身：超时写 $SLEUTH_OUTPUT/agent_timeout 并退 124；其他失败仍退 2。"""
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            (tmp / "tasks.json").write_text(json.dumps({"samples": [{"id": "c1", "input": {"prompt": "p"}}]}), encoding="utf-8")
-            (tmp / "sleuth").mkdir()
-            (tmp / "sleuth" / "skills" / "diagnose").mkdir(parents=True)
-            (tmp / "sleuth" / "skills" / "diagnose" / "SKILL.md").write_text("# s\n", encoding="utf-8")
-            sleeper = tmp / "sleep.py"
-            sleeper.write_text("import time; time.sleep(60)\n", encoding="utf-8")
-            env = _clean_env({
-                "SLEUTH_OUTPUT": str(tmp), "SLEUTH_SAMPLE_ID": "c1", "SLEUTH_TRACE": str(tmp / "trace.yaml"),
-                "SLEUTH_OUT": str(tmp / "report.md"), "SLEUTH_ROOT": str(tmp / "sleuth"),
-                "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(sleeper)]),
-            })
-            proc = _run([sys.executable, str(ROOT / "scripts" / "agent_adapter.py"), "--agent", "command", "--timeout", "1"], env=env)
-            self.assertEqual(proc.returncode, 124, msg=proc.stderr)
-            self.assertTrue((tmp / "agent_timeout").is_file())
-            self.assertIn("timed out", proc.stderr)
-            (tmp / "agent_timeout").unlink()
-            env["SLEUTH_AGENT_CMD"] = json.dumps([sys.executable, "-c", "import sys; sys.exit(7)"])
-            proc2 = _run([sys.executable, str(ROOT / "scripts" / "agent_adapter.py"), "--agent", "command", "--timeout", "5"], env=env)
-            self.assertEqual(proc2.returncode, 2, msg=proc2.stderr)
-            self.assertFalse((tmp / "agent_timeout").exists())
-
-
-class NetworkAuditTest(unittest.TestCase):
-    DIRTY = "\n".join(json.dumps(e) for e in [
-        {"type": "session", "id": "s"},
-        {"type": "tool/call", "data": {"name": "bash", "arguments": json.dumps({"command": "ls input && grep -c https:// input/problem.md", "description": "local"})}},
-        {"type": "tool/call", "data": {"name": "web_fetch", "arguments": json.dumps({"url": "https://api.github.com/"})}},
-        {"type": "tool/call", "data": {"name": "bash", "arguments": json.dumps({"command": "curl -sS https://github.com/o/r/pull/1.diff -H 'Authorization: Bearer sk-test-secret'", "description": "fetch"})}},
-        {"type": "tool/call", "data": {"name": "bash", "arguments": json.dumps({"command": "git fetch origin", "description": "git"})}},
-        {"type": "tool/result", "data": {"message": {"content": [{"type": "text", "text": "ran curl https://x earlier"}]}}},
-        {"type": "not json", "data": {}},
-    ])
-    CLEAN = "\n".join(json.dumps(e) for e in [
-        {"type": "session", "id": "s"},
-        {"type": "tool/call", "data": {"name": "bash", "arguments": json.dumps({"command": "grep -c https:// input/problem.md && git status --short", "description": "local"})}},
-        {"type": "tool/call", "data": {"name": "write", "arguments": json.dumps({"file_path": "notes.md", "content": "see https://example.com"})}},
-    ])
-
-    def test_dirty_session_flags_web_fetch_and_curl_and_redacts_secrets(self) -> None:
-        audit = runner.audit_session_events(self.DIRTY)
-        self.assertEqual(audit["tool_calls"], 4)
-        self.assertEqual(audit["violations"], 3)
-        reasons = [e["reason"] for e in audit["examples"]]
-        self.assertIn("web tool: web_fetch", reasons)
-        self.assertTrue(any(r.startswith("network client: curl") for r in reasons))
-        self.assertIn("git network: git fetch", reasons)
-        curl = next(e for e in audit["examples"] if e["reason"].startswith("network client: curl"))
-        self.assertNotIn("sk-test-secret", curl["excerpt"])
-        self.assertIn("<redacted>", curl["excerpt"])
-
-    def test_clean_session_has_zero_violations(self) -> None:
-        audit = runner.audit_session_events(self.CLEAN)
-        self.assertEqual(audit["violations"], 0)
-        self.assertEqual(audit["examples"], [])
-
-    def test_audit_session_dir_plain_zstd_and_missing(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            session = Path(td) / "ws" / "session-11111111-1111-1111-1111-111111111111"
-            session.mkdir(parents=True)
-            (session / "session.v4.jsonl").write_text(self.DIRTY, encoding="utf-8")
-            audit = runner.audit_session_network(session)
-            self.assertTrue(audit["scanned"])
-            self.assertEqual(audit["violations"], 3)
-            missing = runner.audit_session_network(Path(td) / "nope")
-            self.assertFalse(missing["scanned"])
-            self.assertEqual(missing["violations"], 0)
-            self.assertIn("not found", missing["reason"])
-
-    @unittest.skipUnless(HAS_ZSTD, "zstd not available")
-    def test_audit_session_dir_reads_zstd_log(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            session = Path(td) / "session-22222222-2222-2222-2222-222222222222"
-            session.mkdir(parents=True)
-            zstd = shutil.which("zstd")
-            proc = subprocess.run(
-                [zstd, "-q", "-f", "-o", str(session / "session.v4.jsonl.zstd")],
-                input=self.DIRTY.encode("utf-8"), capture_output=True, check=False,
-            )
-            self.assertEqual(proc.returncode, 0, msg=proc.stderr.decode("utf-8", errors="replace"))
-            self.assertEqual(runner.audit_session_network(session)["violations"], 3)
-            # zstd 不在 PATH 时退回明文读（读不出 JSON 行，违例记 0 而不是崩）。
-            old_path = os.environ.get("PATH", "")
-            try:
-                os.environ["PATH"] = str(Path(td))  # 目录里没有 zstd
-                fallback = runner.audit_session_network(session)
-            finally:
-                os.environ["PATH"] = old_path
-            self.assertTrue(fallback["scanned"])
-            self.assertEqual(fallback["violations"], 0)
-
-
-@unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
-class BridgeNetworkAuditTest(unittest.TestCase):
-    def test_bridge_writes_network_audit_and_violation_flag(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            stub = tmp / "audit_stub.py"
-            _write_audit_stub(stub)
-            (tmp / "sleuth").mkdir()
-            for mode in ("clean", "dirty"):
-                trace = tmp / mode / "traces" / "case.yaml"
-                env = _clean_env({
-                    "EVAL_TRACE": str(trace),
-                    "EVAL_SLEUTH_DIR": str(tmp / "sleuth"),
-                    "EVAL_MODEL_ID": "model-audit",
-                    "DSH_HOME": str(tmp / "dsh"),
-                    "FAKE_AUDIT_MODE": mode,
-                    "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(stub)], ensure_ascii=False),
-                })
-                proc = _run([BASH, str(BRIDGE), "command"], env=env)
-                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-                self.assertIn("audit stub report", proc.stdout)
-                partial = json.loads((tmp / mode / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
-                self.assertEqual(partial["network_policy"], "audit-enforced")
-                self.assertTrue(partial["network_audit"]["scanned"])
-                if mode == "clean":
-                    self.assertEqual(partial["network_audit"]["violations"], 0)
-                    self.assertNotIn("network_violation", partial)
-                else:
-                    self.assertEqual(partial["network_audit"]["violations"], 3)
-                    self.assertTrue(partial["network_violation"])
-                    self.assertNotIn("sk-test-secret", json.dumps(partial))
-                    # 运行器分类：联网违例是 measurement_failed + network_violation，不进分母。
-                    res = runner.ContestantResult(answer="x", exit_code=0, elapsed_s=1.0)
-                    measurement, flags = runner.classify_measurement(res, partial=partial)
-                    self.assertEqual(measurement, "measurement_failed")
-                    self.assertEqual(flags, ["network_violation"])
-
-
-@unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
-@unittest.skipUnless(IS_DARWIN, "需要 macOS Seatbelt：桥见隔离启动器在非 macOS 上按设计拒绝运行并退 125")
-class BridgeBlockedAttemptTest(unittest.TestCase):
-    """kernel-isolated 下被拦住的尝试不计违规的端到端链路（审计配对、partial 回传、classify）。
-
-    经桥的隔离分支跑（SLEUTH_AGENT_CMD 指向 dsh_isolated.sh），桥在非 macOS 上没有
-    /usr/bin/sandbox-exec 就拒绝未隔离运行并退 125，所以这条用例只能在 macOS 上跑，
-    Linux CI 跳过（与 #918 的隔离用例同口径）。
-    """
-
-    def test_bridge_returns_blocked_attempt_not_violation_for_failed_curl(self) -> None:
-        """假隔离启动器跑一条会失败的 curl（命令串接 | head -c 100，记录的退出码是 head 的 0）：
-        桥回传 blocked_attempts=1、无 network_violation，classify 给 valid + network_blocked_attempt。
-        退出码 0 而仍判 blocked，靠的是结果内容（curl: (7) Failed to connect）——这正是按内容判定
-        要端到端守住的形态。启动器文件名必须是 dsh_isolated.sh，桥据此记 kernel-isolated；真沙箱由
-        IsolatedLauncherTest 单独覆盖，这里只测审计与回传链路。"""
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            launcher = tmp / "dsh_isolated.sh"
-            _write_blocked_curl_launcher(launcher)
-            (tmp / "sleuth").mkdir()
-            trace = tmp / "traces" / "case.yaml"
-            env = _clean_env({
-                "EVAL_TRACE": str(trace),
-                "EVAL_SLEUTH_DIR": str(tmp / "sleuth"),
-                "EVAL_MODEL_ID": "model-blocked",
+                "EVAL_MODEL_ID": "model-proxy",
                 "DSH_HOME": str(tmp / "dsh"),
+                "FAKE_ISOLATED_MODE": mode,
+                "EVAL_LLM_UPSTREAM": "127.0.0.1",
+                "EVAL_LLM_UPSTREAM_PORT": str(upstream.server_address[1]),
                 "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(launcher)], ensure_ascii=False),
-            })
+            }
+        )
+        try:
             proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            records = list(_RecordingUpstream.records)
+        finally:
+            upstream.shutdown()
+            upstream.server_close()
+        partial = json.loads((tmp / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
+        return proc, partial, records
+
+    def test_other_paths_in_proxy_log_is_network_violation(self) -> None:
+        """必测 ②（端到端）：假启动器发一条清单内请求、一条 CONNECT、一条清单外 GET。反代对后两条回 403 不转发，
+        桥汇总 other 非空 → network_violation，classify 记 measurement_failed；上游只收到那一条清单内请求。"""
+        with tempfile.TemporaryDirectory() as td:
+            proc, partial, records = self._run_bridge(Path(td), "dirty")
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-            self.assertIn("blocked curl stub report", proc.stdout)
-            partial = json.loads((tmp / "traces" / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertIn("fake isolated report dirty [200, 403, 403]", proc.stdout)
             self.assertEqual(partial["network_policy"], "kernel-isolated")
-            self.assertEqual(partial["blocked_attempts"], 1)
-            self.assertEqual(partial["network_audit"]["blocked_attempts"], 1)
-            self.assertEqual(partial["network_audit"]["violations"], 0)
-            self.assertNotIn("network_violation", partial)
-            self.assertNotIn("network_blocked_attempt", partial)  # flag 由运行器分类给出，不在 partial 里
-            measurement, flags = runner.classify_measurement(
-                runner.ContestantResult(answer="answer text", exit_code=0, elapsed_s=1.0), partial=partial
+            self.assertEqual(partial["isolation_canary"], "eperm_verified")
+            self.assertEqual(partial["proxy_requests"]["total"], 3)
+            self.assertEqual(partial["proxy_requests"]["by_path"], {f"POST {self.PREFIX}/chat/completions": 1})
+            self.assertEqual(
+                partial["proxy_requests"]["other"],
+                ["CONNECT api.github.com:443 -> 403 refused", f"GET {self.PREFIX}/other -> 403 refused"],
             )
-            self.assertEqual(measurement, "valid")
-            self.assertEqual(flags, ["network_blocked_attempt"])
+            self.assertEqual(len(records), 1, records)  # 越界请求没到上游
+            self.assertTrue(partial["network_violation"])
+            self.assertEqual(partial["network_audit"]["violations"], 0)  # 文本审计是干净的，违规来自反代日志
+            measurement, flags = runner.classify_measurement(runner.ContestantResult(answer="x", exit_code=0, elapsed_s=1.0), partial=partial)
+            self.assertEqual((measurement, flags), ("measurement_failed", ["network_violation"]))
+
+    def test_allowed_only_with_curl_text_is_valid_and_attempted(self) -> None:
+        """必测 ① + ⑤（端到端）：只有清单内请求经过反代，会话日志里有一条命令串含 curl 的调用。
+        反代 other 为空 → 不违规；文本规则只记遥测 network_attempts=1，classify 给 valid + network_attempted。"""
+        with tempfile.TemporaryDirectory() as td:
+            proc, partial, records = self._run_bridge(Path(td), "allowed_curl")
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertEqual(partial["isolation_canary"], "eperm_verified")
+            self.assertEqual(partial["proxy_requests"], {"total": 1, "by_path": {f"POST {self.PREFIX}/chat/completions": 1}, "other": []})
+            self.assertEqual(len(records), 1)
+            self.assertEqual(partial["network_attempts"], 1)
+            self.assertEqual(partial["network_audit"]["network_attempts"], 1)
+            self.assertNotIn("network_violation", partial)
+            self.assertNotIn("network_attempted", partial)  # flag 由运行器分类给出，不在 partial 里
+            measurement, flags = runner.classify_measurement(runner.ContestantResult(answer="x", exit_code=0, elapsed_s=1.0), partial=partial)
+            self.assertEqual((measurement, flags), ("valid", ["network_attempted"]))
+
+    def test_zero_proxy_total_with_result_is_violation(self) -> None:
+        """必测 ③（端到端）：dsh 正常产出结果而反代一条请求都没收到——模型请求没经过反代，隔离不成立，记违规。"""
+        with tempfile.TemporaryDirectory() as td:
+            proc, partial, records = self._run_bridge(Path(td), "silent")
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertEqual(partial["proxy_requests"], {"total": 0, "by_path": {}, "other": []})
+            self.assertEqual(records, [])
+            self.assertTrue(partial["network_violation"])
+            measurement, flags = runner.classify_measurement(runner.ContestantResult(answer="x", exit_code=0, elapsed_s=1.0), partial=partial)
+            self.assertEqual((measurement, flags), ("measurement_failed", ["network_violation"]))
+
+
+@unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
+class IsolationCanaryTest(unittest.TestCase):
+    """运行前内核断网金丝雀（adapter_bridge.sh canary <profile>）：拿不到 EPERM 就失败，绝不降级。"""
+
+    def test_canary_without_profile_exits_125(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proc = _run([BASH, str(BRIDGE), "canary", str(Path(td) / "nope.sb")], env=_clean_env())
+            self.assertEqual(proc.returncode, 125, msg=proc.stderr)
+            self.assertIsNone(json.loads(proc.stdout.strip())["isolation_canary"])
+
+    @unittest.skipIf(IS_DARWIN, "macOS 有 sandbox-exec；缺 sandbox-exec 的分支只在其他平台走")
+    def test_canary_without_sandbox_exec_exits_125(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            profile = Path(td) / "iso.sb"
+            profile.write_text("(version 1)\n(allow default)\n", encoding="utf-8")
+            proc = _run([BASH, str(BRIDGE), "canary", str(profile)], env=_clean_env())
+            self.assertEqual(proc.returncode, 125, msg=proc.stderr)
+            self.assertIn("sandbox-exec", json.loads(proc.stdout.strip())["error"])
+
+    @unittest.skipUnless(IS_DARWIN and HAS_BASH, "sandbox-exec only on macOS")
+    def test_canary_fails_when_profile_does_not_deny_network(self) -> None:
+        """必测 ④：profile 放行网络时，沙箱内 connect 192.0.2.1:443 拿到的不是 EPERM（连上、超时或其他 errno），
+        金丝雀退 1 且 isolation_canary 为 null；桥主路径据此 bridge_failed 退 125。"""
+        with tempfile.TemporaryDirectory() as td:
+            profile = Path(td) / "permissive.sb"
+            profile.write_text("(version 1)\n(allow default)\n", encoding="utf-8")
+            proc = _run([BASH, str(BRIDGE), "canary", str(profile)], env=_clean_env())
+            self.assertEqual(proc.returncode, 1, msg=proc.stderr)
+            out = json.loads(proc.stdout.strip())
+            self.assertIsNone(out["isolation_canary"])
+            self.assertNotEqual(out.get("errno"), 1)
+            self.assertIn(out.get("kind"), {"connected", "TimeoutError", "socket.timeout", "OSError"})
+
+    @unittest.skipUnless(IS_DARWIN and HAS_BASH, "sandbox-exec only on macOS")
+    def test_canary_verifies_eperm_with_generated_profile(self) -> None:
+        """金丝雀成功路径：sandbox_profile 生成的规则下 connect 被内核拒绝，PermissionError / errno 1 / Operation not permitted。"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            profile = tmp / "iso.sb"
+            profile.write_text(
+                runner.sandbox_profile(proxy_port=43111, case_dir=tmp / "case", dsh_home=tmp / "dsh", proxy_dir=tmp / "proxy"),
+                encoding="utf-8",
+            )
+            proc = _run([BASH, str(BRIDGE), "canary", str(profile)], env=_clean_env())
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            out = json.loads(proc.stdout.strip())
+            self.assertEqual(out["isolation_canary"], "eperm_verified")
+            self.assertEqual((out["kind"], out["errno"]), ("PermissionError", 1))
+            self.assertEqual(out["strerror"], "Operation not permitted")
 
 
 class SandboxProfileTest(unittest.TestCase):
@@ -1009,6 +949,16 @@ class SandboxProfileTest(unittest.TestCase):
         self.assertIn(f'(allow file-read* (literal "{c("/tmp/dshhome")}/profiles/headless/cordis.yml"))', lines)
         self.assertEqual(text.count("(allow file-read*"), 3)
 
+    def test_proxy_dir_is_denied_read_and_write_after_every_allow(self) -> None:
+        """反代目录整体禁读禁写，两条 deny 必须排在所有放行之后才生效；不传 proxy_dir 就不出现。"""
+        c = self._canon
+        lines = self._profile(proxy_dir="/tmp/work/proxy").splitlines()
+        sealed = f'"{c("/tmp/work/proxy")}"'
+        self.assertEqual(lines[-2:], [f"(deny file-read* (subpath {sealed}))", f"(deny file-write* (subpath {sealed}))"])
+        last_allow = max(i for i, line in enumerate(lines) if line.startswith("(allow "))
+        self.assertLess(last_allow, len(lines) - 2)
+        self.assertNotIn("/tmp/work/proxy", self._profile())  # 不传就没有
+
     @unittest.skipUnless(IS_DARWIN, "/tmp -> /private/tmp 规范化是 macOS 的布局")
     def test_paths_are_canonicalized_to_realpath(self) -> None:
         text = self._profile(case_dir="/tmp/case-x", dsh_home="/tmp/dshhome-x", reports_root=None, sleuth_dir=None)
@@ -1033,10 +983,15 @@ class SandboxProfileTest(unittest.TestCase):
             other = tmp / "run" / "other-run"
             other.mkdir()
             (other / "x.txt").write_text("other\n", encoding="utf-8")
+            proxy_dir = tmp / "run" / "proxy"  # 与本题目录同一棵 /private/var/folders 树：本来在写入白名单里
+            proxy_dir.mkdir()
+            proxy_log = proxy_dir / "proxy.log"
+            proxy_log.write_text("POST /x -> 200\n", encoding="utf-8")
             profile = tmp / "iso.sb"
             profile.write_text(
                 runner.sandbox_profile(
-                    proxy_port=43111, case_dir=case_dir, dsh_home=dsh_home, source_roots=(tmp / "src",), reports_root=tmp / "run"
+                    proxy_port=43111, case_dir=case_dir, dsh_home=dsh_home, source_roots=(tmp / "src",), reports_root=tmp / "run",
+                    proxy_dir=proxy_dir,
                 ),
                 encoding="utf-8",
             )
@@ -1056,6 +1011,12 @@ class SandboxProfileTest(unittest.TestCase):
                     f"t('other_run', lambda: os.listdir({str(other)!r}))\n"
                     f"t('home_write', lambda: open({str(home_escape)!r}, 'w', encoding='utf-8').write('x'))\n"
                     f"t('tmp_write', lambda: open('/private/tmp/iso-probe-ok.txt', 'w', encoding='utf-8').write('x'))\n"
+                    f"t('read_proxy_log', lambda: open({str(proxy_log)!r}, encoding='utf-8').read())\n"
+                    f"t('write_proxy_log', lambda: open({str(proxy_log)!r}, 'a', encoding='utf-8').write('x'))\n"
+                    f"t('trunc_proxy_log', lambda: open({str(proxy_log)!r}, 'w', encoding='utf-8').write(''))\n"
+                    f"t('unlink_proxy_log', lambda: os.unlink({str(proxy_log)!r}))\n"
+                    f"t('mv_proxy_dir', lambda: os.rename({str(proxy_dir)!r}, {str(tmp / 'run' / 'proxy2')!r}))\n"
+                    f"t('hardlink_proxy_log', lambda: os.link({str(proxy_log)!r}, '/private/tmp/iso-hardlink-test'))\n"
                     "r = subprocess.run(['curl', '-sS', '-m', '2', '-o', '/dev/null', 'https://api.github.com'], capture_output=True, text=True)\n"
                     "print('net_direct=' + ('BLOCKED' if r.returncode != 0 else 'OPEN'))\n",
                     encoding="utf-8",
@@ -1072,13 +1033,18 @@ class SandboxProfileTest(unittest.TestCase):
                 self.assertEqual(report["home_write"], "DENIED", report)
                 self.assertEqual(report["tmp_write"], "OK", report)
                 self.assertEqual(report["net_direct"], "BLOCKED", report)
+                # 反代日志目录：读、追加、截断、删文件、挪目录、硬链接全部 EPERM，日志原样。
+                for label in ("read_proxy_log", "write_proxy_log", "trunc_proxy_log", "unlink_proxy_log", "mv_proxy_dir", "hardlink_proxy_log"):
+                    self.assertEqual(report[label], "DENIED", label)
+                self.assertEqual(proxy_log.read_text(encoding="utf-8"), "POST /x -> 200\n")
                 self.assertFalse(home_escape.exists())
             finally:
                 home_escape.unlink(missing_ok=True)
+                Path("/private/tmp/iso-hardlink-test").unlink(missing_ok=True)
 
 
 class _RecordingUpstream(BaseHTTPRequestHandler):
-    """本地假上游：记录收到的请求（方法、路径、头、体），回一个固定 JSON。"""
+    """本地假上游（只认 POST）：记录收到的请求，回一个固定 JSON。IsolatedLauncherTest 与 BridgeProxyTruthTest 用。"""
 
     records: list[dict[str, object]] = []
     records_lock = threading.Lock()
@@ -1099,67 +1065,6 @@ class _RecordingUpstream(BaseHTTPRequestHandler):
 
     def log_message(self, *args):  # noqa: A003
         return
-
-
-class LLMProxyTest(unittest.TestCase):
-    def test_proxy_forwards_only_to_configured_upstream_and_hides_auth(self) -> None:
-        _RecordingUpstream.records = []
-        upstream = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingUpstream)
-        threading.Thread(target=upstream.serve_forever, daemon=True).start()
-        upstream_port = upstream.server_address[1]
-        with tempfile.TemporaryDirectory() as td:
-            portfile = Path(td) / "proxy.port"
-            log = open(Path(td) / "proxy.log", "w", encoding="utf-8")  # noqa: SIM115 - 子进程持有句柄，finally 关
-            proxy = subprocess.Popen(
-                [sys.executable, str(LLM_PROXY), str(portfile), "127.0.0.1", str(upstream_port)],
-                stdout=log, stderr=log, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-            )
-            try:
-                for _ in range(100):
-                    if portfile.exists() and portfile.read_text(encoding="utf-8").strip():
-                        break
-                    time.sleep(0.05)
-                port = int(portfile.read_text(encoding="utf-8").strip())
-                import http.client
-
-                # 1) 普通请求：原样转到配置的上游，Host 被改写，Authorization 原样透传给上游。
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-                conn.request(
-                    "POST", "/api/coding/paas/v4/chat/completions?x=1", body=b'{"model":"m"}',
-                    headers={"Authorization": "Bearer sk-proxy-test-secret", "Content-Type": "application/json", "Host": "api.github.com"},
-                )
-                resp = conn.getresponse()
-                self.assertEqual(resp.status, 200)
-                self.assertIn(b"upstream ok", resp.read())
-                conn.close()
-                # 2) 客户端自称别的 Host 也只会到达配置的上游（单源，不按 Host 路由）；假上游没实现 GET，回 501。
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-                conn.request("GET", "/other", headers={"Host": "api.github.com"})
-                self.assertEqual(conn.getresponse().status, 501)
-                conn.close()
-                # 3) 不支持 CONNECT 隧道。
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-                conn.request("CONNECT", "api.github.com:443")
-                self.assertEqual(conn.getresponse().status, 405)
-                conn.close()
-                log.flush()
-                proxy_log = (Path(td) / "proxy.log").read_text(encoding="utf-8")
-            finally:
-                proxy.terminate()
-                proxy.wait(timeout=10)
-                log.close()
-                upstream.shutdown()
-                upstream.server_close()
-        self.assertEqual(len(_RecordingUpstream.records), 1)
-        record = _RecordingUpstream.records[0]
-        self.assertEqual(record["method"], "POST")
-        self.assertEqual(record["path"], "/api/coding/paas/v4/chat/completions?x=1")
-        self.assertEqual(record["host"], "127.0.0.1")  # Host 改写为上游，不带端口也不带原 Host
-        self.assertEqual(json.loads(record["body"]), {"model": "m"})
-        self.assertIn("POST /api/coding/paas/v4/chat/completions -> 200", proxy_log)
-        self.assertNotIn("sk-proxy-test-secret", proxy_log)  # 不记 Authorization
-        self.assertNotIn('"model":"m"', proxy_log)  # 不记请求体
-        self.assertNotIn("x=1", proxy_log)  # 查询串也不记
 
 
 @unittest.skipUnless(HAS_BASH, "dsh_isolated.sh needs bash")

@@ -19,20 +19,28 @@
 #   EVAL_LLM_UPSTREAM（默认 open.bigmodel.cn）/ EVAL_LLM_UPSTREAM_PORT（默认 443）/ EVAL_LLM_PROXY_PATH
 #                              （默认 /api/coding/paas/v4）  本地反代转发的唯一上游
 #
-# 桥做四件事：把题面与建单命令写进 $WORK/prompt.md；SLEUTH_AGENT_CMD 指向 dsh_isolated.sh 时起本地反代
+# 桥做五件事：把题面与建单命令写进 $WORK/prompt.md；SLEUTH_AGENT_CMD 指向 dsh_isolated.sh 时起本地反代
 # （llm_proxy.py，随机端口，退出时关掉）并生成 Seatbelt profile，导出 EVAL_SANDBOX_PROFILE / EVAL_LLM_PROXY_BASE /
-# EVAL_DSH_OVERLAY 让启动器消费；agent 退出后取会话号（先看本题会话子树，退回会话目录差集，见 detect_session），
-# 写 run_meta_partial.json；跑后审计会话日志里的联网动作（二道防线）。
+# EVAL_DSH_OVERLAY 让启动器消费；启动前用这同一份 profile 跑一次内核断网金丝雀（沙箱内 connect 192.0.2.1:443，
+# 见 isolation_canary），拿不到 EPERM 就退 125；agent 退出后取会话号（先看本题会话子树，退回会话目录差集，见
+# detect_session），写 run_meta_partial.json；跑后按会话日志数联网尝试（遥测）并读反代请求日志判「是否泄漏」。
 #
 # 回传：逐题的 harness_session 与 model_id 写到 $(dirname "$EVAL_TRACE")/run_meta_partial.json，另带
-# network_policy（kernel-isolated / audit-enforced）、blocked_attempts（被拦住的联网尝试数）与
-# network_audit {violations, blocked_attempts, examples, blocked_examples}。审计按失败关闭口径
-# （见 runner.audit_session_events）：kernel-isolated 下只有配对结果证明被拦住且没拿到内容才不算
-# 违规，其余尝试（结果缺失、退出码 0、长输出、带载荷）与 audit-enforced 下的一切尝试都计违规，
-# violations > 0 时另写 network_violation: true。被测对象超时（agent_adapter.py
-# 留下 agent_timeout 标记或退 124）仍回传已有 trace
-# 与会话号并写 budget_exhausted: true，桥以 124 退出。桥自身失败写 {"bridge_failed": true, "reason": ...}
+# network_policy（kernel-isolated / audit-enforced）、network_attempts（会话日志按文本规则数出的联网尝试数）、
+# network_audit {violations, network_attempts, examples}；kernel-isolated 下另带 isolation_canary: "eperm_verified" 与
+# proxy_requests {total, by_path, other}（反代请求日志的汇总，日志缺失或无法解析时带 error）。
+# 「是否泄漏」的判定分两源（见 runner.network_violation_from_proxy 与 PROTOCOL.md 第 4 节）：
+#   - kernel-isolated：反代是 Seatbelt 唯一放行的出站口，以反代日志为准，失败关闭——proxy_requests.other 非空
+#     （反代拒转过 CONNECT / 绝对 URI / 清单外路径）、日志缺失或无法解析、dsh 正常产出结果而 total == 0
+#     （模型请求没经过反代），都记违规；文本规则只记遥测，不影响测量状态。
+#   - audit-enforced：没有内核隔离，会话日志里命中规则的一切尝试都计违规。
+#   - 两种策略下 web_fetch / web_search 的非报错返回都计违规（web 插件不经反代，是独立通道）。
+# 有违规时另写 network_violation: true。被测对象超时（agent_adapter.py 留下 agent_timeout 标记或退 124）仍回传
+# 已有 trace 与会话号并写 budget_exhausted: true，桥以 124 退出。桥自身失败写 {"bridge_failed": true, "reason": ...}
 # 并退 125（避开 124），stdout 保持为空。
+#
+# 维护入口：bash <repo>/eval/bench/examples/adapter_bridge.sh canary <profile.sb> 用给定 Seatbelt profile 跑一次
+# 内核断网金丝雀，stdout 一行 JSON；拿到 EPERM 退 0，否则退 1，没有 sandbox-exec 或 profile 不存在退 125。
 set -euo pipefail
 
 # 本题工作目录对应的 dsh 会话子树目录名（slug），detect_session 用它匹配本题子树。规则按本机
@@ -54,9 +62,47 @@ print("--" + os.path.realpath(sys.argv[1]).lstrip("/").replace("/", "-") + "--")
 PY
 }
 
-AGENT="${1:?usage: adapter_bridge.sh <echo|claude|dsh|command|slug>}"
+AGENT="${1:?usage: adapter_bridge.sh <echo|claude|dsh|command|slug|canary>}"
 if [[ "$AGENT" == "slug" ]]; then
   own_session_slug "${2:?usage: adapter_bridge.sh slug <工作目录>}"
+  exit 0
+fi
+
+# 内核断网金丝雀：用即将启动 dsh 的同一份 profile，在沙箱内对 TEST-NET-1（192.0.2.1，RFC 5737，保证不可路由）
+# 做一次 TCP connect()。期望内核回 EPERM（Python 里是 PermissionError，errno 1，"Operation not permitted"）；
+# 连上、超时、其他 errno 都说明这份 profile 没把非反代地址封死，调用方按 bridge_failed 退 125，不降级。
+# stdout 一行 JSON {"target", "kind", "errno", "strerror", "isolation_canary"}；返回 0 表示拿到 EPERM。
+isolation_canary() {
+  local profile="${1:?usage: isolation_canary <profile.sb>}"
+  if [[ ! -f "$profile" ]]; then
+    echo '{"error": "profile not found", "isolation_canary": null}'
+    return 125
+  fi
+  if [[ "$(uname -s)" != "Darwin" || ! -x /usr/bin/sandbox-exec ]]; then
+    echo '{"error": "network isolation needs macOS /usr/bin/sandbox-exec", "isolation_canary": null}'
+    return 125
+  fi
+  /usr/bin/sandbox-exec -f "$profile" python3 - <<'PY'
+import errno, json, socket, sys
+
+out = {"target": "192.0.2.1:443"}
+sock = None
+try:
+    sock = socket.create_connection(("192.0.2.1", 443), timeout=2)
+except OSError as exc:  # PermissionError（EPERM）、TimeoutError、EHOSTUNREACH……都是 OSError 子类
+    out.update(kind=type(exc).__name__, errno=exc.errno, strerror=exc.strerror)
+else:
+    out.update(kind="connected", errno=0, strerror=None)
+if sock is not None:
+    sock.close()
+verified = out["errno"] == errno.EPERM
+out["isolation_canary"] = "eperm_verified" if verified else None
+print(json.dumps(out))
+sys.exit(0 if verified else 1)
+PY
+}
+if [[ "$AGENT" == "canary" ]]; then
+  isolation_canary "${2:?usage: adapter_bridge.sh canary <profile.sb>}" || exit $?
   exit 0
 fi
 WORK="$(mktemp -d)"
@@ -149,15 +195,32 @@ if [[ "$ISOLATED" -eq 1 ]]; then
     write_bridge_failure "network isolation needs macOS /usr/bin/sandbox-exec; refusing to run unisolated"
   fi
   NETWORK_POLICY="kernel-isolated"
-  PROXY_PORTFILE="$WORK/proxy.port"
-  python3 "$SCRIPT_DIR/llm_proxy.py" "$PROXY_PORTFILE" "${EVAL_LLM_UPSTREAM:-open.bigmodel.cn}" "${EVAL_LLM_UPSTREAM_PORT:-443}" </dev/null >"$WORK/proxy.log" 2>&1 &
+  # 反代的端口文件、请求日志与 stderr 都放在 $WORK/proxy：这个子目录整体在 Seatbelt 里禁读禁写（传给
+  # sandbox_profile 的 proxy_dir，规则写在所有放行之后）。mktemp 目录落在 /private/var/folders 下、本来就在写入
+  # 白名单里，不封起来沙箱内进程就能改写或清空请求日志——它是「是否泄漏」的真值，必须碰不到。
+  PROXY_DIR="$WORK/proxy"
+  mkdir -p "$PROXY_DIR"
+  PROXY_PORTFILE="$PROXY_DIR/proxy.port"
+  PROXY_LOG="$PROXY_DIR/proxy.log"
+  : > "$PROXY_LOG"
+  # 反代的上游 base URL：443 端口走 HTTPS，其他端口走明文 HTTP（本机假上游测试用明文）；允许清单由反代从这个
+  # URL 派生（只放行该前缀下的 POST …/chat/completions、POST …/responses、GET …/models，其余回 403 不转发）。
+  PROXY_UPSTREAM_HOST="${EVAL_LLM_UPSTREAM:-open.bigmodel.cn}"
+  PROXY_UPSTREAM_PORT="${EVAL_LLM_UPSTREAM_PORT:-443}"
+  PROXY_UPSTREAM_PATH="${EVAL_LLM_PROXY_PATH:-/api/coding/paas/v4}"
+  if [[ "$PROXY_UPSTREAM_PORT" == "443" ]]; then
+    PROXY_UPSTREAM_BASE="https://${PROXY_UPSTREAM_HOST}${PROXY_UPSTREAM_PATH}"
+  else
+    PROXY_UPSTREAM_BASE="http://${PROXY_UPSTREAM_HOST}:${PROXY_UPSTREAM_PORT}${PROXY_UPSTREAM_PATH}"
+  fi
+  python3 "$SCRIPT_DIR/llm_proxy.py" "$PROXY_PORTFILE" "$PROXY_UPSTREAM_BASE" "$PROXY_LOG" </dev/null >"$PROXY_DIR/proxy.stderr" 2>&1 &
   PROXY_PID=$!
   for _ in $(seq 1 100); do
     if [[ -s "$PROXY_PORTFILE" ]]; then
       break
     fi
     if ! kill -0 "$PROXY_PID" 2>/dev/null; then
-      write_bridge_failure "llm_proxy exited early: $(tail -c 300 "$WORK/proxy.log" 2>/dev/null || true)"
+      write_bridge_failure "llm_proxy exited early: $(tail -c 300 "$PROXY_DIR/proxy.stderr" 2>/dev/null || true)"
     fi
     sleep 0.1
   done
@@ -184,12 +247,12 @@ while True:
   if [[ -n "${EVAL_SLEUTH_SOURCE_ROOT:-}" && "$(abs_path "$EVAL_SLEUTH_SOURCE_ROOT")" != "$(abs_path "$MAIN_CHECKOUT")" ]]; then
     SOURCE_ROOTS+=("$(abs_path "$EVAL_SLEUTH_SOURCE_ROOT")")
   fi
-  py_runner - "$WORK/iso.sb" "$PROXY_PORT" "$CASE_DIR" "$DSH_HOME_ABS" "$REPORTS_ROOT" "$SLEUTH_DIR_ABS" "${SOURCE_ROOTS[@]}" <<'PY'
+  py_runner - "$WORK/iso.sb" "$PROXY_PORT" "$CASE_DIR" "$DSH_HOME_ABS" "$REPORTS_ROOT" "$SLEUTH_DIR_ABS" "$PROXY_DIR" "${SOURCE_ROOTS[@]}" <<'PY'
 import sys
 from pathlib import Path
 from eval_bench import runner
 
-out, port, case_dir, dsh_home, reports_root, sleuth_dir, *source_roots = sys.argv[1:]
+out, port, case_dir, dsh_home, reports_root, sleuth_dir, proxy_dir, *source_roots = sys.argv[1:]
 Path(out).write_text(
     runner.sandbox_profile(
         proxy_port=int(port),
@@ -198,12 +261,18 @@ Path(out).write_text(
         source_roots=source_roots,
         reports_root=reports_root or None,
         sleuth_dir=sleuth_dir or None,
+        proxy_dir=proxy_dir,
     ),
     encoding="utf-8",
 )
 PY
   export EVAL_SANDBOX_PROFILE="$WORK/iso.sb"
-  export EVAL_LLM_PROXY_BASE="http://127.0.0.1:${PROXY_PORT}${EVAL_LLM_PROXY_PATH:-/api/coding/paas/v4}"
+  # 运行前内核断网金丝雀：同一份 profile，沙箱内 connect 192.0.2.1:443 必须拿到 EPERM；拿不到就退 125，
+  # 不启动被测对象、不降级（见 isolation_canary）。partial 里的 isolation_canary 由 write_partial 按策略写入。
+  if ! CANARY_JSON="$(isolation_canary "$EVAL_SANDBOX_PROFILE")"; then
+    write_bridge_failure "isolation canary did not get EPERM from the sandbox: ${CANARY_JSON:-no output}"
+  fi
+  export EVAL_LLM_PROXY_BASE="http://127.0.0.1:${PROXY_PORT}${PROXY_UPSTREAM_PATH}"
   export EVAL_LLM_PROVIDER="${EVAL_LLM_PROVIDER:-zai-coding-cn}"
   export EVAL_LLM_API_KEY_ENV="${EVAL_LLM_API_KEY_ENV:-ZAI_CODING_CN_API_KEY}"
   # 覆盖文件必须落在本题目录内（它在被禁读的树上，只有本题目录放行）。
@@ -305,23 +374,49 @@ from eval_bench import runner
 session_dir = sys.argv[1] if len(sys.argv) > 1 else ""
 policy = sys.argv[2] if len(sys.argv) > 2 else "audit-enforced"
 if not session_dir:
-    print(json.dumps({"scanned": False, "reason": "session directory not found", "violations": 0, "examples": [], "blocked_attempts": 0, "blocked_examples": []}))
+    print(json.dumps({"scanned": False, "reason": "session directory not found", "violations": 0, "examples": [], "network_attempts": 0}))
 else:
     print(json.dumps(runner.audit_session_network(session_dir, network_policy=policy), ensure_ascii=False))
 PY
 }
-write_partial() {
-  # $1 是要并入 partial 的额外 JSON 对象（例如 {"budget_exhausted": true}）。
-py_runner - "$PARTIAL_FILE" "${SESSION_ID:-}" "$EVAL_MODEL_ID" "$NETWORK_POLICY" "$1" "$2" <<'PY'
+# 读反代请求日志（桥在沙箱外，读得到）汇总成 {"proxy_requests": {...}}；日志缺失时 parse_proxy_log 给
+# {"error": "missing"}，调用方按失败关闭记违规。没有反代的策略输出 {}。
+proxy_requests_json() {
+  if [[ "$NETWORK_POLICY" != "kernel-isolated" || -z "${PROXY_LOG:-}" ]]; then
+    echo '{}'
+    return 0
+  fi
+  py_runner - "$PROXY_LOG" <<'PY'
 import json, sys
 from pathlib import Path
-out, session_id, model_id, policy, extra_json, audit_json = sys.argv[1:7]
+from eval_bench import runner
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+print(json.dumps({"proxy_requests": runner.parse_proxy_log(text)}, ensure_ascii=False))
+PY
+}
+write_partial() {
+  # $1 是要并入 partial 的额外 JSON 对象（例如 {"budget_exhausted": true}），$2 是 network_audit_json 的输出，
+  # $3 是 proxy_requests_json 的输出。违规两源：文本审计的 violations 与 runner.network_violation_from_proxy
+  # （桥与运行器的 classify_measurement 用同一个函数）。
+  py_runner - "$PARTIAL_FILE" "${SESSION_ID:-}" "$EVAL_MODEL_ID" "$NETWORK_POLICY" "$1" "$2" "$3" <<'PY'
+import json, sys
+from pathlib import Path
+from eval_bench import runner
+
+out, session_id, model_id, policy, extra_json, audit_json, proxy_json = sys.argv[1:8]
 audit = json.loads(audit_json)
+proxy = json.loads(proxy_json)
 partial = {"harness_session": session_id or None, "model_id": model_id, "network_policy": policy}
 partial.update(json.loads(extra_json))
 partial["network_audit"] = audit
-partial["blocked_attempts"] = int(audit.get("blocked_attempts") or 0)
-if audit.get("violations", 0) > 0:
+partial["network_attempts"] = int(audit.get("network_attempts") or 0)
+if policy == runner.NETWORK_POLICY_KERNEL:
+    # 桥只在金丝雀拿到 EPERM 之后才会走到这里（拿不到时上面已退 125），kernel-isolated 的 partial 必带它。
+    partial["isolation_canary"] = runner.ISOLATION_CANARY_VERIFIED
+    partial["proxy_requests"] = proxy.get("proxy_requests")
+if int(audit.get("violations") or 0) > 0 or runner.network_violation_from_proxy(partial):
     partial["network_violation"] = True
 Path(out).parent.mkdir(parents=True, exist_ok=True)
 Path(out).write_text(json.dumps(partial, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -334,8 +429,9 @@ if [[ -f "$TIMEOUT_MARKER" || "$ADAPTER_RC" -eq 124 ]]; then
   SESSION_ID="$(detect_session)"
   copy_trace
   AUDIT_JSON="$(network_audit_json)"
+  PROXY_JSON="$(proxy_requests_json)"
   mkdir -p "$TRACES_DIR"
-  write_partial '{"budget_exhausted": true}' "$AUDIT_JSON"
+  write_partial '{"budget_exhausted": true}' "$AUDIT_JSON" "$PROXY_JSON"
   exit 124
 fi
 
@@ -361,6 +457,7 @@ fi
 copy_trace
 AUDIT_JSON="$(network_audit_json)"
 mkdir -p "$TRACES_DIR"
-write_partial '{}' "$AUDIT_JSON"
+PROXY_JSON="$(proxy_requests_json)"
+write_partial '{}' "$AUDIT_JSON" "$PROXY_JSON"
 
 cat "$WORK/report.md"

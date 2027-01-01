@@ -66,16 +66,17 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 
 ### 断网怎么强制
 
-运行协议要求的断网由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉。它把 dsh 放进 macOS Seatbelt（`/usr/bin/sandbox-exec`）运行。网络只放行到桥起的本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)）；反代只转发到 `EVAL_LLM_UPSTREAM` 指定的那一个模型域名，不支持 CONNECT，不记 Authorization 与请求体。文件规则两条：
+运行协议要求的断网由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉。它把 dsh 放进 macOS Seatbelt（`/usr/bin/sandbox-exec`）运行。网络只放行到桥起的本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)）。反代的上游 base URL 由 `EVAL_LLM_UPSTREAM` / `EVAL_LLM_UPSTREAM_PORT` / `EVAL_LLM_PROXY_PATH` 拼成，允许清单从它派生：只放行该前缀下的 `POST …/chat/completions`、`POST …/responses` 与 `GET …/models`（pi-ai 的 OpenAI 兼容接口与 dsh 的模型发现）；CONNECT 隧道、带绝对 URI 的代理请求与清单外路径回 HTTP 403、不转发。反代不记 Authorization、请求体与查询串，每个请求往请求日志追加一行 `METHOD path -> status`，反代自己拒转的行末尾多一个 `refused`（上游也可能回 403，靠它区分）。每次启动 dsh 之前，桥用同一份 profile 在沙箱内对 `192.0.2.1:443`（TEST-NET-1）做一次 TCP connect，内核必须回 `EPERM`，拿不到就写 `bridge_failed` 退 125，不降级。文件规则三条：
 
 | 规则 | 范围 |
 |---|---|
 | 写入放行 | 本题目录、`$DSH_HOME/sessions`、`$DSH_HOME/storages`、`/private/tmp`、`/private/var/folders`、`/dev`、dsh 的 `profiles/headless/cordis.yml` |
 | 读取禁止 | 源仓库的 `knowledge/`、`references/`、`postmortems/`、`eval/bench/`、`eval/golden/`、`oracles/`；整个运行报告树（本题目录除外）；`$DSH_HOME/.credentials.yaml` 与 `.env` |
+| 读、写都禁止 | 反代目录 `$WORK/proxy`（端口文件、请求日志）：它落在 `/private/var/folders` 下、本来在写入白名单里，这两条 deny 排在所有放行之后，沙箱内进程读不到、改不了、删不掉它 |
 
 隔离强度记在 `run_meta.network_policy` 与逐题记录的 `network_policy`，取值与比较矩阵见 [README.md](README.md) 5.2。非 macOS 或没有 `sandbox-exec` 时启动器写 `bridge_failed` 并退 125，不降级成不隔离。
 
-桥在 agent 退出后另扫一遍会话日志（`session.v4.jsonl`，`.zstd` 结尾先用 `zstd -dc` 解压）里的联网动作：`web_fetch` / `web_search` 工具调用，与 bash 命令里的 `curl`、`wget`、`git fetch` 一类联网客户端。违例数写进 `run_meta_partial.json` 的 `network_audit`，大于 0 时另写 `network_violation: true`、该题记 `measurement_failed` + `network_violation`。隔离生效时这项应恒为 0，它是第二道防线。
+「是否泄漏」在 `kernel-isolated` 下以反代请求日志为真值：反代是 Seatbelt 唯一放行的出站口，沙箱里任何到外网的 TCP 都得经过它。桥在题末读日志汇总成 `proxy_requests`，`other` 非空（反代拒转过）、日志缺失或无法解析、dsh 正常产出结果而 `total == 0` 都记违规（细则见第 4 节）。桥另扫一遍会话日志（`session.v4.jsonl`，`.zstd` 结尾先用 `zstd -dc` 解压）里的联网动作：`web_fetch` / `web_search` 工具调用，与 bash 命令里的 `curl`、`wget`、`git fetch` 一类联网客户端。文本规则判不了「有没有真的联网」，在 `kernel-isolated` 下只记遥测 `network_attempts`；唯一例外是 `web_fetch` / `web_search` 的非报错返回（web 插件不经反代，拿到内容就是泄漏），仍记违规。`audit-enforced` 没有内核隔离，命中规则的一切尝试都记违规。
 
 ### `EVAL_TRACE`（可选）
 
@@ -98,7 +99,11 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 
 - `results.jsonl`（expert-qa-v1、inference-v1）或 `predictions.jsonl` + `raw_runs.jsonl`（pr-lookup-v1）：逐题一行，含答卷、退出码、耗时、token 用量、评委原始输出。
 - `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `asof-repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。另有三样由运行器记、`compare` 按矩阵校验：`network_policy`（`not_applicable` / `kernel-isolated` / `audit-enforced` / `open`，按后端与命令串推导，取值见 README 5.2）、`reasoning_effort` 与 `max_tokens`（`--reasoning-effort` / `--max-tokens` 的值，不给记 `null`，pr-lookup-v1 恒 `null`）。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
-- 逐题记录的 `harness_session` 与 `model_id`（桥回传的模型标识）来自桥写回的 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（逐题 JSON 文件，不合并进 `run_meta.json`，因此 `run_meta_sha256` 不变）。正常为 `{"harness_session": "<会话号>", "model_id": "<--model-id>", "network_policy": "<观测到的隔离强度>", "blocked_attempts": <被拦住的联网尝试数>, "network_audit": {"scanned", "violations", "blocked_attempts", "examples", "blocked_examples"}}`；桥退出码 0 而文件缺失时前两字段写 `null`（未记录），逐题记录的 `network_policy` 按 `open` 记；文件带 `{"bridge_failed": true, "reason": "..."}` 或子进程退出码 125 时该题记 `measurement=measurement_failed`、`flags=[]`，不先判成 `valid` 加 `blank`。桥以 124 退出且文件带 `budget_exhausted: true` 时该题记 `measurement=valid`、`flags=["budget_exhausted"]`；文件带 `network_violation: true` 时记 `measurement_failed` + `flags=["network_violation"]`。联网尝试按 `tool/call` 的 `callId` 配对 `tool/result`，按结果内容判定 `blocked_attempt`。只有 `kernel-isolated` 且结果精确配对（配不到或结果缺失计违规）、输出无载荷特征、并命中四分支之一——明确网络被拒、前置命令不存在、空输出、仅文件缺失报错——才记 `blocked_attempts`，逐题 flag 加 `network_blocked_attempt`、测量仍有效。载荷特征指 `diff --git`、`HTTP/1.`、`HTTP/2`、`def `、`class `、非空 JSON 对象、`<html` 与 git ref 行（`<40 位十六进制> refs/`：ls-remote 拿到 refs 就是拿到了上游内容）。明确网络被拒分支指输出含 `exit=6|7|28`、`exit code: 6|7|28`、`curl: (6|7|28)`、`Failed to connect`、`Couldn't connect`、`Could not resolve`、`Operation not permitted`、`Network is unreachable`、`Name or service not known`、`ConnectionRefusedError`、`URLError`、`fatal: unable to access` 之一，总长 ≤600 字且不含 HTTP 响应状态行，不看命令退出码。前置命令不存在分支指输出 ≤200 字、含 `command not found`（或 `not found`）、无载荷特征——命令根本没执行。空输出分支指输出去掉 `[exit code: N]` 标记后为空 / 仅空白 / `(no output)`，且命令串不含写文件形态（`>`、`>>`、`-o`、`-O`、`--output`、`tee`、`wget`、`git clone`、`git fetch`、`git pull`、`urlretrieve`、`write_text`、`write_bytes`、`open(`；`2>&1` 一类 fd 复制与 `>/dev/null` 不算）；命令含写文件形态而输出为空计违规——静默下载成功时输出也为空。仅文件缺失报错分支指输出（去掉退出码标记后）只含 `0 total` / `No such file or directory` 一类、无其他正向输出——文件缺失本身就说明没收到内容。`isError=true` 的结果同样按分支判，不单独作为被拦依据；web_fetch / web_search 非报错返回一律计违规。任一不满足（结果缺失、带载荷、不命中任何分支）以及 `audit-enforced` 下的一切尝试都计违规 `network_violation`。
+- 逐题记录的 `harness_session` 与 `model_id`（桥回传的模型标识）来自桥写回的 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（逐题 JSON 文件，不合并进 `run_meta.json`，因此 `run_meta_sha256` 不变）。正常为 `{"harness_session": "<会话号>", "model_id": "<--model-id>", "network_policy": "<观测到的隔离强度>", "network_attempts": <会话日志按文本规则数出的联网尝试数>, "network_audit": {"scanned", "violations", "network_attempts", "examples"}}`；`kernel-isolated` 下另带 `isolation_canary: "eperm_verified"`（运行前金丝雀拿到 EPERM）与 `proxy_requests`（反代请求日志的汇总 `{"total", "by_path", "other"}`；日志缺失时 `{"error": "missing"}`，有坏行时 `{"error": "unparseable", "line": ...}`）。桥退出码 0 而文件缺失时前两字段写 `null`（未记录），逐题记录的 `network_policy` 按 `open` 记；文件带 `{"bridge_failed": true, "reason": "..."}` 或子进程退出码 125 时该题记 `measurement=measurement_failed`、`flags=[]`，不先判成 `valid` 加 `blank`。桥以 124 退出且文件带 `budget_exhausted: true` 时该题记 `measurement=valid`、`flags=["budget_exhausted"]`；文件带 `network_violation: true` 时记 `measurement_failed` + `flags=["network_violation"]`。
+
+  违规怎么判，按 `network_policy` 分两套口径。`kernel-isolated` 下以反代请求日志为真值，失败关闭（`runner.network_violation_from_proxy`，桥与运行器 `classify_measurement` 用同一个函数；桥没写 `network_violation` 键时运行器按它从 `proxy_requests` 再判一遍）。四种情形记违规：`proxy_requests` 缺失、不是对象或带 `error`；`other` 非空，即反代对 CONNECT、绝对 URI、清单外「方法 + 路径」回 403 不转发，这类请求本身就是绕开模型接口的尝试，被挡住也不改变性质；`total` 不是非负整数；dsh 正常产出结果（有会话号且不是预算耗尽）而 `total == 0`，说明模型请求没经过反代、出站口不止反代一个。预算耗尽一支不要求 `total > 0`（被测对象可能在第一次模型请求前就被超时杀掉），但 `other` 非空与日志缺失仍记违规。
+
+  其余情况测量有效。会话日志里的文本规则（`web_fetch` / `web_search` 工具名；bash 命令串含 `curl`、`wget`、`nc`、`ssh` 等联网客户端，`git clone` / `fetch` / `pull` / `ls-remote` / `push`，或 `pip install` 一类包安装命令）只记遥测 `network_attempts`：每条命中按 `tool/call` 的 `callId` 配对 `tool/result`，把结果文本附进 `examples`；有尝试的题加信息标记 `network_attempted`。文本规则不再参与违规判定，因为它判不了「有没有真的联网」。一次诊断组实跑里 6 条命中全是被内核拦住的尝试，而反代日志为零泄漏：三条「无法连接」拼成 601 字、超上限 1 字；往 trace 追加笔记的 Python 脚本文本含 `curl` / `git ls-remote`；`curl -o` 后文件不存在的报错前多一行 `000`；连通性探测输出 `NET_FAIL` 后接一句 `ls`。唯一例外是 `web_fetch` / `web_search` 的非报错返回：web 插件不经反代、是独立通道，拿到内容就是泄漏，`kernel-isolated` 下仍记违规（`isError` 的返回只记遥测）。`audit-enforced` 下没有内核隔离，命中规则的一切尝试都记违规。
 
   `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退出码 2），组别相同也拒绝。
 
@@ -129,7 +134,7 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 | 1 | 数据集体检失败，或预检失败（expert-qa-v1） |
 | 2 | 参数错误、筛选为空、输出目录已有记录、评分输入不是 outcomes 格式、`compare` 两侧评分版本不同、`network_policy` 或预算参数不合矩阵 |
 | 124 | 被测对象时间预算耗尽：桥回传了已有 trace 与会话号并记 `budget_exhausted`，该题 `measurement=valid` + `budget_exhausted`（计入分母）；没有回传时是运行器硬超时，记 `measurement_failed`。这是桥与被测对象的退出码，不是 `run_*.py` 的 |
-| 125 | 接入桥自身失败（缺环境变量、非 macOS 没有 `sandbox-exec`、拿不到会话号），该题记 `measurement_failed` |
+| 125 | 接入桥自身失败（缺环境变量、非 macOS 没有 `sandbox-exec`、运行前断网金丝雀拿不到 `EPERM`、拿不到会话号），该题记 `measurement_failed` |
 
 ## 6 与 `scripts/agent_adapter.py` 的关系
 
@@ -143,8 +148,8 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
   - `EVAL_TIMEOUT_S`：透出为 `agent_adapter.py --timeout`（被测对象的时间预算）；运行器设为 `--timeout-s` 减去回写余量，未设时桥用 600。
   - `EVAL_SLEUTH_SOURCE_ROOT`：剥离前的源检出根；桥做读隔离时与 `$MAIN_CHECKOUT` 一起禁掉答案目录。
   - `EVAL_REASONING_EFFORT` / `EVAL_MAX_TOKENS`：预算参数，桥原样透给隔离启动器，自己不用。
-  - `EVAL_LLM_UPSTREAM`（默认 `open.bigmodel.cn`）、`EVAL_LLM_UPSTREAM_PORT`（默认 443）、`EVAL_LLM_PROXY_PATH`（默认 `/api/coding/paas/v4`）：本地反代转发的唯一上游与路径。
-- 隔离插件只在 `SLEUTH_AGENT_CMD` 指向 `dsh_isolated.sh` 时接上。桥起反代（`llm_proxy.py`，随机端口，退出时关掉）并生成 Seatbelt profile，再导出 `EVAL_SANDBOX_PROFILE`、`EVAL_LLM_PROXY_BASE`、`EVAL_DSH_OVERLAY`（本题目录内的覆盖文件路径）、`EVAL_LLM_PROVIDER`（默认 `zai-coding-cn`）与 `EVAL_LLM_API_KEY_ENV`（默认 `ZAI_CODING_CN_API_KEY`）给启动器消费。桥同时清掉大小写代理变量，设 `GIT_CONFIG_GLOBAL=/dev/null` 与 `GIT_CONFIG_NOSYSTEM=1`，让联网命令快速失败。此时 partial 的 `network_policy` 记 `kernel-isolated`；agent 不是隔离启动器时桥只做会话审计，记 `audit-enforced`。
+  - `EVAL_LLM_UPSTREAM`（默认 `open.bigmodel.cn`）、`EVAL_LLM_UPSTREAM_PORT`（默认 443）、`EVAL_LLM_PROXY_PATH`（默认 `/api/coding/paas/v4`）：拼成反代的上游 base URL（443 走 HTTPS，其他端口走明文 HTTP），反代据此派生允许清单。
+- 隔离插件只在 `SLEUTH_AGENT_CMD` 指向 `dsh_isolated.sh` 时接上。桥起反代（`llm_proxy.py`，随机端口，退出时关掉；端口文件与请求日志放在 `$WORK/proxy`，该目录在 profile 里整体禁读禁写）并生成 Seatbelt profile，用这份 profile 在沙箱内跑一次断网金丝雀（`adapter_bridge.sh canary <profile.sb>` 是同一入口；对 `192.0.2.1:443` 做 TCP connect，必须拿到 `EPERM`，否则写 `bridge_failed` 退 125），再导出 `EVAL_SANDBOX_PROFILE`、`EVAL_LLM_PROXY_BASE`、`EVAL_DSH_OVERLAY`（本题目录内的覆盖文件路径）、`EVAL_LLM_PROVIDER`（默认 `zai-coding-cn`）与 `EVAL_LLM_API_KEY_ENV`（默认 `ZAI_CODING_CN_API_KEY`）给启动器消费。桥同时清掉大小写代理变量，设 `GIT_CONFIG_GLOBAL=/dev/null` 与 `GIT_CONFIG_NOSYSTEM=1`，让联网命令快速失败。此时 partial 的 `network_policy` 记 `kernel-isolated`，题末以反代日志判「是否泄漏」（第 4 节）；agent 不是隔离启动器时桥只扫会话日志，记 `audit-enforced`。
 - 建单命令：桥取 `$MAIN_CHECKOUT`（`git -C <桥脚本目录> rev-parse --show-toplevel`，不看 cwd；取不到就报错退出 125），把展开后的绝对路径命令写进 `$WORK/prompt.md`：
 
   ```bash

@@ -28,9 +28,9 @@
 1. **仅暴露盲化输入**：只向被测对象暴露盲化输入（`pr-lookup-v1/cases/`、`expert-qa-v1/{dev,ood}/tasks.json` 题面，或 `inference-v1/scripts/asof_sandbox.py stage-input` 生成的无答案/无标题剧透 `problem.md`）；严禁将 `oracles/`、`expected` 字段、`rubrics.json` 或上游修复 PR 编号暴露给被测 Agent。
 2. **断网 + `as-of` 沙箱**：评测过程保持断网（禁止实时搜索 GitHub Issue/PR 页面）。命令行后端的完整诊断组由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉。它做三件事：
 
-   - 被测对象在 macOS Seatbelt 里运行。
-   - 网络只放行到一个本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)），反代只转发到配置的模型域名。
-   - 文件写入只放行本题目录与 dsh 的会话目录，源仓库的答案目录与其他运行报告目录禁读（规则清单见 [PROTOCOL.md](PROTOCOL.md) 第 2 节「断网怎么强制」）。
+   - 被测对象在 macOS Seatbelt 里运行。每次运行前，桥用即将启动 dsh 的同一份 profile 在沙箱内对 `192.0.2.1:443` 做一次 TCP connect，内核必须回 `EPERM`，否则拒绝启动该题（`bridge_failed`，退 125），不降级。
+   - 网络只放行到一个本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)）。反代只转发允许清单内的请求（从上游 base URL 派生：该前缀下的 `POST …/chat/completions`、`POST …/responses`、`GET …/models`），CONNECT 隧道、带绝对 URI 的代理请求与清单外路径回 HTTP 403、不转发。反代日志记下每个请求，是「是否泄漏」的真值。
+   - 文件写入只放行本题目录与 dsh 的会话目录，源仓库的答案目录与其他运行报告目录禁读；反代日志所在目录整体禁读禁写，沙箱内进程读不到、改不了、删不掉它（规则清单见 [PROTOCOL.md](PROTOCOL.md) 第 2 节「断网怎么强制」）。
 
    实际隔离强度记在 `run_meta.network_policy`，`compare` 按它校验（见 5.2）。涉及代码仓或知识库检索时，必须按题目的 `asof_cutoff_utc` 导出无 `.git` 历史的代码快照与时间截断后的 `ascend-sleuth` 副本（`inference-v1/scripts/run_inference_eval.py --truncate-sleuth` 会自动完成并在单题结束后回收大体积快照）。
 3. **OOD 仅在封版终判运行**：所有提示词调优、路由改进、知识库补齐与误差分析仅允许使用 `dev` 划分；`expert-qa-v1/ood/`（48 题）与 `pr-lookup-v1` 的 `ood`（40 题，120 个文件）受 SHA-256 封存保护，仅用于封版验收，且严禁将评测题反向沉淀进主干知识库。
@@ -111,7 +111,9 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
   | `audit-enforced` | 没有系统级隔离，只在跑后扫会话日志里的联网动作 | 经 `adapter_bridge.sh` 但 agent 不是隔离启动器 |
   | `open` | 两者都没有 | 其他 `cmd` 命令；桥没回传该字段时逐题记录也记这个值 |
 
-  任一侧缺这个键以退出码 2 退出（改动之前产生的运行没有它，无法证明没被联网污染）；`openai-api` 一侧记 `not_applicable`，可与任何 `cmd` 一侧比较；任一 `cmd` 一侧是 `open` 以退出码 2 退出；两侧都是 `cmd` 而隔离强度不同（`kernel-isolated` 对 `audit-enforced`）以退出码 2 退出。联网审计按结果内容判定 `blocked_attempt`：`kernel-isolated` 下，尝试须与 `tool/call` 按 `callId` 精确配对到 `tool/result`（配不到或结果缺失计违规），输出不含载荷特征（补丁头、HTTP 响应状态行、代码、非空 JSON 对象、HTML、git ref 行），且命中任一分支——明确网络被拒（含 `exit=7`、`curl: (7)`、`Failed to connect`、`Couldn't connect`、`Operation not permitted` 等信号，输出 ≤600 字，不看命令退出码）；前置命令不存在（输出 ≤200 字、含 `not found`）；空输出（空 / 仅空白 / `(no output)`，且命令串不含 `>`、`-o`、`tee`、`wget`、`git clone` 等写文件形态，命令含写文件形态而输出为空计违规）；仅文件缺失报错（只含 `0 total` / `No such file or directory` 一类，无其他正向输出）。命中才记 `blocked_attempts`、逐题 flag 加 `network_blocked_attempt`、测量仍有效；其余——带载荷、不命中任何分支——以及 `audit-enforced` 下的一切尝试，都计违规 `network_violation`（细则见 [PROTOCOL.md](PROTOCOL.md) 第 4 节）。
+  任一侧缺这个键以退出码 2 退出（改动之前产生的运行没有它，无法证明没被联网污染）；`openai-api` 一侧记 `not_applicable`，可与任何 `cmd` 一侧比较；任一 `cmd` 一侧是 `open` 以退出码 2 退出；两侧都是 `cmd` 而隔离强度不同（`kernel-isolated` 对 `audit-enforced`）以退出码 2 退出。
+
+  「是否泄漏」按 `network_policy` 分两套口径。`kernel-isolated` 下以反代请求日志为真值，失败关闭：反代是 Seatbelt 唯一放行的出站口，桥在题末读它的日志，汇总成 `proxy_requests {total, by_path, other}`。三种情形记违规 `network_violation`（该题 `measurement_failed`）：`other` 非空（反代拒转过 CONNECT、绝对 URI 或清单外路径——这类请求本身就是绕开模型接口的尝试，被 403 挡住也不改变性质）；日志缺失或无法解析；dsh 正常产出结果而 `total == 0`（模型请求没经过反代，出站口不止一个）。其余情况测量有效。会话日志里的文本规则（`web_fetch` / `web_search` 工具名，bash 命令里的 `curl` / `wget` / `git fetch` 等）在这种策略下只记遥测 `network_attempts`：有尝试的题另加信息标记 `network_attempted`，不改测量状态。文本规则判不了「有没有真的联网」（一次诊断组实跑里 6 条命中全是被内核拦住的尝试，往 trace 追加笔记的 Python 脚本文本含 `curl` 也会命中），所以不再用它判违规；唯一例外是 `web_fetch` / `web_search` 的非报错返回——web 插件不经反代，拿到内容仍计违规。`audit-enforced` 下没有内核隔离，会话日志里命中规则的一切尝试都计违规。每次 `kernel-isolated` 运行前，桥用同一份 Seatbelt profile 在沙箱内对 `192.0.2.1:443` 做一次 TCP connect，内核必须回 `EPERM`，否则该题 `bridge_failed`（退 125），不降级；通过后 partial 记 `isolation_canary: "eperm_verified"`（细则见 [PROTOCOL.md](PROTOCOL.md) 第 4 节）。
 - 预算参数 `reasoning_effort` 与 `max_tokens` 只记不设默认：两侧都显式声明而取值不同以退出码 2 退出，一侧或两侧缺省（`null`）可比，兼容改动之前的运行与单测。`compare` 结果里并排给出 `budget_pair`。
 
 两个例外：
