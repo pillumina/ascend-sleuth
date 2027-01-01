@@ -162,10 +162,12 @@ python3 scripts/eval_bench/leak_audit.py --pack inference-v1 --limit 3 --skip-fi
 
 ### 7.1 脱敏统计回填
 
-人工初判完成后，按下表回填脱敏统计；疑似率 = 每题 Top-1 ≥ 阈值的题数 / 扫描题数，抽样漏检 = 两组抽样里被判「确认泄漏」的对数。
+脱敏统计按批次回填在下表；疑似率 = 每题 Top-1 ≥ 阈值的题数 / 扫描题数，抽样漏检 = 两组抽样里被判「确认泄漏」的对数。初判列是 worker 按 PROTOCOL 第 9.2 节口径的初判，待 owner 终审。
 
-| 批次（日期） | 脚本版本 | 沙箱模式 | 扫描题数 | Top-1 ≥ 阈值题数（疑似率） | 确认泄漏 | 同域不同根因 | 抽样漏检 |
+| 批次（输出目录） | 脚本版本 | 剥离规则 | 扫描题数 | Top-1 ≥ 阈值题数（疑似率） | 确认泄漏 | 同域不同根因 | 抽样漏检 |
 |---|---|---|---:|---:|---:|---:|---:|
-| 2026-12-31 | `leak-audit-v1.2` | `current-stripped` | 150 | 68（45.3%；inference-v1 51/90，pr-lookup-v1 17/60） | 待人工初判 | 待人工初判 | 待人工初判 |
+| `2026-12-31/`（含 `review.md` 初判） | `leak-audit-v1.2` | 剥离修补前（#914 之前） | 150 | 68（45.3%；inference-v1 51/90，pr-lookup-v1 17/60） | 初判 1，待终审 | 初判 49 | 初判 0/40 |
+| `2026-12-31-post-strip-fix/` | `leak-audit-v1.2` | 含 #914（本题修复 PR 号进 `references/` 剥离清单） | 150 | 67（44.7%；inference-v1 51/90，pr-lookup-v1 16/60） | 初判 0，待终审 | 初判 50 | 初判 0/40（抽样与上一行逐对相同） |
 
-同日另有两轮只补通用词表的扫描（权重、阈值、种子未动，见 PROTOCOL 第 9.3 节）：`v1` 首扫 120/150（80.0%），`v1.1` 80/150（53.3%）。三轮的输出目录分别为 `2026-12-31-v1-first-scan/`、`2026-12-31-v1.1-second-scan/`、`2026-12-31/`（本机，不入仓）。
+两行的差别全部来自 #914 的剥离规则：重扫后只有 3 对从 `audit.csv` 消失、没有新增对——ood_t3_02 ↔ `references/_archive/ascend-mooncake-kv-transfer-triage.yaml`（9.92，初判的唯一确认泄漏，条目以 `PR 11459` 裸写引用修复，现按本题修复 PR 号剥离，该题 Top-1 降到 3.24 不再入队）、ood_t1_08 ↔ `references/_archive/vllm-ascend-startup-triage.yaml`（0.72）、vllm-ascend-9845 ↔ `references/_archive/ascend-vllm-spec-decode-mtp-triage.yaml`（6.52）；沙箱内条目上限 591 → 590，高分段入队仍是 76 对（全局 Top-30 补入 dev_t4_01 ↔ `VLLM-ASC-12430`，初判同域不同根因）。同日另有两轮只补通用词表的扫描（权重、阈值、种子未动，见 PROTOCOL 第 9.3 节）：`v1` 首扫 120/150（80.0%），`v1.1` 80/150（53.3%）；输出目录 `2026-12-31-v1-first-scan/`、`2026-12-31-v1.1-second-scan/`、`2026-12-31/`、`2026-12-31-post-strip-fix/`（本机，不入仓）。
+
