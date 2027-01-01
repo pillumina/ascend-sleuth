@@ -755,7 +755,9 @@ class BridgeNetworkAuditTest(unittest.TestCase):
 class SandboxProfileTest(unittest.TestCase):
     @staticmethod
     def _canon(path: str) -> str:
-        return os.path.realpath(os.path.abspath(path))
+        # 与 runner._sbpl_path 同一规范：真实路径，再把反斜杠与引号转义成 SBPL 字面量（Windows 路径带反斜杠）。
+        real = os.path.realpath(os.path.abspath(path))
+        return real.replace("\\", "\\\\").replace('"', '\\"')
 
     def _profile(self, **overrides):
         kwargs = dict(
@@ -994,6 +996,8 @@ class IsolatedLauncherTest(unittest.TestCase):
             self.assertIn("sandbox-exec", partial["reason"])
 
     def test_missing_inputs_exit_125(self) -> None:
+        if not IS_DARWIN:
+            self.skipTest("launcher refuses non-macOS before checking inputs; that path is test_non_darwin_or_missing_sandbox_exec_exits_125")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             (tmp / "case").mkdir()
