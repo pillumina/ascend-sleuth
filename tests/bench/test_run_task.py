@@ -853,6 +853,36 @@ class CompareCliTest(unittest.TestCase):
         self.assertNotIn("--judge", argv_no)
         self.assertNotIn("--judge-model", argv_no)
 
+    def test_run_task_concurrency_passthrough(self) -> None:
+        passthrough = [
+            ("inference-v1", "inference-sleuth-vs-bare"),
+            ("pr-lookup-v1", "pr-lookup-sleuth-vs-bare"),
+            ("expert-qa-v1", "expert-qa-bare"),
+        ]
+        for dataset, task_id in passthrough:
+            task = _task_for(dataset)
+            pack_dir = PACK_BY_DATASET[dataset]
+            args_with = run_task.build_parser().parse_args(
+                ["run", "--task", task_id, "--arm", "bare", "--backend", "cmd", "--concurrency", "1"]
+            )
+            argv = run_task._build_dispatch_argv(args_with, pack_dir, task, "bare")
+            start = argv.index("--concurrency")
+            self.assertEqual(argv[start : start + 2], ["--concurrency", "1"], dataset)
+            args_no = run_task.build_parser().parse_args(
+                ["run", "--task", task_id, "--arm", "bare", "--backend", "cmd"]
+            )
+            argv_no = run_task._build_dispatch_argv(args_no, pack_dir, task, "bare")
+            self.assertNotIn("--concurrency", argv_no, dataset)
+
+        # field-scene-v1 的 runner 没有 --concurrency：给了就退 2，不启动被测对象
+        rejected = _run(
+            [str(RUN_TASK), "run", "--task", "field-scene-sleuth-vs-bare", "--arm", "full", "--backend", "cmd",
+             "--concurrency", "1", "--preflight-only"]
+        )
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("--concurrency", rejected.stderr)
+        self.assertIn("field-scene-v1", rejected.stderr)
+
     def test_aggregate_dimensions_separates_applicable_recorded_and_failed(self) -> None:
         def _score(dim: str, *, applicable: bool, recorded: bool, measurement: str, value: object, flags: list[str] | None = None) -> dict:
             return {

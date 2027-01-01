@@ -113,6 +113,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd --preflight-only
 
 # 跑一组（cmd 后端必须显式给 --model-id；不传 --out-dir 时落到 eval-reports/bench/<日期>/<任务>-<时间>/）
+# --concurrency 透传给包内 runner；经 examples/adapter_bridge.sh 跑 full 组时必须用 --concurrency 1，原因是桥按会话目录差集识别会话号、并发会混淆
 python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd --cmd /path/to/agent --model-id <model>
 
 # 对照两组并输出联合表；键不一致或同臂比较时退 2
