@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import copy
 import json
 import os
 import shlex
@@ -12,9 +14,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import yaml
 
 PACK_DIR = Path(__file__).resolve().parents[2] / "eval" / "bench" / "inference-v1"
 SCRIPTS_DIR = PACK_DIR / "scripts"
+SAMPLES_DIR = PACK_DIR / "samples"
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = str(ROOT / "scripts")
@@ -68,8 +75,46 @@ def _compare_meta(*, arm: str = "bare", sandbox: str = "none", **overrides: obje
     return meta
 
 
+class _CachedYamlLoader:
+    """Stand-in for the `yaml` module that parses a given YAML text only once per process.
+
+    The pack scripts read and parse samples inline (`yaml.safe_load(path.read_text(...))`),
+    so there is no parameter to hand pre-parsed samples to; the only in-process seam is the
+    `yaml` module reference inside those scripts. The stand-in answers from a cache that was
+    filled by the real loader, and passes anything else through to the real loader unchanged.
+    """
+
+    def __init__(self, real_yaml: Any, cache: dict[str, Any]) -> None:
+        self._real = real_yaml
+        self._cache = cache
+
+    def safe_load(self, stream: Any) -> Any:
+        if isinstance(stream, str) and stream in self._cache:
+            # Hand out a copy: one caller must not be able to change what the next one sees.
+            return copy.deepcopy(self._cache[stream])
+        return self._real.safe_load(stream)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._real, name)
+
+
 class InferenceEvalDatasetTest(unittest.TestCase):
     """Verify dataset integrity, native Sample schema compliance, and zero KB/eval overlap."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # The dataset audit and the import dry-run read the same 90 sample files, and each of
+        # them parses every file again. Parse the samples once here and let both pack scripts
+        # share the result; the cache holds what the real loader produced for that exact text.
+        cache: dict[str, Any] = {}
+        for path in sorted(SAMPLES_DIR.glob("*.yaml")):
+            text = path.read_text(encoding="utf-8")
+            cache[text] = yaml.safe_load(text)
+        loader = _CachedYamlLoader(yaml, cache)
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(score_objective, "yaml", loader))
+        stack.enter_context(mock.patch.object(asof_sandbox, "yaml", loader))
+        cls.addClassCleanup(stack.close)
 
     def test_dataset_audit_passes_with_90_unique_samples(self) -> None:
         errors = score_objective.audit_dataset(PACK_DIR, REPO_ROOT)
@@ -85,6 +130,9 @@ class InferenceEvalDatasetTest(unittest.TestCase):
             manifest["summary"]["by_root_cause_axis"],
             {"dist": 18, "model": 18, "ops": 18, "pd": 18, "runtime": 18},
         )
+        # The shared parse must stay equivalent to what the real loader returns for the same text.
+        probe_text = sorted(SAMPLES_DIR.glob("*.yaml"))[0].read_text(encoding="utf-8")
+        self.assertEqual(score_objective.yaml.safe_load(probe_text), yaml.safe_load(probe_text))
 
     def test_stage_case_input_hides_answers_and_title_by_default(self) -> None:
         sample_path = PACK_DIR / "samples" / "vllm-ascend-8427.yaml"
