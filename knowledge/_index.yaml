@@ -1302,7 +1302,7 @@ namespaces:
       tok: []
       platforms: []
       file: knowledge/hardware/link/hw-link-cqe-error.yaml
-      hash: 5ef78232bf6e
+      hash: 5db726c217b0
     - id: hw-link-expand-retimer-temp
       title: 扩展板 retimer 温度读取失败（ALM-0x5D00001D）
       category: link
