@@ -41,6 +41,7 @@
 *你要判断某个设计/改动是否合规，或要挑战一条既有规则时*
 
 - [case-schema.md](../docs/spec/case-schema.md) — case 的字段定义、口径，以及哪些内容不允许进库
+- [raw-case-bundle.md](../docs/spec/raw-case-bundle.md) — 真实诊断离线现场包（RawCaseBundle v1）的五部分目录、`env_profile` / `oracle` 字段口径、大日志哈希引用与首批样板审核检查单
 - [design-principles.md](../docs/spec/design-principles.md) — 十一条规范性条文——一切设计、实现、修复与演进的依据
 - [design-theory.md](../docs/spec/design-theory.md) — 四公理 → 公式 → 原则的完整推导链（原则的生成处）
 - [writing-norms.md](../docs/spec/writing-norms.md) — 人读/审阅文本的行文规范（词句层：口径以本文件为准）：共用条目、必须保留的原值、各面的共用与定制判定、哪些能硬化；篇章结构口径见 skills/doc-standards/
