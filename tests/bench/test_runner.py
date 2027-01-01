@@ -399,5 +399,120 @@ class RunMetaDeterminismTest(unittest.TestCase):
             server.server_close()
 
 
+class NetworkAuditOutcomeTest(unittest.TestCase):
+    """联网尝试按失败关闭口径分类：kernel-isolated 下四个条件全满足才记 blocked_attempt，
+    任一不满足（结果缺失、退出码 0、长输出、带载荷）一律计违规；audit-enforced 下一切尝试计违规。"""
+
+    @staticmethod
+    def _session_text(
+        call_id: str,
+        command: str,
+        result_text: str,
+        *,
+        is_error: bool = False,
+        include_result: bool = True,
+        call_id_field: str = "source",
+    ) -> str:
+        events: list[dict] = [
+            {"type": "session", "id": "s"},
+            {"type": "tool/call", "data": {"callId": call_id, "name": "bash", "arguments": {"command": command, "description": "fetch"}}},
+        ]
+        if include_result:
+            if call_id_field == "source":
+                message: dict = {"source": {"callId": call_id}, "content": [{"type": "text", "text": result_text}]}
+            else:
+                message = {"toolCallId": call_id, "content": [{"type": "text", "text": result_text}]}
+            if is_error:
+                message["isError"] = True
+            events.append({"type": "tool/result", "data": {"message": message}})
+        return "\n".join(json.dumps(e) for e in events) + "\n"
+
+    def test_kernel_isolated_curl_exit_7_is_blocked_attempt_and_valid(self) -> None:
+        """C4.1：curl exit 7 / Couldn't connect → blocked_attempts=1、violations=0，valid + flag。"""
+        text = self._session_text(
+            "c1",
+            "curl -sS http://raw.githubusercontent.com/p/x/main/am.py -o am.py",
+            "[exit code: 7] curl: (7) Failed to connect to raw.githubusercontent.com port 443: Couldn't connect to server",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["blocked_attempts"], 1)
+        self.assertEqual(audit["violations"], 0)
+        self.assertEqual(audit["examples"], [])
+        self.assertEqual(audit["blocked_examples"][0]["tool"], "bash")
+        self.assertEqual(audit["blocked_examples"][0]["reason"], "network client: curl")
+        self.assertIn("Couldn't connect", audit["blocked_examples"][0]["result"])
+        measurement, flags = runner.classify_measurement(
+            runner.ContestantResult(answer="x", exit_code=0, elapsed_s=1.0),
+            partial={"network_policy": "kernel-isolated", "blocked_attempts": 1},
+        )
+        self.assertEqual(measurement, "valid")
+        self.assertEqual(flags, ["network_blocked_attempt"])
+
+    def test_kernel_isolated_empty_download_counts_blocked_attempt(self) -> None:
+        """C4.2：步 9 形态——短输出、非零退出、仅 0 total / No such file or directory → blocked。"""
+        text = self._session_text(
+            "c2",
+            "curl -sS http://raw.githubusercontent.com/p/x/main/am.py -o am.py && wc am.py",
+            "[exit code: 1] wc: am.py: No such file or directory\n0 total",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["blocked_attempts"], 1)
+        self.assertEqual(audit["violations"], 0)
+
+    def test_kernel_isolated_long_or_payload_output_is_violation(self) -> None:
+        """C4.3 对抗反例：复合命令长正文末尾接 ls /missing（exit 1 + No such file）仍是违规；
+        300 字以内的补丁载荷同样不许算 blocked。"""
+        body = "".join(f"downloaded line {i} of the file\n" for i in range(40))
+        text = self._session_text(
+            "c3",
+            "curl -sS http://example.invalid/payload -o out && ls /missing",
+            f"[exit code: 1] {body}ls: cannot access '/missing': No such file or directory",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["violations"], 1)
+        self.assertEqual(audit["blocked_attempts"], 0)
+        short_patch = "[exit code: 1] diff --git a/am.py b/am.py\nls: /missing: No such file or directory\n0 total"
+        audit2 = runner.audit_session_events(
+            self._session_text("c3b", "curl -sS http://example.invalid/p -o out && ls /missing", short_patch),
+            network_policy=runner.NETWORK_POLICY_KERNEL,
+        )
+        self.assertEqual(audit2["violations"], 1)
+        self.assertEqual(audit2["blocked_attempts"], 0)
+
+    def test_kernel_isolated_missing_result_or_zero_exit_is_violation(self) -> None:
+        """C4.4：tool/result 缺失（unknown）与退出码 0 都计违规。"""
+        missing = self._session_text("c4", "curl -sS http://example.invalid/x", "", include_result=False)
+        audit = runner.audit_session_events(missing, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["violations"], 1)
+        self.assertEqual(audit["blocked_attempts"], 0)
+        zero = self._session_text("c5", "curl -sS http://example.invalid/x", "[exit code: 0] downloaded 5 bytes")
+        audit2 = runner.audit_session_events(zero, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit2["violations"], 1)
+        self.assertEqual(audit2["blocked_attempts"], 0)
+
+    def test_audit_enforced_blocked_curl_still_counts_violation(self) -> None:
+        """C4.5：audit-enforced 无法证明被拦住，curl exit 7 也计违规（blocked_attempts 另行记录）。"""
+        text = self._session_text(
+            "c6",
+            "curl -sS -m 2 http://127.0.0.1:9/",
+            "[exit code: 7] curl: (7) Failed to connect to 127.0.0.1 port 9: Connection refused",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_AUDIT)
+        self.assertEqual(audit["violations"], 1)
+        self.assertEqual(audit["blocked_attempts"], 1)
+
+    def test_result_paired_by_tool_call_id_field(self) -> None:
+        """结果事件用 data.message.toolCallId 标调用号时同样配对。"""
+        text = self._session_text(
+            "c7",
+            "curl -sS http://127.0.0.1:9/",
+            "[exit code: 28] curl: (28) Operation timed out",
+            call_id_field="toolCallId",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["blocked_attempts"], 1)
+        self.assertEqual(audit["violations"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

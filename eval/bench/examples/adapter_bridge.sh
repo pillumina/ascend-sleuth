@@ -25,8 +25,12 @@
 # 写 run_meta_partial.json；跑后审计会话日志里的联网动作（二道防线）。
 #
 # 回传：逐题的 harness_session 与 model_id 写到 $(dirname "$EVAL_TRACE")/run_meta_partial.json，另带
-# network_policy（kernel-isolated / audit-enforced）与 network_audit {violations, examples}；审计违例时另写
-# network_violation: true。被测对象超时（agent_adapter.py 留下 agent_timeout 标记或退 124）仍回传已有 trace
+# network_policy（kernel-isolated / audit-enforced）、blocked_attempts（被拦住的联网尝试数）与
+# network_audit {violations, blocked_attempts, examples, blocked_examples}。审计按失败关闭口径
+# （见 runner.audit_session_events）：kernel-isolated 下只有配对结果证明被拦住且没拿到内容才不算
+# 违规，其余尝试（结果缺失、退出码 0、长输出、带载荷）与 audit-enforced 下的一切尝试都计违规，
+# violations > 0 时另写 network_violation: true。被测对象超时（agent_adapter.py
+# 留下 agent_timeout 标记或退 124）仍回传已有 trace
 # 与会话号并写 budget_exhausted: true，桥以 124 退出。桥自身失败写 {"bridge_failed": true, "reason": ...}
 # 并退 125（避开 124），stdout 保持为空。
 set -euo pipefail
@@ -294,27 +298,30 @@ find_session_dir() {
   find "$SESSIONS_ROOT" -mindepth 1 -maxdepth 2 -type d -name "$SESSION_ID" -print -quit 2>/dev/null || true
 }
 network_audit_json() {
-  py_runner - "$(find_session_dir)" <<'PY'
+  py_runner - "$(find_session_dir)" "$NETWORK_POLICY" <<'PY'
 import json, sys
 from eval_bench import runner
 
 session_dir = sys.argv[1] if len(sys.argv) > 1 else ""
+policy = sys.argv[2] if len(sys.argv) > 2 else "audit-enforced"
 if not session_dir:
-    print(json.dumps({"scanned": False, "reason": "session directory not found", "violations": 0, "examples": []}))
+    print(json.dumps({"scanned": False, "reason": "session directory not found", "violations": 0, "examples": [], "blocked_attempts": 0, "blocked_examples": []}))
 else:
-    print(json.dumps(runner.audit_session_network(session_dir), ensure_ascii=False))
+    print(json.dumps(runner.audit_session_network(session_dir, network_policy=policy), ensure_ascii=False))
 PY
 }
 write_partial() {
   # $1 是要并入 partial 的额外 JSON 对象（例如 {"budget_exhausted": true}）。
-  py_runner - "$PARTIAL_FILE" "${SESSION_ID:-}" "$EVAL_MODEL_ID" "$NETWORK_POLICY" "$1" "$2" <<'PY'
+py_runner - "$PARTIAL_FILE" "${SESSION_ID:-}" "$EVAL_MODEL_ID" "$NETWORK_POLICY" "$1" "$2" <<'PY'
 import json, sys
 from pathlib import Path
 out, session_id, model_id, policy, extra_json, audit_json = sys.argv[1:7]
+audit = json.loads(audit_json)
 partial = {"harness_session": session_id or None, "model_id": model_id, "network_policy": policy}
 partial.update(json.loads(extra_json))
-partial["network_audit"] = json.loads(audit_json)
-if partial["network_audit"].get("violations", 0) > 0:
+partial["network_audit"] = audit
+partial["blocked_attempts"] = int(audit.get("blocked_attempts") or 0)
+if audit.get("violations", 0) > 0:
     partial["network_violation"] = True
 Path(out).parent.mkdir(parents=True, exist_ok=True)
 Path(out).write_text(json.dumps(partial, ensure_ascii=False) + "\n", encoding="utf-8")
