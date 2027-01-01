@@ -798,7 +798,7 @@ class SandboxProfileTest(unittest.TestCase):
         for root in ("/tmp/repo-a", "/tmp/repo-b"):
             for sub in runner.READ_DENY_SUBDIRS:
                 self.assertIn(f'(deny file-read* (subpath "{c(root)}/{sub}"))', lines)
-        self.assertEqual(len([l for l in lines if l.startswith("(deny file-read* (subpath") and "/repo-" in l]), 12)
+        self.assertEqual(len([l for l in lines if l.startswith("(deny file-read* (subpath") and "repo-" in l]), 12)
         reports_deny = lines.index(f'(deny file-read* (subpath "{c("/tmp/run")}"))')
         meta_allow = lines.index(f'(allow file-read-metadata (subpath "{c("/tmp/run")}"))')
         case_allow = lines.index(f'(allow file-read* (subpath "{c("/tmp/run/cases/c1")}"))')
