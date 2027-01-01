@@ -54,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from metrics import entries as ea  # noqa: E402
 from _cli import main_entry  # noqa: E402
+from _yaml import load_file  # noqa: E402  （解析后端单一事实源，快路径见 _yaml.py）
 
 #: 冷启动先验表（groom 的 `verification \ confidence(调查质量)` 那张表，执行值不另存一处）。
 PRIORS = {
@@ -109,7 +110,7 @@ def load_records(root: Path):
         return merged, anchor, deps
     for f in sorted(d.glob("*.yaml")):
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = load_file(f) or {}
         except yaml.YAMLError:
             continue
         deps.append(((doc.get("covered") or {}).get("deployment") or f.stem))
@@ -142,7 +143,7 @@ def case_meta(root: Path):
         if f.name.startswith("_") or "_archive" in f.parts:
             continue
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = load_file(f) or {}
         except yaml.YAMLError:
             continue
         for c in (doc.get("cases") or []):
@@ -238,7 +239,7 @@ def check_overrides(root: Path):
         if f.name.startswith("_") or "_archive" in f.parts:
             continue
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = load_file(f) or {}
         except yaml.YAMLError:
             continue
         for c in (doc.get("cases") or []):

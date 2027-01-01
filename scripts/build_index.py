@@ -51,6 +51,7 @@ from _cli import main_entry
 
 try:
     import yaml
+    from _yaml import load_file  # 解析后端单一事实源（快路径见 _yaml.py）
 except ImportError:
     sys.exit("需要 PyYAML：pip install pyyaml")
 
@@ -550,7 +551,7 @@ def library_id_problems(root: Path):
     for path, rel in iter_case_files(root, include_archive=True):
         display = Path("knowledge") / rel
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            doc = load_file(path) or {}
         except yaml.YAMLError as e:
             problems.append(f"{display}: 解析失败（{e}）")
             continue
@@ -572,7 +573,7 @@ def library_id_problems(root: Path):
         if f.name.startswith("_"):
             continue
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = load_file(f) or {}
         except yaml.YAMLError:
             continue
         if not (isinstance(doc, dict) and doc.get("id")):
@@ -662,7 +663,7 @@ def dir_category_problems(root: Path):
         if not want:
             continue
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            doc = load_file(path) or {}
         except Exception as e:
             problems.append(f"{path.name}: YAML 读不动（{type(e).__name__}: {str(e)[:60]}）")
             continue
@@ -679,7 +680,7 @@ def dir_category_problems(root: Path):
 
 def _rows_of(path: Path):
     """一个索引文件里的 {case id: 索引行}（总表与分片同构）。读不动就抛——调用侧给可执行的话。"""
-    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    doc = load_file(path) or {}
     rows = {}
     for cells in (doc.get("namespaces") or {}).values():
         for cases in cells.values():

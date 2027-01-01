@@ -42,6 +42,7 @@ from pathlib import Path
 
 import yaml
 from _cli import main_entry
+from _yaml import load_file, load_text  # 解析后端单一事实源（快路径见 _yaml.py）
 
 SRC_DIR_REL = Path("triage-tree.d")
 OUT_REL = Path("triage-tree.yaml")
@@ -80,7 +81,7 @@ def split_protocol(raw: str):
     prose = "\n".join(lines[:head])
     data_text = "\n".join(lines[head:])
     try:
-        data = yaml.safe_load(data_text) or {}
+        data = load_text(data_text) or {}
     except Exception as e:
         return prose, {}, [f"{PROTOCOL_NAME}: 结构化部分 YAML 解析失败（{e}）"
                            "——`sources:` 与 `workload_types:` 之后必须是合法 YAML"]
@@ -111,7 +112,7 @@ def load_source(path: Path, expected_nature: str):
     if not block.endswith("\n"):
         block += "\n"
     try:
-        doc = yaml.safe_load("natures:\n" + block)
+        doc = load_text("natures:\n" + block)
     except Exception as e:
         errors.append(f"{path.name}: 性质块 YAML 解析失败：{e}")
         return None, None, errors
@@ -341,7 +342,7 @@ def coverage_problems(root: Path, natures, workload_types, public):
     if not out.exists():
         return [f"{OUT_REL} 不存在——跑 `python3 scripts/build_triage_tree.py`"]
     try:
-        doc = yaml.safe_load(out.read_text(encoding="utf-8")) or {}
+        doc = load_file(out) or {}
     except Exception as e:
         return [f"{OUT_REL} YAML 解析失败（{e}）——重跑 `python3 scripts/build_triage_tree.py`"]
     got = {b.get("id"): b for b in (doc.get("natures") or []) if isinstance(b, dict)}
@@ -458,10 +459,10 @@ def main() -> int:
             print(f"  （原因：{OUT_REL} 不存在）")
         else:
             try:
-                cur_ids = [b.get("id") for b in (yaml.safe_load(current) or {}).get("natures", [])]
+                cur_ids = [b.get("id") for b in (load_text(current) or {}).get("natures", [])]
             except Exception:
                 cur_ids = None
-            src_ids = [b.get("id") for b in (yaml.safe_load(wanted) or {}).get("natures", [])]
+            src_ids = [b.get("id") for b in (load_text(wanted) or {}).get("natures", [])]
             if cur_ids is not None and cur_ids != src_ids:
                 print(f"  聚合性质：{cur_ids}")
                 print(f"  源  性质：{src_ids}")
@@ -475,7 +476,7 @@ def main() -> int:
     print(f"已重建 {OUT_REL}（{len(blocks)} 个性质 × {len(workload_types)} 个负载类型 ← {SRC_DIR_REL}/）")
     for wt in workload_types:
         print(f"  负载类型 {wt.get('id'):<12} {wt.get('namespaces')}")
-    for b in (yaml.safe_load(wanted) or {}).get("natures", []):
+    for b in (load_text(wanted) or {}).get("natures", []):
         print(f"  - {b.get('id'):<22} category={b.get('category')}  症状组 {len(b.get('symptoms') or [])}")
     return 0
 

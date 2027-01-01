@@ -37,6 +37,7 @@ from pathlib import Path
 import yaml
 
 from _stdio import write_text_lf
+from _yaml import load_file, load_text  # 解析后端单一事实源（快路径见 _yaml.py）
 from _cli import main_entry
 
 OUT_NAME = "_procedure-index.yaml"
@@ -56,7 +57,7 @@ def collect(refs_dir: Path):
         if p.name.startswith("_") or "_archive" in p.parts:
             continue
         try:
-            d = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            d = load_file(p) or {}
         except Exception:
             continue
         if d.get("type") != "methodology" or d.get("status") != "active":
@@ -191,7 +192,7 @@ def render_selector(entries, keys, root: Path) -> str:
 def parses_shard(text: str) -> str:
     """返回空串 = 可解析；否则返回错误描述。分片形态：{entries: [...]}"""
     try:
-        d = yaml.safe_load(text)
+        d = load_text(text)
     except Exception as e:
         return str(e).splitlines()[0]
     if not isinstance(d, dict) or not isinstance(d.get("entries"), list):
@@ -205,7 +206,7 @@ def parses_selector(text: str) -> str:
     两种形态分开校验而不是共用一句"能解析就算过"：只判能解析的话，把选择器写成
     分片形态（或反过来）照样全绿，而读侧拿到的是一个没有 shards 字段的文件。"""
     try:
-        d = yaml.safe_load(text)
+        d = load_text(text)
     except Exception as e:
         return str(e).splitlines()[0]
     if not isinstance(d, dict) or not isinstance(d.get("shards"), list) or not d["shards"]:

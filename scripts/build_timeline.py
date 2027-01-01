@@ -26,6 +26,7 @@ from pathlib import Path
 
 import yaml
 from _cli import main_entry
+from _yaml import load_file  # 解析后端单一事实源（快路径见 _yaml.py）
 
 SRC_DIR_REL = Path("metrics") / "timeline.d"
 OUT_REL = Path("metrics") / "timeline.yaml"
@@ -42,7 +43,7 @@ HEADER = (
 
 
 def load_yaml(path: Path):
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return load_file(path)
 
 
 # git 冲突标记：源文件里出现它，几乎只有一个原因——**两个人写了同一个期号**（期号即文件名，
