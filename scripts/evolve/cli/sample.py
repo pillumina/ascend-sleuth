@@ -146,6 +146,8 @@ def cmd_sample_set_answer(args: argparse.Namespace) -> int:
         provenance["sanitized"] = args.sanitized == "true"
     if args.redaction:
         provenance["redactions"] = list(args.redaction)
+    if args.scan:
+        provenance["scan"] = json_object_arg(args.scan, "--scan")
     try:
         sample = sample_store(args).set_answer(
             args.id,
@@ -303,9 +305,18 @@ def cmd_sample_review(args: argparse.Namespace) -> int:
         print("error: one of --approve/--reject is required", file=sys.stderr)
         return 2
     try:
-        sample = sample_store(args).require(args.id)
-        guard_holdout(args, sample.source)
-        sample = sample_store(args).review(
+        store = sample_store(args)
+        current = store.require(args.id)
+        guard_holdout(args, current.source)
+        if approve:
+            # 准入硬门：进评测或测试的诊断样本要附脱敏记录——已做的脱敏项清单，
+            # 或一次没有命中的扫描记录（`scripts/sanitize_scan.py --json` 的
+            # 结果）。只声明「已脱敏」不算证据。
+            record_errors = store.check_sanitize_record(current)
+            if record_errors:
+                print(f"error: {'; '.join(record_errors)}", file=sys.stderr)
+                return 1
+        sample = store.review(
             args.id, approve=approve, actor=args.actor, reason=args.reason or "",
         )
     except (StoreError, ValueError, OSError) as exc:
@@ -451,6 +462,8 @@ def register(subparsers) -> None:
     set_answer.add_argument("--sanitized", default=None, choices=("true", "false"))
     set_answer.add_argument("--redaction", action="append", default=None,
                             help="脱敏项，可重复")
+    set_answer.add_argument("--scan", default=None,
+                            help="扫描记录（JSON 对象：规则版本与命中数，取自 scripts/sanitize_scan.py --json）")
     set_answer.add_argument("--actor", default="maintainer")
     set_answer.add_argument("--reason", default="")
     set_answer.set_defaults(func=cmd_sample_set_answer)

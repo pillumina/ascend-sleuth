@@ -40,6 +40,44 @@ from .errors import EvolveError
 EVOLVE_DIR = Path(".s2-replay") / "evolve"
 SAMPLES_DIRNAME = "samples"
 
+# 脱敏记录判据的报错文案：说清缺什么与怎么补，不写内部枚举。
+SANITIZE_RECORD_MESSAGE = (
+    "进入评测或测试的诊断样本必须附脱敏记录："
+    "要么列出已做的脱敏项，要么附一次没有命中的扫描记录"
+)
+
+
+def sanitize_record_errors(sample: Sample) -> List[str]:
+    """脱敏记录判据；不满足时返回一条错误，满足时返回空列表。
+
+    只判本地材料来源的诊断样本（``source`` 不是 URL）：这类材料是客户数据，
+    「已脱敏」的自述不算证据——要么列出已做的脱敏项，要么附一次没有命中的
+    扫描记录（规则版本非空、命中数为 0）。公开来源（issue 链接、公开文档）
+    不在此列。
+
+    适用范围见 :meth:`SampleStore.check_sanitize_record`：已进核心集的存量
+    样本不在此判。
+    """
+    if sample.object_type != "diagnosis":
+        return []
+    if sample.purpose not in ("evaluation", "test"):
+        return []
+    if not source_needs_provenance(sample.source):
+        return []
+    provenance = sample.provenance or {}
+    redactions = provenance.get("redactions")
+    if isinstance(redactions, list) and any(str(item).strip() for item in redactions):
+        return []
+    scan = provenance.get("scan")
+    if isinstance(scan, dict):
+        version = scan.get("rule_version")
+        hits = scan.get("hits")
+        if (isinstance(version, str) and version.strip()
+                and isinstance(hits, int) and not isinstance(hits, bool)
+                and hits == 0):
+            return []
+    return [SANITIZE_RECORD_MESSAGE]
+
 
 class StoreError(EvolveError, RuntimeError):
     """样本文件缺失、重复、格式错或状态转换非法。"""
@@ -313,7 +351,20 @@ class SampleStore:
         sample = self.load(id)
         if sample is None:
             return [f"no such sample: {id}"]
-        return self._admission_errors(sample)
+        errors = self._admission_errors(sample)
+        errors.extend(self.check_sanitize_record(sample))
+        return errors
+
+    def check_sanitize_record(self, sample: Sample) -> List[str]:
+        """脱敏记录判据；带存量豁免。
+
+        已在 tracked ``eval/samples/`` 里的样本不再要求附记录：存量样本入库时
+        还没有扫描记录，事后补不齐也不该把它们判成不合格。新进来的样本
+        （还在本地队列里）必须附——附了才让进评测与测试。
+        """
+        if self.core_path_for(sample.id).exists():
+            return []
+        return sanitize_record_errors(sample)
 
     def review(
         self,

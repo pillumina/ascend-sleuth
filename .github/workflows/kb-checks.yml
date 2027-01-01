@@ -15,9 +15,9 @@ name: kb-checks
 on:
   push:
     branches: [main]
-    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
+    paths: ["knowledge/**", "postmortems/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
   pull_request:
-    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
+    paths: ["knowledge/**", "postmortems/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
 
 jobs:
   # ── 细网：这次改了哪一面 ──────────────────────────────────────────────────────
@@ -29,6 +29,7 @@ jobs:
   # 触发"取，不按"断言强不强"取，宁可多跑：
   #   index-freshness      ← knowledge（triage-tree* 归在 knowledge 组里）、code
   #   case-structure       ← knowledge、references（verify_case_draft 建 references 索引校验 ref_knowledge）、code
+  #   sensitive-scan        ← knowledge、postmortems、eval、code（客户数据面的脱敏扫描）
   #   reference-validation ← references、knowledge（解析全部 case 算派生计数）、skills（*-gates.yaml 绑定）、code
   #   metrics-validation   ← metrics、code
   #   proposal-audit       ← proposals、code
@@ -90,6 +91,7 @@ jobs:
     outputs:
       docs: ${{ steps.diff.outputs.docs }}
       knowledge: ${{ steps.diff.outputs.knowledge }}
+      postmortems: ${{ steps.diff.outputs.postmortems }}
       references: ${{ steps.diff.outputs.references }}
       metrics: ${{ steps.diff.outputs.metrics }}
       proposals: ${{ steps.diff.outputs.proposals }}
@@ -156,6 +158,7 @@ jobs:
           }
           emit docs       '^docs/|^README\.md$|^CLAUDE\.md$|^CONTEXT\.md$|^AGENTS\.md$'
           emit knowledge  '^knowledge/|^domains\.yaml$|^triage-tree\.yaml$|^triage-tree\.d/|^\.gitattributes$'
+          emit postmortems '^postmortems/'
           emit references '^references/'
           emit metrics    '^metrics/'
           emit proposals  '^proposals/'
@@ -246,6 +249,31 @@ jobs:
       # （不带 reason 的覆盖在半年后无法判断该不该撤）。它不进 `verify_case_draft`：
       # 那个脚本判的是「必需字段与枚举」，这一条判的是「可选字段填了就得填对」。
       - run: python3 scripts/score_entries.py --check-overrides
+
+  # 脱敏扫描：客户数据面（knowledge / postmortems / eval/samples）的确定性扫描。
+  # 为什么单列一个 job：脱敏这条线与 case 结构那条线互不相干——一条判内容形状，
+  # 一条判有没有把客户数据带进来。混进 case-structure 会让「case 写法不对」与
+  # 「材料里混进私网地址」两种失败混在同一个 job 里，前者要回知识库改内容，
+  # 后者要回到材料源头重新脱敏，回退路径不同，分开才看得出该找谁。
+  # 报告只给类别与位置（`类别 文件:行号`），不给命中的原值：报告与工单要贴到
+  # 公开渠道，原值贴出去等于二次泄露。定位靠行号回原文，够用。
+  # 准入判据（CLAUDE.md 的 check-admission criterion）：①机械可判——正则与网段
+  # 判定，没有主观判断；②后果确定——命中即红；③复发——已复发：硬件域一条示例
+  # 日志带着真私网地址进了仓库（knowledge/hardware/link/hw-link-cqe-error.yaml），
+  # 人工声明「已脱敏」没拦住它。
+  sensitive-scan:
+    needs: changes
+    if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.postmortems == 'true' || needs.changes.outputs.eval == 'true' || needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      # 扫的是客户数据面三处：knowledge 的 case、postmortems 的复盘、eval/samples
+      # 的评测样本。命中即红（默认 `--fail-on-hit`）。
+      - run: python3 scripts/sanitize_scan.py
 
   reference-validation:
     needs: changes
