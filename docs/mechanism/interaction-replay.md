@@ -18,14 +18,14 @@ issue 回放（单发）只测检索与内容面：给全量 issue 背景，看�
 
 三种评测互不重叠。一条 issue 可以同时作为单发、分期与归因三种评测的输入，各自回答一个能力面。本文不解决三件事：不评源码归因深度（归因型 replay 的职责）；不评知识库与 triage 的质量（issue 回放单发的职责）；不产出评分阈值与筛选标准的固定值（延后，条件见 3.6）。
 
-主要构件：`scripts/interaction_replay.py` 负责数据与评分；`eval/interaction/<issue>/` 存入库的评测规格（`gold.yaml` 标注、`stage-k.md` 分期输入、`registry.yaml` 样本清单）；`.interaction-replay/<issue>/` 存只在本地的真实正文与运行产物；diagnose skill 是被测的交互策略来源。
+主要构件：`scripts/interaction_replay.py` 负责数据与评分；`eval/interaction/<issue>/` 存入库的评测规格（`gold.yaml` 标注、`stage-k.md` 分期输入、`registry.yaml` 样本清单）；`.ixn-replay/<issue>/` 存只在本地的真实正文与运行产物；diagnose skill 是被测的交互策略来源。
 
 ## 2 最小可执行模型
 
 把一条 issue 做成一次评测只需要四样东西：一份分期输入、一个逐段运行的 agent、一份对照答案、一个算分脚本。
 
 - 分期输入：`eval/interaction/<issue>/stage-0.md` 是第一段，只给标题与现象；后续每段依次披露该轮真实信息。
-- 逐段运行：agent 读一段，按 diagnose skill 判断路由、信息充分性、是否要追问、能否下结论，把判断写进 `.interaction-replay/<issue>/stage-k.result.yaml`。
+- 逐段运行：agent 读一段，按 diagnose skill 判断路由、信息充分性、是否要追问、能否下结论，把判断写进 `.ixn-replay/<issue>/stage-k.result.yaml`。
 - 对照答案：`eval/interaction/<issue>/gold.yaml`，记维护者问过的字段、决定性字段与上游结论。
 - 算分：`scripts/interaction_replay.py --score <issue>` 比对判断与对照答案，输出四个指标。
 
@@ -57,9 +57,9 @@ issue 回放（单发）只测检索与内容面：给全量 issue 背景，看�
 每个样本分两处存放：
 
 - `eval/interaction/<issue>/`：入库，随 PR 审，可复用不重建。`gold.yaml` 记 `held_out`、`resolution_ref`、`maintainer_questions`、`decisive_fields`、`resolution_summary`；`stage-k.md` 是分期输入，各段都不含决定性字段的答案；`registry.yaml` 是样本清单。
-- `.interaction-replay/<issue>/`：留在本地、不进 git，存放真实正文（`--prepare` 用 `gh` 按 issue 号拉取）与运行产物。
+- `.ixn-replay/<issue>/`：留在本地、不进 git，存放真实正文（`--prepare` 用 `gh` 按 issue 号拉取）与运行产物。
 
-新增或修订样本时编辑 `eval/interaction/`，走方法论 PR。真实正文只留在本地，公共仓不包含真实语料全文，这条纪律与 `eval/issue-replay/` 相同。`--score` 读 `gold` 的权威来源是 `eval/interaction/`，取不到时回退本地。切段纪律：段间的信息增量必须来自线程或 body 的真实内容，不能编造报告者没有给过的信息。
+样本集已冻结扩容，保留作历史对照：不再向 `eval/interaction/` 新增样本；新增多轮现场诊断题归入 `eval/bench/field-scene-v1/`（离线现场包），构造与运行说明见该包 [README](../../eval/bench/field-scene-v1/README.md)。修订已入库样本仍走方法论 PR。真实正文只留在本地，公共仓不包含真实语料全文，这条纪律与 `eval/issue-replay/` 相同。`--score` 读 `gold` 的权威来源是 `eval/interaction/`，取不到时回退本地。切段纪律：段间的信息增量必须来自线程或 body 的真实内容，不能编造报告者没有给过的信息。
 
 ### 3.3 `held_out` 与 `self_consistent` 分流
 
@@ -91,7 +91,7 @@ issue 回放（单发）只测检索与内容面：给全量 issue 背景，看�
 
 盲测纪律：执行 agent 不看后续段与标注文件。分段文件天然隔离，标注与分期输入分开存放。
 
-评测规格入库 `eval/interaction/`，随 PR 审、可复用不重建。规格曾放在临时检出里，清理 worktree 时整个目录被删除、需要重建；规格入库后重建只缺正文，正文可以按 issue 号用 `gh` 拉取。本地不进 git 的只有真实正文与运行件（`.interaction-replay/`、`.s2-replay/arena/`），它们放在主检出，不放在会随 `git worktree remove` 删除的临时检出里。
+评测规格入库 `eval/interaction/`，随 PR 审、可复用不重建。规格曾放在临时检出里，清理 worktree 时整个目录被删除、需要重建；规格入库后重建只缺正文，正文可以按 issue 号用 `gh` 拉取。本地不进 git 的只有真实正文与运行件（`.ixn-replay/`、`.s2-replay/arena/`），它们放在主检出，不放在会随 `git worktree remove` 删除的临时检出里。
 
 ### 3.6 成本与门槛
 
@@ -121,8 +121,8 @@ issue 回放（单发）只测检索与内容面：给全量 issue 背景，看�
 ### 5.1 已落地
 
 - 评测工具 v1：`scripts/interaction_replay.py`（`prepare`、`score`、`aggregate`）。
-- 评测规格入库：`eval/interaction/`。
-- 运行时件排除：`.gitignore` 的 `.interaction-replay/`。
+- 评测规格入库：`eval/interaction/`，已冻结扩容，保留作历史对照；新增多轮现场诊断题归入 `eval/bench/field-scene-v1/`（见 3.2）。
+- 运行时件排除：`.gitignore` 的 `.ixn-replay/`。
 - 路线图条目与交互面验收接线：`docs/plan/roadmap.md`、`docs/guide/eval.md` 的交互面对口样本一节。
 - 首批出分：`staged` 10 条，其中 `held_out` 8 条、self 与回归 2 条；追问召回 9 条为 100%、1 条为 80%，决定性字段全部在链，零过早结论。条数与分数以 `python3 scripts/interaction_replay.py --aggregate` 的输出为准，不要引用本文的数字。
 
@@ -131,6 +131,7 @@ issue 回放（单发）只测检索与内容面：给全量 issue 背景，看�
 - 交互型 replay 判定池的 expected 标注与基线；评分阈值与筛选标准的固定值在 `held_out` 达到门槛条数后按实测校准。
 - 交互面分数进 timeline：`held_out` 达到 10 条且带分母。
 - 归因型 replay 工具化（用 PR 引用作标注）与合成变体生成器（case 派生扰动加 seed）：前者等归因评测需求，后者等 roadmap 的 fixture 自动生成落地。
+- 样本集已冻结扩容（见 3.2），`held_out` 条数不再增长，前两条里依赖扩容到门槛条数的触发暂缓。
 
 ### 5.3 已否决
 
@@ -148,8 +149,8 @@ issue 回放（单发）只测检索与内容面：给全量 issue 背景，看�
 | 评测工具 | `scripts/interaction_replay.py`（`cmd_prepare`、`cmd_score`、`cmd_aggregate`） |
 | 对照答案与分期输入 | `eval/interaction/<issue>/gold.yaml`、`stage-k.md` |
 | 样本清单 | `eval/interaction/registry.yaml` |
-| 本地正文与运行件 | `.interaction-replay/<issue>/` |
-| 运行件排除规则 | `.gitignore` 的 `.interaction-replay/` |
+| 本地正文与运行件 | `.ixn-replay/<issue>/` |
+| 运行件排除规则 | `.gitignore` 的 `.ixn-replay/` |
 | 交互面改动检查 | [eval.md](../guide/eval.md) 的交互面对口样本一节 |
 | 路线图与门槛 | [roadmap.md](../plan/roadmap.md) |
 | 状态与全库入口 | [status.md](status.md) |

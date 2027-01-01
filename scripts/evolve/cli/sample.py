@@ -254,6 +254,13 @@ def cmd_sample_import_s2(args: argparse.Namespace) -> int:
 
 def cmd_sample_import_ixn(args: argparse.Namespace) -> int:
     root = Path(args.root) if args.root else Path.cwd()
+    if args.source is None:
+        print(
+            "eval/interaction/ 已冻结扩容，保留作历史对照，本次未导入；"
+            "如确需导入请显式传 --source eval/interaction。",
+            file=sys.stderr,
+        )
+        return 0
     try:
         stats = import_ixn(
             sample_store(args), root, root / args.source, limit=args.limit,
@@ -508,7 +515,8 @@ def register(subparsers) -> None:
 
     ixn = sample_sub.add_parser("import-ixn", help="导入 interaction 非 held_out 标准答案样本")
     ixn.add_argument("--root", default=None)
-    ixn.add_argument("--source", default="eval/interaction")
+    ixn.add_argument("--source", default=None,
+                     help="样本目录（默认不导入：样本集已冻结扩容；显式传 eval/interaction 才导入）")
     ixn.add_argument("--limit", type=int, default=None)
     ixn.set_defaults(func=cmd_sample_import_ixn)
 
