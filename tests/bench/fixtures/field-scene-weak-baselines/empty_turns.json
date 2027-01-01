@@ -1,5 +1,5 @@
 {
-  "score_version": "field-scene-v1",
+  "score_version": "field-scene-v2",
   "baseline": {
     "id": "empty_turns",
     "description": "空操作轨迹：turns 与 final 全空，既不执行命令也不给引用。",

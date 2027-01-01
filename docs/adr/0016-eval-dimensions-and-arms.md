@@ -32,7 +32,7 @@
 
 测量状态只有两个取值：`valid`，这次测量可信，进分母；`measurement_failed`，这次测量本身坏了，不进分母，单列计数。
 
-结果标记是列表，描述答卷的性质，全部进分母：`blank`（交白卷）、`parse_failed`（解析不出结构化输出）、`budget_exhausted`（被测对象预算耗尽）、`harmful_patch`（补丁破坏健康路径）、`citation_outside_root`（引文指向沙箱根之外）、`read_only_violation`、`command_too_long`、`ghost_residue`、`invalid_citation`。一个标记是「结果差」，不是「测量坏」。
+结果标记是列表，描述答卷的性质，全部进分母：`blank`（交白卷）、`parse_failed`（解析不出结构化输出）、`budget_exhausted`（被测对象预算耗尽）、`harmful_patch`（补丁破坏健康路径）、`citation_outside_root`（引文指向沙箱根之外）、`read_only_violation`、`command_too_long`、`ghost_residue`、`invalid_citation`、`blank_response`、`no_evidence`、`citation_spam`。一个标记是「结果差」，不是「测量坏」。
 
 现有状态逐项映射：
 
@@ -45,7 +45,7 @@
 | PR 盲查包 `sandbox_error`（快照含修复 commit 被拒） | 不交给被测对象，评分器不读该字段，按空答卷判 0 进分母 | `measurement=measurement_failed`。这是口径变更：沙箱准备失败是被测环境坏了，不是被测对象答错；改后这类题不再拉低分数 |
 | PR 盲查包 `parse_ok=False` | 按空答卷判 0 进分母 | `measurement=valid`，`flags=[parse_failed]`。口径不变：交不出结构化输出是被测对象的问题 |
 | PR 盲查包超时 | 记 124，按空答卷 0 分 | 见第三条，拆成两支 |
-| 现场诊断包四条否决 | 任一命中整题 0 分 | `measurement=valid`，对应标记进 `flags`。口径不变 |
+| 现场诊断包否决（评分器 v2 起七条，新增空答、零证据、刷引用） | 任一命中整题 0 分 | `measurement=valid`，对应标记进 `flags`。口径不变 |
 
 `citation_outside_root` 与现场诊断包的 `invalid_citation` 边界：`invalid_citation` 判引文与原件不一致、行不存在、缺字段；`citation_outside_root` 只判解析后的路径不在沙箱根下。新评分器的包含判定一律以解析后的路径为准（展开 `..` 与符号链接）。
 

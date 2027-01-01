@@ -1,5 +1,5 @@
 {
-  "score_version": "field-scene-v1",
+  "score_version": "field-scene-v2",
   "baseline": {
     "id": "cite_all_logs",
     "description": "盲引全部模拟日志行：把包内每份模拟日志的全部非空行逐行作为引用给出，不做筛选。",

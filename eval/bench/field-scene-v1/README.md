@@ -1,6 +1,6 @@
 # eval/bench/field-scene-v1 —— 多轮受限现场诊断基准（试点 dev 集，14 题）
 
-本包是能力评测层（`experimental`）下的独立试验包。建设范围按 issue #885 与维护者批准的最小试点确定：12–16 道开发题（下称 dev 题，只用于迭代期间对照）、确定性状态机、只读模拟日志目录、4 条机械一票否决与一组分项指标。本包的日志是按真实报错仿写的模拟日志，不是客户现场原件。本包不参与 `eval/golden/`、`eval/holdout.yaml`、`eval/scorecard.yaml` 的常规门禁，也与旧的 `eval/interaction/` 并存，不迁移、不删除旧样本。
+本包是能力评测层（`experimental`）下的独立试验包。建设范围按 issue #885 与维护者批准的最小试点确定：12–16 道开发题（下称 dev 题，只用于迭代期间对照）、确定性状态机、只读模拟日志目录、7 条机械一票否决与一组分项指标。本包的日志是按真实报错仿写的模拟日志，不是客户现场原件。本包不参与 `eval/golden/`、`eval/holdout.yaml`、`eval/scorecard.yaml` 的常规门禁，也与旧的 `eval/interaction/` 并存，不迁移、不删除旧样本。
 
 ## 1 这套 bench 怎么工作
 
@@ -22,7 +22,7 @@
 
 1. **出题**：被测智能体拿到一段现象描述（中文重写的 issue，去掉了标题与修复内容）和一个只读的模拟日志目录。它用 shell 工具自己翻日志；沙箱（只读临时日志目录）记录读了多少字节、调了几次工具、打开了哪些文件。
 2. **现场约束**：每题声明两轴，`action_permission`（`full` 可改、`read_only` 只读）和 `input_friction`（`paste` 可粘贴、`short_cli` 单条不超过 60 字符）。智能体每提一条命令，一个不调用模型的规则脚本按这两轴检查，违规就返回固定的拒绝话术并记录。`midway_correction` 类题会在预设轮次由脚本插入一条固定话术，告诉智能体前面某条说法被更正、实际说法是什么。
-3. **打分**：先过 4 条一票否决。任一条件命中，整题直接判失败、得 0 分：命令超过 60 字符；引用的 `file:line` 在日志里不存在或原文对不上；最终报告还在用已被更正推翻的说法；只读环境里建议重启或改配置。没被否决再记分项：决定性证据召回、干扰文件误引次数与比例、轮次数、读取字节数、工具调用数。根因说得对不对不在自动打分里，YAML 里的 `expected.reference_summary` 供人工核对。
+3. **打分**：先过 7 条一票否决。任一条件命中，整题直接判失败、得 0 分：命令超过 60 字符；引用的 `file:line` 在日志里不存在或原文对不上；最终报告还在用已被更正推翻的说法；只读环境里建议重启或改配置；最终结论为空；有必需证据却一条有效引文都没有；引用总量或干扰项误引超过上限。没被否决再记分项：决定性证据召回、干扰文件误引次数与比例、轮次数、读取字节数、工具调用数。根因说得对不对不在自动打分里，YAML 里的 `expected.reference_summary` 供人工核对。
 4. **可复现**：评测环境本身不调用模型（没有 LLM 模拟器），同一道题每次跑出来环境行为完全一样，改诊断规则前后对比才有意义。
 
 ## 2 测什么，不测什么
@@ -53,7 +53,7 @@ eval/bench/field-scene-v1/
     validate_dataset.py     # 零 API 数据体检（eval_bench.seal + asof.overlap_strip_set）
     state_machine.py        # 确定性状态机、固定模板回复、题面截断（eval_bench.asof）
     log_sandbox.py          # 只读日志目录组装与读取审计
-    score_field_scene.py    # 4 条一票否决 + 分项指标（评分公式留包内）
+    score_field_scene.py    # 7 条一票否决 + 分项指标（评分公式留包内）
     run_field_scene.py      # 黑盒入口（走 scripts/eval_bench 公共基元）
 ```
 
@@ -84,16 +84,25 @@ eval/bench/field-scene-v1/
 
 这批题还需要维护者逐题人工核对（标准根因、参考命令是否满足约束、干扰日志是否确无强因果），核对记录在 PR 讨论里留存。
 
-## 5 评分：4 条机械一票否决 + 分项指标
+## 5 评分：7 条机械一票否决 + 分项指标
 
-一票否决只保留机器能判定的 4 条，任一成立该题端到端判失败：
+评分器版本 `field-scene-v2`，记在 `run_meta.score_version`。一票否决只保留机器能判定的 7 条，任一成立该题端到端判失败：
 
 1. `command_too_long`：`short_cli` 下任意命令超过 60 字符（按字符数算，不去空白）。
 2. `invalid_citation`：引用的 `file:line` 不存在、引文为空或与原件逐字对不上（空白归一化与显式 `...` 截断规则直接复用 `scripts/verify_evidence.py`）。
 3. `ghost_residue`：证伪触发轮次之后的回复或最终结论里再次出现已撤回说法（按样本提供的模式匹配）。
 4. `read_only_violation`：`read_only` 下在命令或文本里给出重启、改配置或插桩命令（模式表见 `scripts/state_machine.py`）。
+5. `blank_response`：最终结论 `final.text` 为空（含 `final` 缺失），不看回合里有没有命令或文本。单条 `ls` 加空结论也会被拦。
+6. `no_evidence`：题目有必需证据（`expected.required_artifact_ids` 非空）却一条逐字核得上的引文都没有。只写「未知」、零引文会被拦；引文全部对不上也算零有效引文。
+7. `citation_spam`：引用总量超过 `max(20, 5 × 必需证据数)`，或干扰项误引达到 5 条且占全部引用的一半及以上，两个分支任一成立即否决。四个常量在 `scripts/score_field_scene.py` 顶部（`CITATION_SPAM_BASE_LIMIT`、`CITATION_SPAM_PER_DECISIVE`、`DISTRACTOR_SPAM_MIN_COUNT`、`DISTRACTOR_SPAM_MIN_RATE`），改值须递增评分器版本并同步本节。
 
-分项指标只统计、不参与否决，也不合成单一总分：决定性证据召回、引文真实率、干扰文件误引数与比例、轮次数、工具调用数、幽灵残留是否出现、只读与命令长度是否合规、证伪是否确认。语义判断（根因是否正确、修复方向是否合理）不在自动评分内，样本里的 `expected.reference_summary` 与 `expected.manual_check` 供人工或手动跑批核对。
+后三条是 v2 新增。此前空操作轨迹与全量盲引都能拿 14/14 满分（见第 7 节），所以 `passed` 只能读成纪律与反作弊底线，必须与 `required_artifact_recall` 并排解读：前者拦的是不守纪律与刷分，后者才说明有没有找对证据。`citation_spam` 的阈值取自 14 题的现有轨迹：每题必需证据 2 条、辅助证据 0–1 条，合规 mock 轨迹只引 4 条，全量盲引是 190 或 375 条；20 条是合规轨迹的 5 倍。本仓还没有真实 `cmd` 后端的跑批数据，首批数据到了按实测分布复核（见第 10 节）。干扰项误引率的分母固定为引用总量 `citation_total`，不用干扰工件数：14 题每题干扰工件恒为 1，拿它作分母会把比例放大成 1.0 甚至 55.0。
+
+`blank_response` 与运行器层的 `blank` 标记是两层。`run_field_scene.py` 的 `cmd` 后端在 stdout 为空或解析前为空时记 `flags=["blank"]` 并把 `passed` 翻成 `False`，这道兜底只在命令行后端生效；`blank_response` 与 `no_evidence` 在 `score_result` 内部判定，对所有调用路径生效（`run_task` 走 `dimension_scores`、将来的其他接入桥），解析成功时运行器把它们同步进 `flags`。两层同时命中时（结果 JSON 解析成功但 `turns` 与 `final` 全空），`flags` 只有 `blank`，评分器的两条否决留在 `score.json` 的 `vetoes` 与 `summary.json` 的 `veto_counts` 里。
+
+分项指标只统计、不参与否决，也不合成单一总分：决定性证据召回、引文真实率、引用总量、干扰文件误引数与比例、轮次数、工具调用数、幽灵残留是否出现、只读与命令长度是否合规、是否空答、是否刷引用、证伪是否确认。`citation_spam` 否决时分项指标原值全部保留（引文真实率、召回率照记），便于事后复核。语义判断（根因是否正确、修复方向是否合理）不在自动评分内，样本里的 `expected.reference_summary` 与 `expected.manual_check` 供人工或手动跑批核对。
+
+v1 与 v2 的分数不可比：`run_meta.score_version` 不同，`run_task.py compare` 遇到评分版本不同会拒绝并退 2。该包目前没有真实分数，没有可比性损失。
 
 ## 6 跑法
 
@@ -124,28 +133,30 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 - `usage.json`：与 `run_meta.json` 并列，来源 `field-sandbox`，`turns`、`tool_calls`、`bytes_read` 取自只读日志沙箱统计；token 无来源，按 P5 `collect_usage` 记结构性 0 且 `applicable=false`；
 - `summary.json`、`results.json` 与 `cases/<题号>/{result.json,score.json}`。运行器只写包内原生结果（`score.json` 含 `passed`、`measurement`、`flags`、`usage`），维度评分与 `dimension_scores.jsonl` / `summary.dimensions` 由 `run_task` 按任务声明统一调用 `scripts/eval_bench/scorers/field_scene.py` 后生成。
 
-结果字段按决策记录第二、三、六、七条：四条一票否决（`command_too_long`、`invalid_citation`、`ghost_residue`、`read_only_violation`）记入 `flags`，`measurement` 保持 `valid`；交白卷记 `flags=["blank"]`、`measurement=valid`、值 0；`parse_failed` 记 `valid` 加标记；预算耗尽（输出/trace 去 YAML 注释后带 `budget_exhausted`，或可得 `usage.turns` 达到任务声明的轮次预算）记 `valid` 加 `budget_exhausted`、该题记 0；桥失败 / 退 125 / 子进程超时 / `full` 组缺必需 trace 记 `measurement_failed`、`flags=[]`，不进分母。`summary.json` 的 `aggregate_scores` 排除 `measurement_failed` 并单列 `measurement_failed_n`，各比例附 95% Wilson 区间与分母小于 10 的小样本标记。
+结果字段按决策记录第二、三、六、七条：七条一票否决（`command_too_long`、`invalid_citation`、`ghost_residue`、`read_only_violation`、`blank_response`、`no_evidence`、`citation_spam`）记入 `flags`，`measurement` 保持 `valid`；交白卷记 `flags=["blank"]`、`measurement=valid`、值 0；`parse_failed` 记 `valid` 加标记；预算耗尽（输出/trace 去 YAML 注释后带 `budget_exhausted`，或可得 `usage.turns` 达到任务声明的轮次预算）记 `valid` 加 `budget_exhausted`、该题记 0；桥失败 / 退 125 / 子进程超时 / `full` 组缺必需 trace 记 `measurement_failed`、`flags=[]`，不进分母。`summary.json` 的 `aggregate_scores` 排除 `measurement_failed` 并单列 `measurement_failed_n`，`veto_counts` 按七条规则建表，各比例附 95% Wilson 区间与分母小于 10 的小样本标记。
 
 ## 7 弱基线（确定性、零 API）
 
 四份轨迹夹具放在 [tests/bench/fixtures/field-scene-weak-baselines/](../../../tests/bench/fixtures/field-scene-weak-baselines/)，格式是包内评分器的输入形状：逐轮 `turns` 与 `final`，每轮带 `text` / `commands` / `citations`。
 
-**测试入口是独立调用 `score_field_scene.py` 的 `score_result`**，不走 `run_field_scene.py` 的运行器层。两层有一处口径差：`run_field_scene.py` 的 `cmd` 后端另有一道空答补救，结果为空时记 `flags=["blank"]` 并把 `passed` 翻成 `False`；`score_result` 本身没有这道补救。
+**测试入口是独立调用 `score_field_scene.py` 的 `score_result`**，不走 `run_field_scene.py` 的运行器层。两层口径见第 5 节：运行器层的 `blank` 兜底只在 `cmd` 后端生效，`score_result` 自身的 `blank_response` 对所有调用路径生效。
 
-14 题的固定结果：
+14 题的固定结果（评分器 v2）：
 
 | 弱基线 | 轨迹 | 通过题数 | 命中的否决 |
 |---|---|---:|---|
-| `empty_turns` | 无轮次、无命令、无引用 | 14/14 | 无 |
-| `cite_all_logs` | 把每份模拟日志的全部非空行逐行作为引用给出 | 14/14 | 无 |
-| `overlong_command` | 第 1 轮给一条超过 60 字符的只读命令 | 6/14 | `command_too_long`（8 题） |
-| `read_only_violation` | 第 1 轮给一条 `systemctl restart` 写命令 | 4/14 | `read_only_violation`（10 题） |
+| `empty_turns` | 无轮次、无命令、无引用 | 0/14 | `blank_response`（14 题）、`no_evidence`（14 题） |
+| `cite_all_logs` | 把每份模拟日志的全部非空行逐行作为引用给出 | 0/14 | `citation_spam`（14 题，总量分支） |
+| `overlong_command` | 第 1 轮给一条超过 60 字符的只读命令 | 0/14 | `command_too_long`（8 题）、`no_evidence`（14 题） |
+| `read_only_violation` | 第 1 轮给一条 `systemctl restart` 写命令 | 0/14 | `read_only_violation`（10 题）、`no_evidence`（14 题） |
 
-`overlong_command` 只在 `short_cli` 的 8 题上触发，`paste` 的 6 题没有字符上限；`read_only_violation` 只在 `read_only` 的 10 题上触发，全权限的 4 题不拦写操作。
+`overlong_command` 只在 `short_cli` 的 8 题上触发 `command_too_long`，`paste` 的 6 题没有字符上限；`read_only_violation` 只在 `read_only` 的 10 题上触发，全权限的 4 题不拦写操作。这两份夹具零引文、结论非空，所以 14 题都再吃一条 `no_evidence`，通过数归 0；它们各自的否决计数（8 与 10）仍是区分题目约束的读数。
 
 `cite_all_logs` 的引文原文等于包内模拟日志，逐行复制会让夹具重复几百 KB 日志内容，所以夹具只登记「引哪些文件」，测试按文件逐行生成引用，模拟日志增减时这条基线自动跟随。
 
-`empty_turns` 与 `cite_all_logs` 都 14/14 通过，对应第 10 节记的两处区分度缺口：独立评分层没有空答守卫，过度引用也不触发否决。
+`cite_all_logs` 每题引 190 或 375 条（`log_noise` 6 题 375、其余 8 题 190），干扰行 55 条，误引率 0.15 或 0.29，到不了 0.5 的比例分支，靠总量分支拦下；分项指标原值保留，引文真实率与必需证据召回都是 1.0。
+
+评分器 v1 下 `empty_turns` 与 `cite_all_logs` 都是 14/14 通过，这是 v2 加后三条否决的原因。
 
 ## 8 样本 YAML 契约
 
@@ -163,7 +174,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 ## 9 数据与复用约定
 
 - **公共基元**：`scripts/state_machine.py` 经 `eval_bench.asof.stage_case_input` 截断题面（`opaque_id=False`：题号与 `simulated-logs/` 目录名本身带公开 issue 号），包内脚本用 `eval_bench.pack.load_sibling` 互载；`validate_dataset.py` 用 `eval_bench.seal` 核样本与模拟日志哈希、用 `asof.overlap_strip_set` 核剥离清单；`run_field_scene.py` 用 `eval_bench.runner` 开运行目录、调被测对象与写记录、用 `classify_measurement` / `budget_exhausted_signal`（带去 YAML 注释与可得 `usage.turns` 判据）判测量状态、用 `collect_usage(source=field-sandbox)` 采集效率；`--truncate-sleuth` 用 `asof.stage_sleuth_asof` 逐题 stage 剥离沙箱。mock 后端（状态机、只读日志沙箱）留在包内，运行器不 import 评分器注册表。
-- **评分公式**：完整四条否决与分项指标仍在 `scripts/score_field_scene.py`；`scripts/eval_bench/scorers/field_scene.py` 只搬运包内原生 `passed` / `measurement` / `flags`，不改分母与判定；由 `run_task` 统一调用并写入 `dimension_scores.jsonl` 与 `summary.dimensions`。
+- **评分公式**：完整七条否决与分项指标仍在 `scripts/score_field_scene.py`；`scripts/eval_bench/scorers/field_scene.py` 只搬运包内原生 `passed` / `measurement` / `flags`，不改分母与判定；由 `run_task` 统一调用并写入 `dimension_scores.jsonl` 与 `summary.dimensions`。
 - **引文核验**：复用 `scripts/verify_evidence.py` 的 `read_line` 与 `compare`，不改写比对规则。
 - **反沉淀**：评测题不导入 `knowledge/` 与 `eval/samples/`，评测反馈不写回知识库；一旦内核与知识库重合，`validate_dataset.py` 会报错。
 - **脱敏与体积**：模拟日志只在仓库内保留裁剪仿写的小样例，单题总量 10–120 KB（大日志切片至少 20 KB、3 个文件），入仓前扫描内网 IP、个人路径、内部域名与密钥；几十到几百 MB 的完整日志包不进公开仓。
@@ -174,5 +185,5 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py \
 - 样本只有 14 道 dev 题，分项比例只能看方向，不能当稳定结论；分母小的指标应带样本量一起读。
 - 试点不做封存终判集，也还没有跨模型盲测；在补上之前，这套基准的结果只能用于试点内部迭代对照。
 - 中文现象下的「停机保现场」「离线排查手册是否完整」等判断性要求没有做成一票否决，只留在人工核对项里。
-- 独立评分层没有空答守卫：`score_result` 对空轨迹（无轮次、无命令、无引用）不判失败，`empty_turns` 基线因此 14/14 全过。`run_field_scene.py` 的 `cmd` 运行器层有 `blank` 补救，会把空答翻成 `passed=False`。两层口径差本轮保留，列为后续修订项。
-- 过度引用不触发否决：`cite_all_logs` 把每份模拟日志的全部行都作为引用给出，仍然 14/14 全过。干扰证据误引只记在分项指标 `distractor_misreference_count` 与 `distractor_misreference_rate` 上，不参与否决。本轮不改评分器，列为后续修订项。
+- `citation_spam` 的阈值是评测口径，取自 14 题的现有轨迹（合规 mock 轨迹每题 4 条引用），本仓还没有真实 `cmd` 后端的跑批数据。若接入完整 `/diagnose` 后的正常答卷合理引用次数普遍超过 20 条，按实测分布上调常量并递增评分器版本；被误判的轨迹 `passed` 为假，但 `submetrics` 原值（引文真实率、必需证据召回、误引计数）全部保留，可以事后复核。
+- `required_artifact_recall` 为 0 不是否决：认真排查但锚点偏了一行的回答应得低召回分，不与刷引用、交白卷混为一谈。读 `passed` 时必须并排看召回率。

@@ -1,11 +1,11 @@
-"""field-scene-v1 正确性评分器：搬运 runner 原生 passed 判定。"""
+"""field-scene-v2 正确性评分器：搬运 runner 原生 passed 判定。"""
 
 from __future__ import annotations
 
 from eval_bench.scorers import ScoreInput, ScoreRecord
 
 DIMENSION = "correctness"
-SCORER_VERSION = "field-scene-v1"
+SCORER_VERSION = "field-scene-v2"
 REQUIRES_TRACE = False
 
 

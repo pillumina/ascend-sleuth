@@ -865,7 +865,7 @@
         {
           "dimension": "correctness",
           "name": "field_scene",
-          "version": "field-scene-v1"
+          "version": "field-scene-v2"
         },
         {
           "dimension": "evidence",
