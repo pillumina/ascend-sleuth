@@ -222,6 +222,16 @@ class CliTest(unittest.TestCase):
         self.assertTrue(err.strip())
 
 
+class PayloadTest(unittest.TestCase):
+    """喂给 git check-ignore 的字节串只用 LF——CRLF 会让忽略规则匹配不上。"""
+
+    def test_payload_has_no_carriage_return(self):
+        payload = cdp.check_ignore_payload(["metrics/runtime/x.yaml", "docs/a.md"])
+        self.assertNotIn(b"\r", payload)
+        self.assertEqual(payload.split(b"\n")[:2],
+                         [b"metrics/runtime/x.yaml", b"docs/a.md"])
+
+
 class ScanFaceTest(unittest.TestCase):
     """扫描面：与 check_writing_norms 的 iter_targets 一致，不另造一套。"""
 

@@ -411,20 +411,29 @@ def collect_tokens(paths: list[Path]) -> set[str]:
     return tokens
 
 
+def check_ignore_payload(candidates: list[str]) -> bytes:
+    """喂给 `git check-ignore --stdin` 的字节串：只用 LF。
+
+    为什么用 bytes 而不是 text 模式：text 模式会把 "\n" 翻成 "\r\n"（Windows），
+    git 读到的路径带上回车，忽略规则就匹配不上——运行时件会被误判成缺陷。
+    """
+    return ("\n".join(candidates) + "\n").encode("utf-8")
+
+
 def ignored_paths(root: Path, candidates: list[str]) -> set[str]:
     """哪些路径落在 .gitignore 里——那些是运行时件，仓里本来就没有，不算缺陷。"""
     if not candidates:
         return set()
+    payload = check_ignore_payload(candidates)
     try:
         proc = subprocess.run(["git", "-C", str(root), "check-ignore", "--stdin"],
-                              input="\n".join(candidates) + "\n",
-                              capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False)
+                              input=payload, capture_output=True, check=False)
     except OSError:
         return set()
     if proc.returncode not in (0, 1):
         return set()
-    return {line.strip().replace("\\", "/") for line in proc.stdout.splitlines() if line.strip()}
+    out = proc.stdout.decode("utf-8", "replace")
+    return {line.strip().replace("\\", "/") for line in out.splitlines() if line.strip()}
 
 
 def main(argv: list[str]) -> int:
