@@ -302,7 +302,7 @@ def validate_review(review):
 
 
 def _check_details(order, by_id, retry):
-    """只有明确排除的候选可免补读。按本单顺序核对详情，再判断哪些候选超限。"""
+    """先校验详情引用和预算，再处理只凭根因与机制即可排除的候选。"""
     errors, missing = [], []
     _, files = candidate_inputs(order)
     used = 0
@@ -311,17 +311,20 @@ def _check_details(order, by_id, retry):
         ev = item.get("evidence") or {}
         kind = item["_classification"]
         size = len(files[f"{n}.json"])
+        excluded = kind == "new_pattern" and ev.get("root_cause") == ev.get("mechanism") == "different"
         if "detail_ref" not in item:
-            if (kind == "new_pattern" and ev.get("root_cause") == ev.get("mechanism") == "different"
-                    and all(v == "unknown" for k, v in ev.items() if k not in ("root_cause", "mechanism"))):
+            if excluded and all(v == "unknown" for k, v in ev.items() if k not in ("root_cause", "mechanism")):
                 continue
-            missing.append((n, item, size))
+            missing.append((n, item, size, excluded))
             continue
         if item["detail_ref"] != detail_ref(order, n):
             errors.append(f"候选 {n} 的 detail_ref 与本单详情不符，请核对序号和原文件")
             continue
         used += size
-        if not all(k in ev for k in VALID_AXES):
+        if excluded:
+            # 补读后也可用两项明确差异排除。未给出的轴只表示未知。
+            item["evidence"] = {k: ev.get(k, "unknown") for k in VALID_AXES}
+        elif not all(k in ev for k in VALID_AXES):
             errors.append(f"候选 {n} 补读后须填全七项 evidence")
         elif kind in (*MERGE_CLASSES, "variant") and any(
                 ev[k] == "unknown" for k in ("root_cause", "mechanism", "fix")):
@@ -329,8 +332,14 @@ def _check_details(order, by_id, retry):
     if used > MAX_INPUT_CHARS:
         errors.append("本单候选详情超过补读上限，请核对实际派发范围")
     requested = []
-    for n, item, size in missing:
-        if item["_classification"] == "ambiguous" and used + size > MAX_INPUT_CHARS:
+    for n, item, size, excluded in missing:
+        if excluded and used:
+            # 已补读其他候选，不能再次索取详情。舍弃摘要以外的推断及其理由，交人核对。
+            item["evidence"] = {k: item["evidence"][k] if k in ("root_cause", "mechanism")
+                                else "unknown" for k in VALID_AXES}
+            item["_summary_only"] = True
+            item["rationale"] = "摘要显示根因和机制均不同，其他项未核实"
+        elif item["_classification"] == "ambiguous" and used + size > MAX_INPUT_CHARS:
             item["_detail_omitted"] = True
         else:
             requested.append(n)
@@ -371,9 +380,11 @@ def validate_primary(order, doc, *, retry=None):
         if cid in seen:
             errors.append(f"候选 `{cid}` 出现了两次")
             continue
+        cmp = dict(cmp)  # 聚合只读校验过的副本，重复校验时仍能看到原始证据。
         cmp["candidate_case"] = cid
         cmp.pop("_guard", None)
         cmp.pop("_detail_omitted", None)
+        cmp.pop("_summary_only", None)
         seen[cid] = cmp
         classification = _norm_classification(cmp.get("classification"))
         if classification not in VALID_CLASSIFICATIONS:
@@ -419,6 +430,7 @@ def aggregate(order, doc, review_docs, meta):
     # 工作单顺序只用来打破平局，不能把检索分数当成同因证据。
     by_id = doc["_by_candidate"]
     comparisons = [by_id[str(c["id"])] for c in order["candidates"]]
+    ignored = [i for i, c in enumerate(comparisons, 1) if c.get("_summary_only")]
     if not comparisons:
         return {"proposed_novelty": "ambiguous", "candidate_case": None, "confidence": "low",
                 "review_required": True, "ambiguous": True, "uncertainties": [], "alternatives": [],
@@ -444,7 +456,7 @@ def aggregate(order, doc, review_docs, meta):
     if not targets:
         ref = chosen["candidate_case"]
         if news:
-            if _norm_classification(doc.get("overall")) == "new_pattern" and _text(doc.get("rationale")):
+            if not ignored and _norm_classification(doc.get("overall")) == "new_pattern" and _text(doc.get("rationale")):
                 reason = _text(doc["rationale"])
             else:
                 reason = f"与 {ref} 比对，{reason}"
@@ -513,6 +525,8 @@ def aggregate(order, doc, review_docs, meta):
             proposed, candidate, confidence = "new_pattern", None, "low"
 
     reasons = [" ".join(g.values()) for g in gaps]
+    if ignored:
+        reasons.append(f"候选 {ignored} 未补读，已忽略根因和机制以外的判断，请核对排除依据")
     if not meta.get("authoritative") or not meta.get("fresh", True):
         reasons.append("快照非权威，不能据此升格")
     assessment = {

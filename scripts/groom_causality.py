@@ -328,36 +328,111 @@ _VERSION = re.compile(r"(?<![a-zA-Z0-9])([a-zA-Z][a-zA-Z0-9_]{1,23}?)[ -]?[vV]?"
 _NO_MATCH = re.compile(r"(?:未|没有|没)(?:能)?(?:命中|发现|见到?|(?:搜索?|检索|查找?|匹配|检测|观察)(?:到|出)?)")
 _EXCLUSION = re.compile(r"(?:不是|并非|不存在|排除|确认无|(?:^|为)(?:非|无(?!法|从|需|关|论|明确|足够)))"
                         r"[^，。；、\n]{0,16}?(?:故障|异常|问题)")
-_LIMIT = re.compile(r"无法|不能|不可|不应|不足以|不代表|不等于|未能|尚未|待确认|可能|疑似|推测|尚无"
-                    r"|(?:不|未|不宜|难以|尚难)(?:能|完全|彻底|直接|明确|据此)?\s*$")
+_LIMIT = re.compile(r"不代表|不等于|尚未|待确认|可能|疑似|推测|尚无"
+                    r"|(?:不|未|不宜|难以|尚难|无法|不能|不可|不应|不足以|未能)"
+                    r"(?:完全|彻底|直接|明确|据此)?(?:确认|判断|说明|证明|认定|排除|推断|\s*$)")
 _CAUSE = re.compile(r"导致|引发|引起|造成|所致|触发|因此|所以|致使|使得|caused? by|leads? to", re.I)
+_COINCIDENCE = re.compile(r"同时|同期|并列|共现|伴随|同一时间|时间一致")
 _SIGNAL = re.compile(r"(?<![a-zA-Z0-9_])[A-Z][A-Z0-9_]{2,23}(?:-[A-Z0-9_]+)*(?![a-zA-Z0-9_])")
+_METRIC = re.compile(r"(?<![a-zA-Z0-9_])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+(?![a-zA-Z0-9_])")
 
 
 def _asserted(part, pattern):
-    # 「导致无法启动」中的「无法」描述后果，不修饰前面的「导致」。
+    # 区分「无法证明」「不可导致」与描述故障本身的「不可纠正」「无法读取」。
     match = pattern.search(part)
     return match is not None and not _LIMIT.search(part[:match.start()])
 
 
-def _causal_question(cause, original):
-    # 同一段内也可能只解释其中一个错误码。不把邻句的因果词借给其余项。
-    def causal_clauses(text):
-        return [part for part in re.split(r"[，,。；;\n](?!导致|引发|造成|所以|因此)", text)
-                if _asserted(part, _CAUSE)]
+def _causal_clauses(text):
+    for sentence in re.split(r"[。！？]", text):
+        prev = ""
+        for part in re.split(r"[，,；;\n]+(?!\s*(?:导致|引发|造成|所以|因此))", sentence):
+            if _asserted(part, _CAUSE):
+                yield prev, part
+            prev = part
 
-    asserted = causal_clauses(cause)
+
+def _matches_root_heading(cause, original):
+    """仅识别同一根因行按原顺序复述的内容。其他段落不能借用该标题。"""
+    def compact(text):
+        return re.sub(r"[\s，,。；;]", "", text).casefold()
+
+    roots = re.findall(r"^[ \t>*#-]*(?:原文)?(?:问题)?根因[ \t]*[:：]([^\n]+)", original, re.M)
+    claim = compact(re.sub(r"[，,]\s*(?:所以|因此)", "", cause))
+    return any(claim == compact(line) and not _COINCIDENCE.search(line) for line in roots)
+
+
+def _causal_question(cause, original):
+    asserted = list(_causal_clauses(cause))
     if not asserted:
         return None
-    linked = causal_clauses(original)
-    signals = set(_SIGNAL.findall("\n".join(asserted))) & set(_SIGNAL.findall(original))
+    linked = [part for _, part in _causal_clauses(original)]
+    signals = set()
+    # 前一分句并列上报多个信号，下一分句只笼统说「错误导致复位」时，核对归属。
+    # 原文仍只取直接写明因果的分句，避免把共现项当成证据。
+    for prev, part in asserted:
+        signals.update(_SIGNAL.findall(part))
+        subject = _CAUSE.split(part, maxsplit=1)[0]
+        if (not _SIGNAL.search(subject) and re.search(r"上报|报错|出现|检出|记录", prev)
+                and not re.search(r"仅|只是|无关|另有", prev)):
+            reported = set(_SIGNAL.findall(prev))
+            if len(reported) > 1:
+                signals.update(reported)
+
+    signals &= set(_SIGNAL.findall(original))
     explained = set(_SIGNAL.findall("\n".join(linked)))
     if signals & explained and signals - explained:
         names = "、".join(sorted(signals - explained)[:4])
         return f"根因涉及 {names}，原文只对其他项写明因果，请分清共现与致因"
-    if not linked and (re.search(r"同时|同期|并列|共现|伴随", original) or "所以" in cause):
+    if (not linked and (_COINCIDENCE.search(original) or "所以" in cause)
+            and not _matches_root_heading(cause, original)):
         return "草稿写明因果，原文未找到直接因果表述，请核对时序、对照或机制依据"
     return None
+
+
+def _listed_metrics(original):
+    """标题后可接一行或多行同名判据。遇到空行或其他内容即停止。"""
+    listed = None
+    for line in [*original.splitlines(), ""]:
+        if listed is not None and _METRIC.match(line.lstrip(" \t*-0123456789.、")):
+            listed.update(_METRIC.findall(line))
+            continue
+        if listed and len(listed) > 1:
+            yield from listed
+        listed = set(_METRIC.findall(line)) if re.search(r"计数|指标|判据|检查项|SMART", line) else None
+
+
+def _procedure_questions(case, original):
+    """只针对原文明确列举的判据、分支和分析段独有的操作提示核对。"""
+    diagnosis = [v for k, v in case_evidence(case) if k.startswith("diagnosis.")]
+    fix = "\n".join(_strings(case.get("fix")))
+    steps = "\n".join(_strings([fix, diagnosis]))
+    if re.search(r"否则|反之", original):
+        branches = re.search(r"否则|反之|有.{1,32}无|无.{1,32}有", steps, re.S)
+        if not branches and len(re.findall(r"若|如果|时则", steps)) < 2:
+            yield "原文有条件分支，诊断与处置中未找到对应分支，请核对判据和两种操作"
+
+    names = set(_listed_metrics(original))
+    if names:
+        quick = case.get("quickly_check")
+        checks = quick.values() if isinstance(quick, dict) else ()
+        expected = [v.get("expected") for v in checks if isinstance(v, dict)]
+        # 采集命令提到计数名，不能代替对结果的判断。
+        fields = [case.get("title"), case.get("symptoms"), case.get("root_cause"), steps, expected]
+        missing = names - set(_METRIC.findall("\n".join(_strings(fields))))
+        if missing:
+            yield "原文列举的判据在草稿中未找到同名项，请核对：" + "、".join(sorted(missing)[:6])
+
+    # 按小标题和空行分段，避免把后续备注或日志算进解决措施。
+    sections = re.split(r"\n(?:[ \t]*\n|(?=[ \t>*#-]*[\u4e00-\u9fff]{2,12}[ \t]*[:：]))", original)
+    analysis = [s for s in sections if re.match(r"^[ \t>*#-]*(?:原文)?原因分析\s*[:：]", s)]
+    solution = [s for s in sections if re.match(r"^[ \t>*#-]*(?:原文)?(?:解决措施|处理方案|解决方案)\s*[:：]", s)]
+    if analysis and solution:
+        actions = re.compile(r"下电|上电|断电|重启|回滚|卸载|重装")
+        only_analysis = set(actions.findall(" ".join(analysis))) - set(actions.findall(" ".join(solution)))
+        extra = set(actions.findall(fix)) & only_analysis
+        if extra:
+            yield "处置中的操作仅见于原因分析，未见于解决措施，请核对适用范围：" + "、".join(sorted(extra))
 
 
 def evidence_questions(case, sources):
@@ -384,12 +459,8 @@ def evidence_questions(case, sources):
     if question := _causal_question(cause, original):
         questions.append(question)
 
-    if re.search(r"否则|反之", original):
-        diagnosis = [v for k, v in case_evidence(case) if k.startswith("diagnosis.")]
-        steps = "\n".join(_strings([case.get("fix"), diagnosis]))
-        branches = re.search(r"否则|反之|有.{1,32}无|无.{1,32}有", steps, re.S)
-        if not branches and len(re.findall(r"若|如果|时则", steps)) < 2:
-            questions.append("原文有条件分支，诊断与处置中未找到对应分支，请核对判据和两种操作")
+    for excerpts in sources.values():
+        questions.extend(_procedure_questions(case, "\n".join(_strings(excerpts))))
     return list(dict.fromkeys(questions))
 
 

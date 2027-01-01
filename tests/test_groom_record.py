@@ -112,6 +112,42 @@ class DetailTest(unittest.TestCase):
         self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
         self.assertEqual(retry, {})  # 已用过补读机会
 
+    def test_detail_can_exclude_on_two_differences_but_not_merge(self):
+        self.other["detail_ref"] = self.refs[1]
+        self.first["detail_ref"] = self.refs[0]
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        checked = self.doc["_by_candidate"]["two"]["evidence"]
+        self.assertEqual(checked["fix"], "unknown")
+        self.assertEqual(set(checked), set(VALID_AXES))
+        for kind in ("covered", "duplicate", "variant", "ambiguous", "new_pattern"):
+            self.other.update(classification=kind, evidence={"root_cause": "different", "mechanism": "unknown"})
+            self.assertTrue(validate_primary(self.order, self.doc), kind)
+        self.other.update(evidence={"root_cause": "different", "mechanism": "different"}, detail_ref=self.refs[0])
+        self.assertIn("detail_ref", str(validate_primary(self.order, self.doc)))
+
+    def test_followup_cannot_use_invented_axes_for_summary_candidates(self):
+        self.first["detail_ref"] = self.refs[0]
+        self.other["evidence"] = dict.fromkeys(VALID_AXES, "different")
+        self.other["evidence"]["fix"] = "same"
+        self.other["rationale"] = "修复相同"
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        self.assertEqual(self.doc["_by_candidate"]["two"]["evidence"]["fix"], "unknown")
+        self.assertEqual(self.other["evidence"]["fix"], "same")
+        a = aggregate(self.order, self.doc, [], {"authoritative": True})
+        self.assertEqual((a["proposed_novelty"], a["candidate_case"]), ("variant", "one"))
+        self.assertNotIn("修复相同", str(a["alternatives"]))
+        self.assertIn("未补读", str(a["review_reasons"]))
+        self.first.update(classification="new_pattern", confidence="high", evidence=dict.fromkeys(VALID_AXES, "different"))
+        self.doc.update(overall="new_pattern", rationale="修复相同")
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        a = aggregate(self.order, self.doc, [], {"authoritative": True})
+        self.assertTrue(a["review_required"])
+        self.assertNotIn("修复相同", str(a))
+        self.other["evidence"]["mechanism"] = "same"
+        self.assertTrue(validate_primary(self.order, self.doc))
+        self.other.update(classification="covered", evidence=dict.fromkeys(VALID_AXES, "same"))
+        self.assertTrue(validate_primary(self.order, self.doc))
+
     def test_unknown_fix_or_incomplete_details_cannot_support_a_target(self):
         self.first["detail_ref"] = self.refs[0]
         for cls in ("covered", "duplicate", "variant"):
@@ -661,6 +697,30 @@ class RecordTest(_RecordBase):
         self.assertNotEqual(run_py(self.repo, *self.approve).returncode, 0)
         source.write_text("后来核实为误报", encoding="utf-8")
         self.assertEqual(self.run_record().returncode, 2)
+
+    def test_followup_keeps_exclusions_separate_from_unverified_claims(self):
+        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
+        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
+        order = self.prepare("--inline")
+        items = [{"candidate_no": n, "classification": "new_pattern", "confidence": "high",
+                  "evidence": {"root_cause": "different", "mechanism": "different"},
+                  "rationale": "根因和机制均不同"} for n in (1, 2)]
+        items[1]["detail_ref"] = json.loads((self.inputs / "2.json").read_bytes())["detail_ref"]
+        result = {"schema": INLINE_INPUT, "work_order_id": order["work_order_id"],
+                  "causal_review": causal_review(order), "comparisons": items}
+        self.assertTrue(self.record(result)["promotion_gate"]["allowed"])
+        items[0].update(evidence=dict.fromkeys(VALID_AXES, "different"), rationale="修复也不同")
+        path = self.write_result(result)
+        original = path.read_bytes()
+        for _ in range(2):
+            p = self.run_record("--json")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            doc = self.load_sidecar()
+            self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+            self.assertIn("未补读", str(doc["assessment"]["review_reasons"]))
+            self.assertNotIn("修复也不同", str(doc["assessment"]))
+            self.assertEqual(path.read_bytes(), original)
 
     def test_early_inline_decision_reports_the_missing_detail_then_accepts_one_reply(self):
         rel = Path("skills/knowledge-groom/references/subagent-prompts.md")

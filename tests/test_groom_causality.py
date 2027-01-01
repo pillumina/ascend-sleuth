@@ -16,6 +16,66 @@ from tests.groom_fixtures import causal_review  # noqa: E402
 
 
 class EvidenceQuestionsTest(unittest.TestCase):
+    def test_adjacent_observation_and_unrecoverable_error(self):
+        source = {"report.md": ["UCE-SRAR 与 UCE-UCNA 在日志里频繁上报，时间与重启一致",
+                                "读取时上报硬件不可恢复错误 UCE-SRAR，导致系统复位"]}
+        for sep in ("；", "，", "\n"):
+            root = "频繁上报 UCE-SRAR 与 UCE-UCNA" + sep + "不可纠正内存错误导致系统复位"
+            self.assertIn("UCE-UCNA", evidence_questions({"root_cause": root}, source)[0])
+            result = root.replace("系统", "NPU")
+            self.assertIn("UCE-UCNA", evidence_questions({"root_cause": result}, source)[0])
+        for root in ("UCE-UCNA 仅同期出现；UCE-SRAR 导致复位",
+                     "频繁上报 UCE-SRAR 与 UCE-UCNA；UCE-SRAR 导致复位",
+                     "UCE-UCNA 和 UCE-SRAR 不能导致复位",
+                     "无法证明 UCE-UCNA 和 UCE-SRAR 导致复位",
+                     "频繁上报 UCE-SRAR 与 UCE-UCNA。其他问题导致复位"):
+            self.assertFalse(evidence_questions({"root_cause": root}, source), root)
+
+    def test_heading_applies_only_to_its_own_explanation(self):
+        root = "芯片没有被拉起来，所以 hpm 包中会对芯片做一个 reset 的动作"
+        source = {"report.md": ["原文问题根因：芯片没有被拉起来，hpm包中会对芯片做一个reset的动作"]}
+        self.assertFalse(evidence_questions({"root_cause": root}, source))
+        for unrelated in ("供电不足，所以驱动退出", "hpm包中会对芯片做一个reset的动作，所以芯片没有被拉起来"):
+            self.assertIn("时序", evidence_questions({"root_cause": unrelated}, source)[0])
+        source["report.md"].extend(["原文原因分析：下电、更新固件至 100%、上电", "原文解决措施：升级管理固件"])
+        self.assertIn("下电", evidence_questions({"root_cause": root, "fix": "下电，升级管理固件，上电"}, source)[0])
+        self.assertFalse(evidence_questions({"root_cause": root, "fix": "升级管理固件"}, source))
+        source = {"report.md": ["问题根因：UCNA 和 UCE 同时出现，系统复位"]}
+        case = {"root_cause": "UCNA 和 UCE 同时出现，所以系统复位"}
+        self.assertIn("时序", evidence_questions(case, source)[0])
+        case["root_cause"] = "UCNA 和 UCE 同时出现，因此系统复位"
+        self.assertIn("时序", evidence_questions(case, source)[0])
+
+    def test_multiline_procedure_stops_at_next_heading(self):
+        source = {"report.md": ["检查 SMART 计数：\n- Reported_Uncorrectable_Error\n- Offline_Uncorrectable\n"
+                                "原因分析：\n重启无效\n解决方案：\n恢复链路\n备注：重启失败"]}
+        questions = evidence_questions({"fix": "重启"}, source)
+        self.assertIn("Offline_Uncorrectable", str(questions))
+        self.assertIn("重启", str(questions))
+        source["report.md"] = ["原因分析：\n重启无效\n解决方案：\n恢复链路\n重启"]
+        self.assertFalse(evidence_questions({"fix": "重启"}, source))
+        source["report.md"] = ["检查 SMART 计数：\n\n日志：\nlog_entry\nother_name"]
+        self.assertFalse(evidence_questions({}, source))
+        unrelated = {"one": ["原因分析：重启无效"], "two": ["解决措施：升级固件"]}
+        self.assertFalse(evidence_questions({"fix": "重启"}, unrelated))
+
+    def test_explicit_counter_list_is_checked_separately_from_branch(self):
+        counters = ["Reallocated_Sectors_Count", "Reported_Uncorrectable_Error",
+                    "Current_Pending_Sector", "Offline_Uncorrectable"]
+        source = {"report.md": ["检查四项 SMART 计数：" + "、".join(counters) + "。有计数换盘，否则换背板"]}
+        case = {"fix": "有计数换盘，否则换背板", "diagnosis": [{"check": "SMART 无异常"}]}
+        self.assertIn("Offline_Uncorrectable", evidence_questions(case, source)[0])
+        case["diagnosis"] = [{"check": name} for name in counters]
+        self.assertFalse(evidence_questions(case, source))
+        case["diagnosis"].pop()
+        case["diagnosis"].append({"command_template": "grep Offline_Uncorrectable"})
+        questions = evidence_questions(case, source)
+        self.assertIn("Offline_Uncorrectable", questions[0])
+        self.assertNotIn("Reported_Uncorrectable_Error", questions[0])
+        case["quickly_check"] = {"primary": {"expected": "Offline_Uncorrectable"}}
+        self.assertFalse(evidence_questions(case, source))
+        self.assertFalse(evidence_questions({}, {"log": ["debug_fallback: try_api", "stack_trace: crash_point"]}))
+
     def test_negative_search_is_not_an_exclusion(self):
         source = {"report.md": ["日志未搜到 hardware error"]}
         for claim in ("不是硬件故障", "不存在硬件故障", "已排除硬件问题", "非硬件故障", "已排除硬件故障导致无法启动"):
