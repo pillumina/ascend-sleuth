@@ -17,6 +17,7 @@
 只要有一个候选需补读，首轮只回 {"need_details":[2,4]} 这种请求，一次列全实际序号，等待详情。禁止提前给最终结果或用 unknown 跳过补读。全部可排除才直接输出最终结果。
 
 独立判断现象、证据、根因和处置之间的技术联系，即使草稿忠实复述原文也要核对原文解释。无需重新诊断。核对时间、对象、版本、触发条件和反例。共现不能证明因果，不同版本体系无映射不能互相排除。
+有 evidence_questions 时逐项核对本次原文。多个事件并列时，分开说明原文把哪一项连到结果。未搜到日志只能说明检索结果，排除故障需独立依据。逐字核对型号、版本和条件分支。把依据写进对应 reason 或 checked，缺证用 insufficient，关键遗漏写入 omissions。疑点本身不证明草稿有错。
 仅当宿主在提示词前给出 GROOM_LOOKUP 时可用 read、grep、glob 合计最多三次，只查列出的路径，越界或读取失败就停查。否则禁止调用任何工具。知识库和参考只能核对机制，不证明现场事实，不新增候选。回查原件或诊断记录时在 checked 记出处和行号。关键依据未收入 sources，写明待补原句，标 incomplete 和 insufficient，不能把新路径当作来源键。
 
 links 逐项核对 symptoms、root_cause、fix。整字段用 "claim_ref":"all"，列表连续项用 "claim_ref":[1,2]，嵌套内容改用 claim 摘原句。
@@ -29,7 +30,7 @@ fix_effect 单独判。verified 须引实测结果，处置本身或联合操作
 
 最终结果逐一判重。补读后核对 work_order_id 与 candidate.id，把对应详情顶层的 detail_ref 原样填入该条 comparison，在示例的 evidence 中补齐 trigger、symptoms、fix、environment、verification。未补读的候选省略 detail_ref。超限未取到的标 ambiguous 并说明，不再请求。
 根因、机制和修复都相同才判 duplicate（证据链一致）或 covered（判据和修复均覆盖）。相关但触发、范围或修复有别判 variant。三项里有 unknown 时不能判这些类别，证据不足用 ambiguous。
-原样回显 work_order_id。每个候选只填一次 candidate_no，不抄 id 或 header。理由各写一句。evidence 值只用 same、different、unknown。
+补读后仍按下列格式返回完整结果，保留顶层 schema 并原样回显 work_order_id。每个候选只填一次 candidate_no，不抄 id 或 header。理由各写一句。evidence 值只用 same、different、unknown。
 {
  "schema":"groom-inline/v1","work_order_id":"<单号>",
  "agent":{"id":"<标识>","role":"comparator"},

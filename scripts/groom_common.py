@@ -368,12 +368,14 @@ def work_order_id(order: dict) -> str:
             identity["detail_format"] = order["detail_format"]
         if "inline_prompt_sha256" in order:
             identity["inline_prompt_sha256"] = order["inline_prompt_sha256"]
+            if "evidence_questions" in order:
+                identity["evidence_questions"] = order["evidence_questions"]
     return stable_sha(identity)
 
 
 def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_sha: str,
                           candidate_bindings: list, result_hashes: list, reviewer_hashes: list,
-                          source_sha: str = "") -> str:
+                          source_sha: str = "", evidence_questions=()) -> str:
     """一次评估的身份：同一 commit + 同一草稿内容 + 同一候选内容 + 同一结果字节。"""
     return stable_sha({
         "schema": "groom-assessment-id/v2",
@@ -381,6 +383,7 @@ def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_s
         "draft_key": draft_key,
         "draft_sha256": draft_sha,
         **({"source_sha256": source_sha} if source_sha else {}),
+        **({"evidence_questions": evidence_questions} if evidence_questions else {}),
         "content_sha256": content_sha,
         "candidates": sorted(candidate_bindings, key=lambda c: str(c.get("id"))),
         "results": sorted(result_hashes),

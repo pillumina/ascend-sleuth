@@ -26,12 +26,12 @@ import sys
 from pathlib import Path
 
 from groom_candidates import (
-    DETAIL_REFS, DRAFT_METADATA, INLINE_INPUT, LINE_REFS, MAX_INPUT_CHARS, candidate_inputs,
+    DETAIL_FORMATS, DRAFT_METADATA, INLINE_INPUT, LINE_REFS, MAX_INPUT_CHARS, candidate_inputs,
     detail_ref, result_header, verify_agent_input,
 )
 from groom_causality import (
     EFFECTS, PROMOTING, REVIEW_SCHEMA, expand_review_refs, promotion_issue, review_issues, source_hashes,
-    case_sources, resolve_evidence, source_limits, source_questions, source_texts,
+    case_sources, evidence_questions, resolve_evidence, source_limits, source_questions, source_texts,
 )
 from groom_common import (
     SCHEMA_WORK_ORDER, aggregation_review_reason, json_case, stable_sha,
@@ -249,6 +249,9 @@ def load_results(results_dir: Path, orders=()):
                 raise ValueError(f"顶层必须是 JSON 对象（实际 {type(doc).__name__}）")
             if is_primary and doc.get("schema") == INLINE_INPUT:
                 doc = expand_inline_result(doc, by_file.get(path.name))
+            elif (is_primary and by_file.get(path.name, {}).get("agent_input") == INLINE_INPUT
+                  and "draft_key" not in doc and "draft" not in doc and "comparisons" in doc):
+                raise ValueError(f'简短结果顶层须保留 "schema":"{INLINE_INPUT}"，请返回全部候选')
             draft_key = str(doc.get("draft_key") or doc.get("draft") or "").strip()
             if not draft_key:
                 raise ValueError("缺 draft_key")
@@ -404,7 +407,7 @@ def validate_primary(order, doc, *, retry=None):
         for gap in gaps
     ):
         errors.append("uncertainties 必须逐项写明疑点及依据、影响和评审问题")
-    if not errors and order.get("detail_format") == DETAIL_REFS and order.get("work_order_id"):
+    if not errors and order.get("detail_format") in DETAIL_FORMATS and order.get("work_order_id"):
         errors.extend(_check_details(order, seen, retry))
     doc["_by_candidate"] = seen
     return errors
@@ -689,8 +692,9 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     texts = binding.get("source_texts") or {}
     quote_issues = []
     case = binding.get("draft_case") or {}
+    sources = case_sources(case, texts, [])
     if order.get("evidence_format") == LINE_REFS:
-        review = resolve_evidence(review, case_sources(case, texts, []))
+        review = resolve_evidence(review, sources)
     issues = review_issues(review, case, texts, quote_issues=quote_issues)
     for second in review_docs:
         question = second.get("source_question", "")
@@ -713,6 +717,9 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     assessment["source_hashes"] = source_hashes(texts)
     assessment["causal_issues"] = issues
     assessment["quote_issues"] = quote_issues
+    # 从本地材料重算，模型遗漏、否认疑点或只摘了一小段都不取消人工核对。
+    if review and (checks := evidence_questions(case, sources)):
+        assessment["evidence_questions"] = checks
     questions = source_questions(assessment)
     if issues or quote_issues or questions:
         assessment["review_required"] = True
@@ -729,6 +736,7 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
             content_sha=binding.get("content_sha256") or "",
             candidate_bindings=binding.get("candidate_bindings") or [],
             result_hashes=result_hashes, reviewer_hashes=reviewer_hashes,
+            evidence_questions=assessment.get("evidence_questions"),
         )
 
     human_ok = bool(

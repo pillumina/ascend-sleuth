@@ -163,6 +163,37 @@ class DetailTest(unittest.TestCase):
         self.assertNotIn("detail_ref", json.loads(candidate_inputs(old)[1]["1.json"]))
         self.assertEqual(validate_primary(old, self.doc), [])
 
+    def test_v1_details_replay_without_new_reminder_but_still_need_references(self):
+        old = dict(self.order, detail_format="detail-ref/v1")
+        old["work_order_id"] = work_order_id(old)
+        detail = json.loads(candidate_inputs(old)[1]["1.json"])
+        self.assertEqual(set(detail), {"work_order_id", "candidate", "detail_ref"})
+        self.assertTrue(validate_primary(old, self.doc))
+        self.first["detail_ref"] = detail["detail_ref"]
+        self.assertFalse(validate_primary(old, self.doc))
+
+    def test_six_candidates_after_followup_need_schema_and_all_rows(self):
+        order = dict(self.order, candidates=[{"id": str(n)} for n in range(1, 7)])
+        order["work_order_id"] = work_order_id(order)
+        for body in candidate_inputs(order)[1].values():
+            reply = json.loads(body)["reply"]
+            self.assertIn('[1,2,3,4,5,6]', reply)
+            self.assertIn('"schema":"groom-inline/v1"', reply)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            doc = {"work_order_id": order["work_order_id"], "comparisons": [{"candidate_no": 1}]}
+            for n, problem in ((1, "schema"), (1, "未覆盖"), (4, "未覆盖"), (6, None)):
+                doc["comparisons"] = [{"candidate_no": i} for i in range(1, n + 1)]
+                write_json(root / "example.result.json", doc)
+                prim, _, errors = load_results(root, [order])
+                if problem:
+                    self.assertFalse(prim)
+                    self.assertIn(problem, errors["example"][0])
+                else:
+                    self.assertFalse(errors)
+                    self.assertIn("example", prim)
+                doc["schema"] = INLINE_INPUT
+
 
 class RecommendationTest(unittest.TestCase):
     def test_knowledge_pr_templates_only_request_the_review_brief(self):
@@ -643,6 +674,7 @@ class RecordTest(_RecordBase):
         raw = file.read_text(encoding="utf-8")
         detail = json.loads(raw)
         self.assertEqual(packet["detail_chars"][idx - 1], len(raw))
+        self.assertIn("[1,2]", detail["reply"])
         self.assertNotIn(detail["detail_ref"], messages)
         self.assertNotIn(detail["detail_ref"], str(packet))
         self.assertNotIn("fix", packet["candidates"][idx - 1])
@@ -887,6 +919,46 @@ class RecordTest(_RecordBase):
         p = run_py(self.repo, *self.marker)
         self.assertIn("causal_review: supported", p.stdout)
         self.assertNotIn(limit, p.stdout)
+
+    def test_source_check_moves_supported_result_to_human_and_never_clears_a_gap(self):
+        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
+        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
+        self.draft = write_draft(self.repo, key=self.key, cid="DRAFT-A", title="HCCL timeout",
+                                 root_cause="不是硬件故障", fix="恢复链路", symptoms=("通信超时",))
+        source = self.draft.with_name(self.key + ".md")
+        source.write_text("未搜到 hardware error\n恢复链路后通信正常", encoding="utf-8")
+        order = self.prepare("--inline")
+        message = (self.inputs / "message.txt").read_text(encoding="utf-8")
+        data = json.loads(message.split("\nBEGIN_INPUT\n")[1].removesuffix("\nEND_INPUT\n"))
+        self.assertIn("独立排除依据", data["evidence_questions"][0])
+        self.assertNotEqual(order["work_order_id"], work_order_id(dict(order, evidence_questions=[])))
+        result = self.result()
+        for item in result["comparisons"]:
+            del item["evidence"]["fix"]
+        review = causal_review(order, source.name, "恢复链路后通信正常")
+        result["causal_review"] = review
+        review["evidence_questions"] = []  # 模型不能取消脚本从本地原文找出的疑点。
+        doc = self.record(result)
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertEqual(doc["assessment"]["causal_issues"], [])
+        self.assertEqual(doc["assessment"]["review_reasons"][0], data["evidence_questions"][0])
+        self.assertEqual(run_py(self.repo, *self.gate).returncode, 1)
+        # 旧版记录没有核对项。先重录同一份回答，不能直接补一个批准。
+        del doc["assessment"]["evidence_questions"]
+        write_json(self.sidecar(), doc)
+        refused = run_py(self.repo, *self.approve)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("重新记录", refused.stderr)
+        self.assertNotIn("补证", refused.stderr)
+        self.record(result)
+        self.assertEqual(run_py(self.repo, *self.approve).returncode, 0)
+        self.assertEqual(run_py(self.repo, *self.gate).returncode, 0)
+        review["links"][1]["verdict"] = "insufficient"
+        doc = self.record(result)
+        self.assertFalse(doc["promotion_gate"]["allowed"])
+        self.assertTrue(doc["assessment"]["causal_issues"])
+        self.assertNotEqual(run_py(self.repo, *self.approve).returncode, 0)
 
     def test_source_uncertainty_needs_bound_human_decision(self):
         result = self.result()

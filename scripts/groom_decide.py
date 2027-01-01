@@ -18,7 +18,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from groom_causality import PROMOTING, promotion_issue
+from groom_causality import EVIDENCE_CHANGED, PROMOTING, promotion_issue
 from groom_common import (
     VALID_HUMAN_DECISIONS, case_fingerprint, draft_cases, find_drafts, load_assessment,
     load_json, now_iso, repo_root, shared_inbox, write_assessment,
@@ -202,6 +202,9 @@ def main():
     if args.decision in PROMOTING:
         issue = (promotion_issue(doc, draft.case_path, cases[0], deciding=True) if draft and cases
                  else "找不到可审核的草稿")
+        if issue == EVIDENCE_CHANGED:
+            print(issue, file=sys.stderr)
+            return 3
         if issue:
             assessment = doc.get("assessment") or {}
             retry = ("请修正审核引文后重新记录" if assessment.get("quote_issues") and not assessment.get("causal_issues")

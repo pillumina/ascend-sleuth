@@ -562,7 +562,7 @@ def local_record(inbox, draft, final_id="", *, closing=False):
         raise ValueError(f"{draft.key} 草稿或配套复盘在评估后有变化，请重评")
     if not legacy and human.get("decision") in ("new_pattern", "variant"):
         from groom_causality import promotion_issue
-        if issue := promotion_issue(doc, draft.case_path, cases[0]):
+        if issue := promotion_issue(doc, draft.case_path, cases[0], closing=closing):
             raise ValueError(f"{draft.key} {issue}，请重评")
     record["files_sha256"] = stable_sha(files)
     return record

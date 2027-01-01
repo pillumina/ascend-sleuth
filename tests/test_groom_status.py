@@ -173,10 +173,30 @@ class StatusTest(unittest.TestCase):
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
         row = next(r for r in rows if r["draft"] == "draft-a")
         self.assertTrue(row["needs_reapproval"], row)
+        self.assertIn("重新确认", row["next_action"])
         out = io.StringIO()
         with redirect_stdout(out):
             print_decision_prompts(rows)
         self.assertIn("重新确认", out.getvalue())
+
+    def test_changed_source_checks_only_require_recording_for_promoting_decisions(self):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"]["evidence_questions"] = ["上次记录的疑点已变化"]
+        doc["human_decision_valid"] = True
+        for decision in ("new_pattern", "variant", "covered", "reject", "defer"):
+            doc["human_decision"] = {"decision": decision}
+            path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+            row = status_rows(self.repo, self.meta_doc["commit"], self.inbox)[0]
+            self.assertFalse(row["causal_issues"], row)
+            if decision in ("new_pattern", "variant"):
+                self.assertFalse(row["gate"]["allowed"])
+                self.assertFalse(row["human_decision_valid"])
+                self.assertIn("重新记录", row["next_action"])
+                self.assertNotIn("重跑", row["next_action"])
+            else:
+                self.assertFalse(row["stale"], row)
+                self.assertTrue(row["human_decision_valid"])
 
     def test_freshness_git_calls_are_shared_between_drafts(self):
         """同一评估基准的草稿共用 ref 解析、祖先判定与知识库 diff。

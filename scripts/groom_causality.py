@@ -13,6 +13,7 @@ from groom_common import case_fingerprint, json_case, load_yaml, sha256_full, st
 
 
 PROMOTING = ("new_pattern", "variant")
+EVIDENCE_CHANGED = "原文核对项已变化，请用原工作单和返回结果重新记录并确认"
 REVIEW_SCHEMA = "groom-causal/v2"
 REQUIRED_FIELDS = {"symptoms": "现象", "root_cause": "根因", "fix": "处置"}
 EFFECTS = {"verified": "效果已验证", "unverified": "效果未验证", "not_applicable": "仅保护或待调查"}
@@ -321,14 +322,92 @@ def source_limits(review):
     return [_text(s) for s in limits if _text(s)] if isinstance(limits, list) else []
 
 
+# 只提示可复查的文字差异。词形不同、分句或并列出现都不足以判定技术结论错误。
+_VERSION = re.compile(r"(?<![a-zA-Z0-9])([a-zA-Z][a-zA-Z0-9_]{1,23}?)[ -]?[vV]?"
+                      r"(\d+(?:\.\d+){1,4})(?![a-zA-Z0-9]|\.\d)")
+_NO_MATCH = re.compile(r"(?:未|没有|没)(?:能)?(?:命中|发现|见到?|(?:搜索?|检索|查找?|匹配|检测|观察)(?:到|出)?)")
+_EXCLUSION = re.compile(r"(?:不是|并非|不存在|排除|确认无|(?:^|为)(?:非|无(?!法|从|需|关|论|明确|足够)))"
+                        r"[^，。；、\n]{0,16}?(?:故障|异常|问题)")
+_LIMIT = re.compile(r"无法|不能|不可|不应|不足以|不代表|不等于|未能|尚未|待确认|可能|疑似|推测|尚无"
+                    r"|(?:不|未|不宜|难以|尚难)(?:能|完全|彻底|直接|明确|据此)?\s*$")
+_CAUSE = re.compile(r"导致|引发|引起|造成|所致|触发|因此|所以|致使|使得|caused? by|leads? to", re.I)
+_SIGNAL = re.compile(r"(?<![a-zA-Z0-9_])[A-Z][A-Z0-9_]{2,23}(?:-[A-Z0-9_]+)*(?![a-zA-Z0-9_])")
+
+
+def _asserted(part, pattern):
+    # 「导致无法启动」中的「无法」描述后果，不修饰前面的「导致」。
+    match = pattern.search(part)
+    return match is not None and not _LIMIT.search(part[:match.start()])
+
+
+def _causal_question(cause, original):
+    # 同一段内也可能只解释其中一个错误码。不把邻句的因果词借给其余项。
+    def causal_clauses(text):
+        return [part for part in re.split(r"[，,。；;\n](?!导致|引发|造成|所以|因此)", text)
+                if _asserted(part, _CAUSE)]
+
+    asserted = causal_clauses(cause)
+    if not asserted:
+        return None
+    linked = causal_clauses(original)
+    signals = set(_SIGNAL.findall("\n".join(asserted))) & set(_SIGNAL.findall(original))
+    explained = set(_SIGNAL.findall("\n".join(linked)))
+    if signals & explained and signals - explained:
+        names = "、".join(sorted(signals - explained)[:4])
+        return f"根因涉及 {names}，原文只对其他项写明因果，请分清共现与致因"
+    if not linked and (re.search(r"同时|同期|并列|共现|伴随", original) or "所以" in cause):
+        return "草稿写明因果，原文未找到直接因果表述，请核对时序、对照或机制依据"
+    return None
+
+
+def evidence_questions(case, sources):
+    """只比较本稿与可引用原文。疑点交人核实，不能拿候选、命令或出处元数据补证。"""
+    original = "\n".join(_strings(sources))
+    if not original.strip():
+        return []
+    cause = "\n".join(_strings(case.get("root_cause")))
+    questions = []
+    versions = {}
+    for name, version in _VERSION.findall(original):
+        versions.setdefault(name.lower(), set()).add(version)
+    for field in ("title", "symptoms", "root_cause", "fix"):
+        for text in _strings(case.get(field)):
+            for name, version in _VERSION.findall(text):
+                known = versions.get(name.lower())
+                if known and not any(v == version or v.startswith(version + ".") or version.startswith(v + ".")
+                                     for v in known):
+                    other = "、".join(sorted(known)[:3])
+                    questions.append(f"草稿写 {name}{version}，原文中 {name} 的版本为 {other}，请核对对象和版本")
+
+    if _NO_MATCH.search(original) and any(_asserted(part, _EXCLUSION) for part in re.split(r"[，,。；;\n]", cause)):
+        questions.append("原文有未命中的观测，草稿排除了故障，请核对还有哪些独立排除依据")
+    if question := _causal_question(cause, original):
+        questions.append(question)
+
+    if re.search(r"否则|反之", original):
+        diagnosis = [v for k, v in case_evidence(case) if k.startswith("diagnosis.")]
+        steps = "\n".join(_strings([case.get("fix"), diagnosis]))
+        branches = re.search(r"否则|反之|有.{1,32}无|无.{1,32}有", steps, re.S)
+        if not branches and len(re.findall(r"若|如果|时则", steps)) < 2:
+            questions.append("原文有条件分支，诊断与处置中未找到对应分支，请核对判据和两种操作")
+    return list(dict.fromkeys(questions))
+
+
 def source_questions(assessment):
-    """原文自身只提出推测，草稿保留了限定。逐项交人判断能否采信。"""
+    """汇总原文推测和脚本查出的证据疑点，交人判断能否采信。"""
     review = assessment.get("causal_review")
     links = review.get("links") if isinstance(review, dict) else None
     reasons = [_text(link.get("reason")) for link in (links if isinstance(links, list) else [])
                if isinstance(link, dict) and link.get("verdict") == "source_uncertain"]
     reasons.extend(assessment.get("reviewer_questions") or [])
-    return [f"请判断原文的根因推测能否采信：{reason}" for reason in dict.fromkeys(reasons)]
+    questions = [f"请判断原文的根因推测能否采信：{reason}" for reason in dict.fromkeys(reasons)]
+    checks = assessment.get("evidence_questions")
+    return questions + (checks if isinstance(checks, list) else [])
+
+
+def evidence_changed(assessment, case, texts):
+    """记录前不接受模型自报的疑点。重放旧结果后，新疑点需要重新确认。"""
+    return assessment.get("evidence_questions", []) != evidence_questions(case, case_sources(case, texts, []))
 
 
 def claim_issues(review, claims, sources, required, mismatches, *, observations, cause):
@@ -423,7 +502,7 @@ def review_issues(review, case, texts, *, quote_issues=None):
     return issues
 
 
-def promotion_issue(doc, path: Path, case: dict, *, deciding=False):
+def promotion_issue(doc, path: Path, case: dict, *, deciding=False, closing=False):
     """批准、升格和本地登记时重读材料，旧决定不能沿用到新内容。"""
     a = doc.get("assessment") or {}
     if not doc.get("assessment_id") or not a.get("causal_review"):
@@ -440,6 +519,8 @@ def promotion_issue(doc, path: Path, case: dict, *, deciding=False):
     recorded = (a.get("causal_issues") or []) + (a.get("quote_issues") or [])
     if issues or recorded:
         return "；".join(issues or recorded)
+    if not closing and evidence_changed(a, case, texts):
+        return EVIDENCE_CHANGED
     questions = source_questions(a)
     if questions and not deciding:
         human = doc.get("human_decision") or {}

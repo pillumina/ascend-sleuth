@@ -33,7 +33,7 @@ import yaml
 from _lexical import tokens_of
 from groom_causality import (
     PROMOTING, REQUIRED_FIELDS, REVIEW_SCHEMA, case_refs, promotion_issue, review_sources, source_hashes,
-    case_sources, numbered_sources, preflight, source_texts,
+    case_sources, evidence_questions, numbered_sources, preflight, source_texts,
 )
 from groom_common import (
     SCHEMA_WORK_ORDER, Draft, atomic_write_text, canonical_content_sha, case_fingerprint, draft_cases,
@@ -53,7 +53,8 @@ AGENT_LINE_LIMIT = 1800  # DSH Read 默认每行最多 2,000 个 UTF-16 代码�
 MAX_INPUT_CHARS = 24_000
 DRAFT_METADATA = {"draft_key", "case_sha256", "source_hashes", "layout", "case_file", "case_id"}
 LINE_REFS = "lines/v1"
-DETAIL_REFS = "detail-ref/v1"
+DETAIL_REFS = "detail-ref/v2"
+DETAIL_FORMATS = ("detail-ref/v1", DETAIL_REFS)
 AGENT_INPUT = "groom-agent-input/v1"
 INLINE_INPUT = "groom-inline/v1"
 # 550bb783 及以前的单稿消息未在工作单记录提示词指纹。只接受当时的比较提示词。
@@ -150,6 +151,8 @@ def inline_message(packet, order, prompt):
     }
     if "inline_prompt_sha256" in order:
         data["case_refs"] = list(case_refs(packet["draft"]))
+    if order.get("evidence_questions"):
+        data["evidence_questions"] = order["evidence_questions"]
     body = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) if order.get("evidence_format") == LINE_REFS
             else json.dumps(data, ensure_ascii=False, indent=0, separators=(",", ":")))
     return f"{prompt}\n\nBEGIN_INPUT\n{body}\nEND_INPUT\n"
@@ -162,15 +165,19 @@ def detail_ref(order, number):
 
 def candidate_inputs(order):
     """派发和记录共用同一份候选拆分、序列化与补读长度。"""
-    if "detail_format" in order and order["detail_format"] != DETAIL_REFS:
+    if "detail_format" in order and order["detail_format"] not in DETAIL_FORMATS:
         raise ValueError("候选详情格式未知，请重建工作单")
     fields = FIRST_FIELDS if order.get("evidence_format") == LINE_REFS else BRIEF_FIELDS
     summaries, details = candidate_parts(order["candidates"], brief=True, first_fields=fields)
     files = {}
     for i, item in enumerate(details, 1):
         body = {"work_order_id": order["work_order_id"], "candidate": item}
-        if order.get("detail_format") == DETAIL_REFS:
+        if order.get("detail_format") in DETAIL_FORMATS:
             body["detail_ref"] = detail_ref(order, i)
+        if order.get("detail_format") == DETAIL_REFS:
+            numbers = ",".join(str(n) for n in range(1, len(details) + 1))
+            body["reply"] = (f'顶层 "schema":"{INLINE_INPUT}"、work_order_id、causal_review，'
+                             f'comparisons 全部候选 [{numbers}] 各一次')
         files[f"{i}.json"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
     return summaries, files
 
@@ -657,6 +664,10 @@ def main():
                 ),
             },
         }
+        if args.inline:
+            questions = evidence_questions(payload, case_sources(payload, texts, []))
+            if questions:
+                order["evidence_questions"] = questions
         order["work_order_id"] = work_order_id(order)
         if args.agent_inputs:
             ident = order["work_order_id"]

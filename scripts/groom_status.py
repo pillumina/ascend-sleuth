@@ -31,7 +31,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from groom_causality import EFFECTS, PROMOTING, REVIEW_SCHEMA, source_hashes, source_limits, source_texts
+from groom_causality import (
+    EFFECTS, EVIDENCE_CHANGED, PROMOTING, REVIEW_SCHEMA, evidence_changed, source_hashes, source_limits, source_texts,
+)
 from groom_common import (
     aggregation_review_reason, case_fingerprint, draft_cases, draft_source_sha, dump_json, find_drafts, is_ancestor, knowledge_changes,
     load_assessment, load_json, normalize_commit, now_iso, repo_root, run_git,
@@ -194,6 +196,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         assessed = prov.get("compared_against_commit")
         stale_reasons = []
         source_changed = bool(load_error and doc)
+        checks_changed = False
         # 没有评估时这些字段留空：调用方看 target_state / target_source 为 None。
         target = {"commit": target_commit,
                   "short": short_sha(target_commit) if target_commit else None,
@@ -246,9 +249,15 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
                 stale_reasons.append("草稿内容在评估后被改过")
             if "source_hashes" in a:
                 try:
-                    if a["source_hashes"] != source_hashes(source_texts(d.case_path, cases[0] if cases else {})):
+                    texts = source_texts(d.case_path, cases[0] if cases else {})
+                    if a["source_hashes"] != source_hashes(texts):
                         source_changed = True
                         stale_reasons.append("复盘或来源材料已变化，请重跑 groom")
+                    elif (human.get("decision") in (None, "pending", *PROMOTING)
+                          and cases and a.get("causal_review") and current == doc.get("draft_sha256")
+                          and evidence_changed(a, cases[0], texts)):
+                        checks_changed = True
+                        stale_reasons.append(EVIDENCE_CHANGED)
                 except (OSError, ValueError) as exc:
                     source_changed = True
                     stale_reasons.append(f"来源无法读取：{exc}")
@@ -273,12 +282,14 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         if blocked and not source_changed and human.get("decision") in PROMOTING and doc.get("human_decision_valid"):
             stale_reasons.append("旧批准缺少通过的因果审核，请重跑 groom")
         stale = bool(stale_reasons)
-        human_valid = bool(doc.get("human_decision_valid", False)) and not blocked and not source_changed
+        human_valid = bool(doc.get("human_decision_valid", False)) and not (blocked or source_changed or checks_changed)
         needs_reapproval = bool(human) and not human_valid and bool(stale_reasons) and all(
             "人的批准" in reason for reason in stale_reasons)
         effect = review.get("fix_effect") if current_review else None
-        next_action = _action(a, human, stale, doc.get("human_decision_valid", True),
+        next_action = _action(a, human, stale and not needs_reapproval, human_valid,
                               target["state"] if not (draft_error or load_error) else None)
+        if stale_reasons == [EVIDENCE_CHANGED]:
+            next_action = EVIDENCE_CHANGED
         if blocked and (not stale or needs_reapproval):
             action = "补证后重跑 groom：" if causal_issues else "修正审核引文后重新记录："
             next_action = action + "；".join(problems)
@@ -287,6 +298,11 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             reason = aggregation_review_reason(a, reviewed=bool(prov.get("reviewer_sha256")))
             if reason:
                 review_reasons = [reason]
+        gate = doc.get("promotion_gate") or {}
+        if blocked and gate.get("allowed"):
+            gate = {"allowed": False, "blocked_reason": "causal-review-required" if causal_issues else "quote-mismatch"}
+        elif checks_changed and not blocked:
+            gate = {"allowed": False, "blocked_reason": "approval-stale" if human else "pending-human-review"}
         rows.append({
             "draft": d.key,
             "case_id": case_id,
@@ -314,9 +330,7 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "target_warnings": target["warnings"],
             "stale": stale,
             "stale_reasons": stale_reasons,
-            "gate": ({"allowed": False, "blocked_reason": "causal-review-required" if causal_issues else "quote-mismatch"}
-                     if blocked and (doc.get("promotion_gate") or {}).get("allowed")
-                     else doc.get("promotion_gate") or {}),
+            "gate": gate,
             "fix_effect": ("效果待核对" if problems or stale and not needs_reapproval else _effect_label(effect)),
             "causal_issues": causal_issues,
             "quote_issues": quote_issues,

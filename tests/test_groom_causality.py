@@ -8,11 +8,54 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from groom_causality import claim_issues, numbered_sources, resolve_evidence  # noqa: E402
+from groom_causality import claim_issues, evidence_questions, numbered_sources, resolve_evidence  # noqa: E402
 from groom_causality import expand_review_refs, review_issues, source_hashes, source_questions, source_texts  # noqa: E402
 from groom_common import json_case  # noqa: E402
 from groom_record import _matches_case, aggregate, apply_evidence_guard, validate_primary  # noqa: E402
 from tests.groom_fixtures import causal_review  # noqa: E402
+
+
+class EvidenceQuestionsTest(unittest.TestCase):
+    def test_negative_search_is_not_an_exclusion(self):
+        source = {"report.md": ["日志未搜到 hardware error"]}
+        for claim in ("不是硬件故障", "不存在硬件故障", "已排除硬件问题", "非硬件故障", "已排除硬件故障导致无法启动"):
+            questions = evidence_questions({"root_cause": claim}, source)
+            self.assertIn("独立排除依据", questions[0], claim)
+        for claim in ("没有相关记录", "不可排除硬件故障", "不排除硬件故障", "未完全排除硬件故障",
+                      "无法据此判断不是硬件故障", "仍需核实"):
+            self.assertFalse(evidence_questions({"root_cause": claim}, source), claim)
+        self.assertFalse(evidence_questions({"root_cause": "已排除硬件问题"}, {"log": ["独立测试已排除硬件问题"]}))
+
+    def test_only_asserted_causes_are_compared_with_source_clauses(self):
+        source = {"report.md": ["UCNA 同期出现，UCE-SRAR 导致读取失败及复位"]}
+        case = {"root_cause": "UCE-SRAR 和 UCNA 导致读取失败及复位"}
+        self.assertIn("UCNA", evidence_questions(case, source)[0])
+        case["root_cause"] = "UCE-SRAR 和 UCNA 导致无法读取"
+        self.assertIn("UCNA", evidence_questions(case, source)[0])
+        self.assertFalse(evidence_questions(case, {"log": ["UCNA 与 UCE-SRAR 引发复位"]}))
+        case["root_cause"] = "UCNA 仅同期出现，UCE-SRAR 导致复位"
+        self.assertFalse(evidence_questions(case, source))
+        case["root_cause"] = "芯片未拉起，所以 hpm 会 reset"
+        self.assertIn("时序", evidence_questions(case, {"log": ["芯片未拉起", "hpm 会 reset"]})[0])
+        self.assertFalse(evidence_questions(case, {"log": ["芯片未拉起引发 hpm reset"]}))
+
+    def test_versions_stay_with_the_named_product(self):
+        source = {"log": ["Qwen3.8-27B-FP8，Driver 24.1.0.3"]}
+        case = {"title": "Qwen3.5 checkpoint", "root_cause": "使用 Qwen3.5"}
+        questions = evidence_questions(case, source)
+        self.assertEqual(len(questions), 1)
+        self.assertIn("Qwen3.5", questions[0])
+        self.assertIn("3.8", questions[0])
+        for title in ("Qwen3.8", "qwen-3.8", "driver 24.1", "HDK 24.1.2"):
+            self.assertFalse(evidence_questions({"title": title}, source), title)
+        self.assertTrue(evidence_questions({"title": "driver 24.1.0.4"}, source))
+
+    def test_branch_in_diagnosis_counts_but_command_does_not(self):
+        source = {"log": ["若有计数则换盘，否则换背板"]}
+        case = {"fix": "若有计数则换盘", "diagnosis": [{"command_template": "echo 否则"}]}
+        self.assertIn("分支", evidence_questions(case, source)[0])
+        case["diagnosis"][0]["check"] = "有计数换盘，否则换背板"
+        self.assertFalse(evidence_questions(case, source))
 
 
 class CausalReviewTest(unittest.TestCase):
