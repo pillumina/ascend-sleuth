@@ -411,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
                         sleuth_dir,
                         str(cutoff or ""),
                         exclude_issue=int(issue_number) if issue_number else None,
+                        exclude_prs=tuple(sorted(asof._pr_numbers(sk))),  # own fix PRs: references/ is stripped by these
                         kb_mode=args.kb_mode,
                         strip_issues=strip_issues,
                         strip_prs=strip_prs,

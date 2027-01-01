@@ -17,7 +17,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import yaml
 
@@ -79,6 +79,22 @@ def _references_issue(text: str, issue_number: int) -> bool:
     )
 
 
+_PR_CITE_RE = re.compile(r"(?:pull/|#|(?<![A-Za-z0-9_])PR\s*(?:[:#]\s*|\s+))(\d{3,6})(?![A-Za-z0-9_])")
+"""PR 引用的词法形态：`pull/N`、`#N`、`PR #N`、`PR:N`、裸写 `PR N`。
+
+单捕获组，`findall` 直接得到数字串。`PR` 分支用 ASCII 环视做边界而不是 `\b`：Python 3 默认
+Unicode 模式下 `\b` 把汉字当 `\w`，会漏掉 `含PR 11459的修复`；而 `(?<![A-Za-z0-9_])` 既放行汉字
+紧邻，又拦住 `950PR 1784`（昇腾芯片型号后接算力数字）这类词尾误命中。`\s+` 允许换行，所以
+YAML 折行的 `fix PR\n      11459` 也能命中。
+"""
+
+
+def _references_pr(text: str, pr_numbers: Iterable[int]) -> bool:
+    """`text` 是否把 `pr_numbers` 中任一编号当作 PR 引用（形态见 `_PR_CITE_RE`）。"""
+    wanted = {int(n) for n in pr_numbers}
+    return bool(wanted) and not wanted.isdisjoint(int(m) for m in _PR_CITE_RE.findall(text))
+
+
 def opaque_alias(sample_id: str) -> str:
     """Return the opaque case alias shown to contestants instead of the issue-based sample id."""
     return "case-" + hashlib.sha256(str(sample_id).encode("utf-8")).hexdigest()[:12]
@@ -123,10 +139,7 @@ def _quarter_after_cutoff(name: str, cutoff_day: str) -> bool:
 def _cites_any(text: str, stem: str, issues: tuple[int, ...], prs: tuple[int, ...] = ()) -> bool:
     if any(_references_issue(text, n) or str(n) in stem for n in issues):
         return True
-    return any(_PR_CITE_RE.search(text) and n in {int(m) for m in _PR_CITE_RE.findall(text)} for n in prs)
-
-
-_PR_CITE_RE = re.compile(r"(?:pull/|PR\s*#|#)(\d{3,6})\b")
+    return _references_pr(text, prs)
 
 
 def truncate_sleuth_kb_asof(
@@ -134,6 +147,7 @@ def truncate_sleuth_kb_asof(
     cutoff_utc: str,
     *,
     exclude_issue: int | None = None,
+    exclude_prs: Iterable[int] = (),
     strip_issues: tuple[int, ...] = (),
     strip_prs: tuple[int, ...] = (),
     strip_paths: tuple[str, ...] = (),
@@ -142,21 +156,31 @@ def truncate_sleuth_kb_asof(
     """Scrub a working copy of Ascend-Sleuth so the evaluated case cannot be answered from it.
 
     Two modes share this function. `asof-git` (by_date=True): remove knowledge cases and
-    postmortems dated after `cutoff_utc`, plus everything citing `exclude_issue`.
+    postmortems dated after `cutoff_utc`, plus everything citing `exclude_issue` or `exclude_prs`.
     `current-stripped` (by_date=False): keep today's knowledge base but remove (a) the
-    evaluated case's own entries (`exclude_issue`), (b) entries of other evaluation cases
-    (`strip_issues`, their issue numbers) and the files named in `strip_paths`, so one case
-    cannot leak another's answer. In both modes removed IDs are pruned from `triage-tree.yaml`,
-    the `knowledge/_index/*.list` shards and the generated `knowledge/_index.yaml`, and mutable
-    ingestion/metrics state files are deleted.
+    evaluated case's own entries (`exclude_issue`, `exclude_prs`), (b) entries of other evaluation
+    cases (`strip_issues`, `strip_prs`, their issue and fixing PR numbers) and the files named in
+    `strip_paths`, so one case cannot leak another's answer. In both modes removed IDs are pruned
+    from `triage-tree.yaml`, the `knowledge/_index/*.list` shards and the generated
+    `knowledge/_index.yaml`, and mutable ingestion/metrics state files are deleted.
+
+    The two layers consume different sets. `knowledge/` and `postmortems/` hold one case per
+    entry, so they are checked against the whole strip set (`exclude_issue`, `strip_issues`,
+    `strip_prs`). `references/` docs are multi-topic prior knowledge; there only the evaluated
+    case's own issue (`exclude_issue`), its own fixing PRs (`exclude_prs`) and `strip_paths`
+    apply. Handing `references/` the full `strip_prs` would let one three-digit cross-repo PR
+    number delete an active reference doc for every case in the pack.
 
     Args:
         workspace: Mutable working copy of an Ascend-Sleuth checkout (never run on main checkout).
         cutoff_utc: ISO-8601 UTC cutoff timestamp (typically the evaluated issue's `created_at`).
         exclude_issue: Optional GitHub issue number to scrub unconditionally regardless of date.
+        exclude_prs: The evaluated case's own fixing PR numbers. Entries (including `references/`
+            docs) citing any of them are removed regardless of date.
         strip_issues: Other issue numbers whose entries must be removed regardless of date.
         strip_prs: PR numbers whose citing entries must be removed (a case that names the fix PR
             of an evaluation case gives away its root cause even if it never cites the issue).
+            Consumed by `knowledge/` and `postmortems/` only, not by `references/`.
         strip_paths: Repo-relative file paths to remove unconditionally.
         by_date: Also remove entries dated after `cutoff_utc` (False for `current-stripped`).
 
@@ -176,7 +200,11 @@ def truncate_sleuth_kb_asof(
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
             rel = path.relative_to(workspace).as_posix()
-            if (exclude_issue is not None and _references_issue(text, exclude_issue)) or rel in strip_paths:
+            if (
+                (exclude_issue is not None and _references_issue(text, exclude_issue))
+                or _references_pr(text, exclude_prs)
+                or rel in strip_paths
+            ):
                 path.unlink()
                 removed_post_cutoff += 1
             else:
@@ -190,7 +218,7 @@ def truncate_sleuth_kb_asof(
             text = path.read_text(encoding="utf-8", errors="ignore")
             entry_day = _extract_entry_date(text)
             issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
-            is_excluded = bool(issues) and _cites_any(text, path.stem, issues, strip_prs)
+            is_excluded = bool(issues or strip_prs) and _cites_any(text, path.stem, issues, strip_prs)
             rel = path.relative_to(workspace).as_posix()
             if is_excluded or rel in strip_paths or (by_date and entry_day is not None and entry_day > cutoff_day):
                 removed_ids.add(path.stem)
@@ -207,7 +235,7 @@ def truncate_sleuth_kb_asof(
                 text = child.read_text(encoding="utf-8", errors="ignore")
                 entry_day = _extract_entry_date(text)
                 issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
-                is_excluded = bool(issues) and _cites_any(text, child.stem, issues, strip_prs)
+                is_excluded = bool(issues or strip_prs) and _cites_any(text, child.stem, issues, strip_prs)
                 if is_excluded or (by_date and entry_day is not None and entry_day > cutoff_day):
                     child.unlink()
                     removed_post_cutoff += 1
@@ -360,6 +388,7 @@ def stage_sleuth_asof(
     cutoff_utc: str,
     *,
     exclude_issue: int | None = None,
+    exclude_prs: Iterable[int] = (),
     kb_mode: str = "asof-git",
     strip_issues: tuple[int, ...] = (),
     strip_prs: tuple[int, ...] = (),
@@ -369,10 +398,12 @@ def stage_sleuth_asof(
 
     `kb_mode`:
     - `current-stripped` (default for the runner): copy today's working tree and strip the
-      evaluated case plus the other evaluation cases listed in `strip_issues` / `strip_paths`.
+      evaluated case plus the other evaluation cases listed in `strip_issues` / `strip_prs` / `strip_paths`.
       Measures how much today's ascend-sleuth helps when it cannot have seen this case.
     - `asof-git`: the historical mode below. Measures how much the repository as it existed
       at `cutoff_utc` helps. Scores from the two modes are not comparable.
+    Both modes forward `exclude_issue` and `exclude_prs`: a reference doc that already cited the
+    fixing PR at the cutoff (post-merge cases) must go in the historical mode too.
 
     Preferred path (`truncation_method: asof-git`): `git archive` the commit that was HEAD
     at `cutoff_utc` in `source_root`'s own history, so the sandbox is exactly what the
@@ -389,8 +420,11 @@ def stage_sleuth_asof(
         dest_dir: Destination directory created cleanly for the sandboxed run.
         cutoff_utc: ISO-8601 UTC cutoff timestamp.
         exclude_issue: Optional GitHub issue number to scrub unconditionally.
+        exclude_prs: The evaluated case's own fixing PR numbers; forwarded to both modes.
         kb_mode: `current-stripped` or `asof-git` (see above).
         strip_issues: Other evaluation cases' issue numbers to strip in `current-stripped`.
+        strip_prs: All evaluation cases' fixing PR numbers to strip in `current-stripped`
+            (`knowledge/` and `postmortems/` only).
         strip_paths: Repo-relative files (other cases' overlap entries) to strip.
 
     Returns:
@@ -402,8 +436,8 @@ def stage_sleuth_asof(
     if kb_mode == "current-stripped":
         _copy_read_side(source_root, dest_dir)
         stats = truncate_sleuth_kb_asof(
-            dest_dir, cutoff_utc, exclude_issue=exclude_issue, strip_issues=strip_issues, strip_prs=strip_prs,
-            strip_paths=strip_paths, by_date=False,
+            dest_dir, cutoff_utc, exclude_issue=exclude_issue, exclude_prs=exclude_prs, strip_issues=strip_issues,
+            strip_prs=strip_prs, strip_paths=strip_paths, by_date=False,
         )
         stats["truncation_method"] = "current-stripped"
         stats["sleuth_commit"] = git_head(source_root)
@@ -453,7 +487,7 @@ def stage_sleuth_asof(
         method = "asof-git-empty"  # git history exists but starts after the cutoff
     if method == "asof-copy":
         _copy_read_side(source_root, dest_dir)
-    stats = truncate_sleuth_kb_asof(dest_dir, cutoff_utc, exclude_issue=exclude_issue)
+    stats = truncate_sleuth_kb_asof(dest_dir, cutoff_utc, exclude_issue=exclude_issue, exclude_prs=exclude_prs)
     stats["truncation_method"] = method
     stats["sleuth_commit"] = resolved_sha if method == "asof-git" else None
     return stats

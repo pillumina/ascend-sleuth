@@ -44,6 +44,23 @@ inference-v1 的 `--cmd` 字符串里可以用 `{case_id}`、`{problem_md}`、`{
 
 pr-lookup-v1 加 `--truncate-sleuth` 时按题 staging 剥离后的 ascend-sleuth 沙箱（`current-stripped` 或 `asof-git`），把它的路径透出到 `EVAL_SLEUTH_DIR`，单题结束即回收（`--keep-sandbox` 保留）；沙箱只含读侧目录，没有 `scripts/` 与 `.git`。未启用或准备失败按同一口径处理：准备失败该题记 `measurement_failed`，不交给被测对象。
 
+### 剥离的词法规则
+
+`--truncate-sleuth` 的逐题知识库沙箱按词法引用删条目，不做语义判断：一条条目引用了要剥离的 issue 号或 PR 号就整条删除，语义相近但没引用编号的条目不删。所以「剥离了本题的知识库」不能读成「本题答案已全部移除」（`docs/adr/0016-eval-dimensions-and-arms.md` 第一节）。
+
+PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` 的裸写 `PR N`。`PR` 与数字之间允许换行，所以 YAML 折行的 `fix PR` 换行后缩进写 `11459` 也算引用。`PR` 前面紧挨英文字母或数字的不算：`950PR 1784/1561` 是昇腾芯片算力表，不是 PR 引用。issue 号认 `issues/N`、`pull/N`、`VLLM-ASC-N` 与 `vllm-ascend#N`。
+
+两层读侧用的清单不同：
+
+| 目录 | 按什么删 |
+|---|---|
+| `knowledge/`、`postmortems/` | 本题的 issue 号与修复 PR 号、其他评测题的 issue 号与修复 PR 号、清单登记的重叠路径 |
+| `references/` | 本题的 issue 号、本题的修复 PR 号、清单登记的重叠路径 |
+
+`references/` 不按其他题的修复 PR 号删：那里是多主题的先验文档，一份文档会提到几十个 PR，若按全部评测题剥离，任一题的一个三位跨仓 PR 号就能让一份活跃文档在整包题目下都被删掉。`current-stripped` 与 `asof-git` 两种沙箱方式都按这张表剥离；`asof-git` 导出的是截止时刻的仓库内容，修复早于 issue 的题在该时刻已经可能有文档引用修复 PR。
+
+修改这类规则会改变沙箱内容。`run_meta.json` 的 `sleuth_commit` 记录运行器所在的提交，修改前后的运行由它机械隔离，不能混比；`strip_set_sha256` 与 `kb_digest` 的计算方式不随剥离规则变化。
+
 ### `EVAL_TRACE`（可选）
 
 运行器为每道题给出一个文件路径，被测对象可以把诊断或检索过程写进去，不写也不影响评分。格式沿用 `skills/diagnose/references/diagnosis-trace.md` 的事件结构（顶层 `session_id`、`trace` 列表，每个事件带 `role` 与内容）。写进去的好处是评审可以用 `python3 scripts/verify_evidence.py <trace> --root <快照目录>` 核对引文与原件是否一致，inference-v1 以后可以据此加一项不依赖评委的确定性检查。
