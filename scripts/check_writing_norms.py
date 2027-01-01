@@ -9,10 +9,12 @@
   35 破折号用单个「—」或半角连字符代
   36 中文后接半角括号；全角括号内侧有空格
   37 顿号后接「和 / 及」（末项前的并列连接词）
+  40 管理黑话动词（赋能 / 抓手 / 拉通 / 闭环）——**只报告，不影响 --strict**
   41 文件名含空格或中文（对 git 跟踪的 .md 文件名）
   42 全角弯引号 “ ”
   43 固定错词表（阀值/布署/反回/回朔/做为/embeding/提示工程学）
   44 术语表 §3.1 禁用词（高确定性词表；排除「收题面」子串误报）
+  W1 正文段落超 600 字（非表格、非代码块、非列表）——**只报告，不影响 --strict**
 
 跳过：代码块与行内代码（原值）、HTML 注释。
 未覆盖：第 38 条（千分位）——「量要加、编号不加」靠语义区分，字面判不了；
@@ -21,9 +23,15 @@
 准入状态：无 CI（§5：复发 ≥2 次才挂），当前供预核与动笔自查用。
 批次 3 会把增量模式（--base）接进 kb-checks；本 PR 不改 CI 配置。
 
+两条预警（第 40 条与 W1）为什么只报告：存量文档里「闭环」等词有几十处，
+而 CI 的增量门按**文件**收窄——把第 40 条变成阻断项，改到含存量违规的文件的 PR 会立刻变红，
+那是用门禁逼人改历史。存量清完后加 `--strict-warnings` 即可让它们参与退出码，
+不用再改脚本。`对齐` 不进这两条：它在「字节对齐」「目录名对齐」这类技术语境里是精确表达（见术语表 §3.3）。
+
 用法：
   python3 scripts/check_writing_norms.py                 # 扫默认范围
   python3 scripts/check_writing_norms.py --strict        # 有命中退出码 1
+  python3 scripts/check_writing_norms.py --strict-warnings  # 预警也算命中
   python3 scripts/check_writing_norms.py --base origin/main   # 只扫相对基线改动的文件
   python3 scripts/check_writing_norms.py path1 path2     # 只扫指定文件
 """
@@ -49,6 +57,17 @@ TERMINOLOGY_BANNED = (
     "账本|台账|成本轴|收题(?!面|目)|半硬|硬门|软门|证据包|落点|留痕|收口|腐烂|咬人"
 )
 
+# 第 40 条的管理黑话动词（writing-norms §1.3 第 40 行）。
+# 不含「对齐」：它在「字节对齐」「目录名对齐」「口径对齐」这类技术语境里是精确表达，
+# 硬拦会产生大量误报（terminology §3.3 把它列为多义词，按上下文改而不是全局禁）。
+JARGON_BANNED = "赋能|抓手|拉通|闭环"
+
+# 只报告、不影响 --strict 退出码的条目（预警桶）。
+# 第 40 条与 W1 都在这里：存量文档里「闭环」等词与超长段落各有一批，
+# 而增量门按**文件**收窄——把它们变成阻断项，会让改动到相关文件的 PR 因存量违规变红，
+# 那是用门禁逼人改历史。存量清完后加 --strict-warnings 即可让它们参与退出码。
+WARNING_RULES = {"40", "W1"}
+
 RULES: list[tuple[str, str, re.Pattern[str]]] = [
     ("32", "中英/数字间缺空格", re.compile(r"[\u4e00-\u9fff][A-Za-z0-9]|[A-Za-z0-9][\u4e00-\u9fff]")),
     ("33", "数字与半角单位缺空格", re.compile(r"\d(?:GB|MB|KB|TB|ms|us|GB/s|°C(?<!°C))|(?<!°)\d(?:[A-Za-z]{2,4})\b")),
@@ -59,15 +78,21 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
     ("42", "全角弯引号", re.compile(r"[“”]")),
     ("43", "固定错词", re.compile(r"阀值|布署|反回|回朔|做为|embeding|提示工程学")),
     ("44", "术语表禁用词", re.compile(TERMINOLOGY_BANNED)),
+    ("40", "管理黑话动词", re.compile(JARGON_BANNED)),
 ]
 
 # 规则自身所在的文件：里面出现被禁的词是定义或反例，不是违规。
 RULE_SELF_FILES = {
     "42": {Path("docs/spec/writing-norms.md")},
     "44": {Path("docs/spec/terminology.md")},
+    # 第 40 条的定义与反例在 writing-norms §1.3 与报告模板的行文要点里，
+    # 术语表 §3.3 也有它的多义词写法——这三处的命中都是规则原文。
+    "40": {Path("docs/spec/writing-norms.md"), Path("docs/spec/terminology.md"),
+           Path("skills/diagnose/references/report-template.md")},
 }
 
 SENTENCE_MAX = 100  # #25 机检阈值
+PARAGRAPH_MAX = 600  # 防腐条款：正文段落超过这个字数要拆（writing-norms §8）
 SENT_SPLIT = re.compile(r"[。！？；]")
 SKIP_CTX = ("`", "<!--")
 
@@ -215,6 +240,47 @@ def check_file(path: Path) -> list[tuple[str, int, str, str]]:
     return hits
 
 
+# 列表项与编号小节（如「3.5. 现场回报结算」）都不算正文段落。
+LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)]|\d+(?:\.\d+)+)\.?\s")
+
+
+def check_paragraphs(path: Path) -> list[tuple[str, int, str, str]]:
+    """正文段落超长（防腐条款：段落超过 600 字要拆）。
+
+    只量正文散文段：表格行、列表项、标题、引用行、围栏代码块各自成块，不并进段落。
+    段落的边界按 Markdown 的空行划分——中间夹一张表或一个列表，段落就断开。
+    """
+    text = path.read_text(encoding="utf-8")
+    clean, mapping = strip_code(text)
+    if str(path).startswith("docs/adr/"):
+        return []  # ADR 是只追加档案，不做段落回溯
+    hits: list[tuple[str, int, str, str]] = []
+    buf: list[str] = []
+    start = 0
+
+    def flush() -> None:
+        nonlocal buf, start
+        if buf:
+            body = "".join(buf)
+            size = len(re.sub(r"\s", "", body))
+            if size > PARAGRAPH_MAX:
+                hits.append(("W1", mapping[start - 1] if start else 0,
+                             f"段落 {size} 字 > {PARAGRAPH_MAX}", body[:40]))
+        buf = []
+
+    for idx, line in enumerate(clean.splitlines(), 1):
+        stripped = line.strip()
+        if (not stripped or stripped.startswith(("#", "|", ">", "<!--"))
+                or "|" in stripped or LIST_ITEM_RE.match(line)):
+            flush()
+            continue
+        if not buf:
+            start = idx
+        buf.append(stripped)
+    flush()
+    return hits
+
+
 def check_filenames(only: set[str] | None = None) -> list[tuple[str, int, str, str]]:
     out = subprocess.run(["git", "ls-files", "*.md"], capture_output=True, text=True,
                          encoding="utf-8", errors="replace", check=False)
@@ -235,6 +301,8 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", nargs="*", help="只扫这些文件")
     parser.add_argument("--strict", action="store_true", help="有命中时退出码 1")
+    parser.add_argument("--strict-warnings", action="store_true",
+                        help="预警（第 40 条、超长段落）也算命中，退出码 1")
     parser.add_argument("--base", help="增量模式：只扫相对该 ref 有改动的文件")
     args = parser.parse_args(argv)
     missing = [p for p in args.paths if not Path(p).exists()]
@@ -256,12 +324,24 @@ def main(argv: list[str]) -> int:
     for p in targets:
         for rid, lineno, desc, frag in check_file(p):
             all_hits.append((str(p), rid, lineno, desc, frag))
+        for rid, lineno, desc, frag in check_paragraphs(p):
+            all_hits.append((str(p), rid, lineno, desc, frag))
     for rid, _, lineno, desc, frag in check_filenames(changed):
         all_hits.append(("<filenames>", rid, lineno, desc, frag))
-    for path, rid, lineno, desc, frag in sorted(all_hits):
+    blocking = [h for h in all_hits if h[1] not in WARNING_RULES]
+    warned = [h for h in all_hits if h[1] in WARNING_RULES]
+    for path, rid, lineno, desc, frag in sorted(blocking):
         print(f"{path}:{lineno} [{rid} {desc}] {frag}")
-    print(f"共 {len(all_hits)} 条命中（原值例外由预核裁决，见 writing-norms §2）")
-    return 1 if args.strict and all_hits else 0
+    print(f"共 {len(blocking)} 条命中（原值例外由预核裁决，见 writing-norms §2）")
+    if warned:
+        print("预警（只报告，不影响 --strict 退出码；加 --strict-warnings 才参与退出码）：")
+        for path, rid, lineno, desc, frag in sorted(warned):
+            print(f"{path}:{lineno} [{rid} {desc}] {frag}")
+        print(f"另有 {len(warned)} 条预警")
+    failed = bool(blocking) if args.strict else False
+    if args.strict_warnings and warned:
+        failed = True
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
