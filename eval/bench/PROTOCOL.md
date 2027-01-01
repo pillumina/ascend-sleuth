@@ -66,7 +66,16 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 
 ### 断网怎么强制
 
-运行协议要求的断网由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉：它把 dsh 放进 macOS Seatbelt（`/usr/bin/sandbox-exec`）运行，网络只放行到桥起的本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)，只转发到 `EVAL_LLM_UPSTREAM` 指定的那一个模型域名，不支持 CONNECT，不记 Authorization 与请求体），文件写入只放行本题目录、`$DSH_HOME/sessions`、`$DSH_HOME/storages`、`/private/tmp`、`/private/var/folders`、`/dev` 与 dsh 的 `profiles/headless/cordis.yml`；读侧禁掉源仓库的 `knowledge/`、`references/`、`postmortems/`、`eval/bench/`、`eval/golden/`、`oracles/`、整个运行报告树（本题目录除外）与 `$DSH_HOME/.credentials.yaml`、`.env`。隔离强度记在 `run_meta.network_policy` 与逐题记录的 `network_policy`，取值与比较矩阵见 [README.md](README.md) 5.2。非 macOS 或没有 `sandbox-exec` 时启动器写 `bridge_failed` 并退 125，不降级成不隔离。桥在 agent 退出后另扫一遍会话日志（`session.v4.jsonl`，`.zstd` 结尾先用 `zstd -dc` 解压）里的 `web_fetch` / `web_search` 工具调用与 bash 命令里的 `curl`、`wget`、`git fetch` 一类联网客户端，违例数写进 `run_meta_partial.json` 的 `network_audit`，大于 0 时另写 `network_violation: true`、该题记 `measurement_failed` + `network_violation`；隔离生效时这项应恒为 0，它是第二道防线。
+运行协议要求的断网由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉。它把 dsh 放进 macOS Seatbelt（`/usr/bin/sandbox-exec`）运行。网络只放行到桥起的本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)）；反代只转发到 `EVAL_LLM_UPSTREAM` 指定的那一个模型域名，不支持 CONNECT，不记 Authorization 与请求体。文件规则两条：
+
+| 规则 | 范围 |
+|---|---|
+| 写入放行 | 本题目录、`$DSH_HOME/sessions`、`$DSH_HOME/storages`、`/private/tmp`、`/private/var/folders`、`/dev`、dsh 的 `profiles/headless/cordis.yml` |
+| 读取禁止 | 源仓库的 `knowledge/`、`references/`、`postmortems/`、`eval/bench/`、`eval/golden/`、`oracles/`；整个运行报告树（本题目录除外）；`$DSH_HOME/.credentials.yaml` 与 `.env` |
+
+隔离强度记在 `run_meta.network_policy` 与逐题记录的 `network_policy`，取值与比较矩阵见 [README.md](README.md) 5.2。非 macOS 或没有 `sandbox-exec` 时启动器写 `bridge_failed` 并退 125，不降级成不隔离。
+
+桥在 agent 退出后另扫一遍会话日志（`session.v4.jsonl`，`.zstd` 结尾先用 `zstd -dc` 解压）里的联网动作：`web_fetch` / `web_search` 工具调用，与 bash 命令里的 `curl`、`wget`、`git fetch` 一类联网客户端。违例数写进 `run_meta_partial.json` 的 `network_audit`，大于 0 时另写 `network_violation: true`、该题记 `measurement_failed` + `network_violation`。隔离生效时这项应恒为 0，它是第二道防线。
 
 ### `EVAL_TRACE`（可选）
 
@@ -120,7 +129,7 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
   - `EVAL_SLEUTH_SOURCE_ROOT`：剥离前的源检出根；桥做读隔离时与 `$MAIN_CHECKOUT` 一起禁掉答案目录。
   - `EVAL_REASONING_EFFORT` / `EVAL_MAX_TOKENS`：预算参数，桥原样透给隔离启动器，自己不用。
   - `EVAL_LLM_UPSTREAM`（默认 `open.bigmodel.cn`）、`EVAL_LLM_UPSTREAM_PORT`（默认 443）、`EVAL_LLM_PROXY_PATH`（默认 `/api/coding/paas/v4`）：本地反代转发的唯一上游与路径。
-- 隔离插件只在 `SLEUTH_AGENT_CMD` 指向 `dsh_isolated.sh` 时接上：桥起反代（`llm_proxy.py`，随机端口，退出时关掉）、生成 Seatbelt profile，导出 `EVAL_SANDBOX_PROFILE`、`EVAL_LLM_PROXY_BASE`、`EVAL_DSH_OVERLAY`（本题目录内的覆盖文件路径）、`EVAL_LLM_PROVIDER`（默认 `zai-coding-cn`）与 `EVAL_LLM_API_KEY_ENV`（默认 `ZAI_CODING_CN_API_KEY`）给启动器消费，并清掉大小写代理变量、设 `GIT_CONFIG_GLOBAL=/dev/null` 与 `GIT_CONFIG_NOSYSTEM=1` 让联网命令快速失败。此时 partial 的 `network_policy` 记 `kernel-isolated`；agent 不是隔离启动器时桥只做会话审计，记 `audit-enforced`。
+- 隔离插件只在 `SLEUTH_AGENT_CMD` 指向 `dsh_isolated.sh` 时接上。桥起反代（`llm_proxy.py`，随机端口，退出时关掉）并生成 Seatbelt profile，再导出 `EVAL_SANDBOX_PROFILE`、`EVAL_LLM_PROXY_BASE`、`EVAL_DSH_OVERLAY`（本题目录内的覆盖文件路径）、`EVAL_LLM_PROVIDER`（默认 `zai-coding-cn`）与 `EVAL_LLM_API_KEY_ENV`（默认 `ZAI_CODING_CN_API_KEY`）给启动器消费。桥同时清掉大小写代理变量，设 `GIT_CONFIG_GLOBAL=/dev/null` 与 `GIT_CONFIG_NOSYSTEM=1`，让联网命令快速失败。此时 partial 的 `network_policy` 记 `kernel-isolated`；agent 不是隔离启动器时桥只做会话审计，记 `audit-enforced`。
 - 建单命令：桥取 `$MAIN_CHECKOUT`（`git -C <桥脚本目录> rev-parse --show-toplevel`，不看 cwd；取不到就报错退出 125），把展开后的绝对路径命令写进 `$WORK/prompt.md`：
 
   ```bash

@@ -24,7 +24,7 @@
 执行任何能力评测时必须遵守以下三条硬协议：
 
 1. **仅暴露盲化输入**：只向被测对象暴露盲化输入（`pr-lookup-v1/cases/`、`expert-qa-v1/{dev,ood}/tasks.json` 题面，或 `inference-v1/scripts/asof_sandbox.py stage-input` 生成的无答案/无标题剧透 `problem.md`）；严禁将 `oracles/`、`expected` 字段、`rubrics.json` 或上游修复 PR 编号暴露给被测 Agent。
-2. **断网 + `as-of` 沙箱**：评测过程保持断网（禁止实时搜索 GitHub Issue/PR 页面）。命令行后端的完整诊断组由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制：被测对象在 macOS Seatbelt 里运行，网络只放行到一个本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)，只转发到配置的模型域名），文件写入只放行本题目录与 dsh 的会话目录，源仓库的 `knowledge/`、`references/`、`postmortems/`、`eval/bench/`、`eval/golden/`、`oracles/` 与其他运行报告目录禁读。实际隔离强度记在 `run_meta.network_policy`，`compare` 按它校验（见 5.2）。涉及代码仓或知识库检索时，必须按题目的 `asof_cutoff_utc` 导出无 `.git` 历史的代码快照与时间截断后的 `ascend-sleuth` 副本（`inference-v1/scripts/run_inference_eval.py --truncate-sleuth` 会自动完成并在单题结束后回收大体积快照）。
+2. **断网 + `as-of` 沙箱**：评测过程保持断网（禁止实时搜索 GitHub Issue/PR 页面）。命令行后端的完整诊断组由隔离启动器 [examples/dsh_isolated.sh](examples/dsh_isolated.sh) 强制，不靠被测对象自觉。它做三件事：被测对象在 macOS Seatbelt 里运行；网络只放行到一个本地反代端口（[examples/llm_proxy.py](examples/llm_proxy.py)），反代只转发到配置的模型域名；文件写入只放行本题目录与 dsh 的会话目录，源仓库的答案目录与其他运行报告目录禁读（规则清单见 [PROTOCOL.md](PROTOCOL.md) 第 2 节「断网怎么强制」）。实际隔离强度记在 `run_meta.network_policy`，`compare` 按它校验（见 5.2）。涉及代码仓或知识库检索时，必须按题目的 `asof_cutoff_utc` 导出无 `.git` 历史的代码快照与时间截断后的 `ascend-sleuth` 副本（`inference-v1/scripts/run_inference_eval.py --truncate-sleuth` 会自动完成并在单题结束后回收大体积快照）。
 3. **OOD 仅在封版终判运行**：所有提示词调优、路由改进、知识库补齐与误差分析仅允许使用 `dev` 划分；`expert-qa-v1/ood/`（48 题）与 `pr-lookup-v1` 的 `ood`（40 题，120 个文件）受 SHA-256 封存保护，仅用于封版验收，且严禁将评测题反向沉淀进主干知识库。
 
 ## 3 结果落盘约定
