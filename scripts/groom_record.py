@@ -26,7 +26,8 @@ import sys
 from pathlib import Path
 
 from groom_candidates import (
-    DETAIL_FORMATS, DRAFT_METADATA, INLINE_INPUT, LINE_REFS, MAX_INPUT_CHARS, candidate_inputs,
+    DETAIL_FORMATS, DETAIL_REFS, DRAFT_METADATA, INLINE_INPUT, LINE_REFS, MAX_INPUT_CHARS,
+    agent_directory, candidate_inputs,
     detail_ref, result_header, verify_agent_input,
 )
 from groom_causality import (
@@ -118,7 +119,16 @@ def load_agent_json(path: Path):
     return parse_agent_json(path.read_bytes())
 
 
-def parse_agent_json(raw):
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"JSON 字段 {key} 重复，不能确定使用哪一条")
+        result[key] = value
+    return result
+
+
+def parse_agent_json(raw, *, unique=False):
     """读子 agent 结果；容忍单个 JSON 围栏与前后解释，但只接受一个 JSON 值。
 
     结构优先：完整 JSON、或恰好一个 ```json 围栏。围栏外只把显式的
@@ -126,8 +136,9 @@ def parse_agent_json(raw):
     普通解释文字里的数字、引号或 "true" 不参与解析。
     """
     text = raw.decode("utf-8-sig").strip()
+    hook = _unique_fields if unique else None
     try:
-        return json.loads(text)
+        return json.loads(text, object_pairs_hook=hook)
     except json.JSONDecodeError:
         pass
 
@@ -143,7 +154,7 @@ def parse_agent_json(raw):
     if fences:
         fence = fences[0]
         try:
-            value = json.loads(fence.group(1).strip())
+            value = json.loads(fence.group(1).strip(), object_pairs_hook=hook)
         except json.JSONDecodeError as exc:
             raise ValueError("围栏里没有合法 JSON 值；需要单个 JSON 对象") from exc
         outside = text[:fence.start()] + text[fence.end():]
@@ -151,7 +162,7 @@ def parse_agent_json(raw):
         return value
 
     # 没有围栏：只接受第一段合法对象/数组；后面若还有显式更正或独立 JSON 值，拒绝。
-    decoder = json.JSONDecoder()
+    decoder = json.JSONDecoder(object_pairs_hook=hook)
     selected, end = None, None
     for i, ch in enumerate(text):
         if ch not in "{[":
@@ -204,6 +215,99 @@ def _reject_second_result(text: str):
             raise ValueError("找到多个 JSON 值，无法确定哪一个是结果；请只返回一个 JSON 对象")
 
 
+def _followup_plan(order, raw):
+    """首轮只能排除根因和机制明确不同的候选，剩余序号必须一次列全。"""
+    first = parse_agent_json(raw, unique=True)
+    if (not order or order.get("detail_format") != DETAIL_REFS or order.get("agent_input") != INLINE_INPUT
+            or not isinstance(first, dict) or first.get("work_order_id") != order.get("work_order_id")
+            or order["work_order_id"] != work_order_id(order)):
+        raise ValueError("补读请求与本稿工作单不符")
+    if (first.keys() - {"work_order_id", "need_details", "comparisons", "schema"}
+            or first.get("schema", INLINE_INPUT) != INLINE_INPUT):
+        raise ValueError("首轮补读请求混入其他字段，不能舍弃因果审核或疑点")
+    requested = first.get("need_details")
+    pending = set(range(1, len(order["candidates"]) + 1))
+    if (not isinstance(requested, list) or not requested
+            or any(type(n) is not int or n not in pending for n in requested)
+            or len(set(requested)) != len(requested)):
+        raise ValueError("need_details 须为本单不重复的候选序号")
+    pending.difference_update(requested)
+    done = first.get("comparisons", [])
+    if not isinstance(done, list):
+        raise ValueError("首轮 comparisons 须为列表")
+    for item in done:
+        n = item.get("candidate_no") if isinstance(item, dict) else None
+        if (type(n) is not int or n not in pending or item.get("classification") != "new_pattern"
+                or item.keys() - {"candidate_no", "classification", "confidence", "evidence", "rationale"}
+                or item.get("evidence") != {"root_cause": "different", "mechanism": "different"}
+                or item.get("confidence") not in VALID_CONFIDENCE or not _text(item.get("rationale"))):
+            raise ValueError(f"首轮候选 {n} 重复或缺少可直接排除的依据")
+        pending.remove(n)
+    if pending:
+        raise ValueError(f"首轮未覆盖候选 {sorted(pending)}，须给出排除依据或请求补读")
+    _, files = candidate_inputs(order)
+    budget = MAX_INPUT_CHARS
+    sent, unavailable = {}, []
+    for n in sorted(requested):
+        body = files[f"{n}.json"]
+        if len(body) <= budget:
+            sent[n] = body
+            budget -= len(body)
+        else:
+            unavailable.append(n)
+    return done, sent, unavailable
+
+
+def _request_path(results, order):
+    # 不用模型提供的字符串拼路径。单号还绑定了候选顺序、提示词和详情格式。
+    return agent_directory(results / "requests", work_order_id(order)) / "first.json"
+
+
+def prepare_followup(work, results, key, raw):
+    """核对已派发的原件，独占保存首轮，返回宿主应原样发送的第二条消息。"""
+    orders = [o for o in load_json(work)["orders"] if o["draft"]["draft_key"] == key]
+    if len(orders) != 1:
+        raise ValueError("找不到唯一对应的草稿工作单")
+    order = orders[0]
+    _, sent, unavailable = _followup_plan(order, raw)
+    folder = agent_directory(work.parent / "agents", order["work_order_id"])
+    for n, body in sent.items():
+        path = folder / f"{n}.json"
+        if path.is_symlink() or path.read_bytes() != body.encode():
+            raise ValueError(f"候选 {n} 详情已变化，请重建工作单")
+    saved = _request_path(results, order)
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    with saved.open("xb") as f:
+        f.write(raw)
+    refs = [{"candidate_no": n, "detail_ref": detail_ref(order, n)} for n in sent]
+    numbers = sorted([*sent, *unavailable])
+    reminder = f"首轮已保存。本轮清单 {numbers}，comparisons 仅返回这些序号各一次。"
+    if refs:
+        reminder += (f'已读项逐条带上 {json.dumps(refs, separators=(",", ":"))} 中对应的两个字段，'
+                     '另填 classification、confidence、evidence、rationale。')
+    if unavailable:
+        reminder += f"超限 {unavailable} 标 ambiguous 并说明，省略 detail_ref。"
+    reminder += f'顶层保留 "schema":"{INLINE_INPUT}"、"work_order_id":"{order["work_order_id"]}" 和完整 causal_review。'
+    return "\n".join([*sent.values(), reminder])
+
+
+def _join_followup(doc, order, raw):
+    done, sent, unavailable = _followup_plan(order, raw)
+    if (doc.get("schema") != INLINE_INPUT or not isinstance(doc.get("comparisons"), list)
+            or not isinstance(doc.get("causal_review"), dict)):
+        raise ValueError("补读后须按单稿格式返回本轮清单和 causal_review")
+    for item in doc["comparisons"]:
+        n = item.get("candidate_no") if isinstance(item, dict) else None
+        if type(n) is not int or (n not in sent and n not in unavailable):
+            raise ValueError(f"候选 {n} 不在本轮清单中，不能改写首轮判断")
+        if n in sent and item.get("detail_ref") != detail_ref(order, n):
+            raise ValueError(f"候选 {n} 缺少对应的 detail_ref 或与本单不符")
+        if n in unavailable and ("detail_ref" in item or item.get("classification") != "ambiguous"):
+            raise ValueError(f"候选 {n} 超限未补读，须标为 ambiguous")
+    # 后续按完整单校验重复、漏项、证据和因果审核，不生成任何模型判断。
+    return {**doc, "comparisons": [*done, *doc["comparisons"]]}
+
+
 def expand_inline_result(doc, order):
     """只还原工作单已绑定的字段。原始响应仍按文件字节留指纹。"""
     if (not order or order.get("agent_input") != INLINE_INPUT
@@ -244,11 +348,22 @@ def load_results(results_dir: Path, orders=()):
         try:
             # 用同一份原始字节解析结果并计算指纹，避免更正结果时混用两个版本。
             raw = path.read_bytes()
-            doc = parse_agent_json(raw)
+            order = by_file.get(path.name) if is_primary else None
+            split_order = order and order.get("detail_format") == DETAIL_REFS
+            doc = parse_agent_json(raw, unique=split_order)
             if not isinstance(doc, dict):
                 raise ValueError(f"顶层必须是 JSON 对象（实际 {type(doc).__name__}）")
+            request_sha = None
+            if split_order:
+                request = _request_path(results_dir, order)
+                if request.is_symlink():
+                    raise ValueError("补读请求不能是符号链接")
+                if request.exists():
+                    first = request.read_bytes()
+                    doc = _join_followup(doc, order, first)
+                    request_sha = hashlib.sha256(first).hexdigest()
             if is_primary and doc.get("schema") == INLINE_INPUT:
-                doc = expand_inline_result(doc, by_file.get(path.name))
+                doc = expand_inline_result(doc, order)
             elif (is_primary and by_file.get(path.name, {}).get("agent_input") == INLINE_INPUT
                   and "draft_key" not in doc and "draft" not in doc and "comparisons" in doc):
                 raise ValueError(f'简短结果顶层须保留 "schema":"{INLINE_INPUT}"，请返回全部候选')
@@ -260,6 +375,13 @@ def load_results(results_dir: Path, orders=()):
             continue
         doc["_file"] = path.name
         doc["_sha256"] = hashlib.sha256(raw).hexdigest()
+        doc["_request_sha256"] = request_sha
+        # 完整格式也不能借其他文件名绕过本单首轮记录。
+        if is_primary and draft_key != key and any(
+                by_file.get(f"{k}.result.json", {}).get("detail_format") == DETAIL_REFS for k in (key, draft_key)):
+            for affected in (key, draft_key):
+                errors.setdefault(affected, []).append(f"{path.name}: 比较结果的 draft_key 与文件名不一致")
+            continue
         if not is_primary:
             if draft_key != key:
                 for affected in (key, draft_key):
@@ -740,6 +862,8 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         assessment["review_reasons"] = issues + quote_issues + questions + assessment["review_reasons"]
 
     result_hashes = [doc.get("_sha256")] if doc and doc.get("_sha256") else []
+    if doc and doc.get("_request_sha256"):
+        result_hashes.insert(0, doc["_request_sha256"])
     reviewer_hashes = [r.get("_sha256") for r in review_docs if r.get("_sha256")]
     assessment_id = None
     if binding_ok and not errors and meta.get("authoritative") is True and meta.get("fresh") is True:
@@ -960,13 +1084,27 @@ def main():
     ap.add_argument("--snapshot", default=None, help="groom_snapshot.py --json 的 meta")
     ap.add_argument("--work-orders", default=None, help="groom_candidates.py 生成的工作单")
     ap.add_argument("--results-dir", default=None, help="子 agent 结果目录（*.result.json / *.review*.json）")
-    ap.add_argument("--draft-key", default=None, help="--pr-marker 时指定草稿 key")
+    ap.add_argument("--draft-key", default=None, help="指定草稿 key")
+    ap.add_argument("--prepare-followup", type=Path, metavar="FILE",
+                    help="保存首轮原始补读请求，输出应发回同一会话的消息")
     ap.add_argument("--submitted-case-id", default=None,
                     help="--pr-marker 时最终提交的 case id（升格时改了 id 就填这里）")
     ap.add_argument("--pr-marker", action="store_true", help="仅供旧 PR 工具使用。新 PR 用 groom_recheck.py --draft-key 在本地复核")
     ap.add_argument("--json", action="store_true", help="输出机器可读摘要")
     ap.add_argument("--report", action="store_true", help="打印逐草稿的人读报告")
     args = ap.parse_args()
+
+    if args.prepare_followup:
+        if not (args.work_orders and args.results_dir and args.draft_key) or args.pr_marker:
+            ap.error("--prepare-followup 需要 --work-orders / --results-dir / --draft-key")
+        try:
+            print(prepare_followup(Path(args.work_orders), Path(args.results_dir), args.draft_key,
+                                   args.prepare_followup.read_bytes()))
+        except FileExistsError:
+            ap.error("本单已有首轮请求，请勿重复补读或覆盖原始回答")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            ap.error(str(exc))
+        return 0
 
     if args.pr_marker:
         if not args.draft_key:

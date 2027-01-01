@@ -352,14 +352,39 @@ def _causal_clauses(text):
             prev = part
 
 
-def _matches_root_heading(cause, original):
-    """仅识别同一根因行按原顺序复述的内容。其他段落不能借用该标题。"""
+def _root_question(cause, original, linked):
+    """标题能说明归属。草稿补出的方向和后果需单独核对。"""
     def compact(text):
-        return re.sub(r"[\s，,。；;]", "", text).casefold()
+        return re.sub(r"[\s，,。；;「」“”]", "", text).casefold()
 
     roots = re.findall(r"^[ \t>*#-]*(?:原文)?(?:问题)?根因[ \t]*[:：]([^\n]+)", original, re.M)
+    generic = not linked and (_COINCIDENCE.search(original) or "所以" in cause)
+    if not roots:
+        if generic:
+            return "草稿写明因果，原文未找到直接因果表述，请核对时序、对照或机制依据"
+        return None
+    # 「安装固件时，…」只交代场景。前缀本身含因果或共现时不能略过。
+    context = re.match(r"^([^，,。；;\n]{1,40}(?:时|期间|过程中))[，,]\s*", cause)
+    if context and not (_CAUSE.search(context[1]) or _COINCIDENCE.search(context[1])):
+        cause = cause[context.end():]
     claim = compact(re.sub(r"[，,]\s*(?:所以|因此)", "", cause))
-    return any(claim == compact(line) and not _COINCIDENCE.search(line) for line in roots)
+    if any(claim == compact(line) and not _COINCIDENCE.search(line) for line in roots):
+        return None
+    if any(compact(cause) in compact(line) for line in original.splitlines() if _asserted(line, _CAUSE)):
+        return None
+    extra, reversed_order = False, False
+    for line in roots:
+        root = compact(line)
+        if root and len(claim) > len(root) and claim.startswith(root):
+            extra = True
+        parts = [compact(p) for p in re.split(r"[，,；;]", line) if compact(p)]
+        if len(parts) == 2 and all(p in claim for p in parts) and claim.index(parts[1]) < claim.index(parts[0]):
+            reversed_order = True
+    if extra:
+        return "原文列出了根因，请单独核对草稿追加的结果及因果方向是否有依据"
+    if generic or reversed_order:
+        return "原文列出了根因，请核对草稿中的因果方向和后果是否也有依据，不能只凭标题推断时序"
+    return None
 
 
 def _causal_question(cause, original):
@@ -384,10 +409,7 @@ def _causal_question(cause, original):
     if signals & explained and signals - explained:
         names = "、".join(sorted(signals - explained)[:4])
         return f"根因涉及 {names}，原文只对其他项写明因果，请分清共现与致因"
-    if (not linked and (_COINCIDENCE.search(original) or "所以" in cause)
-            and not _matches_root_heading(cause, original)):
-        return "草稿写明因果，原文未找到直接因果表述，请核对时序、对照或机制依据"
-    return None
+    return _root_question(cause, original, linked)
 
 
 def _listed_metrics(original):

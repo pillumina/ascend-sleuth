@@ -15,8 +15,10 @@ from tests.groom_fixtures import (  # noqa: E402
     causal_review, commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import VALID_AXES, assessment_path, sanitize_key, work_order_id  # noqa: E402
-from groom_candidates import DETAIL_REFS, INLINE_INPUT, LINE_REFS, candidate_inputs  # noqa: E402
-from groom_record import expand_inline_result, load_results, aggregate, pr_marker, validate_primary  # noqa: E402
+from groom_candidates import DETAIL_REFS, INLINE_INPUT, LINE_REFS, candidate_inputs, result_header  # noqa: E402
+from groom_record import (  # noqa: E402
+    expand_inline_result, load_results, aggregate, pr_marker, validate_primary, prepare_followup, parse_agent_json,
+)
 from groom_brief import render_brief  # noqa: E402
 from groom_decide import apply_decision  # noqa: E402
 
@@ -229,6 +231,98 @@ class DetailTest(unittest.TestCase):
                     self.assertFalse(errors)
                     self.assertIn("example", prim)
                 doc["schema"] = INLINE_INPUT
+
+    def test_v2_replay_keeps_original_detail_message(self):
+        order = dict(self.order, detail_format="detail-ref/v2")
+        order["work_order_id"] = work_order_id(order)
+        reply = json.loads(candidate_inputs(order)[1]["1.json"])["reply"]
+        self.assertEqual(reply, '顶层 "schema":"groom-inline/v1"、work_order_id、causal_review，comparisons 全部候选 [1,2] 各一次')
+
+    def test_multiturn_rejects_duplicate_fields_including_nested_review(self):
+        for raw in (b'{"need_details":[1,2],"need_details":[1]}',
+                    b'{"causal_review":{"omissions":["gap"],"omissions":[]}}'):
+            for prefix, suffix in ((b"", b""), (b"```json\n", b"\n```"), (b"result: ", b"")):
+                with self.assertRaisesRegex(ValueError, "重复"):
+                    parse_agent_json(prefix + raw + suffix, unique=True)
+
+    def test_only_requested_candidates_remain_after_saving_first_turn(self):
+        order = dict(self.order, candidates=[{"id": str(n)} for n in range(1, 7)])
+        ident = order["work_order_id"] = work_order_id(order)
+        done = [{**self.other, "candidate_no": n} for n in range(2, 7)]
+        for item in done:
+            del item["candidate_case"]
+        request = {"work_order_id": ident, "need_details": [1], "comparisons": done}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            work = write_json(root / "work.json", {"orders": [order]})
+            inputs = root / "agents" / ident
+            inputs.mkdir(parents=True)
+            body = candidate_inputs(order)[1]["1.json"]
+            detail = inputs / "1.json"
+            detail.write_bytes(body.encode())
+
+            def prepare(**changes):
+                return prepare_followup(work, root, "example", json.dumps({**request, **changes}).encode())
+
+            for changes in ({"work_order_id": "other"}, {"need_details": [True]}, {"need_details": [1, 1]},
+                            {"comparisons": done[:-1]}, {"need_details": [1, 2]}, {"causal_review": {}},
+                            {"comparisons": [{**done[0], "classification": "covered"}, *done[1:]]},
+                            {"comparisons": [{**done[0], "evidence": {"root_cause": "different"}}, *done[1:]]}):
+                with self.assertRaises(ValueError, msg=changes):
+                    prepare(**changes)
+            detail.write_bytes(b"{}")
+            with self.assertRaises(ValueError):
+                prepare()
+            detail.write_bytes(body.encode())
+            message = prepare()
+            self.assertTrue(message.startswith(body + "\n"))
+            self.assertIn("本轮清单 [1]", message)
+            with self.assertRaises(FileExistsError):
+                prepare()
+            target = {**done[0], "candidate_no": 1, "detail_ref": json.loads(body)["detail_ref"]}
+            final = {"schema": INLINE_INPUT, "work_order_id": ident, "causal_review": {"schema": "groom-causal/v2"}}
+            for rows in ([], [target, target], [target, done[0]], [{**target, "detail_ref": "wrong"}],
+                         [{k: v for k, v in target.items() if k != "detail_ref"}]):
+                write_json(root / "example.result.json", dict(final, comparisons=rows))
+                self.assertIn("example", load_results(root, [order])[2])
+            write_json(root / "example.result.json", dict(final, comparisons=[target]))
+            prim, _, errors = load_results(root, [order])
+            self.assertFalse(errors)
+            self.assertEqual(validate_primary(order, prim["example"]), [])
+            self.assertEqual(len(prim["example"]["comparisons"]), 6)
+            (root / "example.result.json").unlink()
+            rows = [dict(self.other, candidate_case=c["id"]) for c in order["candidates"]]
+            write_json(root / "other.result.json", dict(result_header(order), comparisons=rows))
+            prim, _, errors = load_results(root, [order])
+            self.assertNotIn("example", prim)
+            self.assertIn("文件名不一致", str(errors["example"]))
+
+    def test_split_followup_marks_unavailable_details_for_review(self):
+        ident = self.order["work_order_id"]
+        request = {"work_order_id": ident, "need_details": [2, 1], "comparisons": []}
+        with tempfile.TemporaryDirectory() as tmp, patch("groom_record.MAX_INPUT_CHARS", len(self.files["1.json"])):
+            root = Path(tmp)
+            work = write_json(root / "work.json", {"orders": [self.order]})
+            inputs = root / "agents" / ident
+            inputs.mkdir(parents=True)
+            (inputs / "1.json").write_bytes(self.files["1.json"].encode())
+            message = prepare_followup(work, root, "example", json.dumps(request).encode())
+            self.assertIn("超限 [2]", message)
+            self.assertNotIn(self.refs[1], message)
+            row = {k: v for k, v in self.other.items() if k != "candidate_case"}
+            rows = [dict(row, candidate_no=1, detail_ref=self.refs[0]), dict(row, candidate_no=2)]
+            for kind in ("new_pattern", "ambiguous"):
+                rows[1].update(classification=kind, rationale="详情超限", evidence={})
+                write_json(root / "example.result.json", {"schema": INLINE_INPUT, "work_order_id": ident,
+                           "causal_review": {}, "comparisons": rows})
+                prim, _, errors = load_results(root, [self.order])
+                if kind == "new_pattern":
+                    self.assertIn("超限", str(errors))
+                else:
+                    self.assertFalse(errors)
+                    self.assertFalse(validate_primary(self.order, prim["example"]))
+                    result = aggregate(self.order, prim["example"], [], {"authoritative": True})
+                    self.assertTrue(result["review_required"])
 
 
 class RecommendationTest(unittest.TestCase):
@@ -696,6 +790,39 @@ class RecordTest(_RecordBase):
         self.assertTrue(saved["assessment"]["quote_issues"])
         self.assertNotEqual(run_py(self.repo, *self.approve).returncode, 0)
         source.write_text("后来核实为误报", encoding="utf-8")
+        self.assertEqual(self.run_record().returncode, 2)
+
+    def test_split_followup_binds_both_raw_turns_and_keeps_causal_block(self):
+        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
+        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
+        order = self.prepare("--inline")
+        ident = order["work_order_id"]
+        item = {"candidate_no": 2, "classification": "new_pattern", "confidence": "high",
+                "evidence": {"root_cause": "different", "mechanism": "different"}, "rationale": "机制不同"}
+        first = write_json(self.base / "first.json", {"work_order_id": ident, "need_details": [1],
+                                                       "comparisons": [item]})
+        reply = run_py(self.repo, "scripts/groom_record.py", "--prepare-followup", str(first),
+                       "--draft-key", self.key, "--work-orders", str(self.work), "--results-dir", str(self.results))
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertIn("本轮清单 [1]", reply.stdout)
+        detail = json.loads((self.inputs / "1.json").read_bytes())
+        self.assertIn(detail["detail_ref"], reply.stdout.splitlines()[-1])
+        saved = self.results / "requests" / ident / "first.json"
+        self.assertEqual(saved.read_bytes(), first.read_bytes())
+        review = causal_review(order)
+        review["coverage"]["omissions"] = ["缺少分支条件"]
+        result = {"schema": INLINE_INPUT, "work_order_id": ident, "causal_review": review, "comparisons": [
+            dict(item, candidate_no=1, detail_ref=detail["detail_ref"])]}
+        path = self.write_result(result)
+        doc = self.record(result)
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+        self.assertEqual(doc["provenance"]["result_sha256"],
+                         [hashlib.sha256(p.read_bytes()).hexdigest() for p in (first, path)])
+        self.assertEqual(self.record(result)["assessment_id"], doc["assessment_id"])
+        saved.write_bytes(saved.read_bytes() + b" ")
+        self.assertNotEqual(self.record(result)["assessment_id"], doc["assessment_id"])
+        saved.unlink()
         self.assertEqual(self.run_record().returncode, 2)
 
     def test_followup_keeps_exclusions_separate_from_unverified_claims(self):

@@ -35,6 +35,20 @@ class EvidenceQuestionsTest(unittest.TestCase):
         root = "芯片没有被拉起来，所以 hpm 包中会对芯片做一个 reset 的动作"
         source = {"report.md": ["原文问题根因：芯片没有被拉起来，hpm包中会对芯片做一个reset的动作"]}
         self.assertFalse(evidence_questions({"root_cause": root}, source))
+        self.assertFalse(evidence_questions({"root_cause": "安装固件时，" + root}, source))
+        extra = "安装固件时，芯片没有被拉起来，hpm包中会对芯片做一个reset的动作，所以报 None"
+        question = evidence_questions({"root_cause": extra}, source)[0]
+        self.assertNotIn("未找到直接因果表述", question)
+        self.assertIn("因果方向", question)
+        self.assertIn("追加的结果", question)
+        other = {"report.md": [*source["report.md"], "版本号不兼容导致另一台机器启动失败"]}
+        for word in ("所以", "因此", "导致", "引发"):
+            case = {"root_cause": extra.replace("所以", word)}
+            self.assertIn("追加的结果", str(evidence_questions(case, other)))
+        reverse = {"root_cause": "hpm包中会对芯片做一个reset的动作，因此芯片没有被拉起来"}
+        self.assertIn("方向", str(evidence_questions(reverse, other)))
+        other["report.md"].append(extra)
+        self.assertFalse(evidence_questions({"root_cause": extra}, other))
         for unrelated in ("供电不足，所以驱动退出", "hpm包中会对芯片做一个reset的动作，所以芯片没有被拉起来"):
             self.assertIn("时序", evidence_questions({"root_cause": unrelated}, source)[0])
         source["report.md"].extend(["原文原因分析：下电、更新固件至 100%、上电", "原文解决措施：升级管理固件"])
