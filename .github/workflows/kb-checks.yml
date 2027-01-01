@@ -779,6 +779,11 @@ jobs:
       # fixtures 的源（trace-samples/）与生成物（JSON）必须一致：重跑生成器后不得留下 diff。
       - run: python3 dsh-plugins/dsh-sleuth-canvas/fixtures/build-fixtures.py
       - run: git diff --exit-code -- dsh-plugins/dsh-sleuth-canvas/fixtures
+      # rsi-observatory 插件两半的单测：host 半用 stub shell 与 fixtures 测路由注册、RPC 信封、
+      # 参数校验与结果复用窗口；client 半用 vm + mock React 测模块形态、注册面与渲染文本。
+      # 都不依赖 DSH、不跑真 Python，fixtures 即全部输入。
+      - run: node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
+      - run: node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
 
   # Windows 默认管道编码是 cp936，而 Node 按 UTF-8 解码 Python 的输出；只有真正在 Windows 上跑
   # 才会暴露「两个进程对同一段字节的编码假设不同」。只改插件的 PR 不会触发 unit-tests-windows
