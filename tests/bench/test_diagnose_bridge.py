@@ -900,7 +900,15 @@ class BridgeNetworkAuditTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
+@unittest.skipUnless(IS_DARWIN, "需要 macOS Seatbelt：桥见隔离启动器在非 macOS 上按设计拒绝运行并退 125")
 class BridgeBlockedAttemptTest(unittest.TestCase):
+    """kernel-isolated 下被拦住的尝试不计违规的端到端链路（审计配对、partial 回传、classify）。
+
+    经桥的隔离分支跑（SLEUTH_AGENT_CMD 指向 dsh_isolated.sh），桥在非 macOS 上没有
+    /usr/bin/sandbox-exec 就拒绝未隔离运行并退 125，所以这条用例只能在 macOS 上跑，
+    Linux CI 跳过（与 #918 的隔离用例同口径）。
+    """
+
     def test_bridge_returns_blocked_attempt_not_violation_for_failed_curl(self) -> None:
         """假隔离启动器跑一条会失败的 curl：桥回传 blocked_attempts=1、无 network_violation，
         classify 给 valid + network_blocked_attempt。启动器文件名必须是 dsh_isolated.sh，桥据此记
