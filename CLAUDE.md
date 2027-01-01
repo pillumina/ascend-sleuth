@@ -18,7 +18,7 @@ ascend-sleuth 是昇腾 NPU 训练/推理问题的 Agent Skills 诊断系统。�
 - Case schema 见 `docs/spec/case-schema.md`。
 - 平台分派是 case 内按 `platforms` 键控的字段级差异，见 `skills/diagnose/references/platform-dispatch.md`。
 - 每个诊断步骤往 `traces/<session_id>.yaml` 追加记录，用于误诊归因：区分 **case 错**（改知识 YAML）与**执行错**（改 skill 正文）。完整 schema 与证据写入要求见 `skills/diagnose/references/diagnosis-trace.md`。
-- Eval 检查分级与通过条件见 `docs/guide/eval.md`。保留测试集的哈希封存已由 CI（`holdout-integrity`）强制；强度注意："谁有权 reseal"在 CODEOWNERS 落实前仍需人工确认，别读成"已有人把关"。
+- Eval 检查分级与通过条件见 `docs/guide/eval.md`。保留测试集的哈希封存已由 CI（`holdout-integrity`）强制；强度注意：`.github/CODEOWNERS` 已生效但首批规则只有单一维护者，"谁有权 reseal"仍需人工确认，别读成"已有人把关"。
 
 ## Severity gate
 
