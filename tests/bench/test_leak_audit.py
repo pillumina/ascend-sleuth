@@ -187,6 +187,38 @@ class SandboxScanTest(unittest.TestCase):
             self.assertIn("error_code=507035", " ".join(top.features))
 
 
+    def test_stage_parity_strips_references_citing_own_fix_pr(self) -> None:
+        """与运行器同参数：references/ 只按本题 issue 与本题修复 PR 号删；裸写 `PR N` 与 YAML 折行的引用也算（#914 起的规则）。"""
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "src"
+            refs = src / "references" / "errors"
+            kb = src / "knowledge" / "inference" / "vllm-ascend" / "interrupt"
+            refs.mkdir(parents=True)
+            kb.mkdir(parents=True)
+            (refs / "own_bare.yaml").write_text("id: own-bare\ntype: fault-pattern\ntitle: t\ncontent:\n  note: fixed by PR 1397 in main\n", encoding="utf-8")
+            (refs / "own_folded.yaml").write_text("id: own-folded\ntype: fault-pattern\ntitle: t\ncontent:\n  note: the fix PR\n    1397 was merged\n", encoding="utf-8")
+            (refs / "other_pr.yaml").write_text("id: other-pr\ntype: fault-pattern\ntitle: t\ncontent:\n  note: PR 9999 is another case's fix\n", encoding="utf-8")
+            (refs / "keep.yaml").write_text("id: keep\ntype: fault-pattern\ntitle: t\ncontent:\n  note: no PR numbers here\n", encoding="utf-8")
+            (kb / "OWN.yaml").write_text("cases:\n- id: OWN\n  title: cites own fix\n  refs: ['https://github.com/vllm-project/vllm-ascend/pull/1397']\n", encoding="utf-8")
+            (kb / "KEEP.yaml").write_text("cases:\n- id: KEEP\n  title: unrelated\n  symptoms: ['x']\n", encoding="utf-8")
+            entry = {"id": "vllm-ascend-1038", "issue_number": 1038, "asof_cutoff_utc": "2025-05-30T17:50:24Z",
+                     "fixing_pr_refs": ["vllm-project/vllm-ascend#1397"]}
+            # 运行器把本题所在的全清单传给 overlap_strip_set，本题修复 PR 号由此进入 strip_prs（knowledge/ 层）
+            stage = la.inference_stage(src, entry, [entry])
+            dest = Path(td) / "sb"
+            stats = stage(dest, "current-stripped")
+            self.assertEqual(stats["removed_case_ids"], 1)
+            names = {p.name for p in (dest / "references" / "errors").iterdir()}
+            self.assertEqual(names, {"other_pr.yaml", "keep.yaml"})  # references/ 不按其他题的 PR 删
+            self.assertFalse((dest / "knowledge/inference/vllm-ascend/interrupt/OWN.yaml").exists())
+            self.assertTrue((dest / "knowledge/inference/vllm-ascend/interrupt/KEEP.yaml").exists())
+            sk = {"issue_number": 1038, "asof_cutoff_utc": "2025-05-30T17:50:24Z", "fixing_pr_refs": ["vllm-project/vllm-ascend#1397"]}
+            dest2 = Path(td) / "sb2"
+            la.field_scene_stage(src, {"id": "vllm-ascend-1038-lognoise"}, sk, [{"id": "vllm-ascend-1038", "issue_number": 1038, "fixing_pr_refs": []}])(dest2, "current-stripped")
+            self.assertFalse((dest2 / "references/errors/own_bare.yaml").exists())
+            self.assertTrue((dest2 / "references/errors/other_pr.yaml").exists())
+
+
 class OutputFormatTest(unittest.TestCase):
     def _pairs(self) -> tuple[list[la.CaseSpec], list[la.PairResult]]:
         c1 = _case()

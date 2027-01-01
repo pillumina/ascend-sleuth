@@ -134,11 +134,11 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 
 ## 9 语义泄漏抽查
 
-`kb-only` 与 `full` 组的知识库按词法引用剥离（`scripts/eval_bench/asof.py`）：删的是引用本题 issue 号或本题修复 PR 号的条目、其他评测题的 issue 号与修复 PR 号的条目、清单里登记的重叠文件。它不剥语义相近的条目（`docs/adr/0016-eval-dimensions-and-arms.md`），所以「剥离了本题的知识库」不能读成「本题答案已全部移除」。`python3 scripts/eval_bench/leak_audit.py` 把漏掉的同缺陷条目找出来排队，供人工三分类。脚本只审计：不改知识库、不改剥离规则、不下结论。
+`kb-only` 与 `full` 组的知识库按词法引用剥离，规则见第 2 节「剥离的词法规则」：`knowledge/`、`postmortems/` 按全部评测题的 issue 与修复 PR 号删，`references/` 只按本题的 issue 与修复 PR 号删。词法剥离不做语义判断，所以「剥离了本题的知识库」不能读成「本题答案已全部移除」（`docs/adr/0016-eval-dimensions-and-arms.md`）。`python3 scripts/eval_bench/leak_audit.py` 把漏掉的同缺陷条目找出来排队，供人工三分类。脚本只审计：不改知识库、不改剥离规则、不下结论。
 
 ### 9.1 扫描对象
 
-- 沙箱：复用 `asof.stage_sleuth_asof`（默认 `current-stripped`，与 inference-v1、pr-lookup-v1 运行器给 `kb-only` / `full` 组的参数一致）；pr-lookup-v1 复用 `run_pr_lookup_eval.py` 的 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`。不另写剥离逻辑。
+- 沙箱：复用 `asof.stage_sleuth_asof`（默认 `current-stripped`），参数与三包运行器给 `kb-only` / `full` 组的一致：本题 issue 号 `exclude_issue`、本题修复 PR 号 `exclude_prs`、其他评测题的 `strip_issues` / `strip_prs` / `strip_paths`；pr-lookup-v1 直接调 `run_pr_lookup_eval.py` 的 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`。不另写剥离逻辑。剥离规则一变（例如开始按本题修复 PR 号删 `references/`），`summary.json` 记录的 `sleuth_commit` 就不同，两次扫描不能混比，要重扫并更新 README 回填表。
 - 条目：沙箱内全部 `knowledge/` 与 `references/` 条目。`_` 开头的索引与类型文件是条目正文的派生物，不扫。
 - 题集：inference-v1 90 题（含 40 题 `hard_cross_repo`）+ pr-lookup-v1 60 题（含 6 题 `T4b_cross_repo_fixed`）= 150 题，不设「同仓库」过滤。离线审计可以用题面与真值：inference-v1 取 issue 标题、正文、`expected.resolution` 与 `proposed.changed_files`；pr-lookup-v1 取 `prompt.md`、oracle 的 `summary` 与 `expected_fixes[].subject`。
 - field-scene-v1 的 14 题全部以 inference-v1 题为故障内核（`source_kernel.pack`），剥离取两包清单的并集。`summary.json` 的 `field_scene_mapping` 单列这 14 题的映射命中（内核题在 150 题扫描里的 Top-1、按并集剥离后沙箱里的 Top-1），不重复计入 150 题。

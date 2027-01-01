@@ -145,7 +145,7 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 各包 README 的「弱基线」一节给出口径、复算命令与逐项读数。两处读数容易被误读：`pr-lookup-v1` 的 10.0% 是恒答 `NO_EXISTING_FIX` 的真实地板（6 道无修复题），不是 0；`expert-qa-v1` 的空答基线排除在分数与 resolve 的分母之外，读数是「无」而不是 0 分。
 ## 7 语义泄漏抽查（只审计）
 
-`kb-only` 与 `full` 组的知识库按词法引用剥离，不剥语义相近的条目（`docs/adr/0016-eval-dimensions-and-arms.md`）。`scripts/eval_bench/leak_audit.py` 用同一套剥离逻辑逐题生成沙箱（`asof.stage_sleuth_asof`，pr-lookup-v1 复用 `adapt_manifest_cases`），扫沙箱内全部 `knowledge/` 与 `references/` 条目，按疑似分排队供人工三分类。脚本不改知识库、不改剥离规则、不下结论；三分类口径、特征权重、阈值 6.0 与分层抽样协议（固定种子 20261231）见 [PROTOCOL.md 第 9 节](PROTOCOL.md#9-语义泄漏抽查)。
+`kb-only` 与 `full` 组的知识库按词法引用剥离，不剥语义相近的条目（`docs/adr/0016-eval-dimensions-and-arms.md`）。`scripts/eval_bench/leak_audit.py` 用同一套剥离逻辑逐题生成沙箱（`asof.stage_sleuth_asof`，含本题修复 PR 号 `exclude_prs`，参数与三包运行器一致，规则见 PROTOCOL 第 2 节「剥离的词法规则」；pr-lookup-v1 直接调 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`），扫沙箱内全部 `knowledge/` 与 `references/` 条目，按疑似分排队供人工三分类。脚本不改知识库、不改剥离规则、不下结论；三分类口径、特征权重、阈值 6.0 与分层抽样协议（固定种子 20261231）见 [PROTOCOL.md 第 9 节](PROTOCOL.md#9-语义泄漏抽查)。
 
 ```bash
 # 全量 150 题（inference-v1 90 + pr-lookup-v1 60），零 API；默认 --kb-mode current-stripped，与 kb-only / full 组一致

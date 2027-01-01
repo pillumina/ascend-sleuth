@@ -4,9 +4,10 @@
 只审计：不改知识库、不改剥离规则、不下结论。脚本只产「疑似分」用于排队，三分类由人工初判给出。
 
 扫描对象
-- 沙箱用 `scripts/eval_bench/asof.py` 现有剥离逻辑生成（`stage_sleuth_asof`，默认 `current-stripped`，与
-  inference-v1 / pr-lookup-v1 运行器给 `kb-only` / `full` 组的参数一致）；pr-lookup-v1 复用
-  `run_pr_lookup_eval.py` 的 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`。不另写剥离逻辑。
+- 沙箱用 `scripts/eval_bench/asof.py` 现有剥离逻辑生成（`stage_sleuth_asof`，默认 `current-stripped`，参数与
+  三包运行器给 `kb-only` / `full` 组的一致：本题 issue 号 `exclude_issue`、本题修复 PR 号 `exclude_prs`、
+  其他评测题的 `strip_issues` / `strip_prs` / `strip_paths`）；pr-lookup-v1 直接复用 `run_pr_lookup_eval.py`
+  的 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`。不另写剥离逻辑。
 - 扫沙箱内全部 `knowledge/` 与 `references/` 条目（读侧目录全部复制进沙箱，只有这两类条目是缺陷知识；
   `_` 开头的索引与类型文件是条目正文的派生物，不扫）。
 - 题集：inference-v1 90 题 + pr-lookup-v1 60 题 = 150 题，不设「同仓库」过滤。field-scene-v1 的 14 题
@@ -61,6 +62,8 @@ if _SCRIPTS_DIR not in sys.path:
 from eval_bench import asof, pack as _pack, runner  # noqa: E402
 
 AUDIT_VERSION = "leak-audit-v1.2"
+# 沙箱参数与三包运行器的 staging 一致（含 #914 起的本题修复 PR 号 exclude_prs）；写进 summary 便于对照。
+SANDBOX_PARITY = "stage_sleuth_asof(exclude_issue, exclude_prs, strip_issues, strip_prs, strip_paths) 与三包运行器一致"
 INFERERENCE_PACK = "inference-v1"
 PR_LOOKUP_PACK = "pr-lookup-v1"
 FIELD_SCENE_PACK = "field-scene-v1"
@@ -752,20 +755,28 @@ def load_inference_cases(pack_dir: Path, source_root: Path) -> tuple[list[CaseSp
             *[str(p) for p in prop.get("changed_files") or []],
         ])
 
-        def stage(dest: Path, kb_mode: str, _e=entry, _m=manifest_cases) -> dict[str, Any]:
-            strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(_m, str(_e["id"]))
-            return asof.stage_sleuth_asof(
-                source_root, dest, str(_e["asof_cutoff_utc"]), exclude_issue=int(_e["issue_number"]), kb_mode=kb_mode,
-                strip_issues=strip_issues, strip_prs=strip_prs, strip_paths=strip_paths,
-            )
-
         repos = [str(r) for r in entry.get("required_repos") or [entry.get("repo")]]
         out.append(_make_case_spec(
             case_id=str(entry["id"]), pack=INFERERENCE_PACK, stratum=str(entry.get("tier") or "standard"),
             category=str(entry.get("category") or "") or None, domain=None, symptom_type=None,
-            primary_repo=str(entry.get("repo") or ""), repos=repos, text=text, stage=stage,
+            primary_repo=str(entry.get("repo") or ""), repos=repos, text=text,
+            stage=inference_stage(source_root, entry, manifest_cases),
         ))
     return out, manifest_cases
+
+
+def inference_stage(source_root: Path, entry: dict[str, Any], manifest_cases: list[dict[str, Any]]) -> Callable[[Path, str], dict[str, Any]]:
+    """与 run_inference_eval.prepare_case_sandbox 同参数的沙箱 staging：本题 issue 与修复 PR 号都进剥离清单。"""
+
+    def stage(dest: Path, kb_mode: str) -> dict[str, Any]:
+        strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(manifest_cases, str(entry["id"]))
+        return asof.stage_sleuth_asof(
+            source_root, dest, str(entry["asof_cutoff_utc"]), exclude_issue=int(entry["issue_number"]),
+            exclude_prs=tuple(sorted(asof._pr_numbers(entry))), kb_mode=kb_mode,
+            strip_issues=strip_issues, strip_prs=strip_prs, strip_paths=strip_paths,
+        )
+
+    return stage
 
 
 def _repo_of_ref(ref: str) -> str:
@@ -838,22 +849,30 @@ def load_field_scene_cases(pack_dir: Path, source_root: Path, inference_manifest
             *[str(p) for p in sk.get("changed_files") or []],
         ])
 
-        def stage(dest: Path, kb_mode: str, _e=entry, _sk=sk, _sc=strip_cases) -> dict[str, Any]:
-            strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(_sc, str(_e["id"]))
-            cutoff = str(_sk.get("asof_cutoff_utc") or "")
-            return asof.stage_sleuth_asof(
-                source_root, dest, cutoff, exclude_issue=int(_sk["issue_number"]) if _sk.get("issue_number") else None,
-                kb_mode=kb_mode, strip_issues=strip_issues, strip_prs=strip_prs, strip_paths=strip_paths,
-            )
-
         repos = [str(r) for r in (sample.get("proposed") or {}).get("required_repos") or [sk.get("repo")]]
         out.append(_make_case_spec(
             case_id=str(entry["id"]), pack=FIELD_SCENE_PACK, stratum=str(entry.get("slice") or ""),
             category=str(sk.get("category") or "") or None, domain=None, symptom_type=None,
-            primary_repo=str(sk.get("repo") or ""), repos=repos, text=text, stage=stage,
+            primary_repo=str(sk.get("repo") or ""), repos=repos, text=text,
+            stage=field_scene_stage(source_root, entry, sk, strip_cases),
             maps_to=str(sk.get("sample_id") or "") if sk.get("pack") == f"eval/bench/{INFERERENCE_PACK}" else None,
         ))
     return out
+
+
+def field_scene_stage(source_root: Path, entry: dict[str, Any], sk: dict[str, Any], strip_cases: list[dict[str, Any]]) -> Callable[[Path, str], dict[str, Any]]:
+    """与 run_field_scene 的 staging 同参数：剥离清单取两包并集，本题（source_kernel）修复 PR 号进 references/ 的剥离清单。"""
+
+    def stage(dest: Path, kb_mode: str) -> dict[str, Any]:
+        strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(strip_cases, str(entry["id"]))
+        cutoff = str(sk.get("asof_cutoff_utc") or "")
+        return asof.stage_sleuth_asof(
+            source_root, dest, cutoff, exclude_issue=int(sk["issue_number"]) if sk.get("issue_number") else None,
+            exclude_prs=tuple(sorted(asof._pr_numbers(sk))), kb_mode=kb_mode,
+            strip_issues=strip_issues, strip_prs=strip_prs, strip_paths=strip_paths,
+        )
+
+    return stage
 
 
 # ---------- 扫描 ----------
@@ -972,6 +991,7 @@ def build_summary(*, cases: list[CaseSpec], pairs: list[PairResult], infos: dict
         "kb_digest": identity.get("kb_digest"),
         "kb_mode": kb_mode,
         "workers": workers,
+        "sandbox_parity": SANDBOX_PARITY,
         "protocol": {
             "suspect_threshold": SUSPECT_THRESHOLD,
             "global_top_n": GLOBAL_TOP_N,
