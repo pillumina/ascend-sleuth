@@ -685,8 +685,9 @@ print("audit stub report")
 def _write_blocked_curl_launcher(path: Path) -> None:
     """假隔离启动器：文件名必须是 dsh_isolated.sh，桥据此把 network_policy 记 kernel-isolated。
     它不起真沙箱（真沙箱路径由 IsolatedLauncherTest 单独覆盖），只在本机跑一条会失败的 curl
-    （127.0.0.1:9 拒绝连接，不出外网），把带 callId 的 tool/call 与 tool/result 写进会话日志
-    供审计配对。"""
+    （127.0.0.1:9 拒绝连接，不出外网），命令串接 `| head -c 100`：管道退出码取 head 的 0，
+    审计只能按结果内容（curl 的 Failed to connect）判被拦住，把带 callId 的 tool/call 与
+    tool/result 写进会话日志供审计配对。"""
     path.write_text(
         r"""import json
 import os
@@ -701,7 +702,7 @@ sid = "session-" + str(uuid.uuid4())
 sessions = dh / "sessions" / "ws" / sid
 sessions.mkdir(parents=True, exist_ok=True)
 call_id = "call-" + uuid.uuid4().hex[:12]
-command = "curl -sS -m 2 http://127.0.0.1:9/"
+command = "curl -sS -m 2 http://127.0.0.1:9/ | head -c 100"
 try:
     proc = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30)
     result_text = f"[exit code: {proc.returncode}] {(proc.stderr or proc.stdout).strip()}"
@@ -910,9 +911,11 @@ class BridgeBlockedAttemptTest(unittest.TestCase):
     """
 
     def test_bridge_returns_blocked_attempt_not_violation_for_failed_curl(self) -> None:
-        """假隔离启动器跑一条会失败的 curl：桥回传 blocked_attempts=1、无 network_violation，
-        classify 给 valid + network_blocked_attempt。启动器文件名必须是 dsh_isolated.sh，桥据此记
-        kernel-isolated；真沙箱由 IsolatedLauncherTest 单独覆盖，这里只测审计与回传链路。"""
+        """假隔离启动器跑一条会失败的 curl（命令串接 | head -c 100，记录的退出码是 head 的 0）：
+        桥回传 blocked_attempts=1、无 network_violation，classify 给 valid + network_blocked_attempt。
+        退出码 0 而仍判 blocked，靠的是结果内容（curl: (7) Failed to connect）——这正是按内容判定
+        要端到端守住的形态。启动器文件名必须是 dsh_isolated.sh，桥据此记 kernel-isolated；真沙箱由
+        IsolatedLauncherTest 单独覆盖，这里只测审计与回传链路。"""
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             launcher = tmp / "dsh_isolated.sh"

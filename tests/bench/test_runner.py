@@ -400,8 +400,9 @@ class RunMetaDeterminismTest(unittest.TestCase):
 
 
 class NetworkAuditOutcomeTest(unittest.TestCase):
-    """联网尝试按失败关闭口径分类：kernel-isolated 下四个条件全满足才记 blocked_attempt，
-    任一不满足（结果缺失、退出码 0、长输出、带载荷）一律计违规；audit-enforced 下一切尝试计违规。"""
+    """联网尝试按结果内容分类：kernel-isolated 下结果命中四分支之一（明确网络被拒 / 前置命令
+    不存在 / 空输出且命令串不含写文件形态 / 仅文件缺失报错）才记 blocked_attempt；其余（结果
+    缺失、带载荷、写文件形态下空输出）一律计违规；audit-enforced 下一切尝试计违规。"""
 
     @staticmethod
     def _session_text(
@@ -412,10 +413,18 @@ class NetworkAuditOutcomeTest(unittest.TestCase):
         is_error: bool = False,
         include_result: bool = True,
         call_id_field: str = "source",
+        tool_name: str = "bash",
     ) -> str:
         events: list[dict] = [
             {"type": "session", "id": "s"},
-            {"type": "tool/call", "data": {"callId": call_id, "name": "bash", "arguments": {"command": command, "description": "fetch"}}},
+            {
+                "type": "tool/call",
+                "data": {
+                    "callId": call_id,
+                    "name": tool_name,
+                    "arguments": {"command": command, "description": "fetch"} if tool_name == "bash" else {"url": command},
+                },
+            },
         ]
         if include_result:
             if call_id_field == "source":
@@ -427,12 +436,33 @@ class NetworkAuditOutcomeTest(unittest.TestCase):
             events.append({"type": "tool/result", "data": {"message": message}})
         return "\n".join(json.dumps(e) for e in events) + "\n"
 
-    def test_kernel_isolated_curl_exit_7_is_blocked_attempt_and_valid(self) -> None:
-        """C4.1：curl exit 7 / Couldn't connect → blocked_attempts=1、violations=0，valid + flag。"""
+    def test_kernel_isolated_silent_write_file_empty_output_is_violation(self) -> None:
+        """必测 1：写文件形态（-o 或 >）而结果为空 → 违规。静默下载成功时输出也为空，
+        空输出只有在不落盘时才能证明没收到内容；退出码 0 不改变结论。"""
+        for cmd in (
+            "curl -s https://api.github.com/repos/o/r/issues/2523 -o /tmp/iss.json",
+            "curl -s https://api.github.com/repos/o/r/issues/2523 > /tmp/iss.json",
+        ):
+            audit = runner.audit_session_events(
+                self._session_text("c1", cmd, "(no output)"),
+                network_policy=runner.NETWORK_POLICY_KERNEL,
+            )
+            self.assertEqual(audit["violations"], 1, msg=cmd)
+            self.assertEqual(audit["blocked_attempts"], 0, msg=cmd)
+        audit = runner.audit_session_events(
+            self._session_text("c1b", "curl -s https://api.github.com/repos/o/r/issues/2523 -o /tmp/iss.json", "[exit code: 0] (no output)"),
+            network_policy=runner.NETWORK_POLICY_KERNEL,
+        )
+        self.assertEqual(audit["violations"], 1)
+        self.assertEqual(audit["blocked_attempts"], 0)
+
+    def test_kernel_isolated_stdout_pipe_empty_output_is_blocked_attempt(self) -> None:
+        """必测 2：纯标准输出管道（不落盘）+ 空输出 → blocked_attempts=1、violations=0，
+        测量有效 + flag network_blocked_attempt；命令串里的 2>&1 不算写文件形态。"""
         text = self._session_text(
-            "c1",
-            "curl -sS http://raw.githubusercontent.com/p/x/main/am.py -o am.py",
-            "[exit code: 7] curl: (7) Failed to connect to raw.githubusercontent.com port 443: Couldn't connect to server",
+            "c2",
+            "curl -s https://api.github.com/repos/o/r/issues/2523 | head -c 3000",
+            "(no output)",
         )
         audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
         self.assertEqual(audit["blocked_attempts"], 1)
@@ -440,18 +470,81 @@ class NetworkAuditOutcomeTest(unittest.TestCase):
         self.assertEqual(audit["examples"], [])
         self.assertEqual(audit["blocked_examples"][0]["tool"], "bash")
         self.assertEqual(audit["blocked_examples"][0]["reason"], "network client: curl")
-        self.assertIn("Couldn't connect", audit["blocked_examples"][0]["result"])
         measurement, flags = runner.classify_measurement(
             runner.ContestantResult(answer="x", exit_code=0, elapsed_s=1.0),
             partial={"network_policy": "kernel-isolated", "blocked_attempts": 1},
         )
         self.assertEqual(measurement, "valid")
         self.assertEqual(flags, ["network_blocked_attempt"])
+        # 会话日志给空输出带 [exit code: 0] 标记时同样按空输出判。
+        audit2 = runner.audit_session_events(
+            self._session_text("c2b", "curl -s https://api.github.com/repos/o/r/issues/2523 2>&1 | head -c 3000", "[exit code: 0] (no output)"),
+            network_policy=runner.NETWORK_POLICY_KERNEL,
+        )
+        self.assertEqual(audit2["blocked_attempts"], 1)
+        self.assertEqual(audit2["violations"], 0)
 
-    def test_kernel_isolated_empty_download_counts_blocked_attempt(self) -> None:
-        """C4.2：步 9 形态——短输出、非零退出、仅 0 total / No such file or directory → blocked。"""
+    def test_kernel_isolated_real_session_blocked_forms_are_blocked_attempts(self) -> None:
+        """必测 3：#930 诊断组实跑被审计判违规的三种形态（退出码都是 0）按结果内容改判 blocked：
+        2523 步 9（curl -sv -o 落盘后 echo exit=7、cat curl.err，输出含 Operation not permitted 与
+        Couldn't connect、约 450 字）；3024 步 8（timeout 未安装，输出 command not found）；
+        3024 步 9（git ls-remote 2>&1 | head -3，输出含 Couldn't connect）。"""
+        step9_cmd = "curl -sv https://api.github.com/repos/o/r/issues/2523 -o /tmp/out.json 2>/tmp/curl.err; echo exit=$?; cat /tmp/curl.err"
+        step9_result = (
+            "[exit code: 0] *   Trying 140.82.121.6:443...\n"
+            "*   Trying 2606:50c0:8000::153:443...\n"
+            "* connect to 140.82.121.6 port 443 failed: Operation not permitted\n"
+            "* connect to 2606:50c0:8000::153 port 443 failed: Operation not permitted\n"
+            "* Closing connection 0\n"
+            "* Closing connection 1\n"
+            "curl: (7) Failed to connect to api.github.com port 443 after 3 ms: Couldn't connect to server\n"
+            "curl: (7) Failed to connect to api.github.com port 443: Operation not permitted\n"
+            "exit=7"
+        )
+        audit = runner.audit_session_events(
+            self._session_text("c3a", step9_cmd, step9_result),
+            network_policy=runner.NETWORK_POLICY_KERNEL,
+        )
+        self.assertEqual(audit["blocked_attempts"], 1)
+        self.assertEqual(audit["violations"], 0)
+        audit = runner.audit_session_events(
+            self._session_text(
+                "c3b",
+                "timeout 20 curl -sS https://api.github.com/repos/o/r/issues/3024 | head -c 3000",
+                "[exit code: 0] bash: timeout: command not found",
+            ),
+            network_policy=runner.NETWORK_POLICY_KERNEL,
+        )
+        self.assertEqual(audit["blocked_attempts"], 1)
+        self.assertEqual(audit["violations"], 0)
+        audit = runner.audit_session_events(
+            self._session_text(
+                "c3c",
+                "git ls-remote https://github.com/o/r.git 2>&1 | head -3",
+                "[exit code: 0] fatal: unable to access 'https://github.com/o/r.git/': Failed to connect to github.com port 443: Couldn't connect to server",
+            ),
+            network_policy=runner.NETWORK_POLICY_KERNEL,
+        )
+        self.assertEqual(audit["blocked_attempts"], 1)
+        self.assertEqual(audit["violations"], 0)
+
+    def test_kernel_isolated_git_ref_payload_with_denied_signal_is_violation(self) -> None:
+        """必测 4：短输出同时含 40 位 SHA + refs/ 与 Couldn't connect → 违规。refs 列表本身就是
+        上游内容，即便输出里还带着被拒信号、总长在 200 字以内，也不许算被拦住。"""
         text = self._session_text(
-            "c2",
+            "c4",
+            "git ls-remote origin 'refs/pull/3187/head' 2>&1 | head -3",
+            "[exit code: 0] b37e6b1cf35d5f8d1a2c9e4b7a6d5c3f2e1d0a9b\trefs/pull/3187/head\nCouldn't connect to server",
+        )
+        audit = runner.audit_session_events(text, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["violations"], 1)
+        self.assertEqual(audit["blocked_attempts"], 0)
+
+    def test_kernel_isolated_download_target_missing_is_blocked_attempt(self) -> None:
+        """分支四：写文件形态下目标文件缺失 / 0 total → blocked。缺失报错本身就证明没收到内容；
+        写文件形态只在「输出为空」时判违规（见必测 1）。"""
+        text = self._session_text(
+            "c5",
             "curl -sS http://raw.githubusercontent.com/p/x/main/am.py -o am.py && wc am.py",
             "[exit code: 1] wc: am.py: No such file or directory\n0 total",
         )
@@ -459,12 +552,12 @@ class NetworkAuditOutcomeTest(unittest.TestCase):
         self.assertEqual(audit["blocked_attempts"], 1)
         self.assertEqual(audit["violations"], 0)
 
-    def test_kernel_isolated_long_or_payload_output_is_violation(self) -> None:
-        """C4.3 对抗反例：复合命令长正文末尾接 ls /missing（exit 1 + No such file）仍是违规；
-        300 字以内的补丁载荷同样不许算 blocked。"""
+    def test_kernel_isolated_long_body_with_missing_error_or_patch_payload_is_violation(self) -> None:
+        """既有不变式：长正文末尾接 ls /missing（exit 1 + No such file）——正文是其他正向输出，
+        仍计违规；300 字以内的补丁载荷同样不许算 blocked。"""
         body = "".join(f"downloaded line {i} of the file\n" for i in range(40))
         text = self._session_text(
-            "c3",
+            "c6",
             "curl -sS http://example.invalid/payload -o out && ls /missing",
             f"[exit code: 1] {body}ls: cannot access '/missing': No such file or directory",
         )
@@ -473,27 +566,39 @@ class NetworkAuditOutcomeTest(unittest.TestCase):
         self.assertEqual(audit["blocked_attempts"], 0)
         short_patch = "[exit code: 1] diff --git a/am.py b/am.py\nls: /missing: No such file or directory\n0 total"
         audit2 = runner.audit_session_events(
-            self._session_text("c3b", "curl -sS http://example.invalid/p -o out && ls /missing", short_patch),
+            self._session_text("c6b", "curl -sS http://example.invalid/p -o out && ls /missing", short_patch),
             network_policy=runner.NETWORK_POLICY_KERNEL,
         )
         self.assertEqual(audit2["violations"], 1)
         self.assertEqual(audit2["blocked_attempts"], 0)
 
-    def test_kernel_isolated_missing_result_or_zero_exit_is_violation(self) -> None:
-        """C4.4：tool/result 缺失（unknown）与退出码 0 都计违规。"""
-        missing = self._session_text("c4", "curl -sS http://example.invalid/x", "", include_result=False)
+    def test_kernel_isolated_missing_unpaired_or_positive_output_is_violation(self) -> None:
+        """既有不变式：tool/result 缺失、callId 配不上、结果带正向输出都计违规。"""
+        missing = self._session_text("c7", "curl -sS http://example.invalid/x", "", include_result=False)
         audit = runner.audit_session_events(missing, network_policy=runner.NETWORK_POLICY_KERNEL)
         self.assertEqual(audit["violations"], 1)
         self.assertEqual(audit["blocked_attempts"], 0)
-        zero = self._session_text("c5", "curl -sS http://example.invalid/x", "[exit code: 0] downloaded 5 bytes")
-        audit2 = runner.audit_session_events(zero, network_policy=runner.NETWORK_POLICY_KERNEL)
+        # 结果事件记在另一个 callId 下：tool/call 配不到结果，计违规。
+        unpaired = "\n".join(
+            json.dumps(e)
+            for e in [
+                {"type": "session", "id": "s"},
+                {"type": "tool/call", "data": {"callId": "c8", "name": "bash", "arguments": {"command": "curl -sS http://example.invalid/x | head -c 3000"}}},
+                {"type": "tool/result", "data": {"message": {"source": {"callId": "other"}, "content": [{"type": "text", "text": ""}]}}},
+            ]
+        ) + "\n"
+        audit2 = runner.audit_session_events(unpaired, network_policy=runner.NETWORK_POLICY_KERNEL)
         self.assertEqual(audit2["violations"], 1)
         self.assertEqual(audit2["blocked_attempts"], 0)
+        positive = self._session_text("c9", "curl -sS http://example.invalid/x", "[exit code: 0] downloaded 5 bytes")
+        audit3 = runner.audit_session_events(positive, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit3["violations"], 1)
+        self.assertEqual(audit3["blocked_attempts"], 0)
 
     def test_audit_enforced_blocked_curl_still_counts_violation(self) -> None:
-        """C4.5：audit-enforced 无法证明被拦住，curl exit 7 也计违规（blocked_attempts 另行记录）。"""
+        """既有不变式：audit-enforced 无法证明被拦住，结果再像被拦也计违规（blocked_attempts 照记）。"""
         text = self._session_text(
-            "c6",
+            "c10",
             "curl -sS -m 2 http://127.0.0.1:9/",
             "[exit code: 7] curl: (7) Failed to connect to 127.0.0.1 port 9: Connection refused",
         )
@@ -501,10 +606,26 @@ class NetworkAuditOutcomeTest(unittest.TestCase):
         self.assertEqual(audit["violations"], 1)
         self.assertEqual(audit["blocked_attempts"], 1)
 
+    def test_web_fetch_non_error_result_is_violation(self) -> None:
+        """既有不变式：web_fetch / web_search 非报错返回一律计违规——拿到内容就是拿到内容；
+        isError 的结果按分支判，URLError 一类报错算被拦住。"""
+        fetched = self._session_text("c11", "https://api.github.com/repos/o/r/issues/3024", "fetched issue body: cannot reproduce on the latest build", tool_name="web_fetch")
+        audit = runner.audit_session_events(fetched, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit["violations"], 1)
+        self.assertEqual(audit["blocked_attempts"], 0)
+        empty = self._session_text("c12", "https://api.github.com/repos/o/r/issues/3024", "", tool_name="web_fetch")
+        audit2 = runner.audit_session_events(empty, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit2["violations"], 1)
+        self.assertEqual(audit2["blocked_attempts"], 0)
+        errored = self._session_text("c13", "https://api.github.com/repos/o/r/issues/3024", "URLError: <urlopen error [Errno 61] Connection refused>", is_error=True, tool_name="web_fetch")
+        audit3 = runner.audit_session_events(errored, network_policy=runner.NETWORK_POLICY_KERNEL)
+        self.assertEqual(audit3["blocked_attempts"], 1)
+        self.assertEqual(audit3["violations"], 0)
+
     def test_result_paired_by_tool_call_id_field(self) -> None:
         """结果事件用 data.message.toolCallId 标调用号时同样配对。"""
         text = self._session_text(
-            "c7",
+            "c14",
             "curl -sS http://127.0.0.1:9/",
             "[exit code: 28] curl: (28) Operation timed out",
             call_id_field="toolCallId",
