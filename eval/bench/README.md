@@ -143,3 +143,31 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 | `field-scene-v1` | `empty_turns` / `cite_all_logs` / `overlong_command` / `read_only_violation` | `score_field_scene.py score_result` | 通过题数 14/14、14/14、6/14、4/14 |
 
 各包 README 的「弱基线」一节给出口径、复算命令与逐项读数。两处读数容易被误读：`pr-lookup-v1` 的 10.0% 是恒答 `NO_EXISTING_FIX` 的真实地板（6 道无修复题），不是 0；`expert-qa-v1` 的空答基线排除在分数与 resolve 的分母之外，读数是「无」而不是 0 分。
+## 7 语义泄漏抽查（只审计）
+
+`kb-only` 与 `full` 组的知识库按词法引用剥离，不剥语义相近的条目（`docs/adr/0016-eval-dimensions-and-arms.md`）。`scripts/eval_bench/leak_audit.py` 用同一套剥离逻辑逐题生成沙箱（`asof.stage_sleuth_asof`，含本题修复 PR 号 `exclude_prs`，参数与三包运行器一致，规则见 PROTOCOL 第 2 节「剥离的词法规则」；pr-lookup-v1 直接调 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`），扫沙箱内全部 `knowledge/` 与 `references/` 条目，按疑似分排队供人工三分类。脚本不改知识库、不改剥离规则、不下结论；三分类口径、特征权重、阈值 6.0 与分层抽样协议（固定种子 20261231）见 [PROTOCOL.md 第 9 节](PROTOCOL.md#9-语义泄漏抽查)。
+
+```bash
+# 全量 150 题（inference-v1 90 + pr-lookup-v1 60），零 API；默认 --kb-mode current-stripped，与 kb-only / full 组一致
+python3 scripts/eval_bench/leak_audit.py
+# 调试：只跑一包的前 N 题，不跑 field-scene-v1 的 14 题映射
+python3 scripts/eval_bench/leak_audit.py --pack inference-v1 --limit 3 --skip-field-scene
+```
+
+输出写到 `eval-reports/bench/leak-audit/<日期>/`（gitignore，不入仓）：
+
+- `audit.csv`：疑似分 > 0 的「题号 × 条目」对，含四项分与命中特征。
+- `summary.json`：脱敏统计（不含题面原文）、高分段入队清单（每题 Top-1 ≥ 阈值 + 全局 Top-30）、两组固定种子抽样、field-scene-v1 14 题的映射命中（单列，不重复计入 150 题）。
+- `review.md`：人工三分类记录的骨架，三分类列由人填。
+
+### 7.1 脱敏统计回填
+
+脱敏统计按批次回填在下表；疑似率 = 每题 Top-1 ≥ 阈值的题数 / 扫描题数，抽样漏检 = 两组抽样里被判「确认泄漏」的对数。初判列是 worker 按 PROTOCOL 第 9.2 节口径的初判，待 owner 终审。
+
+| 批次（输出目录） | 脚本版本 | 剥离规则 | 扫描题数 | Top-1 ≥ 阈值题数（疑似率） | 确认泄漏 | 同域不同根因 | 抽样漏检 |
+|---|---|---|---:|---:|---:|---:|---:|
+| `2026-12-31/`（含 `review.md` 初判） | `leak-audit-v1.2` | 剥离修补前（#914 之前） | 150 | 68（45.3%；inference-v1 51/90，pr-lookup-v1 17/60） | 初判 1，待终审 | 初判 49 | 初判 0/40 |
+| `2026-12-31-post-strip-fix/` | `leak-audit-v1.2` | 含 #914（本题修复 PR 号进 `references/` 剥离清单） | 150 | 67（44.7%；inference-v1 51/90，pr-lookup-v1 16/60） | 初判 0，待终审 | 初判 50 | 初判 0/40（抽样与上一行逐对相同） |
+
+两行的差别全部来自 #914 的剥离规则：重扫后只有 3 对从 `audit.csv` 消失、没有新增对——ood_t3_02 ↔ `references/_archive/ascend-mooncake-kv-transfer-triage.yaml`（9.92，初判的唯一确认泄漏，条目以 `PR 11459` 裸写引用修复，现按本题修复 PR 号剥离，该题 Top-1 降到 3.24 不再入队）、ood_t1_08 ↔ `references/_archive/vllm-ascend-startup-triage.yaml`（0.72）、vllm-ascend-9845 ↔ `references/_archive/ascend-vllm-spec-decode-mtp-triage.yaml`（6.52）；沙箱内条目上限 591 → 590，高分段入队仍是 76 对（全局 Top-30 补入 dev_t4_01 ↔ `VLLM-ASC-12430`，初判同域不同根因）。同日另有两轮只补通用词表的扫描（权重、阈值、种子未动，见 PROTOCOL 第 9.3 节）：`v1` 首扫 120/150（80.0%），`v1.1` 80/150（53.3%）；输出目录 `2026-12-31-v1-first-scan/`、`2026-12-31-v1.1-second-scan/`、`2026-12-31/`、`2026-12-31-post-strip-fix/`（本机，不入仓）。
+

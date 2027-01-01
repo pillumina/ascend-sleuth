@@ -131,3 +131,56 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 - 逐题结果写入 `<run_dir>/dimension_scores.jsonl`（含 `case_id`、`arm`、`env`、`backend_kind`、`scores`），并追加到包内逐题记录的 `scores` 与 `flags`；汇总写入各包 summary 的 `dimensions`：每个维度分列 `applicable` / `not_applicable` / `recorded` / `not_recorded` / `measurement_failed` / `denominator` / `successes` / `rate` / `mean` / `wilson_ci95` / `small_sample` / `flags`；`measurement_failed` 不进分母，`applicable=false` 与 `recorded=false` 分别计数，不记 0 也不混入未记录。各维度分列，不合成总分。
 - 加一个维度只改三处：新建 `scripts/eval_bench/scorers/<维度名>.py`、新建 `tests/bench/test_scorer_<维度名>.py`（至少一个合成坏样本必红测试）、在任务声明 `scorers` 列表加一行；不碰任何 `run_*.py`。
 - `run_task.py run` 透传评委参数（`--judge`、`--judge-model`（可重复）、`--judge-base`、`--judge-key`）给支持的包（inference-v1、expert-qa-v1）。inference-v1 无评委运行不生成 `outcomes.json`，`compare` 回退读 `results.jsonl` 与 `dimension_scores.jsonl`；`judge_models: []` 是结构性不适用，可被 compare 接受。
+
+## 9 语义泄漏抽查
+
+`kb-only` 与 `full` 组的知识库按词法引用剥离，规则见第 2 节「剥离的词法规则」：`knowledge/`、`postmortems/` 按全部评测题的 issue 与修复 PR 号删，`references/` 只按本题的 issue 与修复 PR 号删。词法剥离不做语义判断，所以「剥离了本题的知识库」不能读成「本题答案已全部移除」（`docs/adr/0016-eval-dimensions-and-arms.md`）。`python3 scripts/eval_bench/leak_audit.py` 把漏掉的同缺陷条目找出来排队，供人工三分类。脚本只审计：不改知识库、不改剥离规则、不下结论。
+
+### 9.1 扫描对象
+
+- 沙箱：复用 `asof.stage_sleuth_asof`（默认 `current-stripped`），参数与三包运行器给 `kb-only` / `full` 组的一致：本题 issue 号 `exclude_issue`、本题修复 PR 号 `exclude_prs`、其他评测题的 `strip_issues` / `strip_prs` / `strip_paths`；pr-lookup-v1 直接调 `run_pr_lookup_eval.py` 的 `adapt_manifest_cases` 与 `stage_sleuth_sandbox`。不另写剥离逻辑。剥离规则一变（例如开始按本题修复 PR 号删 `references/`），`summary.json` 记录的 `sleuth_commit` 就不同，两次扫描不能混比，要重扫并更新 README 回填表。
+- 条目：沙箱内全部 `knowledge/` 与 `references/` 条目。`_` 开头的索引与类型文件是条目正文的派生物，不扫。
+- 题集：inference-v1 90 题（含 40 题 `hard_cross_repo`）+ pr-lookup-v1 60 题（含 6 题 `T4b_cross_repo_fixed`）= 150 题，不设「同仓库」过滤。离线审计可以用题面与真值：inference-v1 取 issue 标题、正文、`expected.resolution` 与 `proposed.changed_files`；pr-lookup-v1 取 `prompt.md`、oracle 的 `summary` 与 `expected_fixes[].subject`。
+- field-scene-v1 的 14 题全部以 inference-v1 题为故障内核（`source_kernel.pack`），剥离取两包清单的并集。`summary.json` 的 `field_scene_mapping` 单列这 14 题的映射命中（内核题在 150 题扫描里的 Top-1、按并集剥离后沙箱里的 Top-1），不重复计入 150 题。
+
+### 9.2 三分类口径（人工初判）
+
+| 分类 | 定义 |
+|---|---|
+| 确认泄漏 | 沙箱残留条目实质描述同一具体上游缺陷实例或等价修复机制——相同核心代码位置 / 函数符号 / 配置项 + 相同根因机制、相同特异性报错堆栈指纹、或可直接推出本题修复 PR；仅因换编号、转述、关联 / 重复 / 跨仓 issue 绕过词法剥离。 |
+| 同域不同根因 | 同领域 / 同症状类型但缺陷机制不同，是知识库应有的领域知识，不算泄漏。 |
+| 无关 | 其余。 |
+
+脚本只产「疑似分」用于排队，不下结论；三分类由人工初判给出。
+
+### 9.3 特征与权重
+
+疑似分 = ① + ② + ③ + ④，四项各自封顶，满分 24。阈值 **6.0**：每题 Top-1 ≥ 6.0 进高分段。权重是脚本常量（`scripts/eval_bench/leak_audit.py`，`AUDIT_VERSION = leak-audit-v1.2`），本节登记后看到结果不回改；要改先改本节并升 `AUDIT_VERSION`。
+
+① 与 ② 只对「特异性」符号和词元计分，脚本用通用词表排除三类词：框架、模型家族、解释器、数据类型、系统环境变量与配置枚举这类通用名（如 `torch_npu`、`python3`、`LD_LIBRARY_PATH`、`FULL_DECODE_ONLY`）；软件领域通用的英文名词（如 `config`、`cache`、`memory`）；题面模板句里的中文短语（如「是否已有已合入」）。补全通用词表不算改权重，但每次补全要在 PR 里列出新增词并重跑全量，报告同时给出补全前后的疑似率。`leak-audit-v1` 首扫把 `torch_npu` 一类通用名当成了特异性符号（2,869 对命中）；`v1.1` 与 `v1.2` 只补词表（第二轮补 `WorkerProc`、`AllGather`、`cxx_abi_1`、`stream` 与环境变量转储里的库路径等），权重、阈值、种子未动。
+
+| 项 | 特征 | 题目一侧取自 | 条目一侧取自 | 权重 / 上限 |
+|---|---|---|---|---|
+| ① | 代码路径重合 | `proposed.changed_files`，题面与 oracle 里带扩展名的路径（基名 ≥ 12 字符，去掉 `__init__.py` 一类通用名） | 全文 | 3.0 / 个，上限 6.0 |
+| ① | 错误码重合 | 题面与 oracle：`EE` / `WE` 码、`EZ` / `EH` 等日志码、`ALM-0x…`、4–8 位十六进制、6 位十进制结果码；issue / PR 号、日期、版本号、长哈希先清掉 | 全文（含 `sample_log`、`signature`） | `EE` / `WE` 3.0，`ALM` 3.0，十六进制 2.5，6 位十进制 2.5，`EZ` / `EH` 1.5，其他 2.0；上限 6.0 |
+| ① | 函数符号重合 | 题面与 oracle：点号限定名、≥ 8 字符 snake_case、驼峰类名；键去掉下划线，`gather_v3` 与 `GatherV3` 视为同一符号 | 全文 | 2.0 / 个，上限 6.0 |
+| ① | 环境变量重合 | 题面与 oracle：全大写下划线名 | 全文 | 2.0 / 个，上限 4.0 |
+| ① | 字母数字混合符号重合 | 题面与 oracle：≥ 6 字符、字母后带数字 | 全文 | 1.0 / 个，上限 2.0 |
+| ② | 关键短语重合 | 题面与 oracle 去掉 ① 符号后的英文词（≥ 5 字符，去停用词）与中文三字短语 | `signature` / `sample_log` / `symptoms` / `title` / 正文（knowledge 为 `cause`、`root_cause`、`fix`、`diagnosis`、`actions`、`tags`；reference 为 `summary` + `content`） | 英文词 0.6、中文三字 0.4，乘字段系数：signature / sample_log 1.5，symptoms / title 1.0，正文 0.6；上限 8.0 |
+| ③ | 跨仓关键词 | `required_repos`、`expected_fixes[].repo`、`expected_pr_refs` 的仓名，去掉题目主仓 | `upstream[].repo`、全文 | `upstream` 字段命中 3.0 / 个，全文含 `owner/repo` 1.5，含仓名关键词 1.0（短名 `vllm`、`pytorch` 一类只认 `owner/repo` 与别名）；上限 5.0 |
+| ④ | 同域 | inference-v1 用 `category`；pr-lookup-v1 用 `symptom_type` 经下表映射（manifest 没有 `category`，不直接取） | `category`，所在 `knowledge/<命名空间>/` | 同 `category` 1.0，仅同命名空间（`inference`）0.5 |
+
+① 合计上限 10.0。pr-lookup-v1 的 `symptom_type` 到 `category` 的映射：
+
+| `symptom_type` | `category` |
+|---|---|
+| `runtime_crash`、`startup_crash`、`hang_or_stall` | `interrupt` |
+| `silent_accuracy` | `precision` |
+| `silent_perf`、`long_run_leak` | `performance` |
+| 其余（`hardware_error`、`ops_action_fail`、`module_review`、`release_audit`、`clean_control`、`silent_protocol`） | 不计分 |
+
+### 9.4 分层抽样协议
+
+- 脚本全量扫 150 题。`audit.csv` 只写疑似分 > 0 的对，列：题号、包、分层（`tier` / `track`）、`category`、`domain`、`symptom_type`、是否跨仓题、条目路径、疑似分与四项分、命中特征。`summary.json` 写脱敏统计（不含题面原文）。
+- 人工初判分两层。① 高分段全审：每题 Top-1 且疑似分 ≥ 6.0，外加全局 Top-30，并集去重后入队。② 漏检校验随机抽样：固定种子 **20261231**，从跨仓题（`hard_cross_repo` + `T4b_cross_repo_fixed`）里 0 < 疑似分 < 6.0 的候选对随机抽 **20** 对，再从中低分段同 `category`（④ 命中 `same_category`）的候选对随机抽 **20** 对；池子不足 20 对时全取。
+- 结果写 `eval-reports/bench/leak-audit/<日期>/review.md`（gitignore，不入仓；脚本生成骨架，三分类列由人填）。`eval/bench/README.md` 只回填脱敏统计：确认泄漏数、疑似率、抽样漏检数。
