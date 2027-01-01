@@ -58,7 +58,7 @@
 | 合入后自动收尾的后台轮次 | [agent-groom.md](agent-groom.md) 3.7 | 已落地 | `python3 scripts/groom_sweep.py --help`；`node dsh-plugins/dsh-sleuth-autoclose/test/host-smoke.mjs` |
 | 面板先例 `dsh-plugins/ascend-panel` | [operations.md](operations.md) 3.6 | 已落地 | `node scripts/build_panel_bundle.js --check` |
 | 任务状态目录 | [operations.md](operations.md) 3.6 | 已落地 | `python3 scripts/shared_dir.py proposals-tasks` |
-| 交互型 replay 机制、工具 v1、规格入库与路线图条目 | [interaction-replay.md](interaction-replay.md) 2、5 | 已落地 | `python3 scripts/interaction_replay.py --help`；`ls eval/interaction/` |
+| 交互型 replay 机制、工具 v1、规格入库与路线图条目（已冻结扩容） | [interaction-replay.md](interaction-replay.md) 2、5 | 已落地 | `python3 scripts/interaction_replay.py --help`；`ls eval/interaction/` |
 | 交互面验收接线（交互与追问面改动走对口样本） | [interaction-replay.md](interaction-replay.md) 8 | 已落地 | `grep -n 'ixn' docs/guide/eval.md` |
 | arena 判定池的 expected 标注与基线回放 | [evaluation.md](evaluation.md) 5.2 | 蓝图 | 继续扩样本；基线已出、逐条向量见 `python3 scripts/eval_arena.py --stats` |
 | arena 端到端运转一次（真实 miss → 候选 → 结论 → 合入） | [evaluation.md](evaluation.md) 5.2 | 蓝图 | baseline 可用之后 |
@@ -210,7 +210,7 @@
 | 重放版本 | `kb_rev`、`replay_revs`、`scripts/kb_rev.py` |
 | 收样判据 | `scripts/issue_replay_calibration.py`、`NON_DIAGNOSTIC_PREFIXES` |
 | 交互型 replay 工具 | `scripts/interaction_replay.py`（`cmd_prepare`、`cmd_score`、`cmd_aggregate`） |
-| 交互型 replay 对照答案与分期输入 | `eval/interaction/<issue>/gold.yaml`、`stage-k.md` |
+| 交互型 replay 对照答案与分期输入（样本集已冻结扩容，保留作历史对照） | `eval/interaction/<issue>/gold.yaml`、`stage-k.md` |
 | 交互型 replay 样本清单 | `eval/interaction/registry.yaml` |
 | 交互回放本地正文与运行件 | `.ixn-replay/<issue>/` |
 | 交互面改动检查 | [eval.md](../guide/eval.md) 的交互面对口样本一节 |

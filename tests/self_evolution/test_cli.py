@@ -165,6 +165,14 @@ class SampleLifecycleCliTest(unittest.TestCase):
         listed = self.cli("sample", "list", "--status", "retired")
         self.assertIn("S-1\tretired", listed.stdout)
 
+    def test_import_ixn_without_source_reports_freeze_and_imports_nothing(self):
+        result = self.cli("sample", "import-ixn")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("已冻结扩容", result.stderr)
+        self.assertIn("--source eval/interaction", result.stderr)
+        listed = self.cli("sample", "list")
+        self.assertIn("no samples", listed.stdout)
+
     def test_experiment_gate_scores_knowledge_rubric(self):
         rubric = json.dumps({
             "dimensions": ["来源可追", "根因完整"], "threshold": 0.7,
