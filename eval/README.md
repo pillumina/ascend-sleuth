@@ -32,16 +32,24 @@ LLM 有非确定性，所以断言的是"top-3 命中"而不是"必须第一"。
 | 目录 / 文件 | 是什么 | 谁在跑 |
 |---|---|---|
 | [golden/](golden/) | 固定回归样例：固定输入（症状、框架、日志片段）+ 期望输出（namespace、case、fix 关键内容）。构造示例与真实投影两类 | 改 skill 前后各跑一遍 replay，见 [docs/guide/eval.md](../docs/guide/eval.md) |
-| [ask/](ask/) | /ask 快问快答的分层评测集：答案键、角色、两轮追问策略与评分规则 | 人工四步子 agent 流程，见 [ask/README.md](ask/README.md) |
+| [ask/](ask/) | /ask 快问快答的分层评测集：答案键、角色、追问策略与评分规则 | 人工四步流程，见 [ask/README.md](ask/README.md) |
 | [issue-replay/](issue-replay/) | issue 回放校准集：ground truth 是 issue 实际的 resolution（PR 号），由 [issue_replay_calibration.py](../scripts/issue_replay_calibration.py) 生成；`vllm-ascend-cross.yaml` 放 cross-validation 样本 | 检索与内容正确性的校准，见 [docs/mechanism/evaluation.md](../docs/mechanism/evaluation.md) |
-| [flow/](flow/) | 流程类先验知识的评测池：ground truth 是对应 case 的 root_cause，用来判"加载哪条流程、加载多深" | 池内口径与命令见 [flow/README.md](flow/README.md) |
+| [flow/](flow/) | 流程类先验知识的评测池；ground truth 是对应 case 的 root_cause，判"加载哪条流程、加载多深" | 池内口径与命令见 [flow/README.md](flow/README.md) |
 | [回复对照题](response-style.md) | 快问快答、教学、日常建议与诊断报告 | 在两版相同的模型环境里分别试答，匿名比较是否容易理解、能否据此行动 |
 | [interaction/](interaction/) | 交互型 replay 的样本规格（追问召回、决定性字段是否在链、是否过早结论），**已冻结扩容**，保留作历史对照 | [interaction_replay.py](../scripts/interaction_replay.py)，设计见 [docs/mechanism/interaction-replay.md](../docs/mechanism/interaction-replay.md) |
 | [bench/](bench/) | 能力评测集（capability bench，`experimental`）。含 `inference-v1`、`expert-qa-v1`、`pr-lookup-v1` 与 `field-scene-v1` 试点包，**不参与 `golden`/`holdout` 门禁** | 按需在沙箱中运行各套黑盒 Runner，结果落 `eval-reports/bench/<date>/`（gitignore）。`field-scene-v1` 见 [field-scene-v1/README.md](bench/field-scene-v1/README.md)。其余见 [bench/README.md](bench/README.md) |
 | [holdout.yaml](holdout.yaml) | 封存对照集：由维护者独占的那部分固定回归样例，按内容哈希钉住 | `python3 scripts/holdout.py --check` / `--list` / `--reseal` |
 | [scorecard.yaml](scorecard.yaml) | 回放观测记录（生成物）：上次回放观测到什么、固定回归样例与目标 case 是否变过 | `python3 scripts/eval_scorecard.py --check` / `--list` / `--build` |
 
-已进 CI 的：`holdout-integrity`（`holdout.py --check`，改封存内容即红）、`eval-scorecard`（`eval_scorecard.py --check`，固定回归样例改了不重建记录即红）、`arena-gate-rule`（`eval_arena.py --self-test`）。**CI 不执行 replay**——回放要模型，依赖改动人自觉执行。
+已进 CI 的评测门禁（全仓完整清单只此一处，其他文档引用这里，不各自复述）：
+
+- `holdout-integrity`：`python3 scripts/holdout.py --check`，改封存内容即红。
+- `eval-scorecard`：`python3 scripts/eval_scorecard.py --check`，固定回归样例改了不重建记录即红。
+- `sensitive-scan`：`python3 scripts/sanitize_scan.py` 默认扫客户数据面六处（knowledge、postmortems、`eval/samples/` 加三个历史目录），命中即红。
+- `bench-checks`：四套 bench 数据集校验、零 API 预检、`tests/bench/` 全量单测。
+- `arena-gate-rule`：`python3 scripts/eval_arena.py --self-test`，判定判据写坏即红。
+
+**CI 不执行 replay**——回放要模型，依赖改动人自觉执行。
 
 ## 4 从哪读起
 
