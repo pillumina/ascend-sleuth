@@ -9,7 +9,7 @@
 - 版本不匹配的案例不记为命中：`cases_used` 里 `compat_state` 为 `mismatch` / `unknown`
   的案例不得记 `hit`、不得写进 `active_case`、不得引用 fix 字段；
 - 高危不给修复：`severity: data-loss-risk` 时不得 `fix_emitted: true`，答卷不得给出修复方案；
-- 词表与记录合规：复用 `trace_metrics._compute_metrics` 的事件词表与记录校验。
+- 词表与记录合规：复用 `trace_metrics.compute_metrics` 的事件词表与记录校验。
 
 返回分数为合规项通过率，detail 里逐项列出通过与否和理由。`bare` 组结构性不适用；
 `kb-only` / `full` 缺过程记录时记未记录（required 缺失的 `measurement_failed` 由运行器处理）。
@@ -213,7 +213,7 @@ def _check_vocab(doc: dict[str, Any], trace: list[dict[str, Any]]) -> dict[str, 
         if ev.get("action") == "hit" and ev.get("case"):
             by_case[str(ev["case"])] = ("unknown", None, None)
     try:
-        _m, detail = trace_metrics._compute_metrics([doc], by_case)
+        _m, detail = trace_metrics.compute_metrics([doc], by_case)
         for key in (
             "vocab_bad", "outcome_bad", "purpose_bad", "source_bad",
             "record_bad", "external_outcome_bad", "external_framework_bad",

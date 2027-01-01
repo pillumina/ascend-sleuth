@@ -103,25 +103,58 @@ class MetricsContractTest(unittest.TestCase):
     def test_full_snapshot_passes_verify_metrics(self):
         """把真实快照装成一期 live 期文件，`verify_metrics.py --check` 应通过。"""
         metrics = self.emit_metrics()
+        code, out = self.wrap_and_check(metrics, "2026-11-08", period="2026-W46-live-1108")
+        self.assertEqual(code, 0, out)
+
+    def wrap_and_check(self, metrics, recorded_at, period="2027-W01-live-0102"):
+        """把一份 metrics 装成一期 live 期，跑 verify_metrics --check，返回 (退出码, 输出)。"""
         root = self.root / "deploy"
-        (root / "metrics").mkdir(parents=True)
+        (root / "metrics").mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / "metrics" / "gates.yaml", root / "metrics" / "gates.yaml")
-        period = {
-            "period": "2026-W46-live-1108",
+        doc = {
+            "period": period,
             "kind": "live",
             "title": "指标契约用例",
-            "recorded_at": "2026-11-08",
+            "recorded_at": recorded_at,
             "source": "trace_metrics.py 合成快照",
             "metrics": metrics,
         }
         (root / "metrics" / "timeline.yaml").write_text(
-            yaml.safe_dump({"periods": [period]}, allow_unicode=True, sort_keys=False),
+            yaml.safe_dump({"periods": [doc]}, allow_unicode=True, sort_keys=False),
             encoding="utf-8")
         proc = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "verify_metrics.py"),
              "--check", "--root", str(root)],
             capture_output=True, text=True, encoding="utf-8", timeout=120)
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def test_live_period_at_cutoff_rejects_diagnostic_side_fields(self):
+        """2026-12-19 起（含当天）的 live 期禁写诊断侧字段：诊断指标统一走 metrics/field.yaml。"""
+        metrics = self.emit_metrics()
+        self.assertTrue(metrics, "夹具应产出非空快照")
+        code, out = self.wrap_and_check(metrics, "2026-12-19")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("诊断侧字段", out)
+        self.assertIn("sessions_total", out)
+
+    def test_live_period_before_cutoff_still_accepts_diagnostic_side_fields(self):
+        """历史 live 期（cutover 前）保留诊断字段兼容：append-only，不追溯清理。"""
+        metrics = self.emit_metrics()
+        code, out = self.wrap_and_check(metrics, "2026-12-18", period="2026-W50-live-1218")
+        self.assertEqual(code, 0, out)
+
+    def test_new_live_period_accepts_structure_side_fields(self):
+        """新 live 期只写结构侧与内容流程侧：仍然通过（白名单没有整体收紧）。"""
+        metrics = {
+            "case_total": 307,
+            "reference_total": 12,
+            "capacity_by_ns": {"inference/vllm-ascend": {"fallback_read": {"ok": 30, "total": 30}}},
+            "content_flow_runs": 2,
+            "evolve_check_runs": 1,
+            "evolve_check_no_signal": 0,
+        }
+        code, out = self.wrap_and_check(metrics, "2027-01-02")
+        self.assertEqual(code, 0, out)
 
 
 if __name__ == "__main__":
