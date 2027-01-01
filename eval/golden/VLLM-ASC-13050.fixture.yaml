@@ -15,7 +15,7 @@ input:
     
     ### docker 启动参数
     export IMAGE=quay.io/ascend/vllm-ascend:nightly-releases-v0.23.0-310p-openeuler
-    export MODEL_DIR=/home/jss/ascend-models/Qwen3.6-35B-A3B-w8a8/Qwen3.6-35B-A3B-w8a8
+    export MODEL_DIR=/path/to/ascend-models/Qwen3.6-35B-A3B-w8a8/Qwen3.6-35B-A3B-w8a8
     
     docker run --rm --name vllm-qwen -it \
       --shm-size=128g \

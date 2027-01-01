@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """脱敏扫描：确定性规则扫客户数据面，命中即报类别与位置。
 
-什么时候用它：客户数据面（``knowledge/``、``postmortems/``、``eval/samples/``）
-入库前过一遍，把「已脱敏」从人工声明变成机器可判的门。三种用法：
+什么时候用它：客户数据面入库前过一遍，把「已脱敏」从人工声明变成机器可判的门。
+默认扫六面——``knowledge/`` 的 case、``postmortems/`` 的复盘、``eval/samples/``
+的评测样本，加三个历史目录：``eval/issue-replay/`` 的回放日志与拉起命令行、
+``eval/golden/`` 的夹具输入、``eval/ask/`` 的提示词样例。这三个目录与前三面
+一样整段放「给模型的输入文本」，历史遗留的现场值要归进同一道门，不能因为是
+历史目录就留在扫描面外。三种用法：
 
 - **CI 门**：``python3 scripts/sanitize_scan.py``——有命中退出码 1，PR 挡住。
 - **本地盘点**：``python3 scripts/sanitize_scan.py --no-fail-on-hit``——照常打印
@@ -24,15 +28,19 @@ from pathlib import Path
 from _cli import base_parser, main_entry
 from _sensitive_patterns import SCAN_RULE_VERSION, scan_paths
 
-# 默认扫描面：客户数据面。``knowledge/`` 的 case 与索引、``postmortems/``
-# 的复盘、``eval/samples/`` 的评测样本。
-DEFAULT_PATHS = ("knowledge", "postmortems", "eval/samples")
+# 默认扫描面：客户数据面六处。``knowledge/`` 的 case 与索引、``postmortems/``
+# 的复盘、``eval/samples/`` 的评测样本，加三个历史目录：``eval/issue-replay/``
+# 的回放日志与拉起命令行、``eval/golden/`` 的夹具输入、``eval/ask/`` 的提示词
+# 样例——同是给模型的输入文本，里面的现场值归同一道门扫。
+DEFAULT_PATHS = ("knowledge", "postmortems", "eval/samples",
+                 "eval/issue-replay", "eval/golden", "eval/ask")
 DEFAULT_GLOBS = ("**/*.yaml", "**/*.md", "**/*.txt")
 
 
 def main(argv) -> int:
     parser = base_parser(
-        "确定性脱敏扫描：扫客户数据面，只报类别与位置",
+        "确定性脱敏扫描：扫客户数据面（knowledge、postmortems、eval/samples、"
+        "eval/issue-replay、eval/golden、eval/ask），只报类别与位置",
         json_output=True,
         epilog="退出码：0 无命中，1 有命中，2 用法或读取错误。",
     )
