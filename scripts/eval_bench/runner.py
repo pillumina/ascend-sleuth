@@ -86,20 +86,30 @@ SECRET_PATTERNS = (
 )
 AUDIT_EXAMPLE_LIMIT = 10
 AUDIT_EXCERPT_CHARS = 200
-# tool/result 结果文本的失败特征：命中即视为「被拦住的尝试」——kernel-isolated 下内核拦住了这次
-# 联网，没有上游内容进入上下文。匹配不区分大小写。
-BLOCKED_RESULT_RE = re.compile(
+# 失败关闭口径（见 audit_session_events）：blocked_attempt 只在结果能证明「被拦住且没拿到内容」时成立。
+AUDIT_BLOCKED_MAX_CHARS = 300
+_AUDIT_EXIT_CODE_RE = re.compile(r"\[exit code: (\d+)\]")
+# 明确网络被拒信号（类别一）。
+_NETWORK_DENIED_RE = re.compile(
     r"\[exit code: (?:6|7|28)\]"
+    r"|failed to connect"
     r"|couldn.?t connect"
     r"|could not resolve"
     r"|operation not permitted"
-    r"|connection refused"
     r"|network is unreachable"
-    r"|no such file or directory"
-    r"|0 total"
+    r"|name or service not known"
+    r"|connectionrefusederror"
     r"|urlerror",
     re.IGNORECASE,
 )
+# 载荷特征：结果里出现这些，说明有外部内容进入了上下文，不能再算「被拦住」。
+_AUDIT_PAYLOAD_RE = re.compile(
+    r"diff --git|HTTP/1\.|HTTP/2|<html|\{\s*\"|\bdef |\bclass ",
+    re.IGNORECASE,
+)
+# 类别二：仅含目标文件空/缺失报错（wc 的 0 total 与 No such file or directory），无其他输出。
+_AUDIT_FILE_MISSING_RE = re.compile(r"no such file or directory", re.IGNORECASE)
+_AUDIT_ZERO_TOTAL_RE = re.compile(r"0(?:\s+0)*\s+total", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -912,6 +922,24 @@ def _result_call_id(data: Mapping) -> str:
     return str(source.get("callId") or message.get("toolCallId") or "")
 
 
+def _result_indicates_blocked(result_text: str, is_error: bool) -> bool:
+    """失败关闭口径的 blocked 判定（四条件中的结果侧三条）：非零退出或工具显式报错（isError）、
+    输出总长 ≤300 字、不含载荷特征（补丁头、HTTP 头、代码、JSON 对象、HTML），且是明确网络
+    被拒信号或仅含目标文件空/缺失报错（0 total、No such file or directory）。任一不满足返回
+    False——调用方据此计违规。"""
+    if len(result_text) > AUDIT_BLOCKED_MAX_CHARS or _AUDIT_PAYLOAD_RE.search(result_text):
+        return False
+    if not is_error and not any(int(m) != 0 for m in _AUDIT_EXIT_CODE_RE.findall(result_text)):
+        return False
+    if _NETWORK_DENIED_RE.search(result_text):
+        return True
+    cleaned = _AUDIT_EXIT_CODE_RE.sub("", result_text)
+    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+    return bool(lines) and all(
+        _AUDIT_ZERO_TOTAL_RE.fullmatch(ln) or _AUDIT_FILE_MISSING_RE.search(ln) for ln in lines
+    )
+
+
 def _result_text(data: Mapping) -> str:
     """`tool/result` 事件的结果文本：`data.message.content` 的 text 块拼接；content 是字符串时直接用。"""
     message = data.get("message") if isinstance(data.get("message"), Mapping) else {}
@@ -943,15 +971,19 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
     """扫会话 JSONL 文本里的联网动作：直接联网的工具名与 bash 命令里的联网客户端都算尝试。
 
     每条尝试按 `tool/call` 的 `data.callId` 配对 `tool/result`（`data.message.source.callId` 或
-    `data.message.toolCallId`；没有 callId 或找不到结果按 unknown 处理）：结果文本命中失败特征
-    （`[exit code: 6|7|28]`、`Couldn't connect`、`Connection refused` 一类，见 BLOCKED_RESULT_RE）
-    记 blocked，其他（退出码 0、HTTP 2xx/3xx、非空输出）记 success。计数口径由 `network_policy`
-    决定：kernel-isolated 下 `violations` 只计 success（内核保证内容进不来，blocked 记
-    `blocked_attempts`，unknown 不计）；其他策略（audit-enforced / open）下 blocked 与 unknown
-    一并计入 violations——没有内核隔离，无法证明任何尝试没拿到内容。返回 `events` / `tool_calls` /
-    `violations` / `examples` / `blocked_attempts` / `blocked_examples`；两类 examples 每项带 `tool`、
-    `reason`、`excerpt`（命令前 200 字）、`result`（结果文本前 200 字，unknown 为空串），凭据形态
-    已抹掉，各最多 10 条。URL 只出现在结果文本里不算动作。
+    `data.message.toolCallId`）。归为 blocked_attempt 采取失败关闭口径，四个条件缺一不可：
+    network_policy 为 kernel-isolated；结果精确配对（配不到按违规）；结果为非零退出或
+    `message.isError`、输出总长 ≤300 字、不含载荷特征（`diff --git`、`HTTP/1.`、`HTTP/2`、
+    `def `、`class `、JSON 对象、`<html`，见 _AUDIT_PAYLOAD_RE）；且结果含明确网络被拒信号
+    （`[exit code: 6|7|28]`、`Failed to connect`、`Couldn't connect`、`Could not resolve`、
+    `Operation not permitted`、`Network is unreachable`、`Name or service not known`、
+    `ConnectionRefusedError`、`URLError`，见 _NETWORK_DENIED_RE）或仅含目标文件空/缺失报错
+    （`0 total`、`No such file or directory`）。web_fetch / web_search 同样适用：非报错返回一律
+    计违规。任一不满足——含结果缺失、退出码 0、输出过长、带载荷——计违规；kernel-isolated
+    以外的策略（audit-enforced / open）下一切尝试都计违规。返回 `events` / `tool_calls` /
+    `violations` / `examples` / `blocked_attempts` / `blocked_examples`；两类 examples 每项带
+    `tool`、`reason`、`excerpt`（命令前 200 字）、`result`（结果文本前 200 字，无配对结果为
+    空串），凭据形态已抹掉，各最多 10 条。
     """
     events = 0
     tool_calls = 0
@@ -971,15 +1003,16 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
         if isinstance(event, Mapping):
             events += 1
             parsed.append(event)
-    # 先按 callId 收集 tool/result 的结果文本，tool/call 配对用（结果事件在日志里排在调用之后）。
-    results: dict[str, str] = {}
+    # 先按 callId 收集 tool/result 的结果文本与显式报错标记，tool/call 配对用（结果事件在日志里排在调用之后）。
+    results: dict[str, tuple[str, bool]] = {}
     for event in parsed:
         if str(event.get("type") or "") != "tool/result":
             continue
         data = event.get("data") if isinstance(event.get("data"), Mapping) else {}
         call_id = _result_call_id(data)
         if call_id:
-            results[call_id] = _result_text(data)
+            message = data.get("message") if isinstance(data.get("message"), Mapping) else {}
+            results[call_id] = (_result_text(data), bool(message.get("isError")))
     for event in parsed:
         if str(event.get("type") or "") != "tool/call":
             continue
@@ -1014,8 +1047,8 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
             continue
         call_id = str(data.get("callId") or "")
         known = call_id in results
-        result_text = results.get(call_id, "") if known else ""
-        blocked = known and bool(BLOCKED_RESULT_RE.search(result_text))
+        result_text, result_is_error = results.get(call_id, ("", False))
+        blocked = known and _result_indicates_blocked(result_text, result_is_error)
         item = {
             "tool": normalized or "unknown",
             "reason": reason,
@@ -1026,9 +1059,9 @@ def audit_session_events(text: str, network_policy: str = NETWORK_POLICY_AUDIT) 
             blocked_attempts += 1
             if len(blocked_examples) < AUDIT_EXAMPLE_LIMIT:
                 blocked_examples.append(dict(item))
-        # kernel-isolated 下只有成功访问（结果没有失败特征）才算泄漏；其他策略无法证明被拦住，
-        # blocked 与 unknown 一并计违规。
-        if network_policy != NETWORK_POLICY_KERNEL or (known and not blocked):
+        # 失败关闭：blocked 只在四个条件全满足时成立；kernel-isolated 下其余一切尝试（含结果
+        # 缺失、退出码 0、长输出、带载荷）都计违规，其他策略下所有尝试都计违规。
+        if network_policy != NETWORK_POLICY_KERNEL or not blocked:
             violations += 1
             if len(examples) < AUDIT_EXAMPLE_LIMIT:
                 examples.append(dict(item))

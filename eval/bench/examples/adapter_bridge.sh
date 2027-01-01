@@ -26,8 +26,10 @@
 #
 # 回传：逐题的 harness_session 与 model_id 写到 $(dirname "$EVAL_TRACE")/run_meta_partial.json，另带
 # network_policy（kernel-isolated / audit-enforced）、blocked_attempts（被拦住的联网尝试数）与
-# network_audit {violations, blocked_attempts, examples, blocked_examples}；审计出违规（kernel-isolated 下
-# 只有成功访问外网才算，被拦住的尝试不算）时另写 network_violation: true。被测对象超时（agent_adapter.py
+# network_audit {violations, blocked_attempts, examples, blocked_examples}。审计按失败关闭口径
+# （见 runner.audit_session_events）：kernel-isolated 下只有配对结果证明被拦住且没拿到内容才不算
+# 违规，其余尝试（结果缺失、退出码 0、长输出、带载荷）与 audit-enforced 下的一切尝试都计违规，
+# violations > 0 时另写 network_violation: true。被测对象超时（agent_adapter.py
 # 留下 agent_timeout 标记或退 124）仍回传已有 trace
 # 与会话号并写 budget_exhausted: true，桥以 124 退出。桥自身失败写 {"bridge_failed": true, "reason": ...}
 # 并退 125（避开 124），stdout 保持为空。
