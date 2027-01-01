@@ -2,7 +2,7 @@
 // 不依赖 DSH：fake ctx 只提供 get('shell') 与 effect()。
 
 import assert from 'node:assert'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/index.js'
@@ -169,6 +169,37 @@ async function startBlocked(ctx, isBlocked, repo) {
   assert.ok(calls.at(-1).command.endsWith('--apply --submission-id ' + submission))
   await restarted.sweep()
   assert.ok(calls.at(-1).command.endsWith('--apply'), '定时轮次不受首次确认清单限制')
+  cleanupTimers()
+  calls.length = 0
+}
+
+// 状态写完失败时保留确认配置，下一轮或重启后仍能按原范围收尾。
+{
+  calls.length = 0
+  const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
+  const configFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-config.json')
+  const stateFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-state.json')
+  const submission = 'c'.repeat(64)
+  const plugin = await start(fakeCtx({
+    ok: true, merged: 1, checked: 1,
+    draft_results: [{ draft: 'd1', status: 'ready', submission_id: submission }],
+  }), { enabled: true, repo: dir, checkOnStart: false })
+  assert.equal(plugin.state.firstRunPending, true)
+  await writeFile(configFile, JSON.stringify({ confirmFirstRun: true, confirmSubmissions: [submission] }))
+  const backup = join(dir, 'autoclose-state.backup.json')
+  await rename(stateFile, backup)
+  await mkdir(stateFile)
+  await plugin.loadConfig()
+  const kept = JSON.parse(await readFile(configFile, 'utf8'))
+  assert.equal(kept.confirmFirstRun, true, '状态写失败时不能删除确认钥匙')
+  assert.deepEqual(kept.confirmSubmissions, [submission])
+  assert.equal(plugin.state.firstRunPending, true)
+  assert.equal(plugin.state.firstSubmissions, null)
+  await rm(stateFile, { recursive: true })
+  await rename(backup, stateFile)
+  await plugin.configTick()
+  assert.equal(plugin.state.firstRunConfirmed, true)
+  assert.ok(calls.at(-1).command.endsWith('--apply --submission-id ' + submission))
   cleanupTimers()
   calls.length = 0
 }

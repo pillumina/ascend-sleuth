@@ -28,7 +28,8 @@ ARCHIVE = "traces.zip"
 LOG_ARCHIVE = "traces-with-logs.zip"
 LEGACY = b"ascend-sleuth/traces/v1"
 V2 = b"ascend-sleuth/traces/v2"
-SIGNATURE = b"ascend-sleuth/traces/v3"
+V3 = b"ascend-sleuth/traces/v3"
+SIGNATURE = b"ascend-sleuth/traces/v4"
 SESSION = re.compile(r"[\w][\w.-]*")
 
 
@@ -182,16 +183,17 @@ def read_trace(path, *, exporting=False, logs=(), moved=None):
 
 
 def archive_manifests(path):
-    """校验旧包，返回每份诊断的实际清单。v1 只有诊断编号，没有清单。"""
+    """校验旧包，返回每份诊断的实际清单与包格式。v1 只有诊断编号，没有清单。"""
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         ids = {n[:-5] for n in names if "/" not in n and n.endswith(".yaml")}
-        if (archive.comment not in (LEGACY, V2, SIGNATURE) or len(names) != len(archive.infolist())
+        comment = archive.comment
+        if (comment not in (LEGACY, V2, V3, SIGNATURE) or len(names) != len(archive.infolist())
                 or any(not SESSION.fullmatch(k) or not safe_relative(k) for k in ids)):
             raise ValueError(f"{path.name} 格式不符，请移走原文件后重试")
         allowed = {sid + ext for sid in ids for ext in (".yaml", ".report.md")}
         manifests, digests = dict.fromkeys(ids), {}
-        if archive.comment != LEGACY:
+        if comment != LEGACY:
             for sid in ids:
                 manifest = sid + ".evidence.json"
                 if manifest not in names:
@@ -201,7 +203,7 @@ def archive_manifests(path):
                 if not isinstance(doc, dict) or doc.get("session_id") != sid or not isinstance(doc.get("files"), list):
                     raise ValueError("ZIP 证据清单格式不符，请移走原文件后重试")
                 manifests[sid] = doc
-            for member, copies in evidence_groups(manifests, v2=archive.comment == V2):
+            for member, copies in evidence_groups(manifests, v2=comment == V2):
                 if member not in names or any(entry["member"] != member for _, entry in copies):
                     raise ValueError("ZIP 与证据清单不符，请移走原文件后重试")
                 allowed.add(member)
@@ -214,7 +216,7 @@ def archive_manifests(path):
                 actual = hash_stream(stream)
             if digests.get(name) and digests[name] != actual:
                 raise ValueError("ZIP 证据内容与清单不符，请移走原文件后重试")
-        return manifests
+        return manifests, comment
 
 
 def plan_evidence(manifests):
@@ -264,15 +266,44 @@ def publish(path, before, files, targets, check):
         temp.unlink(missing_ok=True)
 
 
+def _fingerprints(value):
+    return isinstance(value, dict) and all(
+        isinstance(v, str) and re.fullmatch("[a-f0-9]{64}", v) for v in value.values())
+
+
+def _load_index(path):
+    """返回 (当前包成员, 历史已转交指纹, 是否旧版扁平记录)。"""
+    if not path.exists():
+        return {}, {}, False
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and raw.get("version") == 2 and set(raw) == {"version", "members", "seen"}:
+        if not _fingerprints(raw["members"]) or not _fingerprints(raw["seen"]):
+            raise ValueError("打包记录损坏，请先移走 .packed.json 再重新打包")
+        return raw["members"], raw["seen"], False
+    if not _fingerprints(raw):
+        raise ValueError("打包记录损坏，请先移走 .packed.json 再重新打包")
+    return None, raw, True
+
+
+def _index_text(members, seen):
+    return json.dumps({"version": 2, "members": members, "seen": seen},
+                      ensure_ascii=False, sort_keys=True)
+
+
 def collect(traces, path, full, check, logs):
     index = path.with_name(".packed.json")
     before = path.stat() if path.exists() else None
-    previous = archive_manifests(path) if before else {}
-    current = previous.keys()
-    seen = json.loads(index.read_text(encoding="utf-8")) if not logs and index.exists() else {}
-    if not isinstance(seen, dict) or any(not isinstance(v, str) or not re.fullmatch("[a-f0-9]{64}", v)
-                                        for v in seen.values()):
-        raise ValueError("打包记录损坏，请先移走 .packed.json 再重新打包")
+    previous, previous_version = archive_manifests(path) if before else ({}, None)
+    current = set(previous)
+    index_members, seen, legacy_index = ({}, {}, False) if logs else _load_index(index)
+    # 包已移走时，索引里记录的「当前成员」先失效；历史指纹继续用于只打包新增或变化项。
+    # 先落盘再发布，避免新包发布后索引写失败时，把旧包的成员误认成新包成员而重新入包。
+    if not logs and before is None and index.exists() and (legacy_index or index_members):
+        index_members, legacy_index = {}, False
+        atomic_write_text(index, _index_text(index_members, seen))
+    # 旧版扁平索引没有成员记录，以当前 ZIP 的成员为准；旧记录只当已转交历史。
+    member_keys = (set(index_members) if not legacy_index else current) if before is not None else set()
+    stale_members = member_keys - current
     files, selected, errors = {}, {}, []
     sources = [traces / (sid + ".yaml") for sid in logs] if logs else sorted(traces.glob("*.yaml"))
     for source in sources:
@@ -293,9 +324,9 @@ def collect(traces, path, full, check, logs):
                 raise ValueError("指定日志的诊断缺少可打包的材料，原包未变")
             continue
         fp, pair = item
-        # ZIP 还在时，包内成员就是当前应保留的全部诊断；索引里不在包内的旧记录
-        # 不能阻止重新满足条件的诊断入包。ZIP 被移走时才按已见指纹只打包新增或变化项。
-        if full or before is not None or seen.get(sid) != fp:
+        # 当前包成员总是核对；索引说在包内、ZIP 里却没有的成员是上次发布后索引没写成的
+        # 残留，恢复成可打包时要重新入包。只有在包外的历史指纹才按「已转交」跳过。
+        if full or sid in current or seen.get(sid) != fp or sid in stale_members:
             selected[sid] = fp
             files.update(pair)
     changed = sum(seen.get(k) != v for k, v in selected.items())
@@ -308,16 +339,26 @@ def collect(traces, path, full, check, logs):
                  for sid, fp in selected.items()}
     targets, attached, originals, omitted = plan_evidence(manifests)
     # 旧包可能没有去重，或上次已替换 ZIP 却未写成索引。跳过前还要核对包里的实际清单。
-    if changed or previous != manifests or (full and files):
+    # 旧格式的导出清理规则变化时，按格式版本触发一次重建，不依赖指纹变化。
+    archive_upgrade = before is not None and previous_version != SIGNATURE
+    published = False
+    if changed or previous != manifests or (full and files) or (archive_upgrade and files):
         for sid, doc in manifests.items():
             files[sid + ".evidence.json"] = manifest_bytes(doc)
         publish(path, before, files, targets, check)
-    # 发布后写索引失败会留下 ZIP 已移除、索引仍有旧指纹的条目。索引必须在没有
-    # 重新发布 ZIP 时也能校正；移走 ZIP 时保留旧记录，只打包之后新增或变化的内容。
+        published = True
+    # 索引分成当前包成员和已转交历史两部分。发布后索引写失败时，两者可能落后于 ZIP，
+    # 下一次打包即使不重写 ZIP 也要把成员与历史校正回来。
     if not logs:
-        expected = selected if before is not None else {**seen, **selected}
-        if expected != seen:
-            atomic_write_text(index, json.dumps(expected, ensure_ascii=False, sort_keys=True))
+        archive_exists = before is not None or published
+        removed_keys = (current | member_keys) - set(selected) if before is not None else set()
+        new_seen = {sid: fp for sid, fp in seen.items() if sid not in removed_keys}
+        new_seen.update(selected)
+        new_members = selected if archive_exists else {}
+        should_write = index.exists() or archive_exists or bool(new_seen)
+        if should_write and (legacy_index or not index.exists()
+                             or index_members != new_members or seen != new_seen):
+            atomic_write_text(index, _index_text(new_members, new_seen))
     return dict(ok=True, path=str(path), total=len(selected), changed=changed, removed=len(removed),
                 attached=attached, originals=originals, omitted=omitted, errors=errors)
 

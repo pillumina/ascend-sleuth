@@ -405,17 +405,32 @@ export function apply(ctx, config = {}) {
         const ids = doc.confirmSubmissions ?? []
         const ready = new Set((state.preview?.ready || []).map(item => item.submission_id))
         // 过期确认也要消费，避免下次碰到相同编号时自动执行。
-        consumed.push('confirmFirstRun', 'confirmSubmissions')
         if (!enabled || !state.firstRunPending || !validSubmissions(ids) || !ids.every(id => ready.has(id))) {
+          consumed.push('confirmFirstRun', 'confirmSubmissions')
           state.lastSummary = '首次预览已变化，请刷新后重新确认'
         } else {
+          const previous = {
+            firstSubmissions: state.firstSubmissions,
+            firstRunPending: state.firstRunPending,
+            preview: state.preview,
+            needsRun: state.needsRun,
+            lastSummary: state.lastSummary,
+          }
           state.firstSubmissions = [...new Set(ids)]
           state.firstRunPending = false
           state.preview = null
           state.needsRun = true
-          // 先把确认范围落盘，再删除配置里的确认钥匙。sweep 被跳过或宿主随后退出时，
-          // 重启仍按这份清单收尾。
-          await saveState()
+          // 确认范围落盘成功后才能删除配置里的确认钥匙。写入失败时恢复内存状态并保留
+          // 配置，下一轮或重启后还能按同一份清单确认。
+          if (await saveState()) {
+            consumed.push('confirmFirstRun', 'confirmSubmissions')
+          } else {
+            state.firstSubmissions = previous.firstSubmissions
+            state.firstRunPending = previous.firstRunPending
+            state.preview = previous.preview
+            state.needsRun = previous.needsRun
+            state.lastSummary = previous.lastSummary
+          }
         }
       }
       if (consumed.length) {
@@ -483,7 +498,7 @@ export function apply(ctx, config = {}) {
   }
 
   async function saveState() {
-    if (!statePath) return
+    if (!statePath) return true
     // 停用或暂停时不留下次运行时间，否则面板会显示一个永远不会发生的计划。
     // 暂停分支覆盖 sweep 置 paused 后、scheduleNext 清空前退出宿主的竞态窗口。
     state.nextRun = state.enabled && !state.paused
@@ -491,8 +506,10 @@ export function apply(ctx, config = {}) {
     try {
       await mkdir(dirname(statePath), { recursive: true })
       await writeJsonAtomic(statePath, state)
+      return true
     } catch {
-      // 状态写不了不影响本轮收尾。
+      // 状态写不了不影响本轮收尾；调用方需要结果时据此决定是否重试。
+      return false
     }
   }
 

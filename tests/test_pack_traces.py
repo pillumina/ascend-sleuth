@@ -49,6 +49,9 @@ class TracePackTest(unittest.TestCase):
             self.assertEqual(len(names), len(set(names)))
             return {name: archive.read(name) for name in names}
 
+    def packed_index(self):
+        return json.loads(self.index.read_text(encoding="utf-8"))
+
     def shared_logs(self):
         for sid in ("one", "two"):
             self.trace(sid, evidence={"file": "worker.log"})
@@ -101,7 +104,7 @@ class TracePackTest(unittest.TestCase):
         packed = self.contents()
         self.assertEqual(json.loads(packed.pop("one.evidence.json")),
                          {"session_id": "one", "inline": [], "files": [],
-                          "fingerprint": json.loads(self.index.read_bytes())["one"]})
+                          "fingerprint": self.packed_index()["members"]["one"]})
         self.assertEqual(packed, {"one.yaml": before, "one.report.md": report.read_bytes()})
         self.assertEqual(path.read_bytes(), before)
         stamp = self.zip.stat().st_mtime_ns
@@ -351,7 +354,9 @@ class TracePackTest(unittest.TestCase):
         result = self.collect()
         self.assertEqual((result["changed"], result["attached"]), (0, 1))
         self.assertEqual(list(self.contents().values()).count(b"same"), 1)
-        self.assertEqual(json.loads(self.index.read_bytes()), seen)
+        payload = self.packed_index()
+        self.assertEqual(payload["seen"], seen)
+        self.assertEqual(payload["members"], seen)
         with mock.patch.object(auto, "publish", side_effect=AssertionError("只升级一次")):
             self.assertEqual(self.collect()["changed"], 0)
 
@@ -380,13 +385,17 @@ class TracePackTest(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.collect()
         self.assertEqual(set(self.contents()), {"two.yaml", "two.evidence.json"})
-        self.assertEqual(set(json.loads(self.index.read_bytes())), {"one", "two"})
+        payload = self.packed_index()
+        self.assertEqual(set(payload["members"]), {"one", "two"})
+        self.assertEqual(set(payload["seen"]), {"one", "two"})
         one.write_bytes(original)
         result = self.collect()
         self.assertEqual((result["total"], result["changed"], result["removed"]), (2, 0, 0))
         self.assertEqual(set(self.contents()),
                          {"one.yaml", "one.evidence.json", "two.yaml", "two.evidence.json"})
-        self.assertEqual(set(json.loads(self.index.read_bytes())), {"one", "two"})
+        payload = self.packed_index()
+        self.assertEqual(set(payload["members"]), {"one", "two"})
+        self.assertEqual(set(payload["seen"]), {"one", "two"})
 
     def test_retry_after_index_failure_cleans_removed_entry_without_publish(self):
         self.trace("one")
@@ -401,7 +410,54 @@ class TracePackTest(unittest.TestCase):
             result = self.collect()
         self.assertEqual((result["total"], result["changed"], result["removed"]), (1, 0, 0))
         self.assertEqual(self.zip.read_bytes(), before)
-        self.assertEqual(set(json.loads(self.index.read_bytes())), {"two"})
+        payload = self.packed_index()
+        self.assertEqual(set(payload["members"]), {"two"})
+        self.assertEqual(set(payload["seen"]), {"two"})
+
+    def test_retry_does_not_repack_history_after_archive_moved(self):
+        self.trace("one", evidence={"file": "private.log"})
+        self.material("evidence/one/private.log", "synthetic original")
+        self.collect()
+        self.zip.rename(self.zip.with_name("moved.zip"))
+        self.trace("two")
+        first = self.collect()
+        self.assertEqual((first["total"], first["changed"]), (1, 1))
+        self.assertEqual(set(self.contents()), {"two.yaml", "two.evidence.json"})
+        saved = self.zip.read_bytes()
+        second = self.collect()
+        self.assertEqual((second["total"], second["changed"], second["removed"]), (1, 0, 0))
+        self.assertEqual(self.zip.read_bytes(), saved)
+        self.assertEqual(set(self.contents()), {"two.yaml", "two.evidence.json"})
+        payload = self.packed_index()
+        self.assertEqual(set(payload["members"]), {"two"})
+        self.assertEqual(set(payload["seen"]), {"one", "two"})
+
+    def test_index_failure_after_moved_archive_keeps_history_out_of_new_zip(self):
+        self.trace("one")
+        self.collect()
+        self.zip.rename(self.zip.with_name("moved.zip"))
+        self.trace("two")
+        original_write = auto.atomic_write_text
+        writes = []
+
+        def write_index(*args, **kwargs):
+            if writes:
+                raise OSError("disk full")
+            writes.append(1)
+            return original_write(*args, **kwargs)
+
+        with mock.patch.object(auto, "atomic_write_text", side_effect=write_index):
+            with self.assertRaises(OSError):
+                self.collect()
+        self.assertEqual(set(self.contents()), {"two.yaml", "two.evidence.json"})
+        payload = self.packed_index()
+        self.assertEqual(payload["members"], {})
+        self.assertEqual(set(payload["seen"]), {"one"})
+        self.collect()
+        self.assertEqual(set(self.contents()), {"two.yaml", "two.evidence.json"})
+        payload = self.packed_index()
+        self.assertEqual(set(payload["members"]), {"two"})
+        self.assertEqual(set(payload["seen"]), {"one", "two"})
 
     def test_export_drops_local_sediment_history(self):
         history = [
@@ -434,6 +490,33 @@ class TracePackTest(unittest.TestCase):
         self.assertEqual((known_doc["sedimented"]["state"], known_doc["sedimented"]["case_id"]),
                          ("knowledge", "CASE-A"))
         self.assertIn("sediment_history", yaml.safe_load(draft.read_text(encoding="utf-8")))
+
+    def test_incremental_pack_rebuilds_old_signature_without_history(self):
+        fields = {"case_id": "LOCAL-TEST", "inbox_path": "C:/private/example.md"}
+        path = self.trace("one", sedimented=dict(state="submitted", **fields),
+                          sediment_history=[{"from": "none", "to": "submitted", **fields}])
+        original = path.read_bytes()
+        fp, files = auto.read_trace(path, exporting=True)
+        self.zip.parent.mkdir()
+        with zipfile.ZipFile(self.zip, "w") as archive:
+            archive.comment = auto.V3
+            archive.writestr("one.yaml", original)
+            archive.writestr("one.evidence.json", files["one.evidence.json"])
+        self.index.write_text(json.dumps({"version": 2, "members": {"one": fp},
+                                          "seen": {"one": fp}}), encoding="utf-8")
+        result = self.collect()
+        self.assertEqual((result["total"], result["changed"]), (1, 0))
+        raw = self.contents()["one.yaml"]
+        self.assertNotIn(b"sediment_history", raw)
+        self.assertNotIn(b"LOCAL-TEST", raw)
+        self.assertNotIn(b"C:/private/example.md", raw)
+        self.assertEqual(path.read_bytes(), original)
+        with zipfile.ZipFile(self.zip) as archive:
+            self.assertEqual(archive.comment, auto.SIGNATURE)
+        saved = self.zip.read_bytes()
+        with mock.patch.object(auto, "publish", side_effect=AssertionError("只升级一次")):
+            self.assertEqual(self.collect()["changed"], 0)
+        self.assertEqual(self.zip.read_bytes(), saved)
 
     def test_retry_reconciles_report_and_final_status_without_attachments(self):
         self.trace("one")
