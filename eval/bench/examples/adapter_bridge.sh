@@ -6,6 +6,8 @@
 #   python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd \
 #     --cmd "bash <repo>/eval/bench/examples/adapter_bridge.sh command" --model-id <模型标识> \
 #     --timeout-s 600 --concurrency 1 --reasoning-effort <档位> --max-tokens <上限>
+# 维护入口：bash <repo>/eval/bench/examples/adapter_bridge.sh slug <工作目录> 打印该目录对应的 dsh
+# 会话子树目录名（own_session_slug），供测试断言与共享机器上人工核对 ~/.dsh/sessions/ 的目录名。
 #
 # 环境变量（由 bench 运行器透出）：
 #   EVAL_SLEUTH_DIR            逐题剥离沙箱根（必需；缺失就退 125，不回退到桥所在检出）
@@ -29,7 +31,30 @@
 # 并退 125（避开 124），stdout 保持为空。
 set -euo pipefail
 
-AGENT="${1:?usage: adapter_bridge.sh <echo|claude|dsh|command>}"
+# 本题工作目录对应的 dsh 会话子树目录名（slug），detect_session 用它匹配本题子树。规则按本机
+# ~/.dsh/sessions/ 下现有目录核对（ls ~/.dsh/sessions | head 可复核）：去掉路径开头的 "/"，把其余
+# "/" 换成 "-"，两端各补两个 "-"；"." 等其余字符原样保留：
+#   /Users/x/a/b/sleuth-asof → --Users-x-a-b-sleuth-asof--
+#   /Users/daisy/.dsh/im → --Users-daisy-.dsh-im--（.dsh 里的点不动；两端都是两个 "-"）
+#   /private/var/folders/.../T/tmp.GJtvViBdvw → --private-var-folders-...-T-tmp.GJtvViBdvw--
+# 工作目录取 $SLEUTH_ROOT（本题剥离沙箱根）的真实路径：agent_adapter.py 以 cwd=SLEUTH_ROOT 起 agent，
+# 进程 getcwd() 拿到的是解析过符号链接的物理路径（macOS 上 /tmp 解析成 /private/tmp，现有会话目录名
+# 都以 /private 开头），这里取 realpath 对齐；对不上时只退化成全量差集逻辑，不改变其余行为。
+own_session_slug() {
+  if [[ -z "${1:-}" ]]; then
+    return 0
+  fi
+  python3 - "$1" <<'PY'
+import os, sys
+print("--" + os.path.realpath(sys.argv[1]).lstrip("/").replace("/", "-") + "--")
+PY
+}
+
+AGENT="${1:?usage: adapter_bridge.sh <echo|claude|dsh|command|slug>}"
+if [[ "$AGENT" == "slug" ]]; then
+  own_session_slug "${2:?usage: adapter_bridge.sh slug <工作目录>}"
+  exit 0
+fi
 WORK="$(mktemp -d)"
 PROXY_PID=""
 cleanup() {
@@ -227,18 +252,12 @@ set -e
 
 # 会话号：先看本题会话子树——起 agent 前后的新增目录里，父目录名等于本题 agent 工作目录 dsh slug 的
 # session-<uuid>；子树里没有或不止一个候选时，退回原来的「全量差集且唯一」；仍不唯一就把候选父目录名
-# 写到 stderr 并输出空（调用方写 bridge_failed 退 125）。
-#
-# dsh 的会话子树目录名（slug）规则，按本机 ~/.dsh/sessions/ 下现有目录核对：取工作目录绝对路径，把 "/"
-# 全部换成 "-"，再在两侧各补一个 "-"；"." 等其余字符原样保留：
-#   /Users/x/a/b/sleuth-asof → --Users-x-a-b-sleuth-asof--
-#   /Users/daisy/.dsh/im → --Users-daisy-.dsh-im--（.dsh 里的点不动）
-#   /private/var/folders/.../T/tmp.GJtvViBdvw → --private-var-folders-...-T-tmp.GJtvViBdvw--（文件名里的点不动）
-# 工作目录取 $SLEUTH_ROOT（本题剥离沙箱根）的真实路径：agent_adapter.py 以 cwd=SLEUTH_ROOT 起 agent，进程
-# getcwd() 拿到的是解析过符号链接的物理路径（macOS 上 /tmp 解析成 /private/tmp，现有会话目录名都以
-# /private 开头），这里取 realpath 对齐；对不上时只退化成全量差集逻辑，不改变其余行为。
+# 写到 stderr 并输出空（调用方写 bridge_failed 退 125）。slug 由 own_session_slug 计算，规则与核对
+# 例子见其头注。
 detect_session() {
-  BEFORE="$BEFORE_SESSIONS" AFTER="$(snapshot_sessions)" python3 - <<'PY'
+  local own_slug
+  own_slug="$(own_session_slug "$SLEUTH_ROOT")"
+  OWN_SLUG="$own_slug" BEFORE="$BEFORE_SESSIONS" AFTER="$(snapshot_sessions)" python3 - <<'PY'
 import os, re, sys
 before = {p for p in os.environ.get("BEFORE", "").splitlines() if p}
 after = [p for p in os.environ.get("AFTER", "").splitlines() if p and p not in before]
@@ -249,10 +268,7 @@ for p in after:
     name = os.path.basename(p)
     if name.startswith("session-") or sid_re.match(name):
         pairs.add((os.path.basename(os.path.dirname(p)), name if name.startswith("session-") else "session-" + name))
-root = os.environ.get("SLEUTH_ROOT", "")
-own_slug = ""
-if root:
-    own_slug = "-" + os.path.realpath(root).replace("/", "-") + "-"
+own_slug = os.environ.get("OWN_SLUG", "")
 own = sorted({name for parent, name in pairs if parent == own_slug})
 if len(own) == 1:
     print(own[0])

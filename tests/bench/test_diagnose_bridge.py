@@ -109,10 +109,10 @@ print("stub report")
 
 
 def _write_slug_session_stub(path: Path) -> None:
-    """模拟 dsh 落会话目录：父目录名是本题工作目录的 dsh slug（与 adapter_bridge.sh 同一规则），
-    并发的外来会话落在别的父目录下。FAKE_SESSION_MODE：own = 本题 slug 子树建一个、外来父目录
-    ws 建一个；foreign-only = 只在 rfc915-origin-key / rfc915-ixn-freeze 两个外来父目录各建一个，
-    本题子树不建。建出的会话号以 JSON 写进 STUB_SESSION_CAPTURE 供断言。"""
+    """模拟 dsh 落会话目录：父目录名按 dsh 的 slug 规则独立算出（不调用 adapter_bridge.sh 的实现，
+    两边不一致会被 e2e 用例抓到），并发的外来会话落在别的父目录下。FAKE_SESSION_MODE：own = 本题
+    slug 子树建一个、外来父目录 ws 建一个；foreign-only = 只在 rfc915-origin-key / rfc915-ixn-freeze
+    两个外来父目录各建一个，本题子树不建。建出的会话号以 JSON 写进 STUB_SESSION_CAPTURE 供断言。"""
     path.write_text(
         r"""import json
 import os
@@ -123,7 +123,7 @@ import uuid
 mode = os.environ.get("FAKE_SESSION_MODE", "own")
 sessions = pathlib.Path(os.environ["DSH_HOME"]) / "sessions"
 root = os.environ.get("SLEUTH_ROOT", "")
-slug = "-" + os.path.realpath(root).replace("/", "-") + "-" if root else ""
+slug = "--" + os.path.realpath(root).lstrip("/").replace("/", "-") + "--" if root else ""
 ids = {}
 if mode == "own":
     ids["own"] = "session-" + str(uuid.uuid4())
@@ -341,6 +341,20 @@ class AdapterBridgeTest(unittest.TestCase):
             self.assertIn("candidate parent dirs", partial["reason"])
             self.assertIn("rfc915-origin-key", partial["reason"])
             self.assertIn("rfc915-ixn-freeze", partial["reason"])
+
+
+@unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
+class BridgeSlugTest(unittest.TestCase):
+    """slug 公式用真实 dsh 目录名钉住：期望值写死，与被测公式不同源。"""
+
+    def test_slug_matches_real_dsh_directory_names(self) -> None:
+        for workdir, expected in (
+            ("/Users/daisy/.dsh/im", "--Users-daisy-.dsh-im--"),
+            ("/Users/x/a/b/sleuth-asof", "--Users-x-a-b-sleuth-asof--"),
+        ):
+            proc = _run([BASH, str(BRIDGE), "slug", workdir])
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertEqual(proc.stdout.strip(), expected, msg=workdir)
 
 
 class PrLookupAdapterTest(unittest.TestCase):
