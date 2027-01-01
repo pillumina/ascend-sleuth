@@ -9,15 +9,19 @@ trace 由 agent 写，模型名和 token 计数不在 trace 里；这两项在 D
 DSH 会话存储的文件名有两种（`<uuid>.json` 与 `session-<uuid>.json`），
 `$DSH_SESSION_ID` 在不同入口也可能带或不带 `session-` 前缀；`normalize_session_id`
 统一写成带前缀，`_session_file` 两种文件名都试。
+
+用量缓存层的根路径解析（`DSH_HOME` → `~/.dsh` → 无 home 占位）与面板共用一个口径，
+实现在 `scripts/_dsh_paths.py`（`projcache_sessions_root`），本模块只留包装。
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+from _dsh_paths import projcache_sessions_root  # （evolve 包外原语；见 __init__.py 与架构测试登记）
 
 _TOKEN_KEYS = ("uncachedInputTokens", "outputTokens",
                "cacheReadTokens", "cacheWriteTokens")
@@ -27,18 +31,11 @@ _UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
 
 
 def _sessions_root(root: Optional[Path] = None) -> Path:
-    if root is not None:
-        return Path(root)
-    home = os.environ.get("DSH_HOME")
-    if home:
-        base = Path(home)
-    else:
-        try:
-            base = Path.home() / ".dsh"
-        except (RuntimeError, OSError):
-            # 无 home 的 CI/容器：没有会话库可读，返回一个不存在的路径。
-            return Path(".dsh-sessions-unavailable")
-    return base / "storages" / "session_projcache" / "sessions"
+    """用量缓存层的会话记录根（薄包装，口径在 `scripts/_dsh_paths.py`）。
+
+    `root` 显式给出时按原语义直接当 sessions 目录用（`read_session(root=…)` 的注入口）。
+    """
+    return projcache_sessions_root(root)
 
 
 def session_base(session_id: str) -> Optional[str]:

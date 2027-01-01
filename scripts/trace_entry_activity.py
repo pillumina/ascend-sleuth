@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -55,6 +54,9 @@ import index_read_cost as irc  # noqa: E402
 from _cli import main_entry  # noqa: E402
 from _stdio import write_text_lf  # noqa: E402
 from exec_log_path import resolve_rel, resolve_traces  # noqa: E402
+# 会话日志的路径口径（两层产物、候选根、文件名通配）收进 _dsh_paths.py；这里 re-export
+# 原名字，旧调用方（link_harness_sessions.py）与测试仍按 trace_entry_activity 访问。
+from _dsh_paths import HARNESS_LOG_PATTERNS, app_harness_roots, find_session_log, harness_homes  # noqa: E402,F401
 
 # 结算游标同一份文件（gitignored、锚主检出）。为什么共用：两件事都是「本机幂等状态」，
 # 开第二份文件就多一处要记得锚主检出的路径。
@@ -66,118 +68,9 @@ INVESTIGATION = "investigation"
 #: 案例 `verification.source` 里可用的档；不在其中的（历史写法）退回 `investigation`。
 STRENGTHS = ("upstream-fix-merged", "upstream-official-doc", "upstream-maintainer-confirmed",
              "engineer-report", "investigation", SELF_REPORT)
-# 会话日志的文件名**不是固定值**：实测本机 DSH 写的是 `session.v4.jsonl.zstd`，而
-# `session_cost.mjs` 与本文原先都写死 `session.jsonl.zstd` —— 于是关联一直失败，
-# 成本与工具分布永远是空的，而失败只表现为「本次没记」。按通配找 + 取最新那个。
-HARNESS_LOG_PATTERNS = ("session*.jsonl.zstd", "session.jsonl")
 
 
 # ---------------------------------------------------------------- 会话日志
-
-
-def app_harness_roots(base: Path) -> list[Path]:
-    """平台数据根下的 `<应用>/harness`（只收 `sessions/` 确实存在的）。读不了就当没有。"""
-    out = []
-    try:
-        entries = sorted(Path(base).iterdir())
-    except OSError:
-        return out
-    for app in entries:
-        try:
-            if app.is_dir() and (app / "harness" / "sessions").is_dir():
-                out.append(app / "harness")
-        except OSError:
-            continue
-    return out
-
-
-def harness_homes() -> list[Path]:
-    """候选的 harness 数据根（按优先级），只返回有可能装会话日志的那些。
-
-    **为什么不止一个**：面板调子进程时环境里不一定带着 `DSH_HOME`。实测过：面板自动重建跑出来
-    的明细把 `session_log` 记成 `~/.dsh/sessions 下没有 …`——成本与工具调用整段变空，还覆盖了
-    原明细。所以按「环境变量 → 历史默认 → 桌面版放数据的目录」逐个试，不靠一个变量定生死。
-
-    桌面版的目录名按平台是固定位置、但**应用目录名可能变**（`dsh-desktop`、改名后的发行版）：
-    这里扫一层 `<平台数据根>/*/harness`，只收 `sessions/` 确实存在的。
-    """
-    cands: list[Path] = []
-    env = os.environ.get("DSH_HOME")
-    if env:
-        cands.append(Path(env))
-    cands.append(Path.home() / ".dsh")
-    if sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-    elif sys.platform.startswith("win"):
-        appdata = os.environ.get("APPDATA")
-        base = Path(appdata) if appdata else None
-    else:
-        xdg = os.environ.get("XDG_DATA_HOME")
-        base = Path(xdg) if xdg else (Path.home() / ".local" / "share")
-    if base is not None:
-        cands.extend(app_harness_roots(base))
-    out, seen = [], set()
-    for c in cands:
-        try:
-            key = str(c.resolve())
-        except OSError:
-            key = str(c)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(c)
-    return out
-
-
-def _session_aliases(sid: str) -> list[str]:
-    """会话目录的两种写法：裸 uuid 与 `session-<uuid>`。
-
-    实测同一台机器的 `~/.dsh/sessions/<工作区>/` 下两种目录名并存（旧会话裸名、
-    新会话带前缀）；只按 trace 里那一种找，另一半会话的成本与工具分布会整段缺席。
-    """
-    prefixed = sid.startswith("session-")
-    base = sid[len("session-"):] if prefixed else sid
-    if not base or "/" in base or "\\" in base or ".." in base:
-        return []
-    # 先试原样，再试另一种写法：同号两种目录并存时按调用方给的形式优先。
-    return (["session-" + base, base] if prefixed else [base, "session-" + base])
-
-
-def find_session_log(sid: str, sessions_root: Path | list[Path] | None = None):
-    """会话 id → 会话日志路径；找不到返回 (None, 原因)。
-
-    `sessions_root` 可以是单个根（测试用）或一组根；不传就按 `harness_homes()` 逐个找，
-    取第一个真有这一单的——面板调子进程时环境里常常没有 `DSH_HOME`。
-    会话目录的两种写法（裸 uuid / `session-<uuid>`）都试。
-    """
-    if sessions_root is None:
-        roots = [h / "sessions" for h in harness_homes()]
-    elif isinstance(sessions_root, (list, tuple)):
-        roots = [Path(r) for r in sessions_root]
-    else:
-        roots = [Path(sessions_root)]
-    tried = []
-    for root in roots:
-        if not root.is_dir():
-            tried.append(f"{root}（不存在）")
-            continue
-        try:
-            workspaces = sorted(root.iterdir())
-        except OSError:
-            tried.append(f"{root}（读不了）")
-            continue
-        for ws in workspaces:
-            for name in _session_aliases(sid):
-                d = ws / name
-                if not d.is_dir():
-                    continue
-                found = []
-                for pat in HARNESS_LOG_PATTERNS:
-                    found += [p for p in d.glob(pat) if p.is_file()]
-                if found:
-                    return max(found, key=lambda p: p.stat().st_mtime), None
-        tried.append(str(root))
-    return None, "试过这些会话日志根都没有 " + sid + "：" + "；".join(tried)
 
 
 def read_log_text(path: Path):

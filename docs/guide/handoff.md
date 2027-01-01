@@ -42,7 +42,7 @@ handoff/<session_id>.README.txt  给人看的一页说明（接手命令就在�
 
 | 本机件 | 里面有什么 | 交接时意味着什么 |
 |---|---|---|
-| `metrics/entry-activity.local/<session_id>.yaml` | 这一单的步骤计数、逐次工具调用与 token 账单 | 接手方看不到这一单的过程明细。它的原料（harness 会话日志）同样只在上家那台，在 `$DSH_HOME/sessions/<工作区>/<session_id>/session.jsonl.zstd` 里 |
+| `metrics/entry-activity.local/<session_id>.yaml` | 这一单的步骤计数、逐次工具调用与 token 账单 | 接手方看不到这一单的过程明细。它的原料（harness 会话日志）同样只在上家那台，在 `$DSH_HOME/sessions/<工作区>/<session_id>/` 下（文件名不写死：按 `session.*jsonl.zstd` 通配识别，当前实测是 `session.v4.jsonl.zstd`） |
 | `.settle-state.json` | 结算与汇总的幂等状态：现场反馈与 issue 回放外部验证各结算过哪些事件、汇总时每个会话的累计计数到哪 | 接手方这台不知道上家算过哪些事件，也不继承上家的游标 |
 | `.local/deployment-id` | 这台机器的部署标识，首次上报现场读数时生成 | 接手方不继承：新机器生成新标识，上家的现场读数留在上家标识下 |
 
@@ -51,7 +51,7 @@ handoff/<session_id>.README.txt  给人看的一页说明（接手命令就在�
 要补的只有过程明细，游标不用补：
 
 1. 要这一单的步骤、逐次工具调用与 token 账单，向产出侧要 `metrics/entry-activity.local/<session_id>.yaml`（产出侧路径：`python3 scripts/shared_dir.py entry-activity-local`）。
-2. 要重算这一单的工具与成本，把 harness 会话日志一起带过来，放进本机 `$DSH_HOME/sessions/<工作区>/<session_id>/session.jsonl.zstd`；只拿 trace 跑 `python3 scripts/trace_entry_activity.py --apply`，取得到条目触达，取不到工具与 token。
+2. 要重算这一单的工具与成本，把 harness 会话日志一起带过来，放进本机 `$DSH_HOME/sessions/<工作区>/<session_id>/` 下（保留原文件名，形如 `session.v4.jsonl.zstd`，按 `session.*jsonl.zstd` 通配识别）；只拿 trace 跑 `python3 scripts/trace_entry_activity.py --apply`，取得到条目触达，取不到工具与 token。
 3. 游标不继承是设计本身：记录按部署分组，同一单的回报在两台各记一行、分属两份生成物，不跨部署相加（[diagnosis-observability.md](../mechanism/diagnosis-observability.md) 3.5）。
 
 ### 交接单 `handoff/<session_id>.yaml`
