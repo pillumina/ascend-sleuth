@@ -154,6 +154,9 @@ def build_run_meta(
     cmd: str | None = None,
     contestant_backend: str = "cmd",
     model_id: str | None = None,
+    network_policy: str = runner.NETWORK_POLICY_OPEN,
+    reasoning_effort: str | None = None,
+    max_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Collect everything needed to decide later whether two runs are comparable."""
     task_fields = _tasks.run_meta_task_fields(pack_dir, arm=arm, task_id=task_id)
@@ -184,6 +187,9 @@ def build_run_meta(
         "scorers": task_fields["scorers"],
         "task_fingerprint": task_fields["task_fingerprint"],
         "cmd_sha256": hashlib.sha256(cmd.encode("utf-8")).hexdigest() if cmd else None,
+        "network_policy": network_policy,
+        "reasoning_effort": reasoning_effort,
+        "max_tokens": max_tokens,
     }
 
 
@@ -317,6 +323,9 @@ def run_cmd_contestant(
     cmd_json: bool = False,
     timeout_s: float = 600.0,
     model_id: str = "",
+    sleuth_root: Path | None = None,
+    reasoning_effort: str | None = None,
+    max_tokens: int | None = None,
 ) -> ContestantResult:
     """Invoke an arbitrary CLI agent/harness inside the prepared per-case sandbox.
 
@@ -329,7 +338,11 @@ def run_cmd_contestant(
         sandbox: Sandbox paths returned by `prepare_case_sandbox`.
         cmd: Command template tokenized with `shlex.split` (no shell injection).
         cmd_json: Pipe JSON payload instead of raw markdown to stdin when True.
-        timeout_s: Per-case execution timeout in seconds.
+        timeout_s: Per-case execution timeout in seconds (the runner's hard limit).
+        model_id: Contestant model identity exposed as `EVAL_MODEL_ID`.
+        sleuth_root: Pre-strip source checkout exposed as `EVAL_SLEUTH_SOURCE_ROOT` (read isolation target).
+        reasoning_effort: Exposed as `EVAL_REASONING_EFFORT` (empty when not given).
+        max_tokens: Exposed as `EVAL_MAX_TOKENS` (empty when not given).
 
     Returns:
         `ContestantResult` with captured stdout, exit code, elapsed time, and optional error.
@@ -365,6 +378,10 @@ def run_cmd_contestant(
         "EVAL_SLEUTH_DIR": fmt_map["sleuth_dir"],
         "EVAL_ASOF_CUTOFF": str(entry.get("asof_cutoff_utc") or ""),
         "EVAL_MODEL_ID": model_id,
+        "EVAL_SLEUTH_SOURCE_ROOT": str(runner.source_root(sleuth_root)),
+        "EVAL_TIMEOUT_S": f"{runner.bridge_timeout_s(timeout_s):g}",
+        "EVAL_REASONING_EFFORT": reasoning_effort or "",
+        "EVAL_MAX_TOKENS": str(max_tokens) if max_tokens is not None else "",
     }
     argv = [tok.format_map(fmt_map) for tok in shlex.split(cmd)]
     return runner.cmd_contestant(
@@ -382,6 +399,8 @@ def run_openai_api_contestant(
     no_system_prompt: bool = False,
     timeout_s: float = 180.0,
     seed: int | None = None,
+    reasoning_effort: str | None = None,
+    max_tokens: int | None = None,
 ) -> ContestantResult:
     """Invoke any OpenAI-compatible `/chat/completions` endpoint against blinded `problem.md`."""
     problem_md = sandbox["problem_md"]
@@ -396,6 +415,8 @@ def run_openai_api_contestant(
         system_prompt=None if no_system_prompt else NEUTRAL_SYSTEM_PROMPT,
         timeout_s=timeout_s,
         seed=seed,
+        reasoning_effort=reasoning_effort,
+        max_tokens=max_tokens,
     )
 
 
@@ -585,6 +606,17 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--preflight-only", action="store_true")
     parser.add_argument("--append", action="store_true", help="Allow appending to an existing results.jsonl (default refuses).")
     parser.add_argument("--seed", type=int, default=None, help="Sampling seed for the contestant model (default: not sent).")
+    parser.add_argument(
+        "--reasoning-effort",
+        default="",
+        help="Reasoning effort for the contestant (openai-api: enables thinking + reasoning_effort; cmd: exported as EVAL_REASONING_EFFORT). Not sent when omitted.",
+    )
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help="Per-request output token cap (openai-api: max_tokens; cmd: exported as EVAL_MAX_TOKENS). Not sent when omitted.",
+    )
     parser.add_argument("--arm", choices=("bare", "kb-only", "full"), default=None, help="Evaluation arm from the task declaration.")
     parser.add_argument("--task-id", default=None, help="Task declaration id from manifest tasks (default: first declaring the arm).")
     return parser
@@ -673,6 +705,11 @@ def main(argv: list[str] | None = None) -> int:
         cmd=args.cmd if args.backend == "cmd" else None,
         contestant_backend=args.backend,
         model_id=model_identity,
+        network_policy=runner.network_policy_from_cmd(
+            args.cmd if args.backend == "cmd" else None, args.backend, agent_cmd=os.environ.get("SLEUTH_AGENT_CMD")
+        ),
+        reasoning_effort=args.reasoning_effort or None,
+        max_tokens=args.max_tokens,
     )
     run_meta_sha = runner.write_run_meta(run_dir, run_meta)
     env_arm = run_meta["env_arm"]
@@ -710,6 +747,9 @@ def main(argv: list[str] | None = None) -> int:
                     cmd_json=args.cmd_json,
                     timeout_s=args.timeout_s,
                     model_id=args.model_id,
+                    sleuth_root=args.sleuth_root,
+                    reasoning_effort=args.reasoning_effort or None,
+                    max_tokens=args.max_tokens,
                 )
             else:
                 res = run_openai_api_contestant(
@@ -720,6 +760,8 @@ def main(argv: list[str] | None = None) -> int:
                     no_system_prompt=args.no_system_prompt,
                     timeout_s=args.timeout_s,
                     seed=args.seed,
+                    reasoning_effort=args.reasoning_effort or None,
+                    max_tokens=args.max_tokens,
                 )
         finally:
             if not args.keep_sandbox:
@@ -736,6 +778,7 @@ def main(argv: list[str] | None = None) -> int:
         bridge_failed = bool(partial.get("bridge_failed")) or (args.backend == "cmd" and res.exit_code == 125)
         harness_session = None if bridge_failed else (str(partial.get("harness_session") or "") or None)
         model_id = None if bridge_failed else (str(partial.get("model_id") or "") or None)
+        network_policy = runner.network_policy_from_partial(None if bridge_failed else partial, args.backend)
         usage = runner.collect_backend_usage(
             args.backend, res, trace_path=trace_candidate, harness_session=harness_session
         ).as_dict()
@@ -749,6 +792,8 @@ def main(argv: list[str] | None = None) -> int:
             trace_text=trace_text,
             usage=usage,
             backend_kind=args.backend,
+            partial=None if bridge_failed else partial,
+            harness_session=harness_session,
         )
         if bridge_failed:
             measurement, flags = runner.MEASUREMENT_FAILED, []
@@ -807,6 +852,7 @@ def main(argv: list[str] | None = None) -> int:
             "trace_path": trace_path,
             "harness_session": harness_session,
             "model_id": model_id,
+            "network_policy": network_policy,
             "usage": usage,
             "measurement": measurement,
             "flags": flags,

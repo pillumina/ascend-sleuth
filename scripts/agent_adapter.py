@@ -6,6 +6,10 @@ stage runner 只认 SLEUTH_* 环境变量与写出的 trace/out；本模块负�
 注意：``agent="dsh"`` 指 dsh CLI 的 headless 模式，不是 DSH Desktop。
 DSH Desktop 本身是 agent，提案与实验应由会话内 subagent 编排，不需要
 本 adapter 去启动一个 Desktop 进程。
+
+被测对象超过 ``--timeout`` 时，本模块在 ``$SLEUTH_OUTPUT/agent_timeout`` 写一个标记文件（内容是超时秒数）
+并以 124 退出：调用方（如 ``eval/bench/examples/adapter_bridge.sh``）据标记回传已经产生的 trace 与会话号，
+把这一题记成「时间预算耗尽」而不是基础设施故障。
 """
 
 from __future__ import annotations
@@ -146,7 +150,17 @@ def main(argv: List[str]) -> int:
         return 0
     try:
         result = run(args.agent, timeout=args.timeout)
-    except (AdapterError, OSError, ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired as exc:
+        # 时间预算耗尽：写显式标记并以 124 退出，让桥能区分「被测对象超时」与「适配器故障」（退 2）。
+        marker = Path(_env("SLEUTH_OUTPUT")) / "agent_timeout"
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"{exc.timeout}\n", encoding="utf-8")
+        except OSError as write_exc:
+            print(f"error: cannot write timeout marker {marker}: {write_exc}", file=sys.stderr)
+        print(f"error: agent timed out after {exc.timeout}s (marker: {marker})", file=sys.stderr)
+        return 124
+    except (AdapterError, OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False))

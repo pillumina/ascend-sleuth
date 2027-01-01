@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from dataclasses import replace
@@ -34,6 +35,8 @@ RUNNERS = {
 }
 # 接受 --concurrency 透传的包；其余包（field-scene-v1）的 runner 没有该参数。
 CONCURRENCY_PACKS = ("inference-v1", "pr-lookup-v1", "expert-qa-v1")
+# 接受 --reasoning-effort / --max-tokens 透传的包；其余包的 runner 不接预算参数（run_meta 里两个键恒 null）。
+BUDGET_PACKS = ("inference-v1",)
 EFFICIENCY_MEDIAN_PLACEHOLDER = None
 EXPERT_QA_RESOLVE_THRESHOLD = 8.0  # P1 联合表骨架的二进制解读；完整口径待后续 PR 明确
 
@@ -168,6 +171,10 @@ def _build_dispatch_argv(
             argv += ["--timeout-s", str(args.timeout_s)]
         if getattr(args, "concurrency", None) is not None:
             argv += ["--concurrency", str(args.concurrency)]
+        if getattr(args, "reasoning_effort", ""):
+            argv += ["--reasoning-effort", str(args.reasoning_effort)]
+        if getattr(args, "max_tokens", None) is not None:
+            argv += ["--max-tokens", str(args.max_tokens)]
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
@@ -506,6 +513,15 @@ def _postprocess_run(
     meta.setdefault("sandbox", "none")
     meta.setdefault("score_version", ((task.get("scorers") or [{}])[0].get("version") or "unknown"))
     meta.setdefault("cmd_sha256", None)
+    # 包内 runner 没记这三样时（例如不接预算参数的包）按后端与命令推导 / 记 null，保证键存在、compare 能校验。
+    meta.setdefault(
+        "network_policy",
+        runner.network_policy_from_cmd(
+            args.cmd if args.backend == "cmd" else None, args.backend, agent_cmd=os.environ.get("SLEUTH_AGENT_CMD")
+        ),
+    )
+    meta.setdefault("reasoning_effort", getattr(args, "reasoning_effort", "") or None)
+    meta.setdefault("max_tokens", getattr(args, "max_tokens", None))
     if not meta.get("sleuth_commit"):
         meta["sleuth_commit"] = runner.git_head(REPO_ROOT)
     meta_sha = runner.write_run_meta(run_dir, meta)
@@ -707,6 +723,13 @@ def _run_command(args: argparse.Namespace) -> int:
     if args.concurrency is not None and str(task.get("dataset")) not in CONCURRENCY_PACKS:
         print(
             f"ERROR: task {task.get('id')!r}: pack {task.get('dataset')!r} does not support --concurrency",
+            file=sys.stderr,
+        )
+        return 2
+    budget_given = bool(getattr(args, "reasoning_effort", "")) or getattr(args, "max_tokens", None) is not None
+    if budget_given and str(task.get("dataset")) not in BUDGET_PACKS:
+        print(
+            f"ERROR: task {task.get('id')!r}: pack {task.get('dataset')!r} does not accept --reasoning-effort / --max-tokens",
             file=sys.stderr,
         )
         return 2
@@ -1319,6 +1342,14 @@ def _compare_command(args: argparse.Namespace) -> int:
                 )
             print(message, file=sys.stderr)
             return 2
+        # 守卫 2 / 守卫 3：网络隔离矩阵与预算参数规则，原因逐条打印。
+        policy_reasons = tasks.compare_network_policy(base_meta, cand_meta)
+        budget_reasons = tasks.compare_budget_params(base_meta, cand_meta)
+        if policy_reasons or budget_reasons:
+            print("Refusing to compare: network_policy / budget parameters:", file=sys.stderr)
+            for reason in (*policy_reasons, *budget_reasons):
+                print(f"  - {reason}", file=sys.stderr)
+            return 2
         kind = _detect_kind(args.candidate, cand_meta)
         base_kind = _detect_kind(args.baseline, base_meta)
         if base_kind != kind:
@@ -1370,6 +1401,10 @@ def _compare_command(args: argparse.Namespace) -> int:
         "same_backend": check["same_backend"],
         "cross_backend": check["cross_backend"],
         "sampling_pair": [dict(x) for x in check["sampling_pair"]],
+        "network_policy_pair": [base_meta.get("network_policy"), cand_meta.get("network_policy")],
+        "budget_pair": {
+            key: [base_meta.get(key), cand_meta.get(key)] for key in tasks.BUDGET_PARAM_KEYS
+        },
         "record_env": record_env_payload,
         "dimensions": {
             "baseline": _load_summary_dimensions(args.baseline, kind),
@@ -1416,6 +1451,17 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Passed through to package runners that accept it (inference-v1 / pr-lookup-v1 / expert-qa-v1).",
+    )
+    p_run.add_argument(
+        "--reasoning-effort",
+        default="",
+        help="Reasoning effort recorded in run_meta and passed to inference-v1 (openai-api: thinking + reasoning_effort; cmd: EVAL_REASONING_EFFORT). No default.",
+    )
+    p_run.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help="Per-request output token cap recorded in run_meta and passed to inference-v1 (openai-api: max_tokens; cmd: EVAL_MAX_TOKENS). No default.",
     )
     p_run.add_argument("--preflight-only", action="store_true")
     p_run.add_argument("--tests-root", type=Path, default=None, help="Override tests/bench directory for preflight.")

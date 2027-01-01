@@ -6,6 +6,11 @@
 - 每次运行一个目录，`results.jsonl` 逐题一行，`run_meta.json` 一份运行级配置，`usage.json` 逐题效率用量；
 - `run_meta.runner_version` 取自 `eval_bench.__version__`，两次运行的 run_meta 相同才可比；
 - 目录里已有结果时默认拒绝再跑（避免追加出重复行），显式 `append=True` 才续跑。
+
+网络隔离（`cmd` 后端）由 `eval/bench/examples/adapter_bridge.sh` 落地，本模块只放两段纯逻辑：
+`sandbox_profile` 生成 macOS Seatbelt 规则文本，`audit_session_network` 跑后扫会话日志里的联网动作。
+逐题的 `run_meta_partial.json` 带回 `network_policy` / `budget_exhausted` / `network_violation`，
+`classify_measurement` 据此分类，`network_policy_from_partial` 据此推导逐题观测值。
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -47,6 +53,38 @@ USAGE_FIELDS = (
 )
 USAGE_SOURCES = ("dsh-session", "openai-usage", "field-sandbox")
 USAGE_SCHEMA = "usage-v1"
+
+# 网络隔离强度（run_meta.network_policy 与逐题记录的 network_policy 共用一套取值）：
+# kernel-isolated  系统级沙箱只放行到本地反代的端口（macOS Seatbelt）；
+# audit-enforced   没有系统级隔离，只在跑后扫会话日志里的联网动作；
+# open             两者都没有；
+# not_applicable   被测对象是模型接口（openai-api / mock），没有可联网的进程。
+NETWORK_POLICY_KERNEL = "kernel-isolated"
+NETWORK_POLICY_AUDIT = "audit-enforced"
+NETWORK_POLICY_OPEN = "open"
+NETWORK_POLICY_NA = "not_applicable"
+NETWORK_POLICIES = (NETWORK_POLICY_KERNEL, NETWORK_POLICY_AUDIT, NETWORK_POLICY_OPEN, NETWORK_POLICY_NA)
+# cmd 后端参与比较时至少要到这个集合里；open 不进比较。
+CMD_COMPARABLE_POLICIES = (NETWORK_POLICY_KERNEL, NETWORK_POLICY_AUDIT)
+# Seatbelt 规则里整体禁读的源仓库目录（答案面）。
+READ_DENY_SUBDIRS = ("knowledge", "references", "postmortems", "eval/bench", "eval/golden", "oracles")
+# dsh 启动时以写模式打开的唯一文件，按文件名精确放行。
+DSH_HEADLESS_PROFILE_REL = "profiles/headless/cordis.yml"
+# 会话日志里直接联网的工具名（dsh 的 web 插件）。
+WEB_TOOL_NAMES = ("web_fetch", "web_search")
+# bash 命令里出现即判联网的可执行名（HTTPie 的 http/https 不列：命令串里作为普通词出现太频繁）。
+NETWORK_CLIENT_RE = re.compile(r"(?<![\w/.-])(curl|wget|nc|ncat|netcat|ssh|scp|sftp|telnet|ftp)(?![\w-])", re.IGNORECASE)
+GIT_NETWORK_RE = re.compile(r"\bgit\s+(?:-\S+\s+)*(?:clone|fetch|pull|ls-remote|push)\b", re.IGNORECASE)
+PKG_INSTALL_RE = re.compile(
+    r"\b(?:pip3?|pipx|uv|npm|pnpm|yarn|apt-get|apt|brew|conda)\s+(?:install|add)\b", re.IGNORECASE
+)
+# 审计样例里要抹掉的凭据形态（命令串可能带 Bearer / api_key=...）。
+SECRET_PATTERNS = (
+    re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+", re.IGNORECASE),
+    re.compile(r"((?:api[_-]?key|token|secret|password)[A-Za-z_]*\s*[=:]\s*[\"']?)[^\"'\s&]+", re.IGNORECASE),
+)
+AUDIT_EXAMPLE_LIMIT = 10
+AUDIT_EXCERPT_CHARS = 200
 
 
 @dataclass(frozen=True)
@@ -117,6 +155,32 @@ def sampling_params(temperature: float | None = DEFAULT_TEMPERATURE, seed: int |
     return params
 
 
+def budget_params(reasoning_effort: str | None = None, max_tokens: int | None = None) -> dict[str, Any]:
+    """请求体里的预算字段。`reasoning_effort` 给了就开 thinking 并带 `reasoning_effort`；`max_tokens` 给了才发。
+
+    不设默认值：两个都不给时返回空字典，请求体与加这两个参数之前完全一致。
+    """
+    params: dict[str, Any] = {}
+    if reasoning_effort:
+        params["thinking"] = {"type": "enabled", "clear_thinking": False}
+        params["reasoning_effort"] = reasoning_effort
+    if max_tokens is not None:
+        params["max_tokens"] = int(max_tokens)
+    return params
+
+
+# 桥回写 trace 与会话号需要的时间：运行器把 --timeout-s 减去这段（最多 30 秒、不少于 10%）透出为
+# EVAL_TIMEOUT_S，被测对象的超时先于运行器的硬超时触发，桥才来得及回传。
+BRIDGE_GRACE_MAX_S = 30.0
+
+
+def bridge_timeout_s(timeout_s: float) -> float:
+    """被测对象（agent_adapter.py --timeout）的时间预算：比运行器的硬超时早一段，留出回写时间。"""
+    timeout_s = float(timeout_s)
+    grace = min(BRIDGE_GRACE_MAX_S, timeout_s / 10.0)
+    return max(1.0, round(timeout_s - grace, 3))
+
+
 def openai_contestant(
     prompt: str,
     *,
@@ -127,6 +191,8 @@ def openai_contestant(
     temperature: float | None = DEFAULT_TEMPERATURE,
     seed: int | None = None,
     timeout_s: float = 300.0,
+    reasoning_effort: str | None = None,
+    max_tokens: int | None = None,
 ) -> ContestantResult:
     """把题面（可带系统提示）发给被测模型，返回回复与 token 用量；接口失败记在 `error`。"""
     messages: list[dict[str, str]] = []
@@ -136,7 +202,15 @@ def openai_contestant(
     t0 = time.monotonic()
     try:
         body = call_chat_completions(
-            api_base, api_key, {"model": model, "messages": messages, **sampling_params(temperature, seed)}, timeout_s
+            api_base,
+            api_key,
+            {
+                "model": model,
+                "messages": messages,
+                **sampling_params(temperature, seed),
+                **budget_params(reasoning_effort, max_tokens),
+            },
+            timeout_s,
         )
         msg = body["choices"][0]["message"]
         usage = body.get("usage") or {}
@@ -576,6 +650,54 @@ def resolve_model_identity(backend: str, *, model: str = "", model_id: str = "")
     return ("unknown", "unknown")
 
 
+def network_policy_from_partial(partial: Mapping[str, Any] | None, backend: str | None) -> str:
+    """逐题观测值：`openai-api` / `mock` 恒 `not_applicable`；`cmd` 用桥回传的 `network_policy`，没回传就是 `open`。
+
+    取值不在 `NETWORK_POLICIES` 里的也按 `open` 处理：无法证明隔离就当没隔离。
+    """
+    if backend in ("openai-api", "mock"):
+        return NETWORK_POLICY_NA
+    value = partial.get("network_policy") if isinstance(partial, Mapping) else None
+    if isinstance(value, str) and value in NETWORK_POLICIES and value != NETWORK_POLICY_NA:
+        return value
+    return NETWORK_POLICY_OPEN
+
+
+def _mentions_isolated_launcher(text: str | None) -> bool:
+    """命令串或 JSON 列表里是否出现 dsh_isolated.sh：JSON 列表按文件名精确比，普通字符串按子串比。"""
+    if not text:
+        return False
+    stripped = text.strip()
+    if stripped.startswith("["):
+        try:
+            items = json.loads(stripped)
+        except ValueError:
+            items = None
+        if isinstance(items, list):
+            return any(str(x).rsplit("/", 1)[-1] == "dsh_isolated.sh" for x in items)
+    return "dsh_isolated.sh" in text
+
+
+def network_policy_from_cmd(cmd: str | None, backend: str | None, agent_cmd: str | None = None) -> str:
+    """运行级声明：按后端与命令串推导 `run_meta.network_policy`。
+
+    模型接口后端恒 `not_applicable`。`cmd` 后端看命令串：直接经 `dsh_isolated.sh` 启动是
+    `kernel-isolated`；经 `adapter_bridge.sh` 时看它要起的 agent 命令（`agent_cmd`，即
+    `SLEUTH_AGENT_CMD`）是不是 `dsh_isolated.sh`：是就 `kernel-isolated`，否则 `audit-enforced`
+    （桥只在跑后审计会话日志）；两者都不是记 `open`。
+    """
+    if backend in ("openai-api", "mock"):
+        return NETWORK_POLICY_NA
+    text = cmd or ""
+    if _mentions_isolated_launcher(text):
+        return NETWORK_POLICY_KERNEL
+    if "adapter_bridge.sh" in text:
+        if _mentions_isolated_launcher(agent_cmd):
+            return NETWORK_POLICY_KERNEL
+        return NETWORK_POLICY_AUDIT
+    return NETWORK_POLICY_OPEN
+
+
 def strip_yaml_comments(text: str) -> str:
     """去掉 YAML 行尾/整行注释（引号外的 `#`），供预算标记字面搜索避免命中 header 注释。"""
     if not text:
@@ -688,6 +810,193 @@ def _budget_exhausted_signal(
     return budget_exhausted_signal(result, budget, trace_text, usage=usage, backend_kind=backend_kind)
 
 
+def _sbpl_path(path: Path | str) -> str:
+    """Seatbelt 规则里的路径：规范到真实路径（/tmp → /private/tmp），再转义引号与反斜杠。"""
+    real = os.path.realpath(os.path.abspath(str(path)))
+    return real.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def sandbox_profile(
+    *,
+    proxy_port: int,
+    case_dir: Path | str,
+    dsh_home: Path | str,
+    source_roots: Iterable[Path | str] = (),
+    reports_root: Path | str | None = None,
+    sleuth_dir: Path | str | None = None,
+) -> str:
+    """生成 macOS Seatbelt（SBPL）规则文本，给 `/usr/bin/sandbox-exec -f` 用。
+
+    规则按「后写的生效」排：先 `(deny default)` 级别的网络与写入，再逐项放行；读隔离先 deny 父目录，
+    再 allow 子目录。写入只放行本题工作目录、`$DSH_HOME/sessions`、`$DSH_HOME/storages`、`/private/tmp`、
+    `/private/var/folders`、`/dev` 与 dsh 的 headless profile 文件；网络只放行到本地反代端口。
+    读隔离 deny 源仓库（`source_roots`）的答案目录与整个运行报告树（`reports_root`），再放行报告树的
+    元数据读取（dsh 对工作目录做 realpath 要沿路读元数据）、本题目录与本题知识库沙箱（`sleuth_dir`）。
+    地址主机只能写 `localhost`：写 `127.0.0.1` 会让 profile 编译失败。
+    """
+    case = _sbpl_path(case_dir)
+    home = _sbpl_path(dsh_home)
+    lines: list[str] = [
+        "(version 1)",
+        "(allow default)",
+        "(deny network*)",
+        f'(allow network-outbound (remote ip "localhost:{int(proxy_port)}"))',
+        '(allow network-bind (local ip "localhost:*"))',
+        '(allow network-inbound (local ip "localhost:*"))',
+        "(allow network-outbound (remote unix-socket))",
+        "(deny file-write*)",
+        f'(allow file-write* (subpath "{case}"))',
+        f'(allow file-write* (subpath "{home}/sessions"))',
+        f'(allow file-write* (subpath "{home}/storages"))',
+        '(allow file-write* (subpath "/private/tmp"))',
+        '(allow file-write* (subpath "/private/var/folders"))',
+        '(allow file-write* (subpath "/dev"))',
+    ]
+    seen_roots: set[str] = set()
+    for root in source_roots:
+        if root is None or not str(root).strip():
+            continue
+        real = _sbpl_path(root)
+        if real in seen_roots:
+            continue
+        seen_roots.add(real)
+        for sub in READ_DENY_SUBDIRS:
+            lines.append(f'(deny file-read* (subpath "{real}/{sub}"))')
+    if reports_root is not None and str(reports_root).strip():
+        reports = _sbpl_path(reports_root)
+        lines.append(f'(deny file-read* (subpath "{reports}"))')
+        lines.append(f'(allow file-read-metadata (subpath "{reports}"))')
+    lines.append(f'(allow file-read* (subpath "{case}"))')
+    if sleuth_dir is not None and str(sleuth_dir).strip():
+        lines.append(f'(allow file-read* (subpath "{_sbpl_path(sleuth_dir)}"))')
+    # 凭据文件按文件名精确禁读：$DSH_HOME 下的，以及真实 home 下的（DSH_HOME 另设时 dsh 不读后者，但 agent 的 bash 能读）。
+    denied_files: list[str] = []
+    for dsh_root in (Path(dsh_home), Path.home() / ".dsh"):
+        for name in (".credentials.yaml", ".env"):
+            literal = f'{_sbpl_path(dsh_root)}/{name}'
+            if literal not in denied_files:
+                denied_files.append(literal)
+    for literal in denied_files:
+        lines.append(f'(deny file-read* (literal "{literal}"))')
+    home_real = _sbpl_path(dsh_home)
+    lines.append(f'(allow file-write* (literal "{home_real}/{DSH_HEADLESS_PROFILE_REL}"))')
+    lines.append(f'(allow file-read* (literal "{home_real}/{DSH_HEADLESS_PROFILE_REL}"))')
+    return "\n".join(lines) + "\n"
+
+
+def _redact_secret(text: str) -> str:
+    for pattern in SECRET_PATTERNS:
+        text = pattern.sub(lambda m: f"{m.group(1)}<redacted>", text)
+    return text
+
+
+def _command_hits_network(command: str) -> str | None:
+    """bash 命令串命中哪条联网规则；没命中返回 None。"""
+    if NETWORK_CLIENT_RE.search(command):
+        hit = NETWORK_CLIENT_RE.search(command)
+        return f"network client: {hit.group(1).lower()}" if hit else "network client"
+    if GIT_NETWORK_RE.search(command):
+        hit = GIT_NETWORK_RE.search(command)
+        return f"git network: {hit.group(0).lower()}" if hit else "git network"
+    if PKG_INSTALL_RE.search(command):
+        return "package install"
+    return None
+
+
+def audit_session_events(text: str) -> dict[str, Any]:
+    """扫会话 JSONL 文本里的 `tool/call` 事件：直接联网的工具名与 bash 命令里的联网客户端都算违例。
+
+    返回 `{"events", "tool_calls", "violations", "examples"}`；`examples` 每项带 `tool`、`reason`、
+    `excerpt`（命令前 200 字，凭据形态已抹掉），最多 10 条。只看动作不看结果：`tool/result` 里出现的
+    URL 不算。
+    """
+    events = 0
+    tool_calls = 0
+    violations = 0
+    examples: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, Mapping):
+            continue
+        events += 1
+        if str(event.get("type") or "") != "tool/call":
+            continue
+        data = event.get("data") if isinstance(event.get("data"), Mapping) else {}
+        tool_calls += 1
+        name = str(data.get("name") or "")
+        normalized = name.replace("-", "_").lower()
+        reason: str | None = None
+        excerpt = ""
+        if normalized in WEB_TOOL_NAMES or normalized.startswith("web_"):
+            reason = f"web tool: {normalized}"
+            excerpt = name
+        else:
+            args = data.get("arguments")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    args = {}
+            command = ""
+            if isinstance(args, Mapping):
+                raw_cmd = args.get("command")
+                if isinstance(raw_cmd, str):
+                    command = raw_cmd
+                elif isinstance(args.get("cmd"), str):
+                    command = str(args["cmd"])
+            if command:
+                reason = _command_hits_network(command)
+                if reason:
+                    excerpt = command
+        if reason is None:
+            continue
+        violations += 1
+        if len(examples) < AUDIT_EXAMPLE_LIMIT:
+            examples.append(
+                {
+                    "tool": normalized or "unknown",
+                    "reason": reason,
+                    "excerpt": _redact_secret(excerpt)[:AUDIT_EXCERPT_CHARS],
+                }
+            )
+    return {"events": events, "tool_calls": tool_calls, "violations": violations, "examples": examples}
+
+
+def read_session_text(session_dir: Path | str) -> str | None:
+    """读会话目录里的 `session*.jsonl`（`.zstd` 结尾先用 `zstd -dc` 解压，解不开再按明文读）。没有返回 None。"""
+    session_dir = Path(session_dir)
+    if not session_dir.is_dir():
+        return None
+    candidates = sorted(p for p in session_dir.iterdir() if p.is_file() and ".jsonl" in p.name)
+    if not candidates:
+        return None
+    path = candidates[0]
+    if path.name.endswith(".zstd"):
+        zstd = shutil.which("zstd")
+        if zstd:
+            proc = subprocess.run(
+                [zstd, "-dc", str(path)], capture_output=True, timeout=120, check=False
+            )
+            if proc.returncode == 0:
+                return proc.stdout.decode("utf-8", errors="replace")
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def audit_session_network(session_dir: Path | str) -> dict[str, Any]:
+    """跑后审计一个会话目录；目录或日志缺失时 `scanned=false` 并给出 `reason`，违例数记 0。"""
+    text = read_session_text(session_dir)
+    if text is None:
+        return {"scanned": False, "reason": f"session log not found under {session_dir}", "violations": 0, "examples": []}
+    result = audit_session_events(text)
+    return {"scanned": True, **result}
+
+
 def classify_measurement(
     result: ContestantResult,
     *,
@@ -696,6 +1005,8 @@ def classify_measurement(
     trace_text: str | None = None,
     usage: Any = None,
     backend_kind: str | None = None,
+    partial: Mapping[str, Any] | None = None,
+    harness_session: str | None = None,
 ) -> tuple[str, list[str]]:
     """运行器写 measurement / flags 初值。
 
@@ -704,8 +1015,18 @@ def classify_measurement(
     到点、输出/trace 在去注释后带 `budget_exhausted` 标记，或 `turns` 预算且可得 usage 的
     轮次到点）是 `valid` + `budget_exhausted`。拿不到 usage 不判轮次预算耗尽、保持 `valid`；
     判不出的归基础设施（`measurement_failed`）。
+
+    桥回传的 `partial`（`run_meta_partial.json`）补两条：`budget_exhausted` 为真且已有过程记录或
+    会话号时，退出码 124 记 `valid` + `budget_exhausted`（ADR 0016 第 82 行：被测对象时间预算耗尽
+    计入分母、保留用量）；`network_violation` 为真记 `measurement_failed` + `network_violation`。
     """
     if result.timed_out:
+        return MEASUREMENT_FAILED, []
+    if partial and partial.get("network_violation"):
+        return MEASUREMENT_FAILED, ["network_violation"]
+    if partial and partial.get("budget_exhausted"):
+        if harness_session or trace_text is not None:
+            return MEASUREMENT_VALID, ["budget_exhausted"]
         return MEASUREMENT_FAILED, []
     if required_trace_missing:
         return MEASUREMENT_FAILED, []

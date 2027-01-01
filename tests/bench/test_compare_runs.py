@@ -1,7 +1,15 @@
-"""eval_bench.stats.compare_runs：环境结构、后端/采样、逐题 env 与 unknown 规则。"""
+"""eval_bench.stats.compare_runs：环境结构、后端/采样、逐题 env 与 unknown 规则。
+
+另覆盖守卫 2 / 守卫 3 在 `tasks.compare_network_policy` / `compare_budget_params` 与 `run_task compare` 里的落地：
+`not_applicable` 对 `kernel-isolated` 可比；任一 cmd 侧 `open` 或字段缺失退 2；`kernel-isolated` 对
+`audit-enforced` 退 2；预算两侧都声明且不同退 2，一侧缺省可比。
+"""
 
 import copy
+import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,7 +18,7 @@ SCRIPTS = str(ROOT / "scripts")
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
-from eval_bench import stats, tasks
+from eval_bench import run_task, stats, tasks
 
 PACKS = [
     ROOT / "eval" / "bench" / "inference-v1",
@@ -45,6 +53,9 @@ def _meta(
         "arm": arm,
         "sandbox": "none",
         "task_fingerprint": tasks.task_fingerprint(sch),
+        "network_policy": "kernel-isolated",
+        "reasoning_effort": None,
+        "max_tokens": None,
     }
     meta.update(overrides)
     return meta
@@ -264,6 +275,140 @@ class CompareRunsTest(unittest.TestCase):
         )
         self.assertFalse(res["ok"])
         self.assertEqual(res["mismatches"][0]["reason"], "arm_mismatch")
+
+
+class NetworkPolicyAndBudgetMatrixTest(unittest.TestCase):
+    """守卫 2（network_policy 矩阵）与守卫 3（预算参数规则）。"""
+
+    NA, KERNEL, AUDIT, OPEN = "not_applicable", "kernel-isolated", "audit-enforced", "open"
+
+    def _api(self, arm: str = "bare", **overrides) -> dict:
+        overrides.setdefault("network_policy", self.NA)
+        return _meta(arm=arm, contestant_backend="openai-api", temperature=0.0, **overrides)
+
+    def test_not_applicable_compares_with_isolated_cmd_sides(self) -> None:
+        for policy in (self.KERNEL, self.AUDIT):
+            base, cand = self._api(), _meta(arm="full", network_policy=policy)
+            self.assertTrue(stats.compare_runs(base, cand, task_decl=BASE_TASK)["ok"])  # 对照键本身不受影响
+            self.assertEqual(tasks.compare_network_policy(base, cand), [], policy)
+            self.assertEqual(tasks.compare_network_policy(cand, base), [], policy)  # 方向无关
+        self.assertEqual(tasks.compare_network_policy(_meta(arm="bare"), _meta(arm="full")), [])
+        self.assertEqual(tasks.compare_budget_params(self._api(), _meta(arm="full")), [])
+
+    def test_open_or_missing_cmd_side_is_rejected(self) -> None:
+        base = self._api()
+        open_cand = _meta(arm="full", network_policy=self.OPEN)
+        reasons = tasks.compare_network_policy(base, open_cand)
+        self.assertTrue(any("network_policy=open" in r for r in reasons), reasons)
+        for missing in (base, open_cand, _meta(arm="full")):
+            broken = dict(missing)
+            broken.pop("network_policy")
+            reasons = tasks.compare_network_policy(base, broken)
+            self.assertTrue(any("missing" in r for r in reasons), reasons)
+        missing_base = self._api()
+        missing_base.pop("network_policy")
+        self.assertTrue(tasks.compare_network_policy(missing_base, _meta(arm="full")))
+        invalid = _meta(arm="full", network_policy="bogus")
+        self.assertTrue(tasks.compare_network_policy(base, invalid))
+        wrong_api = self._api(network_policy=self.KERNEL)
+        self.assertTrue(any("not_applicable" in r for r in tasks.compare_network_policy(wrong_api, _meta(arm="full"))))
+
+    def test_two_cmd_sides_need_same_isolation(self) -> None:
+        base = _meta(arm="kb-only", network_policy=self.KERNEL)
+        self.assertEqual(tasks.compare_network_policy(base, _meta(arm="full", network_policy=self.KERNEL)), [])
+        reasons = tasks.compare_network_policy(base, _meta(arm="full", network_policy=self.AUDIT))
+        self.assertTrue(any("different isolation" in r for r in reasons), reasons)
+        reasons = tasks.compare_network_policy(base, _meta(arm="full", network_policy=self.OPEN))
+        self.assertTrue(any("network_policy=open" in r for r in reasons), reasons)
+        self.assertTrue(tasks.compare_network_policy(_meta(arm="kb-only", network_policy=self.OPEN), _meta(arm="full", network_policy=self.OPEN)))
+
+    def test_budget_params_only_checked_when_both_declared(self) -> None:
+        base = _meta(arm="bare")
+        self.assertEqual(tasks.compare_budget_params(base, _meta(arm="full")), [])  # 两侧都 null
+        self.assertEqual(tasks.compare_budget_params(base, _meta(arm="full", reasoning_effort="low", max_tokens=4096)), [])  # 一侧缺省
+        self.assertEqual(
+            tasks.compare_budget_params(_meta(arm="bare", reasoning_effort="low"), _meta(arm="full", reasoning_effort="low", max_tokens=None)), []
+        )
+        self.assertEqual(
+            tasks.compare_budget_params(_meta(arm="bare", reasoning_effort="low", max_tokens=1024), _meta(arm="full", reasoning_effort="low", max_tokens=1024)), []
+        )
+        reasons = tasks.compare_budget_params(_meta(arm="bare", reasoning_effort="low"), _meta(arm="full", reasoning_effort="high"))
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn("reasoning_effort differs", reasons[0])
+        reasons = tasks.compare_budget_params(_meta(arm="bare", max_tokens=1024), _meta(arm="full", max_tokens=2048))
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn("max_tokens differs", reasons[0])
+        reasons = tasks.compare_budget_params(_meta(arm="bare", reasoning_effort="low", max_tokens=1), _meta(arm="full", reasoning_effort="high", max_tokens=2))
+        self.assertEqual(len(reasons), 2, reasons)
+        for bad in ("", "  ", 3, True):
+            reasons = tasks.compare_budget_params(_meta(arm="bare", reasoning_effort=bad), _meta(arm="full"))
+            self.assertTrue(any("invalid value" in r for r in reasons), repr(bad))
+        for bad in (0, -5, "1024", True):
+            reasons = tasks.compare_budget_params(_meta(arm="bare", max_tokens=bad), _meta(arm="full"))
+            self.assertTrue(any("invalid value" in r for r in reasons), repr(bad))
+        # 缺键等同缺省
+        no_key = _meta(arm="full", reasoning_effort="low")
+        del no_key["reasoning_effort"]
+        self.assertEqual(tasks.compare_budget_params(_meta(arm="bare", reasoning_effort="low"), no_key), [])
+
+    def _write_inference_run(self, run_dir: Path, meta: dict) -> None:
+        run_dir.mkdir(parents=True)
+        (run_dir / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        rec = {
+            "id": "vllm-ascend-8427", "arm": meta["arm"], "env": meta["env_arm"], "measurement": "valid", "flags": [],
+            "outcome": {"resolved": True, "measurement": "valid", "flags": []},
+        }
+        (run_dir / "results.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _compare(argv: list[str]) -> tuple[int, str, str]:
+        import contextlib
+        import io
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = run_task.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_run_task_compare_enforces_matrix_and_reports_pairs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            base_dir, cand_dir = tmp / "bare", tmp / "full"
+            self._write_inference_run(base_dir, self._api())
+            self._write_inference_run(cand_dir, _meta(arm="full", network_policy=self.KERNEL, reasoning_effort="low", max_tokens=4096))
+            code, out, err = self._compare(["compare", "--baseline", str(base_dir), "--candidate", str(cand_dir)])
+            self.assertEqual(code, 0, err)
+            payload = json.loads((cand_dir / f"compare-{base_dir.name}-{cand_dir.name}.json").read_text(encoding="utf-8"))
+            self.assertEqual(payload["network_policy_pair"], [self.NA, self.KERNEL])
+            self.assertEqual(payload["budget_pair"], {"reasoning_effort": [None, "low"], "max_tokens": [None, 4096]})
+            # open 一侧退 2 并打印原因
+            bad_dir = tmp / "open"
+            self._write_inference_run(bad_dir, _meta(arm="full", network_policy=self.OPEN))
+            code, out, err = self._compare(["compare", "--baseline", str(base_dir), "--candidate", str(bad_dir)])
+            self.assertEqual(code, 2)
+            self.assertIn("network_policy=open", err)
+            # 两侧都声明预算且不同退 2
+            budget_dir = tmp / "budget"
+            self._write_inference_run(tmp / "bare2", self._api(reasoning_effort="high"))
+            self._write_inference_run(budget_dir, _meta(arm="full", network_policy=self.KERNEL, reasoning_effort="low"))
+            code, out, err = self._compare(["compare", "--baseline", str(tmp / "bare2"), "--candidate", str(budget_dir)])
+            self.assertEqual(code, 2)
+            self.assertIn("reasoning_effort differs", err)
+            # 字段缺失（旧运行）退 2
+            old_dir = tmp / "old"
+            old_meta = _meta(arm="full")
+            old_meta.pop("network_policy")
+            self._write_inference_run(old_dir, old_meta)
+            code, out, err = self._compare(["compare", "--baseline", str(base_dir), "--candidate", str(old_dir)])
+            self.assertEqual(code, 2)
+            self.assertIn("network_policy missing", err)
+            # 两个 cmd 侧隔离强度不同退 2
+            audit_dir = tmp / "audit"
+            self._write_inference_run(audit_dir, _meta(arm="full", network_policy=self.AUDIT))
+            self._write_inference_run(tmp / "kernel", _meta(arm="kb-only", network_policy=self.KERNEL))
+            code, out, err = self._compare(["compare", "--baseline", str(tmp / "kernel"), "--candidate", str(audit_dir)])
+            self.assertEqual(code, 2)
+            self.assertIn("different isolation", err)
 
 
 if __name__ == "__main__":

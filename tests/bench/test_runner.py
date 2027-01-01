@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 import sys
@@ -78,11 +79,19 @@ class RunnerTest(unittest.TestCase):
 
 
 class _MockContestantHandler(BaseHTTPRequestHandler):
-    """固定回复的假 /chat/completions 后端，不调用任何模型。"""
+    """固定回复的假 /chat/completions 后端，不调用任何模型；记录最近一次请求体供断言。"""
+
+    last_request: dict | None = None
+    last_headers: dict | None = None
 
     def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler 约定
         length = int(self.headers.get("Content-Length") or 0)
-        self.rfile.read(length)
+        raw = self.rfile.read(length)
+        try:
+            _MockContestantHandler.last_request = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            _MockContestantHandler.last_request = {"_raw": raw.decode("utf-8", errors="replace")}
+        _MockContestantHandler.last_headers = {k: v for k, v in self.headers.items()}
         body = {
             "choices": [{"message": {"content": "mock answer"}}],
             "usage": {"prompt_tokens": 1, "completion_tokens": 2},
@@ -96,6 +105,189 @@ class _MockContestantHandler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+class BudgetAndClassificationTest(unittest.TestCase):
+    """预算字段、partial 驱动的分类、network_policy 推导与桥内超时预算。"""
+
+    def test_budget_params_only_when_given(self):
+        self.assertEqual(runner.budget_params(), {})
+        self.assertEqual(runner.budget_params(None, None), {})
+        self.assertEqual(
+            runner.budget_params("low", 512),
+            {"thinking": {"type": "enabled", "clear_thinking": False}, "reasoning_effort": "low", "max_tokens": 512},
+        )
+        self.assertEqual(runner.budget_params(max_tokens=8), {"max_tokens": 8})
+        self.assertEqual(runner.budget_params("high"), {"thinking": {"type": "enabled", "clear_thinking": False}, "reasoning_effort": "high"})
+
+    def test_openai_request_body_carries_budget_fields_only_when_given(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _MockContestantHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+        try:
+            res = runner.openai_contestant("q", model="m", api_base=base_url, api_key="k")
+            self.assertEqual(res.exit_code, 0)
+            body = _MockContestantHandler.last_request
+            self.assertNotIn("thinking", body)
+            self.assertNotIn("reasoning_effort", body)
+            self.assertNotIn("max_tokens", body)
+            self.assertEqual(body["temperature"], 0.0)
+            res = runner.openai_contestant("q", model="m", api_base=base_url, api_key="k", reasoning_effort="medium", max_tokens=256)
+            self.assertEqual(res.exit_code, 0)
+            body = _MockContestantHandler.last_request
+            self.assertEqual(body["thinking"], {"type": "enabled", "clear_thinking": False})
+            self.assertEqual(body["reasoning_effort"], "medium")
+            self.assertEqual(body["max_tokens"], 256)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_classify_measurement_reads_partial(self):
+        ok = runner.ContestantResult(answer="", exit_code=124, elapsed_s=600.0, error="x")
+        # 预算耗尽 + 会话号：valid + budget_exhausted（计入分母）
+        self.assertEqual(
+            runner.classify_measurement(ok, partial={"budget_exhausted": True}, harness_session="session-1"),
+            ("valid", ["budget_exhausted"]),
+        )
+        # 预算耗尽 + 只有 trace：同样 valid
+        self.assertEqual(
+            runner.classify_measurement(ok, partial={"budget_exhausted": True}, trace_text="session_id: x\n"),
+            ("valid", ["budget_exhausted"]),
+        )
+        # 预算耗尽但既无 trace 也无会话：判不出，归基础设施
+        self.assertEqual(runner.classify_measurement(ok, partial={"budget_exhausted": True}), ("measurement_failed", []))
+        # 运行器自己的硬超时仍是 measurement_failed，partial 改不了它
+        timed_out = runner.ContestantResult(answer="", exit_code=124, elapsed_s=600.0, timed_out=True)
+        self.assertEqual(
+            runner.classify_measurement(timed_out, partial={"budget_exhausted": True}, harness_session="session-1"),
+            ("measurement_failed", []),
+        )
+        # 联网违例：measurement_failed + network_violation
+        good = runner.ContestantResult(answer="a", exit_code=0, elapsed_s=1.0)
+        self.assertEqual(
+            runner.classify_measurement(good, partial={"network_violation": True}), ("measurement_failed", ["network_violation"])
+        )
+        # 没有 partial：旧行为不变（124 且无标记 -> failed）
+        self.assertEqual(runner.classify_measurement(ok), ("measurement_failed", []))
+        self.assertEqual(runner.classify_measurement(good, partial={}), ("valid", []))
+
+    def test_network_policy_from_partial_and_cmd(self):
+        na, kernel, audit, open_ = "not_applicable", "kernel-isolated", "audit-enforced", "open"
+        self.assertEqual(runner.network_policy_from_partial({}, "openai-api"), na)
+        self.assertEqual(runner.network_policy_from_partial({"network_policy": kernel}, "openai-api"), na)
+        self.assertEqual(runner.network_policy_from_partial({"network_policy": kernel}, "cmd"), kernel)
+        self.assertEqual(runner.network_policy_from_partial({"network_policy": audit}, "cmd"), audit)
+        self.assertEqual(runner.network_policy_from_partial({}, "cmd"), open_)
+        self.assertEqual(runner.network_policy_from_partial(None, "cmd"), open_)
+        self.assertEqual(runner.network_policy_from_partial({"network_policy": "bogus"}, "cmd"), open_)
+        self.assertEqual(runner.network_policy_from_partial({"network_policy": na}, "cmd"), open_)
+        self.assertEqual(runner.network_policy_from_cmd("bash x/dsh_isolated.sh", "cmd"), kernel)
+        self.assertEqual(
+            runner.network_policy_from_cmd("bash x/adapter_bridge.sh command", "cmd", agent_cmd='["bash", "y/dsh_isolated.sh"]'),
+            kernel,
+        )
+        self.assertEqual(runner.network_policy_from_cmd("bash x/adapter_bridge.sh command", "cmd", agent_cmd='["echo"]'), audit)
+        self.assertEqual(runner.network_policy_from_cmd("bash x/adapter_bridge.sh command", "cmd"), audit)
+        self.assertEqual(runner.network_policy_from_cmd("python agent.py", "cmd"), open_)
+        self.assertEqual(runner.network_policy_from_cmd("", "cmd"), open_)
+        self.assertEqual(runner.network_policy_from_cmd("python agent.py", "openai-api"), na)
+        self.assertEqual(runner.network_policy_from_cmd(None, "mock"), na)
+        self.assertEqual(runner.NETWORK_POLICIES, (kernel, audit, open_, na))
+
+    def test_bridge_timeout_leaves_grace_before_runner_hard_timeout(self):
+        self.assertEqual(runner.bridge_timeout_s(600.0), 570.0)
+        self.assertEqual(runner.bridge_timeout_s(300.0), 270.0)
+        self.assertEqual(runner.bridge_timeout_s(10.0), 9.0)
+        self.assertEqual(runner.bridge_timeout_s(1.0), 1.0)
+        self.assertEqual(runner.bridge_timeout_s(60.0), 54.0)
+
+
+class RunMetaBudgetKeysTest(unittest.TestCase):
+    """inference-v1 的 run_meta 带三个新键；openai-api 与 cmd 两条路都记，cmd 透出 EVAL_* 与提前的内层超时。"""
+
+    def _run_inference(self, out_dir: Path, extra: list[str], *, backend: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        argv = [
+            sys.executable, str(ROOT / "eval" / "bench" / "inference-v1" / "scripts" / "run_inference_eval.py"),
+            "--ids", "vllm-ascend-10001", "--out-dir", str(out_dir), "--backend", backend, "--concurrency", "1",
+            "--timeout-s", "100", *extra,
+        ]
+        env_full = dict(os.environ)
+        env_full.pop("SLEUTH_AGENT_CMD", None)
+        env_full.update(env or {})
+        return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", cwd=str(ROOT), timeout=180, check=False, env=env_full)
+
+    def test_openai_api_run_meta_records_budget_and_policy(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _MockContestantHandler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "run"
+                proc = self._run_inference(
+                    out, ["--model", "m", "--api-base", base_url, "--api-key", "test-key", "--reasoning-effort", "low", "--max-tokens", "128"],
+                    backend="openai-api",
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr[-800:])
+                meta = json.loads((out / "run_meta.json").read_text(encoding="utf-8"))
+                self.assertEqual(meta["network_policy"], "not_applicable")
+                self.assertEqual(meta["reasoning_effort"], "low")
+                self.assertEqual(meta["max_tokens"], 128)
+                rec = json.loads((out / "results.jsonl").read_text(encoding="utf-8").splitlines()[0])
+                self.assertEqual(rec["network_policy"], "not_applicable")
+                self.assertEqual(_MockContestantHandler.last_request["reasoning_effort"], "low")
+                self.assertEqual(_MockContestantHandler.last_request["max_tokens"], 128)
+                # 不给就不发，run_meta 记 null（行为与加参数之前一致）
+                out2 = Path(td) / "run2"
+                proc2 = self._run_inference(out2, ["--model", "m", "--api-base", base_url, "--api-key", "test-key"], backend="openai-api")
+                self.assertEqual(proc2.returncode, 0, msg=proc2.stderr[-800:])
+                meta2 = json.loads((out2 / "run_meta.json").read_text(encoding="utf-8"))
+                self.assertIsNone(meta2["reasoning_effort"])
+                self.assertIsNone(meta2["max_tokens"])
+                self.assertNotIn("reasoning_effort", _MockContestantHandler.last_request)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_cmd_backend_exports_budget_env_and_inner_timeout(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            agent = tmp / "agent.py"
+            agent.write_text(
+                "import json, os, sys\n"
+                "sys.stdin.read()\n"
+                "keys = ('EVAL_REASONING_EFFORT', 'EVAL_MAX_TOKENS', 'EVAL_TIMEOUT_S', 'EVAL_SLEUTH_SOURCE_ROOT', 'EVAL_MODEL_ID')\n"
+                "print(json.dumps({k: os.environ.get(k) for k in keys}))\n",
+                encoding="utf-8",
+            )
+            out = tmp / "run"
+            cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(agent))}"
+            proc = self._run_inference(
+                out, ["--cmd", cmd, "--model-id", "m", "--reasoning-effort", "high", "--max-tokens", "64"], backend="cmd",
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr[-800:])
+            meta = json.loads((out / "run_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["network_policy"], "open")  # 裸 agent，没有桥也没有隔离
+            self.assertEqual(meta["reasoning_effort"], "high")
+            self.assertEqual(meta["max_tokens"], 64)
+            rec = json.loads((out / "results.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(rec["network_policy"], "open")
+            seen = json.loads((out / "cases" / "vllm-ascend-10001" / "answer.md").read_text(encoding="utf-8"))
+            self.assertEqual(seen["EVAL_REASONING_EFFORT"], "high")
+            self.assertEqual(seen["EVAL_MAX_TOKENS"], "64")
+            self.assertEqual(seen["EVAL_TIMEOUT_S"], "90")  # --timeout-s 100 减 10% 留给桥回写
+            self.assertEqual(seen["EVAL_SLEUTH_SOURCE_ROOT"], str(ROOT))
+            self.assertEqual(seen["EVAL_MODEL_ID"], "m")
+            # 不给预算参数时两个变量为空串，run_meta 记 null
+            out2 = tmp / "run2"
+            proc2 = self._run_inference(out2, ["--cmd", cmd, "--model-id", "m"], backend="cmd")
+            self.assertEqual(proc2.returncode, 0, msg=proc2.stderr[-800:])
+            meta2 = json.loads((out2 / "run_meta.json").read_text(encoding="utf-8"))
+            self.assertIsNone(meta2["reasoning_effort"])
+            self.assertIsNone(meta2["max_tokens"])
+            rec2 = json.loads((out2 / "results.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(json.loads((out2 / "cases" / "vllm-ascend-10001" / "answer.md").read_text(encoding="utf-8"))["EVAL_REASONING_EFFORT"], "")
+            self.assertEqual(rec2["network_policy"], "open")
 
 
 class RunMetaDeterminismTest(unittest.TestCase):

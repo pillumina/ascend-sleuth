@@ -109,6 +109,10 @@ def _meta(dataset: str = "inference-v1", *, arm: str = "bare", sandbox: str = "n
         "sandbox": sandbox,
         "task_id": task["id"],
         "task_fingerprint": tasks.task_fingerprint(task),
+        # 当前 runner 写的三个键：合成 run_meta 也要带，compare 才能过 network_policy / 预算校验。
+        "network_policy": "kernel-isolated",
+        "reasoning_effort": None,
+        "max_tokens": None,
     }
     meta.update(overrides)
     return meta

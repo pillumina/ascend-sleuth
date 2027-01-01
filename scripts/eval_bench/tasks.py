@@ -1,4 +1,9 @@
-"""任务声明（manifest.json 的 tasks 节）：校验、指纹、运行级比较字段与知识库摘要。"""
+"""任务声明（manifest.json 的 tasks 节）：校验、指纹、运行级比较字段与知识库摘要。
+
+运行级比较键里与任务声明无关、由运行器记的三样也在这里登记与校验：`network_policy`（网络隔离强度，
+取值与矩阵见 `compare_network_policy`）、`reasoning_effort` 与 `max_tokens`（模型请求的预算参数，
+只记不设默认；两侧都声明时才要求一致，见 `compare_budget_params`）。
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from eval_bench import asof, scorers
+from eval_bench import asof, runner, scorers
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TESTS_ROOT = REPO_ROOT / "tests" / "bench"
@@ -20,6 +25,10 @@ TRACE_MODES = ("not_applicable", "optional", "required")
 ARMS = ("bare", "kb-only", "full")
 SCORER_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 BUDGET_KEYS = ("turns", "wall_s")
+# run_meta 里由运行器记的预算参数（不是任务声明的 budget）：缺省 null，不设默认偏好。
+BUDGET_PARAM_KEYS = ("reasoning_effort", "max_tokens")
+NETWORK_POLICIES = runner.NETWORK_POLICIES
+UNKNOWN = "unknown"
 
 
 def canonical_json(obj: Any) -> str:
@@ -267,3 +276,78 @@ def validate_pack_tasks(
     except (OSError, ValueError) as exc:
         return [f"manifest.json parse failed: {exc}"]
     return validate_manifest_tasks(manifest, tests_root=tests_root, check_scorers=check_scorers)
+
+
+def normalize_budget_param(key: str, value: Any) -> Any:
+    """`reasoning_effort` 是非空字符串，`max_tokens` 是正整数；`None` 表示没声明。其他形态记 `unknown`。"""
+    if key not in BUDGET_PARAM_KEYS:
+        return UNKNOWN
+    if value is None:
+        return None
+    if key == "reasoning_effort":
+        return value if isinstance(value, str) and value.strip() else UNKNOWN
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return UNKNOWN
+
+
+def _network_policy_side(meta: Mapping[str, Any], label: str, reasons: list[str]) -> tuple[str | None, str | None]:
+    backend = meta.get("contestant_backend")
+    if "network_policy" not in meta:
+        reasons.append(f"{label}: run_meta.network_policy missing (old run or runner did not record it)")
+        return None, backend if isinstance(backend, str) else None
+    policy = meta.get("network_policy")
+    if backend == "openai-api":
+        if policy != runner.NETWORK_POLICY_NA:
+            reasons.append(
+                f"{label}: openai-api must record network_policy={runner.NETWORK_POLICY_NA!r}, got {policy!r}"
+            )
+        return runner.NETWORK_POLICY_NA, backend
+    if backend == "cmd":
+        if policy == runner.NETWORK_POLICY_OPEN:
+            reasons.append(f"{label}: cmd side ran with network_policy=open (contestant could reach the network)")
+        elif policy not in runner.CMD_COMPARABLE_POLICIES:
+            reasons.append(f"{label}: invalid network_policy {policy!r} for cmd backend")
+        return policy if isinstance(policy, str) else None, backend
+    return policy if isinstance(policy, str) else None, backend if isinstance(backend, str) else None
+
+
+def compare_network_policy(base_meta: Mapping[str, Any], cand_meta: Mapping[str, Any]) -> list[str]:
+    """`network_policy` 的对比校验矩阵（守卫 2）；返回退 2 的原因，空列表表示通过。
+
+    - 任一侧字段缺失退 2（旧运行没有这个键，不能证明没被联网污染）。
+    - `openai-api` 一侧记 `not_applicable`，可以和任何 `cmd` 一侧比较。
+    - 任一 `cmd` 一侧是 `open` 退 2；两侧都是 `cmd` 而隔离强度不同退 2。
+    """
+    reasons: list[str] = []
+    base_policy, base_backend = _network_policy_side(base_meta, "baseline", reasons)
+    cand_policy, cand_backend = _network_policy_side(cand_meta, "candidate", reasons)
+    if (
+        base_backend == "cmd"
+        and cand_backend == "cmd"
+        and base_policy is not None
+        and cand_policy is not None
+        and base_policy != cand_policy
+    ):
+        reasons.append(
+            f"both sides are cmd with different isolation: baseline={base_policy} candidate={cand_policy}"
+        )
+    return reasons
+
+
+def compare_budget_params(base_meta: Mapping[str, Any], cand_meta: Mapping[str, Any]) -> list[str]:
+    """`reasoning_effort` / `max_tokens` 的对比规则（守卫 3）；返回退 2 的原因，空列表表示通过。
+
+    两侧都显式声明（非 null）时才要求一致；一侧或两侧缺省（null 或没有键）可比，兼容既有运行。
+    声明了但类型不对（空串、非正整数）记 `unknown` 并退 2。
+    """
+    reasons: list[str] = []
+    for key in BUDGET_PARAM_KEYS:
+        base_value = normalize_budget_param(key, base_meta.get(key))
+        cand_value = normalize_budget_param(key, cand_meta.get(key))
+        if base_value == UNKNOWN or cand_value == UNKNOWN:
+            reasons.append(f"{key}: invalid value baseline={base_meta.get(key)!r} candidate={cand_meta.get(key)!r}")
+            continue
+        if base_value is not None and cand_value is not None and base_value != cand_value:
+            reasons.append(f"{key} differs: baseline={base_value!r} candidate={cand_value!r}")
+    return reasons

@@ -94,6 +94,10 @@ def _meta(
         "arm": arm,
         "sandbox": sandbox,
         "task_fingerprint": tasks.task_fingerprint(sch),
+        # 当前 runner 写的三个键：合成 run_meta 也要带，compare 才能过 network_policy / 预算校验。
+        "network_policy": "kernel-isolated",
+        "reasoning_effort": None,
+        "max_tokens": None,
     }
     meta.update(overrides)
     return meta
@@ -357,7 +361,10 @@ class CompareCliTest(unittest.TestCase):
             cand = tmp / "cand-inference"
             _write_run(
                 base, "inference-v1",
-                _meta("inference-v1", arm="bare", sandbox="none", contestant_backend="openai-api", temperature=0.0),
+                _meta(
+                    "inference-v1", arm="bare", sandbox="none", contestant_backend="openai-api", temperature=0.0,
+                    network_policy="not_applicable",
+                ),
                 variant="base",
             )
             _write_run(
@@ -619,7 +626,10 @@ class CompareCliTest(unittest.TestCase):
             self.assertIn("seed", rejected.stderr)
 
             # 跨后端 0.0 vs null 不拒并标出
-            cross_base = _meta("inference-v1", arm="bare", contestant_backend="openai-api", temperature=0.0)
+            cross_base = _meta(
+                "inference-v1", arm="bare", contestant_backend="openai-api", temperature=0.0,
+                network_policy="not_applicable",
+            )
             cross_cand = _meta("inference-v1", arm="full", contestant_backend="cmd", temperature=None)
             _write_run(base, "inference-v1", cross_base, variant="base")
             _write_run(cand, "inference-v1", cross_cand, variant="candidate")
@@ -819,12 +829,25 @@ class CompareCliTest(unittest.TestCase):
                 [str(RUN_TASK), "run", "--arm", "full", *common, "--out-dir", str(cand)]
             )
             self.assertEqual(cand_proc.returncode, 0, msg=cand_proc.stderr)
+            # 裸 agent 没有隔离：两侧 network_policy 都是 open，compare 按守卫 2 拒绝并说明原因。
+            self.assertEqual(base_meta["network_policy"], "open")
+            refused = _run([str(RUN_TASK), "compare", "--baseline", str(base), "--candidate", str(cand)])
+            self.assertEqual(refused.returncode, 2, msg=refused.stdout)
+            self.assertIn("network_policy=open", refused.stderr)
+            # 把两侧改成经桥审计的记录，再走原有的对照流程。
+            for run_dir in (base, cand):
+                meta_path = run_dir / "run_meta.json"
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                meta["network_policy"] = "audit-enforced"
+                meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             proc = _run([str(RUN_TASK), "compare", "--baseline", str(base), "--candidate", str(cand)])
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             lines = proc.stdout.splitlines()
             self.assertIn("无评委，无正确性数据", lines[0])
             payload = json.loads("\n".join(lines[1:]))
             self.assertTrue(payload["summary"]["no_correctness_data"])
+            self.assertEqual(payload["network_policy_pair"], ["audit-enforced", "audit-enforced"])
+            self.assertEqual(payload["budget_pair"], {"reasoning_effort": [None, None], "max_tokens": [None, None]})
             self.assertTrue(payload["record_env"]["enabled"])
             self.assertTrue(payload["record_env"]["baseline"]["ok"])
             self.assertTrue(payload["record_env"]["candidate"]["ok"])
@@ -882,6 +905,37 @@ class CompareCliTest(unittest.TestCase):
         self.assertEqual(rejected.returncode, 2)
         self.assertIn("--concurrency", rejected.stderr)
         self.assertIn("field-scene-v1", rejected.stderr)
+
+    def test_run_task_budget_passthrough_only_to_packs_that_accept_it(self) -> None:
+        pack_dir = PACK_BY_DATASET["inference-v1"]
+        task = _task_for("inference-v1")
+        args_with = run_task.build_parser().parse_args(
+            ["run", "--task", "inference-sleuth-vs-bare", "--arm", "full", "--backend", "cmd",
+             "--reasoning-effort", "low", "--max-tokens", "8192"]
+        )
+        argv = run_task._build_dispatch_argv(args_with, pack_dir, task, "full")
+        self.assertEqual(argv[argv.index("--reasoning-effort") + 1], "low")
+        self.assertEqual(argv[argv.index("--max-tokens") + 1], "8192")
+        args_no = run_task.build_parser().parse_args(
+            ["run", "--task", "inference-sleuth-vs-bare", "--arm", "full", "--backend", "cmd"]
+        )
+        argv_no = run_task._build_dispatch_argv(args_no, pack_dir, task, "full")
+        self.assertNotIn("--reasoning-effort", argv_no)
+        self.assertNotIn("--max-tokens", argv_no)
+        # pr-lookup-v1 / expert-qa-v1 / field-scene-v1 的 runner 不接预算参数：给了就退 2，不启动被测对象
+        for task_id, arm in (("pr-lookup-sleuth-vs-bare", "full"), ("expert-qa-bare", "bare"), ("field-scene-sleuth-vs-bare", "full")):
+            rejected = _run(
+                [str(RUN_TASK), "run", "--task", task_id, "--arm", arm, "--backend", "cmd",
+                 "--reasoning-effort", "low", "--preflight-only"]
+            )
+            self.assertEqual(rejected.returncode, 2, task_id)
+            self.assertIn("--reasoning-effort", rejected.stderr)
+            rejected_tokens = _run(
+                [str(RUN_TASK), "run", "--task", task_id, "--arm", arm, "--backend", "cmd",
+                 "--max-tokens", "8", "--preflight-only"]
+            )
+            self.assertEqual(rejected_tokens.returncode, 2, task_id)
+            self.assertIn("--max-tokens", rejected_tokens.stderr)
 
     def test_aggregate_dimensions_separates_applicable_recorded_and_failed(self) -> None:
         def _score(dim: str, *, applicable: bool, recorded: bool, measurement: str, value: object, flags: list[str] | None = None) -> dict:
