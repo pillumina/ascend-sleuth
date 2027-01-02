@@ -41,6 +41,7 @@
 *你要判断某个设计/改动是否合规，或要挑战一条既有规则时*
 
 - [case-schema.md](../docs/spec/case-schema.md) — case 的字段定义、口径，以及哪些内容不允许进库
+- [raw-case-bundle.md](../docs/spec/raw-case-bundle.md) — 真实诊断离线现场包（RawCaseBundle v1）的五部分目录、`env_profile` / `oracle` 字段口径、大日志哈希引用与首批样板审核检查单
 - [design-principles.md](../docs/spec/design-principles.md) — 十一条规范性条文——一切设计、实现、修复与演进的依据
 - [design-theory.md](../docs/spec/design-theory.md) — 四公理 → 公式 → 原则的完整推导链（原则的生成处）
 - [writing-norms.md](../docs/spec/writing-norms.md) — 人读/审阅文本的行文规范（词句层：口径以本文件为准）：共用条目、必须保留的原值、各面的共用与定制判定、哪些能硬化；篇章结构口径见 skills/doc-standards/
@@ -85,7 +86,7 @@
 *你想推翻某个既有选择，需要先看它当时的论证与重评条件*
 
 - `docs/adr/` — 架构决策记录（软版本匹配 / 不引入 RAG / 容量治理 / 先验知识层等）
-  - [0001](../docs/adr/0001-soft-version-matching.md)、[0002](../docs/adr/0002-retrieval-no-rag-lightweight-index.md)、[0003](../docs/adr/0003-platform-portability.md)、[0004](../docs/adr/0004-capacity-governance.md)、[0005](../docs/adr/0005-knowledge-consumption-split.md)、[0006](../docs/adr/0006-knowledge-ingest-dedup.md)、[0008](../docs/adr/0008-prior-knowledge-framework.md)、[0009](../docs/adr/0009-counterfactual-replay-exploration-policy.md)、[0011](../docs/adr/0011-diagnosis-observability-data-plane.md)、[0012](../docs/adr/0012-generated-views-main-owned.md)、[0013](../docs/adr/0013-field-metrics-reporting.md)、[0014](../docs/adr/0014-hardware-domain-pack.md)、[0015](../docs/adr/0015-cross-domain-consumption.md)
+  - [0001](../docs/adr/0001-soft-version-matching.md)、[0002](../docs/adr/0002-retrieval-no-rag-lightweight-index.md)、[0003](../docs/adr/0003-platform-portability.md)、[0004](../docs/adr/0004-capacity-governance.md)、[0005](../docs/adr/0005-knowledge-consumption-split.md)、[0006](../docs/adr/0006-knowledge-ingest-dedup.md)、[0008](../docs/adr/0008-prior-knowledge-framework.md)、[0009](../docs/adr/0009-counterfactual-replay-exploration-policy.md)、[0011](../docs/adr/0011-diagnosis-observability-data-plane.md)、[0012](../docs/adr/0012-generated-views-main-owned.md)、[0013](../docs/adr/0013-field-metrics-reporting.md)、[0014](../docs/adr/0014-hardware-domain-pack.md)、[0015](../docs/adr/0015-cross-domain-consumption.md)、[0016](../docs/adr/0016-eval-dimensions-and-arms.md)
 <!-- END generated: docs-index -->
 
 ## 5 不覆盖什么

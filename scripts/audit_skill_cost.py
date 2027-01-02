@@ -81,7 +81,12 @@ def skill_rows(root):
         name = meta.get("name") or Path(skill_md).parent.name
         desc_b, _ = description_bytes(fm)
         total_b = len(text.encode("utf-8"))
-        refs = sorted(glob.glob(str(Path(skill_md).parent / "references" / "*")))
+        # references/ 递归统计：子目录（如 diagnose 的 references/steps/）也是触发后
+        # 会进上下文的按需面，非递归 glob 会把整层漏掉；只计文件，目录不算「N 文件」。
+        refs = sorted(
+            p for p in glob.glob(str(Path(skill_md).parent / "references" / "**" / "*"), recursive=True)
+            if Path(p).is_file()
+        )
         ref_bytes = sum(Path(p).stat().st_size for p in refs if Path(p).is_file())
         # 强制词密度 / 输出必填段数按 SKILL.md 正文 + 本地 references 一起算（触发后两者都会进上下文）
         corpus = text + "".join(read_text(p) for p in refs if Path(p).is_file())
@@ -121,9 +126,11 @@ def duplicate_lines(root, rows, min_chars=DUP_MIN_CHARS):
     size = {}
     owner = defaultdict(set)
     for r in rows:
+        # 同上一处口径：重复面也要扫进 references 的子目录，否则跨 skill 复制的规则块
+        # 藏进子目录就查不出来。
         for rel in [r["path"]] + sorted(
             str(Path(p).relative_to(root)).replace("\\", "/")
-            for p in glob.glob(str(root / "skills" / r["skill"] / "references" / "*"))
+            for p in glob.glob(str(root / "skills" / r["skill"] / "references" / "**" / "*"), recursive=True)
             if Path(p).is_file()
         ):
             path = root / rel

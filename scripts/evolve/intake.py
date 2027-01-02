@@ -89,6 +89,22 @@ def _issue_number(source: str) -> Optional[int]:
     return None
 
 
+_ORIGIN_KEY_RE = re.compile(
+    r"(?:github|gitcode):[^#\s]+#\d+|internal:inc-\d{8}-[0-9a-f]{6,12}",
+)
+
+
+def _origin_key(source: str) -> Optional[str]:
+    """来源串里的来源指纹；没有就返回 None。
+
+    与 ``scripts/eval_bench/asof.py`` 的 ``ORIGIN_KEY_RE`` 同一形态：开源
+    ``github:owner/repo#123`` / ``gitcode:owner/repo#123``，内部
+    ``internal:inc-YYYYMMDD-<hex>``。这里不校验合法性，只认得出来。
+    """
+    match = _ORIGIN_KEY_RE.search(str(source or ""))
+    return match.group(0) if match else None
+
+
 def _confidence_from_case(case: Dict[str, Any]) -> str:
     source = str((case.get("verification") or {}).get("source") or "").lower()
     if "issue" in source and ("closed" in source or "verified" in source):
@@ -209,6 +225,10 @@ def extract_case(case_path: Path, root: Path) -> Dict[str, Any]:
 
 
 def _repo_index(root: Path) -> Dict[str, Any]:
+    """仓库里已经有的来源身份：issue 号与来源指纹。
+
+    三个集合各自装 issue 号（int）与来源指纹（str）。缺字段的条目跳过。
+    """
     root = Path(root)
     s2_issues = set()
     holdout_issues = set()
@@ -223,6 +243,10 @@ def _repo_index(root: Path) -> Dict[str, Any]:
         for row in (doc or {}).get("calibration") or []:
             if isinstance(row, dict) and isinstance(row.get("issue"), int):
                 s2_issues.add(row["issue"])
+            if isinstance(row, dict):
+                origin = row.get("origin_key")
+                if origin:
+                    s2_issues.add(str(origin))
     holdout = root / "eval" / "holdout.yaml"
     if holdout.exists():
         try:
@@ -234,6 +258,9 @@ def _repo_index(root: Path) -> Dict[str, Any]:
             number = _issue_number(fixture)
             if number is not None:
                 holdout_issues.add(number)
+            origin = _origin_key(fixture)
+            if origin:
+                holdout_issues.add(origin)
     knowledge = root / "knowledge"
     if knowledge.exists():
         for path in knowledge.rglob("*.yaml"):
@@ -246,6 +273,15 @@ def _repo_index(root: Path) -> Dict[str, Any]:
             number = _issue_number(stem)
             if number is not None:
                 knowledge_issues.add(number)
+            origin = _origin_key(stem)
+            if origin is None:
+                try:
+                    text = path.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    text = ""
+                origin = _origin_key(text)
+            if origin:
+                knowledge_issues.add(origin)
     return {"s2": s2_issues, "holdout": holdout_issues,
             "knowledge": knowledge_issues, "cases": cases}
 
@@ -256,6 +292,7 @@ def completeness(sample: Sample, *, store=None, root: Optional[Path] = None) -> 
     duplicates: List[str] = []
     source = str(sample.source or "")
     issue = _issue_number(source)
+    origin_key = _origin_key(source)
     if not source.strip():
         reasons.append("missing_source")
     answer_missing = not (sample.expected or sample.rubric)
@@ -285,14 +322,24 @@ def completeness(sample: Sample, *, store=None, root: Optional[Path] = None) -> 
             duplicates.append(f"local:{existing[0].id}")
     if root is not None:
         index = _repo_index(Path(root))
-        if issue is not None and issue in index["s2"]:
-            duplicates.append(f"eval:{issue}")
-        if issue is not None and issue in index["holdout"]:
-            duplicates.append(f"holdout:{issue}")
+        # 没有 GitHub 号的来源（内部故障、训练域故障）按来源指纹查重
+        if issue is not None:
+            if issue in index["s2"]:
+                duplicates.append(f"eval:{issue}")
+            if issue in index["holdout"]:
+                duplicates.append(f"holdout:{issue}")
+        elif origin_key:
+            if origin_key in index["s2"]:
+                duplicates.append(f"eval:{origin_key}")
+            if origin_key in index["holdout"]:
+                duplicates.append(f"holdout:{origin_key}")
         expected_case = str((sample.expected or {}).get("case") or "")
         if expected_case and expected_case in index["cases"]:
             duplicates.append(f"knowledge:{expected_case}")
-        if issue is not None and issue in index["knowledge"]:
+        if issue is not None:
+            if issue in index["knowledge"]:
+                reasons.append("absorbed")
+        elif origin_key and origin_key in index["knowledge"]:
             reasons.append("absorbed")
     if duplicates:
         reasons.append("duplicate_sample")

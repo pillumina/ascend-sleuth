@@ -801,7 +801,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       const live = all.filter(p => p.kind === 'live')
       const rows = (live.length ? live : all).slice(-8)
       if (!rows.length) return React.createElement(Section, { title: '指标趋势' },
-        React.createElement(EmptyBox, { text: 'timeline 无数据（跑一次周批生成快照：python3 scripts/metrics_snapshot.py）' }))
+        React.createElement(EmptyBox, { text: 'timeline 无数据（还没有快照：跑 python3 scripts/metrics_snapshot.py 生成一期）' }))
 
       // 一行一期，逐指标给出「读数（含分母）+ 相对上期的变化量」。
       // 恒定与样本不足用注记明说，不靠图上的高度差暗示趋势（原则十）。

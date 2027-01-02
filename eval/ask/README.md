@@ -29,7 +29,7 @@
 提示词骨架（ask turn 1）：
 
 ```text
-工作目录：/Users/huangyuxiao/projects/skills/ascend-sleuth-ask
+工作目录：/path/to/projects/skills/ascend-sleuth-ask
 以下是你要遵循的 skill 全文（skills/ask/SKILL.md）：
 <SKILL.md 全文>
 
@@ -90,5 +90,5 @@ judge 输出格式（每题一条）：
   - sourcing 改为逐条核对：每个事实级论断都要核，judge 输出 `cites[]`（claim / ref / quote），核不到写「未核到」。
   - judge 增加一条：turn 2 里用户先说出的数值，答案只是复述时不算独立正确。
 
-- 2026-10-30（round-2 收尾，来自 eval 审计）：`cases.yaml` 每题补 `core_must_include`（2–3 条），rubric 的 correctness 只看这几条，answer-key 其余 must_include 降为加分项。来源：answer key 的必答项顶到 400 字硬线——L1-01 的 must_include 265 字 + must_not 59 字 + first_action 84 字 = 408 字；L3-02 的 must_include 单独 452 字。现行判据下这些题不可能同时满足长度与正确性，L1 全 5 不可达。
+- 2026-10-30（round-2 收尾，来自 eval 审计）：`cases.yaml` 每题补 `core_must_include`（2–3 条）。rubric 的 correctness 只看这几条，answer-key 其余 must_include 降为加分项。来源：answer key 的必答项顶到 400 字硬线——L1-01 的 must_include 265 字 + must_not 59 字 + first_action 84 字 = 408 字；L3-02 的 must_include 单独 452 字。现行判据下这些题不可能同时满足长度与正确性，L1 全 5 不可达。
 - 2026-10-30（round-2 过程说明）：round-2 首跑时 7 道 followup / drift 题的 turn2 原话没有落盘，已重跑这些题的 turn2 并落盘。重跑输入与首跑的关系：turn1 答案文件逐字节未改（首跑的 `ask/<id>-a1.md` 原样复用），persona 提示词相同；u2 是重新生成，措辞可能与首跑那一版有出入。重跑的 a2 是针对重跑生成的 u2 作答，transcript 自洽；首跑 judge 没有拿到 u2，所以全部 10 题带 u2 重判。

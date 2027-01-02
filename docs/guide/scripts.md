@@ -57,7 +57,7 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 
 | 变量 | 用途 | 主要读取处 |
 |---|---|---|
-| `SLEUTH_TRACE` / `SLEUTH_OUT` / `SLEUTH_INPUT` | runner 传给被测 agent 的单次输入/输出路径 | `agent_adapter.py`、`stage_runner.py`、`smoke_runner.py` |
+| `SLEUTH_TRACE` / `SLEUTH_OUT` / `SLEUTH_INPUT` | runner 传给被测 agent 的单次输入/输出路径 | `agent_adapter.py`、`evolve/stage_runner.py`、`smoke_runner.py` |
 | `SLEUTH_SAMPLE_ID` / `SLEUTH_SHORT_ID` / `SLEUTH_ARM` / `SLEUTH_STAGE` | 当前样本、短 id、对照组与 stage 名 | 同上 |
 | `SLEUTH_AGENT_CMD` | `agent=command` 模式下的外部命令 | `agent_adapter.py` |
 | `SLEUTH_DSH_BIN` | DSH CLI 路径（默认取 PATH 或安装目录） | `agent_adapter.py`、`judge_adapter.py` |
@@ -66,13 +66,13 @@ argparse/main 与 re-export，旧调用方（含测试的 `mock.patch.object(kb_
 | `SLEUTH_RSI_STORE_BACKEND` / `SLEUTH_RSI_STORE_PATH` | 实验事件存储后端与路径覆盖 | `evolve/store/config.py` |
 | `ASCEND_SLEUTH_DEPLOYMENT` | 部署标识（指标/条目使用记录/现场读数分组）；缺省取用户配置 `deployment-id`，旧 `.local/deployment-id` 只读并迁移 | `metrics/entries.py`、`metrics_field.py`、`trace_entry_activity.py` |
 | `ASCEND_SLEUTH_CONFIG_DIR` | 覆盖用户配置目录（默认 `~/.config` / `%APPDATA%`），测试或多身份时用 | `metrics/entries.py` |
-| `DSH_HOME` / `XDG_DATA_HOME` / `APPDATA` | DSH 会话与平台数据目录 | `harness_usage.py`、`trace_entry_activity.py` |
+| `DSH_HOME` / `XDG_DATA_HOME` / `APPDATA` | DSH 会话与平台数据目录 | `evolve/harness_usage.py`、`trace_entry_activity.py` |
 
 ## 6 没有自动测试的脚本
 
 这些脚本当前没有单测、也没有对应 CI job，改动后只能在真实部署或本机手工验证。新增测试成本高于收益时，改动说明里写明验证方式。
 
-`audit_skill_cost`、`auto_fetch`、`bench_sediment_queue`、`build_kb_explorer`、`capacity_health`、`fetch_issues`、`flow_pool`、`interaction_replay`、`migrate_upstream_anchors`、`replay_prep`、`validate_rsi_full_flow`、`validate_rsi_gepa`、`validate_rsi_replay`。
+`auto_fetch`、`bench_sediment_queue`、`build_kb_explorer`、`flow_pool`、`interaction_replay`、`migrate_upstream_anchors`、`replay_prep`、`validate_rsi_full_flow`、`validate_rsi_gepa`、`validate_rsi_replay`。
 
 ## 7 加一个脚本的检查单
 

@@ -25,6 +25,7 @@ from pathlib import Path
 import yaml
 
 from _stdio import write_text_lf
+from _yaml import load_file, load_text  # 解析后端单一事实源（快路径见 _yaml.py）
 from _cli import main_entry
 
 OUT_REL = "errors/_code-gaps.yaml"
@@ -91,7 +92,7 @@ def table_codes_and_pattern_codes(refs: Path):
     for p in sorted((refs / "errors").glob("*.yaml")):
         if p.name.startswith("_"):
             continue
-        doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        doc = load_file(p) or {}
         for e in ((doc.get("content") or {}).get("errors") or []):
             if isinstance(e, dict) and e.get("code"):
                 table.add(str(e["code"]))
@@ -163,7 +164,7 @@ source: references/fault-patterns/*.yaml 中出现的错误码 − references/er
 
 def parses(text: str) -> str:
     try:
-        d = yaml.safe_load(text)
+        d = load_text(text)
     except Exception as e:
         return str(e).splitlines()[0]
     if not isinstance(d, dict) or not isinstance(d.get("code_gaps"), list):
@@ -195,10 +196,10 @@ def main():
         if old != text:
             print(f"{OUT_REL} 过期——references/ 有变更未重建（运行 scripts/build_error_gap_index.py）")
             return 1
-        print(f"错误码缺口索引新鲜且可解析（{len(yaml.safe_load(text)['code_gaps'])} 条缺口）")
+        print(f"错误码缺口索引新鲜且可解析（{len(load_text(text)['code_gaps'])} 条缺口）")
         return 0
     write_text_lf(out, text, encoding="utf-8")
-    print(f"已生成 {out}（{len(yaml.safe_load(text)['code_gaps'])} 条缺口）")
+    print(f"已生成 {out}（{len(load_text(text)['code_gaps'])} 条缺口）")
     return 0
 
 

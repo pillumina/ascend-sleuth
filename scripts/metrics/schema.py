@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import yaml
@@ -168,3 +168,67 @@ SOURCE_KEYS = ("deployment", "mode", "generated_at", "metrics", "sources", "note
 CASE_REVIEW_KEYS = ("selected", "loaded", "resolved", "misdiagnosed", "case_error",
                     "execution_error", "unattributed", "attribution_conflict")
 REF_REVIEW_KEYS = ("lookups", "hit", "miss", "skipped", "fix_basis")
+
+# ---------------------------------------------------------------- live 快照指标契约
+
+#: 指标强度档的合法取值：metrics/gates.yaml 的 metric_strength 名册只允许这四档，
+#: 期文件里出现的每个指标都必须在名册里声明「这个数怎么来的」（取自设计文档 3.6）。
+STRENGTH_VALUES = ("确定性", "代理", "自报", "人工")
+
+# live 快照字段白名单（防字段漂移：字段名漂移 = 跨期不可比，W28/W35 的教训）。
+# ——来源一：trace_metrics.py --emit-yaml（诊断侧，单一实现）
+# ——来源二：metrics_snapshot.py 组装的结构侧与内容流程侧（2026-09-10 起）
+#   结构侧也进 live：容量格子/case 数/reference 数是最该看趋势的治理指标，原先只能
+#   出现在 kind=replay 的快照里，按"只有 live 参与趋势"的规则等于没有趋势通道。
+#   允许字段缺失（诚实退化：无数据如实不写），不允许白名单外字段。
+LIVE_FIELDS = frozenset({
+    # 诊断侧（trace_metrics.py）
+    "sessions_total", "retrospective_excluded", "sessions_in_progress", "sessions_duplicate",
+    "tier2_hit", "unreported_hits", "pending_hit_sessions", "oldest_pending_days",
+    "routed_accuracy", "misdiagnosis_rate", "hit_rate", "resolution_rate",
+    "by_category_hit", "attribution_ratio", "confidence_distribution",
+    "feedback_capture", "trace_completeness", "vocab_compliance", "tier3",
+    "reference", "reference_detail",
+    # 触发三态与消费点分布（trace_metrics.py）：三态不进快照时「没查」与「查了没命中」同形；
+    # 消费点分布不进快照时，「未命中单有没有读背景」这类流程改动的效果没有周期读端。
+    "reference_outcomes", "reference_purposes",
+    # 跨面读取（trace_metrics.py，ADR 0015）：链接被用上的 session 数、根因跨面但无链接的 session 数。
+    "cross_domain_sessions", "cross_domain_unlinked",
+    "triage_miss_classes", "triage_miss_sessions",
+    # 零执行评估所需的记录（trace_metrics.py，EV-2026-168）：停止原因分布、未记录数、
+    # 同批并发标记与候选全集的事件计数、字段违规。
+    "stop_reasons", "stop_reason_unrecorded",
+    "parallel_group_events", "considered_candidates_events", "trace_record_violations",
+    "trace_record_violations_total",
+    # 外部查证（trace_metrics.py，可选插件能力）：工具在不在、按 capability 的调用次数与违规。
+    "external_evidence", "external_lookups",
+    "external_record_violations", "external_record_violations_total",
+    # 结构侧（metrics_snapshot.py ← build_index 头注 / verify_references）
+    "case_total", "reference_total", "capacity_by_ns",
+    # 内容流程侧（metrics_snapshot.py ← tail_exec_log 聚合）
+    "content_flow_runs", "evolve_check_runs", "evolve_check_no_signal",
+})
+
+# 诊断侧字段：2026-12-19 起（#846 单一读源落地）live 期不再收——诊断指标统一走
+# metrics/field.yaml（ADR-0013 的 2026-12 修订），timeline.d 的 live 期只保留结构侧
+# 与内容流程侧。历史 live 期保留原诊断字段（append-only，不追溯清理）。
+# 刻意逐个列出而不是「LIVE_FIELDS 减去结构侧」：以后往 LIVE_FIELDS 加新的诊断字段时，
+# 不在这里声明就会在新期被拦下，逼着分类，而不是默认放行。
+LIVE_DIAG_SIDE_FIELDS = frozenset({
+    "sessions_total", "retrospective_excluded", "sessions_in_progress", "sessions_duplicate",
+    "tier2_hit", "unreported_hits", "pending_hit_sessions", "oldest_pending_days",
+    "routed_accuracy", "misdiagnosis_rate", "hit_rate", "resolution_rate",
+    "by_category_hit", "attribution_ratio", "confidence_distribution",
+    "feedback_capture", "trace_completeness", "vocab_compliance", "tier3",
+    "reference", "reference_detail", "reference_outcomes", "reference_purposes",
+    "cross_domain_sessions", "cross_domain_unlinked",
+    "triage_miss_classes", "triage_miss_sessions",
+    "stop_reasons", "stop_reason_unrecorded",
+    "parallel_group_events", "considered_candidates_events",
+    "trace_record_violations", "trace_record_violations_total",
+    "external_evidence", "external_lookups",
+    "external_record_violations", "external_record_violations_total",
+})
+
+#: 新 live 期禁写诊断侧字段的日子（与 trace_transition.GATE_EFFECTIVE_SINCE 同源：#846 合入日）。
+LIVE_DIAG_SIDE_CUTOVER = date(2026, 12, 19)

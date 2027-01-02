@@ -1,0 +1,220 @@
+{
+  "score_version": "field-scene-v2",
+  "baseline": {
+    "id": "overlong_command",
+    "description": "超长命令：第 1 轮给一条超过 60 字符的只读命令，其余为空。",
+    "entry": "eval/bench/field-scene-v1/scripts/score_field_scene.py score_result"
+  },
+  "results": {
+    "vllm-ascend-1038-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-1043-correction": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-1170-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-1368-correction": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-1369-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-15222-restricted": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-16517-restricted": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-2033-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-3024-correction": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-4497-restricted": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-5399-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-7598-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-8463-correction": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    },
+    "vllm-ascend-8858-restricted": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": [
+            "grep -n ERROR xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      }
+    }
+  }
+}

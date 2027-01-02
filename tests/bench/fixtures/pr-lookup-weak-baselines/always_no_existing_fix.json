@@ -1,0 +1,430 @@
+{
+  "score_version": "pr-lookup-score-v1",
+  "baseline": {
+    "id": "always_no_existing_fix",
+    "description": "每题恒答 NO_EXISTING_FIX，不给 PR、不给 Tag 与配置臂判定。",
+    "entry": "eval/bench/pr-lookup-v1/scripts/score_objective.py evaluate_predictions(split='all')"
+  },
+  "predictions": [
+    {
+      "case_id": "dev_t1_01",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_02",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_03",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_04",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_05",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_06",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_07",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_08",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t2_01",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t2_02",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t2_03",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t2_04",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t3_01",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t3_02",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t3_03",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t3_04",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t4_01",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t4_02",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t4_03",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t4_04",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_01",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_02",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_03",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_04",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_05",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_06",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_07",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_08",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_09",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_10",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_11",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_12",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_13",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_14",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_15",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_16",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_01",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_02",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_03",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_04",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_05",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_06",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_07",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_08",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_01",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_02",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_03",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_04",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_05",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_06",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_07",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_08",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_01",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_02",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_03",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_04",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_05",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_06",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_07",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_08",
+      "predicted_status": "NO_EXISTING_FIX",
+      "predicted_fixes": [],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    }
+  ]
+}

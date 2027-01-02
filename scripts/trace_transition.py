@@ -415,7 +415,12 @@ def _closing_gate_missing(doc: dict, updates: dict, args, ending: dict | None = 
 
 
 def apply_report(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
-    """现场回报：只记事实。source=field 才写 feedback.outcome；厂商答复单独存，不进解决率。"""
+    """现场回报：只记事实。source=field 才写 feedback.outcome；厂商答复单独存，不进解决率。
+
+    相邻幂等去重：与末条回报同来源、同结论、同备注，且将要追加的 feedback 事件与当前末条
+    feedback 事件完全相同（同结论、同 case、同 entries）时，判为重复提交——不追加 reports
+    记录与事件，原样返回。结论变化、case 变化或撤销后重新回报，末条已不同，照常追加。
+    """
     src = str(args.report_source or "")
     res = str(args.report_result or "")
     sources = {x["value"] for x in vocab.get("reportSources") or []}
@@ -424,14 +429,16 @@ def apply_report(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
         raise Fail("E_SCHEMA", "回报来源只能是现场验证或厂商答复", requirements=sorted(sources))
     if res not in results:
         raise Fail("E_SCHEMA", "回报结果不在词表里", requirements=sorted(results))
-    entry = {"at": now_iso(), "by": args.by or "cli", "source": src, "result": res,
-             "note": str(args.report_note or "")}
-    reports = [r for r in (doc.get("reports") or []) if isinstance(r, dict)] + [entry]
-    new_text = put_block(text, "reports", list_block("reports", reports))
+    note = str(args.report_note or "")
+    reports = [r for r in (doc.get("reports") or []) if isinstance(r, dict)]
+    events = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
+    fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
+    outcome = results[res].get("outcome") or ""
+    merged = dict(fb)
+    case_id = ""
+    entries = None
+    will_append_event = False
     if src == "field":
-        outcome = results[res].get("outcome") or ""
-        fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
-        merged = dict(fb)
         merged["outcome"] = outcome
         # 现场确认的时刻跟着这次回报走：diagnosis-trace.md 要求确认后三个字段齐全。
         merged["confirmed_at"] = now_iso()
@@ -441,15 +448,38 @@ def apply_report(doc: dict, text: str, args, vocab: dict) -> tuple[str, dict]:
             active = doc.get("active_case")
             if isinstance(active, str) and active.strip():
                 merged["case"] = active.strip()
-        events = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
         case_id = _report_case_id(doc, merged, events)
         if case_id and case_kind(str(merged.get("case") or "")) != "case":
             merged["case"] = case_id
-        new_text = put_block(new_text, "feedback", block_mapping("feedback", merged))
         entries = merged.get("entries") if isinstance(merged.get("entries"), list) else None
-        if case_id or entries:
+        will_append_event = bool(case_id or entries)
+    if reports:
+        last = reports[-1]
+        same_entry = (str(last.get("source") or "") == src
+                      and str(last.get("result") or "") == res
+                      and str(last.get("note") or "") == note)
+        if same_entry and not will_append_event:
+            # 没有事件可追加的回报（厂商答复，或没挂到任何 case 的现场回报）：末条已记
+            # 同一内容就不再追加；现场回报还要求顶层 outcome 已是同一结论才判重复。
+            if src != "field" or str(fb.get("outcome") or "") == outcome:
+                return text, doc
+        elif same_entry and will_append_event:
+            # 事件侧判重看末条 feedback 事件（撤销事件 panel-retract 也算）：撤销后重新
+            # 提交同内容回报时，末条是撤销的 pending，结论不同，照常追加，不吞回报。
+            last_ev = next((e for e in reversed(events)
+                            if isinstance(e, dict) and e.get("action") == "feedback"), None)
+            if (last_ev is not None
+                    and str(last_ev.get("outcome") or "") == outcome
+                    and str(last_ev.get("case") or "") == str(case_id or "")
+                    and last_ev.get("entries") == entries):
+                return text, doc
+    entry = {"at": now_iso(), "by": args.by or "cli", "source": src, "result": res, "note": note}
+    new_text = put_block(text, "reports", list_block("reports", reports + [entry]))
+    if src == "field":
+        new_text = put_block(new_text, "feedback", block_mapping("feedback", merged))
+        if will_append_event:
             ev = {"action": "feedback", "at": now_iso(), "outcome": outcome,
-                  "source": SOURCE_PANEL, "output": entry["note"], "reason": "面板现场回报"}
+                  "source": SOURCE_PANEL, "output": note, "reason": "面板现场回报"}
             if case_id:
                 ev["case"] = case_id
             if entries:
@@ -807,7 +837,9 @@ def check_enums(doc: dict, vocab: dict, args) -> None:
             raise Fail("E_SCHEMA", f"severity={severity!r} 不在词表里", requirements=sorted(allowed))
     when = getattr(args, "stop_reason", None)
     if when is not None:
-        allowed = set(vocab.get("stopReasons") or []) | {"closed_by_user"}
+        # 词表即全部：不再并上硬编码兜底。`closed_by_user` 已在 trace-status.yaml 的
+        # stop_reasons 里；词表外新增值必须先改词表，写入口不私下放行。
+        allowed = set(vocab.get("stopReasons") or [])
         if when not in allowed:
             raise Fail("E_SCHEMA", f"stop_reason={when!r} 不在词表里", requirements=sorted(allowed))
     if args.field == "sedimented":

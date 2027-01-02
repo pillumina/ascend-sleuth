@@ -34,7 +34,9 @@ from typing import Any
 _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from eval_bench import stats as _stats  # noqa: E402
+from eval_bench import runner as _runner, stats as _stats  # noqa: E402
+
+SCORE_VERSION = "pr-lookup-score-v1"
 
 STATUS_ALIASES = {
     "ALREADY_FIXED": "ALREADY_FIXED",
@@ -203,7 +205,15 @@ def load_oracles(dataset_root: Path, split: str = "all") -> tuple[dict[str, Any]
     return manifest, oracles
 
 
-def score_single_case(oracle: dict[str, Any], pred: dict[str, Any] | None) -> dict[str, Any]:
+def score_single_case(
+    oracle: dict[str, Any],
+    pred: dict[str, Any] | None,
+    *,
+    measurement: str = "valid",
+    flags: list[str] | None = None,
+    arm: str | None = None,
+    env: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     cid = oracle["case_id"]
     exp_status = oracle["expected_status"]
     gold_fixes = {(normalize_repo(f["repo"]), int(f["pr"])) for f in oracle.get("expected_fixes", [])}
@@ -260,8 +270,8 @@ def score_single_case(oracle: dict[str, Any], pred: dict[str, Any] | None) -> di
 
     paired_arm_results: list[dict[str, Any]] = []
     paired_arm_all_ok = True
-    for arm in clean_arms:
-        aid = arm["arm_id"]
+    for arm_clean in clean_arms:
+        aid = arm_clean["arm_id"]
         raw_v = raw_arm_preds.get(aid)
         if raw_v is None:
             paired_arm_results.append({"arm_id": aid, "provided": False, "fp": None})
@@ -305,13 +315,70 @@ def score_single_case(oracle: dict[str, Any], pred: dict[str, Any] | None) -> di
         "pure_clean_fp": pure_clean_fp,
         "paired_arm_results": paired_arm_results,
         "strict_resolved": strict_resolved,
+        "measurement": measurement if measurement in ("valid", "measurement_failed") else "valid",
+        "flags": list(flags or []),
+        "arm": arm,
+        "env": dict(env) if isinstance(env, dict) else env,
     }
 
 
 def aggregate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
+    all_records = records
+    failed_records = [r for r in records if r.get("measurement") == "measurement_failed"]
+    records = [r for r in records if r.get("measurement") != "measurement_failed"]
     n = len(records)
     if n == 0:
-        return {"n": 0}
+        return {
+            "n": 0,
+            "measurement_failed_n": len(failed_records),
+            "strict_resolve_count": 0,
+            "strict_resolve_rate": None,
+            "strict_resolve_ci95": None,
+            "status_accuracy": None,
+            "status_accuracy_ci95": None,
+            "small_sample": True,
+            "pr_metrics": {
+                "positive_cases": 0,
+                "tp": 0,
+                "fp_on_positive": 0,
+                "fp_total": 0,
+                "fn": 0,
+                "positive_micro_precision": None,
+                "positive_micro_recall": None,
+                "positive_micro_f1": None,
+                "all_cases_micro_precision": None,
+                "all_cases_micro_recall": None,
+                "all_cases_micro_f1": None,
+                "macro_precision": None,
+                "macro_recall": None,
+                "macro_f1": None,
+                "exact_pr_match_rate": None,
+                "cross_repo_t4b_exact_rate": None,
+            },
+            "tag_metrics": {
+                "evaluated_cases": 0,
+                "evaluated_tags": 0,
+                "correct_tags": 0,
+                "tag_verdict_accuracy": None,
+                "tag_exact_case_rate": None,
+                "by_gold_verdict": {},
+            },
+            "fpr_metrics": {
+                "t4a_unfixed_n": 0,
+                "t4a_unfixed_fp": 0,
+                "t4a_unfixed_fpr": None,
+                "t2_pure_clean_n": 0,
+                "t2_pure_clean_fp": 0,
+                "t2_pure_clean_fpr": None,
+                "t2_paired_clean_arm_total": 0,
+                "t2_paired_clean_arm_provided": 0,
+                "t2_paired_clean_arm_fp": 0,
+                "t2_paired_clean_arm_fpr": None,
+                "combined_negative_n": 0,
+                "combined_negative_fp": 0,
+                "combined_negative_fpr": None,
+            },
+        }
 
     pos = [r for r in records if r["is_positive_pr_case"]]
     pos_tp = sum(r["tp"] for r in pos)
@@ -352,6 +419,7 @@ def aggregate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
     t4b_exact = sum(1 for r in t4b_cases if r["status_correct"] and r["pr_exact"])
 
     strict_pass = sum(1 for r in records if r["strict_resolved"])
+    status_correct_count = sum(1 for r in records if r["status_correct"])
 
     pos_micro_f1 = compute_f1(pos_micro_p, pos_micro_r)
     all_micro_f1 = compute_f1(all_micro_p, all_micro_r)
@@ -361,9 +429,14 @@ def aggregate_records(records: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "n": n,
+        "total_n": len(all_records),
+        "measurement_failed_n": len(failed_records),
         "strict_resolve_count": strict_pass,
         "strict_resolve_rate": round(strict_pass / n, 4),
-        "status_accuracy": round(sum(1 for r in records if r["status_correct"]) / n, 4),
+        "strict_resolve_ci95": _stats.wilson_ci95(strict_pass, n),
+        "status_accuracy": round(status_correct_count / n, 4),
+        "status_accuracy_ci95": _stats.wilson_ci95(status_correct_count, n),
+        "small_sample": n < 10,
         "pr_metrics": {
             "positive_cases": len(pos),
             "tp": all_tp,
@@ -424,9 +497,23 @@ def evaluate_predictions(
     preds_by_id: dict[str, dict[str, Any]],
     *,
     split: str = "all",
+    measurements: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     manifest, oracles = load_oracles(dataset_root, split=split)
-    per_case = [score_single_case(o, preds_by_id.get(o["case_id"])) for o in oracles]
+    status_by_id = measurements or {}
+    per_case = []
+    for oracle in oracles:
+        status = status_by_id.get(str(oracle["case_id"])) or {}
+        per_case.append(
+            score_single_case(
+                oracle,
+                preds_by_id.get(oracle["case_id"]),
+                measurement=str(status.get("measurement") or "valid"),
+                flags=list(status.get("flags") or []),
+                arm=status.get("arm") if isinstance(status.get("arm"), str) else None,
+                env=status.get("env") if isinstance(status.get("env"), dict) else None,
+            )
+        )
 
     def _group(key: str) -> dict[str, Any]:
         buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -454,15 +541,17 @@ def _rounded_p(p: float | None) -> float:
     return 1.0 if p is None else round(p, 6)
 
 
-def compare_runs(
+def compare_predictions(
     dataset_root: Path,
     base_preds: dict[str, dict[str, Any]],
     cand_preds: dict[str, dict[str, Any]],
     *,
     split: str = "all",
+    base_measurements: dict[str, dict[str, Any]] | None = None,
+    cand_measurements: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    base_res = evaluate_predictions(dataset_root, base_preds, split=split)
-    cand_res = evaluate_predictions(dataset_root, cand_preds, split=split)
+    base_res = evaluate_predictions(dataset_root, base_preds, split=split, measurements=base_measurements)
+    cand_res = evaluate_predictions(dataset_root, cand_preds, split=split, measurements=cand_measurements)
 
     base_map = {r["case_id"]: r for r in base_res["per_case"]}
     cand_map = {r["case_id"]: r for r in cand_res["per_case"]}
@@ -471,7 +560,14 @@ def compare_runs(
     regressed: list[str] = []
     both_pass = 0
     both_fail = 0
+    skipped_measurement_failed: list[str] = []
     for cid in sorted(base_map):
+        if (
+            base_map[cid].get("measurement") == "measurement_failed"
+            or cand_map[cid].get("measurement") == "measurement_failed"
+        ):
+            skipped_measurement_failed.append(cid)
+            continue
         b_ok = base_map[cid]["strict_resolved"]
         c_ok = cand_map[cid]["strict_resolved"]
         if not b_ok and c_ok:
@@ -492,6 +588,7 @@ def compare_runs(
     return {
         "split": split,
         "n": bo["n"],
+        "skipped_measurement_failed": skipped_measurement_failed,
         "baseline": bo,
         "candidate": co,
         "deltas": {
@@ -565,6 +662,39 @@ def print_summary(res: dict[str, Any]) -> None:
         )
 
 
+def load_case_status(path: Path) -> dict[str, dict[str, Any]]:
+    """从同目录 raw_runs.jsonl 读逐题 measurement / flags；没有就返回空映射（按全 valid）。"""
+    raw_path = path.resolve().parent / "raw_runs.jsonl"
+    if not raw_path.is_file():
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for line in raw_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        cid = rec.get("case_id")
+        if isinstance(cid, str) and cid:
+            out[cid] = {
+                "measurement": str(rec.get("measurement") or "valid"),
+                "flags": list(rec.get("flags") or []),
+            }
+            if isinstance(rec.get("arm"), str):
+                out[cid]["arm"] = rec["arm"]
+            if isinstance(rec.get("env"), dict):
+                out[cid]["env"] = dict(rec["env"])
+    return out
+
+
+def _load_compare_meta(pred_path: Path, explicit: Path | None = None) -> dict[str, Any]:
+    """predictions.jsonl 是纯预测，没有信封；只能读同目录 run_meta.json 或显式 meta。"""
+    if explicit is not None:
+        return json.loads(explicit.read_text(encoding="utf-8"))
+    meta_path = pred_path.resolve().parent / "run_meta.json"
+    if meta_path.is_file():
+        return json.loads(meta_path.read_text(encoding="utf-8"))
+    return {}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Zero-dependency objective scorer for eval/bench/pr-lookup-v1 (PR-Bench v1.0).",
@@ -591,6 +721,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path(__file__).resolve().parent.parent,
     )
+    p_cmp.add_argument("--baseline-meta", type=Path, default=None)
+    p_cmp.add_argument("--candidate-meta", type=Path, default=None)
+    p_cmp.add_argument("--tokens-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["tokens_in"])
+    p_cmp.add_argument("--tool-calls-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["tool_calls"])
+    p_cmp.add_argument("--wall-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["elapsed_s"])
     p_cmp.add_argument("--json", action="store_true", help="Emit JSON output.")
 
     args = parser.parse_args(argv)
@@ -598,7 +733,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "score":
         preds = load_predictions(args.predictions)
-        res = evaluate_predictions(droot, preds, split=args.split)
+        res = evaluate_predictions(
+            droot, preds, split=args.split, measurements=load_case_status(args.predictions)
+        )
         if args.out:
             args.out.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if args.json:
@@ -610,7 +747,37 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "compare":
         base_preds = load_predictions(args.baseline)
         cand_preds = load_predictions(args.candidate)
-        res = compare_runs(droot, base_preds, cand_preds, split=args.split)
+        base_meta = _load_compare_meta(args.baseline, args.baseline_meta)
+        cand_meta = _load_compare_meta(args.candidate, args.candidate_meta)
+        check = _stats.compare_runs(base_meta, cand_meta)
+        if not check["ok"]:
+            print(
+                f"Refusing to compare: differing comparison keys: {', '.join(check['differing_keys'])} "
+                f"(sandbox_pair={check['sandbox_pair']}). Missing keys are not comparable; "
+                "re-run both sides with the current runner.",
+                file=sys.stderr,
+            )
+            return 2
+        res = compare_predictions(
+            droot,
+            base_preds,
+            cand_preds,
+            split=args.split,
+            base_measurements=load_case_status(args.baseline),
+            cand_measurements=load_case_status(args.candidate),
+        )
+        res["same_backend"] = check["same_backend"]
+        res["cross_backend"] = check["cross_backend"]
+        res["sampling_pair"] = [dict(x) for x in check["sampling_pair"]]
+        res["efficiency"] = _stats.efficiency_shell_output(
+            _runner.read_usage(args.baseline),
+            _runner.read_usage(args.candidate),
+            thresholds={
+                "tokens_in": args.tokens_threshold,
+                "tool_calls": args.tool_calls_threshold,
+                "elapsed_s": args.wall_threshold,
+            },
+        )
         if args.json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:
@@ -629,6 +796,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"  Gained ({mc['gained_count']}): {mc['gained_cases']}")
             print(f"  Regressed ({mc['regressed_count']}): {mc['regressed_cases']}")
+            eff = res["efficiency"]
+            print(f"  Usage source pair: {eff['usage_source_pair']}")
+            print(f"  Efficiency median (baseline): {eff['baseline_median']}")
+            print(f"  Efficiency median (candidate): {eff['candidate_median']}")
         return 0
 
     return 2

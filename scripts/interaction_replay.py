@@ -107,6 +107,7 @@ def _field_hits(fields, text):
     return hit, miss
 
 
+# eval/interaction/ 已冻结扩容，保留作历史对照；新增多轮现场诊断题归入 eval/bench/field-scene-v1/。
 ARENA_DIR = "eval/interaction"     # 入库规格：gold + stage feed（持久化，随 PR 审；模型同 eval/issue-replay/）
 #                                # .ixn-replay/（本地）：真实正文/评论 + run 结果 + score
 

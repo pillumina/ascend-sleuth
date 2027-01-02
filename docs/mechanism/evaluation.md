@@ -6,9 +6,25 @@
 
 读者是要改判据、扩样本、改 rubric，或要查一次判定怎么出来的人。前置是 [evolution-mechanism.md](evolution-mechanism.md)（机制入口）与 [records.md](records.md)（样本、执行、结论的字段）。只想知道系统整体在做什么的人不必读本文。
 
-范围：评估对象、评估集的构建与分层、rubric、判定、成本、版本，以及评估台（`scripts/eval_arena.py`）的池与结论。不含记录的存储与接口（[records.md](records.md)）、运行节奏（[operations.md](operations.md)）、诊断侧的字段（[diagnosis-observability.md](diagnosis-observability.md)）。
+范围：评估对象、评估集的构建与分层、rubric、判定、成本、版本，以及评估台（`scripts/eval_arena.py`）的池与结论。不含：记录的存储与接口在 [records.md](records.md)；运行节奏在 [operations.md](operations.md)；诊断侧的字段在 [diagnosis-observability.md](diagnosis-observability.md)。
 
 本文不写会过期的数字。样本条数、已吸收条数、已评分条数由 `python3 scripts/eval_arena.py --stats` 的「N/M 条已评分」与 `held_out_skipped` 现算；issue 回放校准集的条数与强度分布读 `eval/issue-replay/vllm-ascend.yaml`。
+
+## 评测面全景：四层与原料链
+
+本仓的评测资产分四层，各层回答什么问题、目录归属与是否门禁，总图在 [eval/README.md](../../eval/README.md)；本文只讲判定协议与评估台，四层的分工：
+
+- L1 防掉点回归（`eval/golden/`、`eval/holdout.yaml`、`eval/flow/`、`eval/ask/`）：
+  改 skill 前后各跑固定题，操作面见 [docs/guide/eval.md](../guide/eval.md)。
+- L2A 自演进判定池（`eval/samples/`、`eval/issue-replay/`）：真实回流样本的价值判定，判定协议在本文 3.5 与 3.7。
+- L2B 综合能力基准（`eval/bench/`）：四套黑盒能力题，题量、运行协议、组别与弱基线见
+  [eval/bench/README.md](../../eval/bench/README.md)；测量口径与组别定义见
+  [docs/adr/0016-eval-dimensions-and-arms.md](../adr/0016-eval-dimensions-and-arms.md)（文末有 2027-01-01 勘误）。
+- L3 误差与效率归因源（`traces/`、`eval/scorecard.yaml`）：只事后归因，不设门禁。
+
+真实故障进评测的原料链：现场先打包成离线现场包（RawCaseBundle v1）；
+五部分契约见 [docs/spec/raw-case-bundle.md](../spec/raw-case-bundle.md)，`scripts/validate_raw_bundle.py` 机检加人工审核通过后，才提炼成评测样本。
+历史交互集 `eval/interaction/` 已冻结扩容，只作历史对照（见 [interaction-replay.md](interaction-replay.md)）。
 
 ## 1 解决什么问题
 
@@ -44,7 +60,7 @@
 | 结论 | 只记读数与信号，不判 accept | conclusion 四值 |
 | 入口 | `diagnose`、`evolve-check`、`self-evolve` 归类与候选 | `experiment flow`、`pilot`、`stage`、`eval_arena`、`s2_replay` |
 
-`self-evolve` 是跨轮观测与候选入口，不是离线评估。这里的「分诊」只指归类、排优先级、产出候选，不执行实验、不写 conclusion。真正跑对照的是 `experiment flow`、`pilot`、`stage`、`eval_arena` 或 `s2_replay`。
+`self-evolve` 是跨轮观测与候选入口，不是离线评估。这里的「分诊」只指归类、排优先级、产出候选，不执行实验、不写 conclusion。真正跑对照的是 `experiment flow`、`pilot`、`stage`、`eval_arena` 或 `s2_replay`（s2 指 issue 回放校准这一层：`scripts/s2_replay.py` 做记录与对照评分，本地运行件都放在 `.s2-replay/` 下）。
 
 在线到离线只走一条晋升路径：现场 trace 或 issue 先成为候选样本（`sample new --from trace`、`sample import-s2`、`eval-ingest`），补来源、脱敏、`expected` 或 rubric，经维护者复核后才进入评估池。没有复核的现场数据不能直接当评估样本，也不能用评估集的答案反写改动。
 
@@ -119,7 +135,15 @@ flowchart LR
 | reference | reference 草稿或已入库词条、官方文档、issue | 来源、rubric |
 | trace | 本地 trace、回放 trace | 脱敏、结论或反馈、rubric |
 
-候选按对象类型分开检查：诊断要有来源、有答案、输入里有可诊断信号、按来源分组去重，答案已进知识库的转回归；case 与 reference 要有 rubric、不与已有条目重复、namespace 或适用范围正确、至少一位维护者复核；trace 要已脱敏、有确认的结论或反馈、有 rubric、不是重复 trace。去重按来源分组，测试集按组切分，避免同一问题换一种措辞后同时进入评估与测试。
+候选按对象类型分开检查：
+
+| 对象类型 | 入池前检查 |
+|---|---|
+| diagnosis | 有来源、有答案、输入里有可诊断信号；按来源分组去重；答案已进知识库的转回归 |
+| case、reference | 有 rubric、不与已有条目重复、namespace 或适用范围正确、至少一位维护者复核 |
+| trace | 已脱敏、有确认的结论或反馈、有 rubric、不是重复 trace |
+
+去重按来源分组，测试集按组切分，避免同一问题换一种措辞后同时进入评估与测试。
 
 #### 3.3.1 从 GitHub issue 补诊断候选
 
@@ -161,7 +185,7 @@ flowchart TD
 
 | 执行方式 | 运行环境 | 入口 | 认证 |
 |---|---|---|---|
-| 会话内 | DSH Desktop（桌面会话应用） | 子代理（subagent）写 trace，judge 走 `judge.subagent` | 不需要 |
+| 会话内 | DSH Desktop（DeepSeek Harness 的桌面会话应用） | 子代理（subagent）写 trace，judge 走 `judge.subagent` | 不需要 |
 | 外部进程 | 终端、服务器或无人值守批处理 | 实验用 `experiment flow --runner-command`，test/regression 用 `stage run`；参考适配器（adapter）是 `python3 scripts/agent_adapter.py --agent dsh` | 参考适配器的 `dsh` 分支要 `DEEPSEEK_API_KEY`，或设 `SLEUTH_DSH_ALLOW_STORED=1` 复用已存凭据 |
 
 外部进程的认证预检只在 `agent_adapter.py` 的 `dsh` 分支；`stage judge` 调用的 `judge_adapter.py` 没有这条检查：认证失败落在 `dsh` 的 stderr 里，`judge_adapter.py` 把它包成 `JudgeError`。
@@ -180,14 +204,14 @@ flowchart TD
 
 诊断标注由 agent 预标、维护者抽检，抽检覆盖每周新增样本的两成或两条，取大。case 与 reference 先做 10–20 条双标与裁决，再定 rubric 阈值。trace 先全审 10 条，再抽检。自动标注只做提名，不能直接当答案。
 
-维护方式分两层，判定时分开报告，不混算：
+维护方式分两层，判定时分开报告，不混算。规模列不写快照，条数一律现算：
 
-| origin | 来源 | 规模 | 刷新 | 用途 |
+| origin | 来源 | 规模怎么算 | 刷新 | 用途 |
 |---|---|---|---|---|
-| core | 公开 issue、构造样例 | 回归 30–50；测试集 4 | 季度重评 | 回归、最终判定 |
-| field | 内部 issue、本地 trace | 评估 9/26/46 | 每周补样 | 目标比较、反馈 |
+| core | 公开 issue、构造样例 | 测试集固定 4 条（`eval/test-stage.yaml` 的 `planned`）；回归池条数用同一条 `--stats` 命令指到回归池现算 | 季度重评 | 回归、最终判定 |
+| field | 内部 issue、本地 trace | `python3 scripts/eval_arena.py --stats <池文件>`，读「N/M 条已评分」 | 每周补样 | 目标比较、反馈 |
 
-总判定样本 = core 测试集 4 + field 评估集 9/26/46，即 13/30/50；13 = 9 + 4，30 = 26 + 4，50 = 46 + 4。core 回归集单独算，不进这个总数。
+总判定样本 = core 测试集 + field 评估集：core 测试集固定 4 条，field 侧条数以现算为准，两侧相加就是当前的总判定规模；要不要够按 3.4 的判定线公式反推，不在文档里存快照。core 回归集单独算，不进这个总数。
 
 `stratum` 是 case 子类型，不等于 `object_type`：它来自样本 `expected.namespace/category`，例如 `inference/vllm-ascend/interrupt`、`training/verl/precision`；可选加 `fault_class`（hardware / software / coupled / unknown）。
 
@@ -208,7 +232,7 @@ $$
 
 这套公式只适用于 diagnosis 的二元主指标。case、reference、trace 的池子按 rubric 校准定：先 10 条双标，稳定后扩到 20 条，不使用这个 K 公式。
 
-刷新规则：样本答案进知识库时转回归；每次判定前重算吸收状态，不重算就拒判；测试集一旦划出就固定，池内容变了才重划；保留测试集只整套替换，不单独改；反馈集随新 issue 增长；总判定不低于 13 条（field 评估至少 9 条，core 测试集 4 条）。
+刷新规则：样本答案进知识库时转回归；每次判定前重算吸收状态，不重算就拒判；测试集一旦划出就固定，池内容变了才重划；保留测试集只整套替换，不单独改；反馈集随新 issue 增长；总判定样本不低于判定线（公式见上；core 测试集固定 4 条，field 侧的策略下限配置在 `sleuth.config.yaml 的 evolution.policy` 的 `samples` 节）。
 
 补充样本按固定流程走，不让用户额外写提示词：诊断结束、case 沉淀、issue 关闭或导入、groom 改 case 四个触发点都调用 `python3 scripts/evolve.py sample new`，候选生成、查重与状态转换在 `samples` 一处。候选可以缺答案，`review` 前必须补。
 
@@ -283,7 +307,7 @@ judge 本身也要校准：同一批样本让两个独立评分员各打 0/1，�
 
 成本是次要指标，参与预算与只看成本的接受，不单独决定主指标的胜负。成本是向量，至少记 tokens、工具调用（知识、源码、网页、命令分开）、工具耗时、交互轮次、纠偏次数、墙钟与人工时间；按常规、复杂与大日志、跨机场景切片，复杂场景单独定预算。
 
-tokens 分 uncached、cache_read、cache_write、out、billed 五类，并记 `cost_source`（provider / normalized / estimate）与 `cache_accounting`（reliable / unreliable / unknown）。provider 可信时 billed 作预算、uncached + out 作模型工作量读数；内部模型的缓存计数不可信时 billed 不作判定，用 uncached + out 归一化，cache_read 只作读数；两项都不可信时成本只作读数，效率类改动改用轮次、工具调用或耗时。
+tokens 分 uncached、cache_read、cache_write、out、billed 五类；另记 `cost_source`（provider / normalized / estimate）与 `cache_accounting`（reliable / unreliable / unknown）。provider 可信时：billed 作预算，uncached + out 作模型工作量读数。内部模型的缓存计数不可信时：billed 不作判定，用 uncached + out 归一化，cache_read 只作读数。两项都不可信时：成本只作读数，效率类改动改用轮次、工具调用或耗时。
 
 token 差小于 20% 记噪声；工具调用与轮次是整数，绝对变化至少 1 且配对样本数不少于 10 才判。
 
@@ -331,7 +355,7 @@ issue 回放未命中有三种解释：路由错、缺 case、内容错。它只
 
 实验记录有两种来源：`baseline` 是对照组，只记录 seed/包络，不产生候选；agent 可以用 `experiment propose --draft <json>` 为任意 target 提交结构化提案（target、改动、预期、风险、回滚），由 target 的评估器决定后续验证。`--draft` 只做结构校验，不代表 target-specific 改动一定可执行。
 
-实验存储层分三层：`store.models` 定义事件模型，`store.ports.Backend` 定义 append/read 端口，`store.local` / `store.memory` 是默认与测试实现，`store.service.RSIStore` 只依赖端口。
+实验存储层分三层：`store.models` 定义事件模型，`store.ports.Backend` 定义 append/read 端口，`store.local` / `store.memory` 是默认与测试实现，`store.service.RSIStore` 只依赖端口（RSI 是自演进实验事件存储的模块前缀：服务类 `RSIStore`，事件流写在 `.s2-replay/evolve/rsi-events.jsonl`）。
 
 默认本地 `.s2-replay/evolve/rsi-events.jsonl`；路径与后端在 `sleuth.config.yaml` 的 `evolution.store`，或用 `SLEUTH_RSI_STORE_BACKEND`、`SLEUTH_RSI_STORE_PATH` 覆盖。新增远端后端只需实现 `Backend` 并注册，不改 flow/renderer。
 
@@ -509,7 +533,7 @@ CLI 的 `from-trace/evaluate/compare` 三组子命令由表生成；pilot 的约
 | tooling | 工具路由、缓存、重试、目录数据 | replay + trace 工具使用 | 已接（`replay_trace`） | A1 | baseline |
 | harness | 调度与控制流 | 端到端回放 + 回归 | 未接（`end_to_end`） | A1 | baseline |
 
-`evaluations/registry.py` 把 target 映射到 `EvalProfile`，`implemented` 只表示当前有没有端到端 scorer/gate，不表示有真实数据。
+`evaluations/registry.py` 把 target 映射到 `EvalProfile`，`implemented` 只表示当前有没有端到端 scorer/gate，不表示有真实数据。授权列的取值是自演进策略的自主等级：高风险的目标（tooling、harness）标人工逐次审那一级，常规目标用默认级；定义读 `sleuth.config.yaml 的 evolution.policy` 的 `autonomy` 节，取值表在 `scripts/evolve/policy.py` 的 `AUTONOMY_LEVELS`。
 
 门禁的执行在 `evaluations/gates.py`：profile 的 `gate` 字段指向一个已注册的 gate，CLI 的 `experiment gate` 只整理参数与打印；新增评测面的动作是写一个 gate 函数、注册它、在 profile 里指过去，不改 CLI。
 
@@ -573,21 +597,30 @@ python3 scripts/evolve.py experiment arms init --spec <spec.yaml> --state <state
 - 适配器层与旧脚本薄壳：`scripts/evolve/adapters/` 已落地；旧脚本仍是实现源，适配器只做包装，不复制评分与派发规则；`judge-stats` 对跨池和吸收失效有守卫。
 - 无回归范围、`ground_truth` 与重放版本写进影响记录。
 - issue 回放校准集、交叉验证样本与保留测试集：`eval/issue-replay/`；`eval/holdout.yaml` 按内容哈希封存（`scripts/holdout.py --check`）。
+- 能力基准四套题与统一运行入口：`eval/bench/`（inference-v1、expert-qa-v1、pr-lookup-v1、field-scene-v1），跑法 `scripts/eval_bench/run_task.py`（支持 `--concurrency`）；数据集校验、零 API 预检与 `tests/bench/` 单测进 CI（job `bench-checks`）；口径与组别见 [docs/adr/0016-eval-dimensions-and-arms.md](../adr/0016-eval-dimensions-and-arms.md)。
+- 弱基线与语义泄漏抽查：`tests/bench/fixtures/` 下的确定性弱基线（零 API）与 `scripts/eval_bench/leak_audit.py`（只审计，不改知识库）。
+- 真实故障的原料链：离线现场包契约 `docs/spec/raw-case-bundle.md`（RawCaseBundle v1）；`scripts/validate_raw_bundle.py` 机检；`scripts/sanitize_scan.py` 六面脱敏扫描进 CI（job `sensitive-scan`）；样本来源键 `origin_key` 支持 `github:`、`gitcode:` 双前缀（内部源用 `internal:`）。
+- DSH 会话产物路径的权威解析：`scripts/_dsh_paths.py`，两层产物共用一个入口。
+- 历史交互集冻结：`eval/interaction/` 已冻结扩容，多轮现场诊断题改归 `eval/bench/field-scene-v1/`，旧集只作历史对照（见 [interaction-replay.md](interaction-replay.md)）。
 
-### 5.2 蓝图
+### 5.2 目标态规划
 
-以下是设计保留、触发条件出现才实现的部分：
+以下是设计保留、触发条件出现才实现的部分。完整设计与排期在六篇开放 RFC，标题即范围：
+#890（评测基准总体设计）、#894（目标态架构与实施计划：统一评分、对照校验与接入方式）、
+#885（受限与噪声现场的多轮交互诊断基准）、#915（样本回流闭环与全仓评测体系分层收敛）、
+#922（评测体验、场景切片、标签治理与分层自动化）、#871（Trace Collector 授权采集与评测题追溯）。
 
 - 评估台的测试集分离：判定池的可评样本数达到触发线才划出终判子集（算法见 3.4）。
 - issue 回放校准集的 selection 与 test 分离：判定池中未被本系统沉淀过的样本条数够支撑判定之后再分；与上一行是两处不同的池，各自独立。
 - 归因层与交互层进评估台、分数进 timeline：两层各自有可用评测集后；分数在样本规模达标且带分母后。
 - 判定池扩容、知识/先验/过程三类对象的评分器：扩容继续补未吸收样本；评分器只有描述表。
+- 离线现场包提炼成评测样本：RawCaseBundle v1 的包契约已落地，提炼管线是 #915 的下一阶段（`docs/spec/raw-case-bundle.md` 第 2 节）。
 
 ### 5.3 已否决
 
 - 点估计判定（两个比例各看一遍、涨了就收）：反复对同一个池做接受决定是一串不受控的适应性检验，假接受会累积；池越小越严重。改用配对检验加复用折减。
 - 把外部验证卡占比当下限判据：实测不可达，原判据把动作文案排除出分子却留在分母里；改为问通道还在不在用（`external_verification_stall`）。
-- 用整库 case 实名集合当池新鲜度指纹，或用「issue 号出现在正文里」当吸收判据：前者会把与样本无关的新 case 算成过期，后者会把未吸收的样本误判成已吸收（正文提到别的 issue 是常事）。
+- 用整库 case 实名集合当池新鲜度指纹：会把与样本无关的新 case 也算成过期。用「issue 号出现在正文里」当吸收判据：会把未吸收的样本误判成已吸收（正文提到别的 issue 是常事）。
 - 让代码按正文长度猜非诊断样本，或把跨知识库版本混算当拒绝理由：机器猜会误伤描述简短但可判别的样本；混算是数据质量问题，不是判定不成立。
 - 把 `--stats` 做成判定命令：它是产物生成器，恒退出 0；判定以 `--gate` 为准。
 

@@ -17,7 +17,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import yaml
 
@@ -53,6 +53,29 @@ _STATE_FILES = (
 )
 _STATE_DIRS = ("metrics", ".s2-replay", "traces")
 
+ORIGIN_KEY_RE = re.compile(
+    r"^(?:github|gitcode):[^#\s]+#\d+$"
+    r"|^internal:inc-\d{8}-[0-9a-f]{6,12}$",
+)
+"""来源指纹的两种合法形态：开源 `github:owner/repo#123` / `gitcode:owner/repo#123`，
+内部 `internal:inc-YYYYMMDD-<hex>`。
+
+训练域（MindSpeed、verl）与硬件域的故障没有公开的 GitHub 号，此前防泄题剥离与
+封存检查对它们是盲的；这道指纹给每道题 / 每个样本一个可选的统一来源标识。
+正则整体锚定（`^` / `$`），判定入口是 `is_valid_origin_key`。
+"""
+
+_PREFIX_REF_RE = re.compile(r"\b(?:MSLLM|VERL|COMMON)-(\d+)\b|\bhw-([a-z0-9][a-z0-9-]*)")
+"""全领域前缀编号：训练域 `MSLLM-` / `VERL-`、通用域 `COMMON-`、硬件域 `hw-`。
+
+这些编号与 vllm-ascend 的 GitHub 号形态不同，剥离与封存检查原先只认 GitHub 号。
+"""
+
+
+def is_valid_origin_key(s: Any) -> bool:
+    """`s` 是否是合法来源指纹（`ORIGIN_KEY_RE` 的两种形态之一）。"""
+    return bool(ORIGIN_KEY_RE.fullmatch(str(s or "")))
+
 
 def _cutoff_date(cutoff_utc: str) -> str:
     m = re.match(r"^(\d{4}-\d{2}-\d{2})", str(cutoff_utc).strip())
@@ -77,6 +100,47 @@ def _references_issue(text: str, issue_number: int) -> bool:
         or re.search(rf"\bVLLM-ASC-{num}\b", text)
         or re.search(rf"vllm-ascend#{num}\b", text),
     )
+
+
+def _references_origin(text: str, origin_key: str) -> bool:
+    """`text` 是否字面引用了 `origin_key`（大小写敏感）。
+
+    指纹是完整标识（`internal:inc-20270101-a1b2c3d4` 或 `github:owner/repo#123`），
+    出现即视为题面引用了那个来源。
+    """
+    key = str(origin_key or "")
+    return bool(key) and key in str(text or "")
+
+
+def _references_any_prefix(text: str) -> bool:
+    """`text` 是否引用了任一全领域前缀编号（`MSLLM-` / `VERL-` / `COMMON-` / `hw-`）。
+
+    硬件域的 `hw-` 标识没有数字部分，它靠指纹通道（`_references_origin` 的字面匹配）
+    剥离；这里只回答「题面是否出现了这类前缀编号」。
+    """
+    return bool(_PREFIX_REF_RE.search(str(text or "")))
+
+
+def _references_prefixed(text: str, number: int) -> bool:
+    """`text` 是否用训练域 / 通用域前缀引用了 `number`（如 `MSLLM-1234`）。"""
+    num = re.escape(str(number))
+    return bool(re.search(rf"\b(?:MSLLM|VERL|COMMON)-{num}\b", str(text or "")))
+
+
+_PR_CITE_RE = re.compile(r"(?:pull/|#|(?<![A-Za-z0-9_])PR\s*(?:[:#]\s*|\s+))(\d{3,6})(?![A-Za-z0-9_])")
+r"""PR 引用的词法形态：`pull/N`、`#N`、`PR #N`、`PR:N`、裸写 `PR N`。
+
+单捕获组，`findall` 直接得到数字串。`PR` 分支用 ASCII 环视做边界而不是 `\b`：Python 3 默认
+Unicode 模式下 `\b` 把汉字当 `\w`，会漏掉 `含PR 11459的修复`；而 `(?<![A-Za-z0-9_])` 既放行汉字
+紧邻，又拦住 `950PR 1784`（昇腾芯片型号后接算力数字）这类词尾误命中。`\s+` 允许换行，所以
+YAML 折行的 `fix PR\n      11459` 也能命中。
+"""
+
+
+def _references_pr(text: str, pr_numbers: Iterable[int]) -> bool:
+    """`text` 是否把 `pr_numbers` 中任一编号当作 PR 引用（形态见 `_PR_CITE_RE`）。"""
+    wanted = {int(n) for n in pr_numbers}
+    return bool(wanted) and not wanted.isdisjoint(int(m) for m in _PR_CITE_RE.findall(text))
 
 
 def opaque_alias(sample_id: str) -> str:
@@ -120,13 +184,29 @@ def _quarter_after_cutoff(name: str, cutoff_day: str) -> bool:
     return q_start > cutoff_day
 
 
-def _cites_any(text: str, stem: str, issues: tuple[int, ...], prs: tuple[int, ...] = ()) -> bool:
+def _cites_any(
+    text: str,
+    stem: str,
+    issues: tuple[int, ...],
+    prs: tuple[int, ...] = (),
+    origin_keys: tuple[str, ...] = (),
+) -> bool:
+    """题面是否引用了剥离清单里的任一编号或来源指纹。
+
+    三条通道：GitHub issue 号（连同训练域 / 通用域的同号前缀形态）、修复 PR 号、
+    来源指纹（字面匹配）。指纹通道同时兜住硬件域 `hw-` 这类没有数字部分的标识。
+    """
     if any(_references_issue(text, n) or str(n) in stem for n in issues):
         return True
-    return any(_PR_CITE_RE.search(text) and n in {int(m) for m in _PR_CITE_RE.findall(text)} for n in prs)
-
-
-_PR_CITE_RE = re.compile(r"(?:pull/|PR\s*#|#)(\d{3,6})\b")
+    if _references_pr(text, prs):
+        return True
+    if any(_references_origin(text, k) or k in stem for k in origin_keys):
+        return True
+    # 全领域前缀编号：题面引用了 `MSLLM-` / `VERL-` / `COMMON-` 形态的号，
+    # 且号与剥离清单里的号一致时也算命中（`_references_any_prefix` 先做一次快筛）。
+    if _references_any_prefix(text) and any(_references_prefixed(text, n) for n in issues):
+        return True
+    return False
 
 
 def truncate_sleuth_kb_asof(
@@ -134,30 +214,44 @@ def truncate_sleuth_kb_asof(
     cutoff_utc: str,
     *,
     exclude_issue: int | None = None,
+    exclude_prs: Iterable[int] = (),
     strip_issues: tuple[int, ...] = (),
     strip_prs: tuple[int, ...] = (),
     strip_paths: tuple[str, ...] = (),
+    strip_origin_keys: Iterable[str] = (),
     by_date: bool = True,
 ) -> dict[str, int]:
     """Scrub a working copy of Ascend-Sleuth so the evaluated case cannot be answered from it.
 
     Two modes share this function. `asof-git` (by_date=True): remove knowledge cases and
-    postmortems dated after `cutoff_utc`, plus everything citing `exclude_issue`.
+    postmortems dated after `cutoff_utc`, plus everything citing `exclude_issue` or `exclude_prs`.
     `current-stripped` (by_date=False): keep today's knowledge base but remove (a) the
-    evaluated case's own entries (`exclude_issue`), (b) entries of other evaluation cases
-    (`strip_issues`, their issue numbers) and the files named in `strip_paths`, so one case
-    cannot leak another's answer. In both modes removed IDs are pruned from `triage-tree.yaml`,
-    the `knowledge/_index/*.list` shards and the generated `knowledge/_index.yaml`, and mutable
-    ingestion/metrics state files are deleted.
+    evaluated case's own entries (`exclude_issue`, `exclude_prs`), (b) entries of other evaluation
+    cases (`strip_issues`, `strip_prs`, their issue and fixing PR numbers) and the files named in
+    `strip_paths`, so one case cannot leak another's answer. In both modes removed IDs are pruned
+    from `triage-tree.yaml`, the `knowledge/_index/*.list` shards and the generated
+    `knowledge/_index.yaml`, and mutable ingestion/metrics state files are deleted.
+
+    The two layers consume different sets. `knowledge/` and `postmortems/` hold one case per
+    entry, so they are checked against the whole strip set (`exclude_issue`, `strip_issues`,
+    `strip_prs`). `references/` docs are multi-topic prior knowledge; there only the evaluated
+    case's own issue (`exclude_issue`), its own fixing PRs (`exclude_prs`) and `strip_paths`
+    apply. Handing `references/` the full `strip_prs` would let one three-digit cross-repo PR
+    number delete an active reference doc for every case in the pack.
 
     Args:
         workspace: Mutable working copy of an Ascend-Sleuth checkout (never run on main checkout).
         cutoff_utc: ISO-8601 UTC cutoff timestamp (typically the evaluated issue's `created_at`).
         exclude_issue: Optional GitHub issue number to scrub unconditionally regardless of date.
+        exclude_prs: The evaluated case's own fixing PR numbers. Entries (including `references/`
+            docs) citing any of them are removed regardless of date.
         strip_issues: Other issue numbers whose entries must be removed regardless of date.
         strip_prs: PR numbers whose citing entries must be removed (a case that names the fix PR
             of an evaluation case gives away its root cause even if it never cites the issue).
+            Consumed by `knowledge/` and `postmortems/` only, not by `references/`.
         strip_paths: Repo-relative file paths to remove unconditionally.
+        strip_origin_keys: 来源指纹（`origin_key`）。题面字面引用了任一指纹的条目一并移除，
+            用于没有公开 GitHub 号的内部故障（训练域 / 硬件域）。
         by_date: Also remove entries dated after `cutoff_utc` (False for `current-stripped`).
 
     Returns:
@@ -168,6 +262,7 @@ def truncate_sleuth_kb_asof(
     removed_post_cutoff = 0
     kept_refs = 0
     removed_state = 0
+    origin_keys = tuple(strip_origin_keys)
 
     refs_dir = workspace / "references"
     if refs_dir.is_dir():
@@ -176,7 +271,11 @@ def truncate_sleuth_kb_asof(
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
             rel = path.relative_to(workspace).as_posix()
-            if (exclude_issue is not None and _references_issue(text, exclude_issue)) or rel in strip_paths:
+            if (
+                (exclude_issue is not None and _references_issue(text, exclude_issue))
+                or _references_pr(text, exclude_prs)
+                or rel in strip_paths
+            ):
                 path.unlink()
                 removed_post_cutoff += 1
             else:
@@ -190,7 +289,9 @@ def truncate_sleuth_kb_asof(
             text = path.read_text(encoding="utf-8", errors="ignore")
             entry_day = _extract_entry_date(text)
             issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
-            is_excluded = bool(issues) and _cites_any(text, path.stem, issues, strip_prs)
+            is_excluded = bool(issues or strip_prs or origin_keys) and _cites_any(
+                text, path.stem, issues, strip_prs, origin_keys,
+            )
             rel = path.relative_to(workspace).as_posix()
             if is_excluded or rel in strip_paths or (by_date and entry_day is not None and entry_day > cutoff_day):
                 removed_ids.add(path.stem)
@@ -207,7 +308,9 @@ def truncate_sleuth_kb_asof(
                 text = child.read_text(encoding="utf-8", errors="ignore")
                 entry_day = _extract_entry_date(text)
                 issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
-                is_excluded = bool(issues) and _cites_any(text, child.stem, issues, strip_prs)
+                is_excluded = bool(issues or strip_prs or origin_keys) and _cites_any(
+                    text, child.stem, issues, strip_prs, origin_keys,
+                )
                 if is_excluded or (by_date and entry_day is not None and entry_day > cutoff_day):
                     child.unlink()
                     removed_post_cutoff += 1
@@ -261,6 +364,82 @@ def git_head(root: Path) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def kb_digest(root: Path | None = None) -> str:
+    """知识库读侧内容摘要：对 `knowledge/` 与 `references/` 的文件按相对路径排序取哈希。
+
+    默认取运行器所在仓库根；调用方传入剥离前的源检出根（`--sleuth-root` 或仓库根），
+    不要传逐题剥离后的沙箱目录，否则没有沙箱的组与有沙箱的组摘要必然不同。
+    """
+    base_root = Path(root) if root is not None else REPO_ROOT
+    h = hashlib.sha256()
+    for dirname in ("knowledge", "references"):
+        base = base_root / dirname
+        if not base.is_dir():
+            continue
+        paths = sorted(
+            (p for p in base.rglob("*") if p.is_file()),
+            key=lambda p: p.relative_to(base_root).as_posix(),
+        )
+        for path in paths:
+            rel = path.relative_to(base_root).as_posix()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            h.update(f"{rel}:{digest}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def strip_set_entries(
+    issues: tuple[int, ...] | list[int] | set[int] = (),
+    prs: tuple[int, ...] | list[int] | set[int] = (),
+    paths: tuple[str, ...] | list[str] | set[str] = (),
+    *,
+    origin_keys: tuple[str, ...] | list[str] | set[str] = (),
+) -> list[str]:
+    """把剥离清单（issue 号、修复 PR 号、重叠文件路径、来源指纹）展开成排序后的条目。"""
+    entries = [f"issue:{int(n)}" for n in issues]
+    entries += [f"pr:{int(n)}" for n in prs]
+    entries += [f"path:{p}" for p in paths]
+    entries += [f"origin:{k}" for k in origin_keys]
+    return sorted(set(entries))
+
+
+def strip_set_sha256(
+    issues: tuple[int, ...] | list[int] | set[int] = (),
+    prs: tuple[int, ...] | list[int] | set[int] = (),
+    paths: tuple[str, ...] | list[str] | set[str] = (),
+    *,
+    origin_keys: tuple[str, ...] | list[str] | set[str] = (),
+) -> str:
+    """剥离清单的确定性摘要；空清单也有确定摘要，不写成 unknown。
+
+    空清单的摘要固定为 `sha256("[]")`，指纹通道只在 `origin_keys` 非空时改变摘要。
+    """
+    payload = json.dumps(
+        strip_set_entries(issues, prs, paths, origin_keys=origin_keys),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def values_sha256(values: Any = ()) -> str:
+    """通用字符串清单摘要（与 `strip_set_sha256` 空清单摘要一致）。"""
+    payload = json.dumps(sorted(str(v) for v in values), ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def overlap_strip_set_sha256(manifest_cases: list[dict[str, Any]], current_id: str) -> str:
+    """某道题在 `current-stripped` 模式下实际剥离清单的摘要。
+
+    题库里有 `origin_key` 时，指纹进清单，摘要随之改变；没有 `origin_key` 时与改动前一致。
+    """
+    issues, prs, paths = overlap_strip_set(manifest_cases, current_id)
+    origin_keys = overlap_origin_keys(manifest_cases, current_id)
+    return strip_set_sha256(issues, prs, paths, origin_keys=origin_keys)
+
+
 def _pr_numbers(case: dict[str, Any]) -> set[int]:
     out: set[int] = set()
     for ref in case.get("fixing_pr_refs") or []:
@@ -280,6 +459,11 @@ def overlap_strip_set(
     case away just as much), plus the files listed in its `upstream_kb_overlap`; and the fixing
     PR numbers of the current case (an entry that names the fix PR gives away the root cause
     even when it never cites the issue, e.g. `VLLM-ASC-7871` for case 8427).
+
+    The return shape is unchanged: source fingerprints travel in the parallel
+    `overlap_origin_keys`. A case without an `issue_number` (an internal fault identified only by
+    its fingerprint) contributes its PRs and overlap paths but no issue number — the missing
+    field is skipped, not raised.
     """
     issues: set[int] = set()
     prs: set[int] = set()
@@ -288,10 +472,32 @@ def overlap_strip_set(
         if str(case.get("id")) == str(current_id):
             prs.update(_pr_numbers(case))
             continue
-        issues.add(int(case["issue_number"]))
+        raw_issue = case.get("issue_number")
+        if raw_issue is not None:
+            try:
+                issues.add(int(raw_issue))
+            except (TypeError, ValueError):
+                pass  # 缺号或非整数的题（内部故障用 origin_key 标识）跳过
         prs.update(_pr_numbers(case))
         paths.update(str(p) for p in case.get("upstream_kb_overlap") or [])
     return tuple(sorted(issues)), tuple(sorted(prs)), tuple(sorted(paths))
+
+
+def overlap_origin_keys(manifest_cases: list[dict[str, Any]], current_id: str) -> tuple[str, ...]:
+    """其他题的来源指纹（`origin_key`），排序后的元组。
+
+    没有 `origin_key` 的题跳过。指纹是剥离清单的第四条通道，与 `overlap_strip_set`
+    的三元组并列，不改那个元组的形状。
+    """
+    keys: set[str] = set()
+    for case in manifest_cases:
+        if str(case.get("id")) == str(current_id):
+            continue
+        key = case.get("origin_key")
+        if not key:
+            continue
+        keys.add(str(key))
+    return tuple(sorted(keys))
 
 
 def stage_sleuth_asof(
@@ -300,19 +506,23 @@ def stage_sleuth_asof(
     cutoff_utc: str,
     *,
     exclude_issue: int | None = None,
+    exclude_prs: Iterable[int] = (),
     kb_mode: str = "asof-git",
     strip_issues: tuple[int, ...] = (),
     strip_prs: tuple[int, ...] = (),
     strip_paths: tuple[str, ...] = (),
+    strip_origin_keys: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Export read-side Ascend-Sleuth assets into `dest_dir`, then scrub.
 
     `kb_mode`:
     - `current-stripped` (default for the runner): copy today's working tree and strip the
-      evaluated case plus the other evaluation cases listed in `strip_issues` / `strip_paths`.
+      evaluated case plus the other evaluation cases listed in `strip_issues` / `strip_prs` / `strip_paths`.
       Measures how much today's ascend-sleuth helps when it cannot have seen this case.
     - `asof-git`: the historical mode below. Measures how much the repository as it existed
       at `cutoff_utc` helps. Scores from the two modes are not comparable.
+    Both modes forward `exclude_issue` and `exclude_prs`: a reference doc that already cited the
+    fixing PR at the cutoff (post-merge cases) must go in the historical mode too.
 
     Preferred path (`truncation_method: asof-git`): `git archive` the commit that was HEAD
     at `cutoff_utc` in `source_root`'s own history, so the sandbox is exactly what the
@@ -329,9 +539,16 @@ def stage_sleuth_asof(
         dest_dir: Destination directory created cleanly for the sandboxed run.
         cutoff_utc: ISO-8601 UTC cutoff timestamp.
         exclude_issue: Optional GitHub issue number to scrub unconditionally.
+        exclude_prs: The evaluated case's own fixing PR numbers; forwarded to both modes.
         kb_mode: `current-stripped` or `asof-git` (see above).
         strip_issues: Other evaluation cases' issue numbers to strip in `current-stripped`.
+        strip_prs: All evaluation cases' fixing PR numbers to strip in `current-stripped`
+            (`knowledge/` and `postmortems/` only).
         strip_paths: Repo-relative files (other cases' overlap entries) to strip.
+        strip_origin_keys: Other evaluation cases' source fingerprints (`origin_key`) to strip in
+            `current-stripped`: entries citing one of them literally are removed. The historical
+            mode keeps them, like the other strip channels — that mode measures the repository as
+            it was, not a scrubbed version of it.
 
     Returns:
         Truncation statistics with `truncation_method` and `sleuth_commit`.
@@ -342,8 +559,8 @@ def stage_sleuth_asof(
     if kb_mode == "current-stripped":
         _copy_read_side(source_root, dest_dir)
         stats = truncate_sleuth_kb_asof(
-            dest_dir, cutoff_utc, exclude_issue=exclude_issue, strip_issues=strip_issues, strip_prs=strip_prs,
-            strip_paths=strip_paths, by_date=False,
+            dest_dir, cutoff_utc, exclude_issue=exclude_issue, exclude_prs=exclude_prs, strip_issues=strip_issues,
+            strip_prs=strip_prs, strip_paths=strip_paths, strip_origin_keys=strip_origin_keys, by_date=False,
         )
         stats["truncation_method"] = "current-stripped"
         stats["sleuth_commit"] = git_head(source_root)
@@ -393,7 +610,7 @@ def stage_sleuth_asof(
         method = "asof-git-empty"  # git history exists but starts after the cutoff
     if method == "asof-copy":
         _copy_read_side(source_root, dest_dir)
-    stats = truncate_sleuth_kb_asof(dest_dir, cutoff_utc, exclude_issue=exclude_issue)
+    stats = truncate_sleuth_kb_asof(dest_dir, cutoff_utc, exclude_issue=exclude_issue, exclude_prs=exclude_prs)
     stats["truncation_method"] = method
     stats["sleuth_commit"] = resolved_sha if method == "asof-git" else None
     return stats

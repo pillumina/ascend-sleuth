@@ -1762,5 +1762,63 @@
       "case_meta_sha256": "acb9af94a0c78142ed43f8181a3fa0b3a85ff774ea34b5b872449f9042339286",
       "oracle_sha256": "80e40b2bc1fd24668c997cba4a43f46c7fe859fda82d306409db564cdee52c96"
     }
+  ],
+  "tasks": [
+    {
+      "id": "pr-lookup-sleuth-vs-bare",
+      "dataset": "pr-lookup-v1",
+      "subset": "mini-dev",
+      "env": {
+        "bare": {
+          "kb_mode": "none",
+          "repos": "none",
+          "trace": "not_applicable",
+          "budget": null
+        },
+        "kb-only": {
+          "kb_mode": "current-stripped",
+          "repos": "none",
+          "trace": "optional",
+          "budget": {
+            "turns": 30
+          }
+        },
+        "full": {
+          "kb_mode": "current-stripped",
+          "repos": "none",
+          "trace": "required",
+          "budget": {
+            "turns": 30
+          }
+        }
+      },
+      "arms": [
+        "bare",
+        "kb-only",
+        "full"
+      ],
+      "scorers": [
+        {
+          "dimension": "correctness",
+          "name": "pr_lookup_strict",
+          "version": "pr-lookup-score-v1"
+        },
+        {
+          "dimension": "evidence",
+          "name": "evidence",
+          "version": "evidence-v1"
+        },
+        {
+          "dimension": "compliance",
+          "name": "compliance",
+          "version": "compliance-v1"
+        },
+        {
+          "dimension": "efficiency",
+          "name": "usage",
+          "version": "usage-v1"
+        }
+      ]
+    }
   ]
 }

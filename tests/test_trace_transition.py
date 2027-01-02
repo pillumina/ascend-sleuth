@@ -406,6 +406,77 @@ class WriterTest(_TraceCase):
         self.assertEqual(doc["feedback"]["case"], "VLLM-ASC-1")
         self.assertEqual(doc["feedback"]["outcome"], "resolved")
 
+    def _make_with_case(self):
+        self.make(status="resolved", extra=(
+            'active_case: "VLLM-ASC-1"\n'
+            'feedback:\n'
+            '  case: "VLLM-ASC-1"\n'
+            '  outcome: pending\n'
+            '  confirmed_at: ""\n'))
+
+    def _feedback_events(self, doc):
+        return [e for e in doc.get("trace") or [] if e.get("action") == "feedback"]
+
+    def test_duplicate_report_does_not_inflate_event_stream(self):
+        # 相邻幂等：同一结论、同一 case、同一备注的重复提交（面板双击）不追加第二条
+        # reports 记录与 feedback 事件，文件逐字节不变。
+        self._make_with_case()
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field",
+                                 report_result="from_report", report_note="好了"))
+        doc = self.load()
+        events = self._feedback_events(doc)
+        self.assertEqual(len(events), 1)
+        path = self.traces / "s1.yaml"
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        r = tt.apply_transition(ROOT, self.traces, "s1",
+                                args(field="report", report_source="field",
+                                     report_result="from_report", report_note="好了"))
+        doc2 = self.load()
+        self.assertEqual(self._feedback_events(doc2), events)
+        self.assertEqual(len(doc2.get("reports") or []), 1)
+        self.assertEqual(r["changed"], [])
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), sha)
+
+    def test_report_conclusion_change_still_appends(self):
+        # 结论变了就不是重复：第二条照常追加，事件流两条，顶层 outcome 跟着最后一次走。
+        self._make_with_case()
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field",
+                                 report_result="from_report", report_note="好了"))
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field",
+                                 report_result="none", report_note="还是没好"))
+        doc = self.load()
+        self.assertEqual([e["outcome"] for e in self._feedback_events(doc)],
+                         ["resolved", "not_resolved"])
+        self.assertEqual(len(doc.get("reports") or []), 2)
+        self.assertEqual(doc["feedback"]["outcome"], "not_resolved")
+
+    def test_re_report_after_retract_appends_despite_same_content(self):
+        # 撤销后重新提交同内容回报：末条 feedback 事件是撤销的 pending，结论不同，
+        # 照常追加——不能因为 reports 里有过同内容的记录就把它吞掉。
+        self._make_with_case()
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field",
+                                 report_result="from_report", report_note="好了"))
+        sha = hashlib.sha256((self.traces / "s1.yaml").read_bytes()).hexdigest()
+        written = tt.apply_transition(ROOT, self.traces, "s1",
+                                      args(retract_report=True, retract_source="field",
+                                           retract_result="from_report", retract_note="好了",
+                                           expect_sha256=sha,
+                                           undo_log=str(self.dir / "undo.jsonl")))
+        doc = self.load()
+        self.assertEqual(self._feedback_events(doc)[-1]["outcome"], "pending")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field",
+                                 report_result="from_report", report_note="好了",
+                                 expect_sha256=written["current"]["sha256"]))
+        doc2 = self.load()
+        self.assertEqual([e["outcome"] for e in self._feedback_events(doc2)],
+                         ["resolved", "pending", "resolved"])
+        self.assertEqual(len(doc2.get("reports") or []), 1)
+
     def test_review_requires_reports(self):
         # 没有回报记录就没有可复核的对象：早拒，别落一条无依据的 verdict。
         self.make(status="resolved")

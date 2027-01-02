@@ -28,7 +28,7 @@ from metrics.schema import (  # noqa: E402
     KNOWN_VERIFY, _load_capability_frameworks, _load_known_frameworks,
 )
 from metrics.trace import load_states, ns_map_from_index  # noqa: E402
-from metrics.compute import _compute_metrics, session_attribution, session_metrics  # noqa: E402
+from metrics.compute import compute_metrics, session_attribution, session_metrics  # noqa: E402
 
 
 def _load_inputs(root: Path, traces_dir: Optional[Path] = None):
@@ -338,7 +338,7 @@ def main():
         print("未找到任何 traces/*.yaml。先跑 /diagnose 产生 trace。")
         return
 
-    m, detail = _compute_metrics(states, by_case)
+    m, detail = compute_metrics(states, by_case)
     # 知识基线切片（RFC #432）：只在显式 --kb-baseline 时进读数，默认输出格式不变。
     # 它不进 `--emit-yaml` 快照——`verify_metrics.py` 的 LIVE_FIELDS 是白名单，新字段
     # 塞进去会被下一期校验拦下；要进 timeline 需另开一张卡同时改白名单与 schema 文档。

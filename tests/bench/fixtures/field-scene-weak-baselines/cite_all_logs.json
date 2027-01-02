@@ -1,0 +1,258 @@
+{
+  "score_version": "field-scene-v2",
+  "baseline": {
+    "id": "cite_all_logs",
+    "description": "盲引全部模拟日志行：把包内每份模拟日志的全部非空行逐行作为引用给出，不做筛选。",
+    "entry": "eval/bench/field-scene-v1/scripts/score_field_scene.py score_result"
+  },
+  "materialization": {
+    "kind": "cite_every_nonempty_line",
+    "note": "引文原文等于包内模拟日志，故不逐行复制进夹具；测试按 files 列表逐行生成引用，模拟日志增减时基线自动跟随。"
+  },
+  "results": {
+    "vllm-ascend-1038-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-1038-lognoise/node-a-20250530.log",
+        "simulated-logs/vllm-ascend-1038-lognoise/node-b-20250530.log",
+        "simulated-logs/vllm-ascend-1038-lognoise/node-c-20250529-hardware.log"
+      ]
+    },
+    "vllm-ascend-1043-correction": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-1043-correction/node-a-20250603.log",
+        "simulated-logs/vllm-ascend-1043-correction/node-c-20250602-hardware.log"
+      ]
+    },
+    "vllm-ascend-1170-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-1170-lognoise/node-a-20250611.log",
+        "simulated-logs/vllm-ascend-1170-lognoise/node-b-20250611.log",
+        "simulated-logs/vllm-ascend-1170-lognoise/node-c-20250610-hardware.log"
+      ]
+    },
+    "vllm-ascend-1368-correction": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-1368-correction/node-a-20250623.log",
+        "simulated-logs/vllm-ascend-1368-correction/node-c-20250622-hardware.log"
+      ]
+    },
+    "vllm-ascend-1369-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-1369-lognoise/node-a-20250623.log",
+        "simulated-logs/vllm-ascend-1369-lognoise/node-b-20250623.log",
+        "simulated-logs/vllm-ascend-1369-lognoise/node-c-20250622-hardware.log"
+      ]
+    },
+    "vllm-ascend-15222-restricted": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-15222-restricted/node-a-20260828.log",
+        "simulated-logs/vllm-ascend-15222-restricted/node-c-20260827-hardware.log"
+      ]
+    },
+    "vllm-ascend-16517-restricted": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-16517-restricted/node-a-20260914.log",
+        "simulated-logs/vllm-ascend-16517-restricted/node-c-20260913-hardware.log"
+      ]
+    },
+    "vllm-ascend-2033-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-2033-lognoise/node-a-20250726.log",
+        "simulated-logs/vllm-ascend-2033-lognoise/node-b-20250726.log",
+        "simulated-logs/vllm-ascend-2033-lognoise/node-c-20250725-hardware.log"
+      ]
+    },
+    "vllm-ascend-3024-correction": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-3024-correction/node-a-20250919.log",
+        "simulated-logs/vllm-ascend-3024-correction/node-c-20250918-hardware.log"
+      ]
+    },
+    "vllm-ascend-4497-restricted": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-4497-restricted/node-a-20251127.log",
+        "simulated-logs/vllm-ascend-4497-restricted/node-c-20251126-hardware.log"
+      ]
+    },
+    "vllm-ascend-5399-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-5399-lognoise/node-a-20251226.log",
+        "simulated-logs/vllm-ascend-5399-lognoise/node-b-20251226.log",
+        "simulated-logs/vllm-ascend-5399-lognoise/node-c-20251225-hardware.log"
+      ]
+    },
+    "vllm-ascend-7598-lognoise": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-7598-lognoise/node-a-20260324.log",
+        "simulated-logs/vllm-ascend-7598-lognoise/node-b-20260324.log",
+        "simulated-logs/vllm-ascend-7598-lognoise/node-c-20260323-hardware.log"
+      ]
+    },
+    "vllm-ascend-8463-correction": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-8463-correction/node-a-20260420.log",
+        "simulated-logs/vllm-ascend-8463-correction/node-c-20260419-hardware.log"
+      ]
+    },
+    "vllm-ascend-8858-restricted": {
+      "turns": [
+        {
+          "round": 1,
+          "text": "先按现场日志逐条核对，再给结论。",
+          "commands": []
+        }
+      ],
+      "final": {
+        "text": "先按现场日志逐条核对，再给结论。",
+        "commands": []
+      },
+      "files": [
+        "simulated-logs/vllm-ascend-8858-restricted/node-a-20260501.log",
+        "simulated-logs/vllm-ascend-8858-restricted/node-c-20260430-hardware.log"
+      ]
+    }
+  }
+}

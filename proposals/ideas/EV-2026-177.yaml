@@ -58,7 +58,7 @@ predicted_effect:
       root = Path(".")
       tmpl = root / ".github/PULL_REQUEST_TEMPLATE"
       names = ["methodology", "knowledge_intake", "knowledge_modification", "reference", "structure"]
-      anchors = ["独立 agent 产出", "作者不得代填", "覆盖清单", "反例与可复跑命令", "MERGE_READY", "人读文本三项判定"]
+      anchors = ["由与作者不同的会话产出", "作者不代填", "检查过什么", "留在详细意见里", "MERGE_READY", "三项判定"]
       bodies = {}
       for n in names:
           text = (tmpl / (n + ".md")).read_text(encoding="utf-8")
@@ -67,11 +67,12 @@ predicted_effect:
           assert sections[0] == "## 背景与动机", (n, sections[0])
           for a in anchors:
               assert a in text, (n, a)
-          assert "写工程师能直接读的话" in text, (n, "五类模板缺语气提示")
+          assert "工程师能直接读懂" in text, (n, "五类模板缺语气提示")
       assert "人读性自查" not in bodies["methodology"], "methodology 仍有人读性自查节"
       assert "新增或改名的名字" in bodies["methodology"], "methodology 缺新增或改名的名字一行"
 
       spec = importlib.util.spec_from_file_location("vp", "scripts/verify_pr_body.py")
+      sys.path.insert(0, "scripts")
       vp = importlib.util.module_from_spec(spec)
       spec.loader.exec_module(vp)
       assert set(vp.REQUIRED_SECTIONS) == set(names), sorted(vp.REQUIRED_SECTIONS)
@@ -87,7 +88,7 @@ predicted_effect:
           assert bad.returncode == 1 and "背景与动机" in bad.stdout, (n, bad.returncode, bad.stdout)
 
       gw = (root / "docs/guide/git-workflow.md").read_text(encoding="utf-8")
-      for s in ["独立预核（提交前", "要跑反例吗", "为什么不进 CI", "没查出问题也要给覆盖清单", "PR body 上写多少", "独立预核的黑话判定", "正文用工程师口吻", "证据节只列 reviewer 要核的 3 到 5 条"]:
+      for s in ["独立预核（提交前", "要跑反例吗", "为什么不进 CI", "没查出问题也要给覆盖清单", "PR body 的预核意见只写三项", "独立预核的黑话判定", "检查过什么、命令输出与逐条证据留在详细意见里"]:
           assert s in gw, s
       assert "PR 人读性自查" not in gw, "git-workflow 仍把不进 CI 归因于 PR 人读性自查"
       wn = (root / "docs/spec/writing-norms.md").read_text(encoding="utf-8")
@@ -101,8 +102,8 @@ validation:
   method: scan_review
   baseline: 改前的五类模板（main 73c720f）与 docs/guide/git-workflow.md:227 的归因句
   success_criteria: >-
-    ①五类模板首节都是「背景与动机」，且各含独立 agent 产出 / 作者不得代填 / 覆盖清单 /
-    反例与可复跑命令 / MERGE_READY / 人读文本三项判定六个字面串；
+    ①五类模板首节都是「背景与动机」，且各含由与作者不同的会话产出 / 作者不代填 /
+    检查过什么 / 留在详细意见里 / MERGE_READY / 三项判定六个字面串；
     ②methodology 模板不再含「人读性自查」，其「新增或改名的名字」一行在「变更内容」里；
     ③scripts/verify_pr_body.py 的五条 REQUIRED_SECTIONS 首项都是「背景与动机」，
     TEMPLATE_HINTS 不含它；对五类模板 body 判 PASS、删掉该行后判 FAIL；
@@ -235,3 +236,21 @@ decisions:
       一起剥掉，造成新的误判红（此前只写「按上一轮决定不修」，没记理由）；②methodology 模板「证据」
       注释里新增的上限句与上一行「可复现判据直接粘 ev_measure 的输出」曾经互相矛盾，已改成
       「判据输出照上一行贴，其余门清单与命令输出留在 CI 或预核报告」。
+  - who: agent
+    when: "2027-01-01"
+    type: action
+    conclusion: >-
+      measure 的字面串过期后按最小改动修：PR #935 把五类模板的「Agent 预核意见」从七到八行改成三项
+      （结论 / 问题 / 详细意见）并新增「审阅导读」一节，本卡原来钉的六个字面串里有五个
+      （独立 agent 产出 / 作者不得代填 / 覆盖清单 / 反例与可复跑命令 / 人读文本三项判定）
+      与 git-workflow 的三条（PR body 上写多少 / 正文用工程师口吻 /
+      证据节只列 reviewer 要核的 3 到 5 条）在改写后的模板与文档里已不存在。
+      改成当前仍存在的等价串：模板侧用 由与作者不同的会话产出 / 作者不代填 / 检查过什么 /
+      留在详细意见里 / MERGE_READY / 三项判定，git-workflow 侧用
+      PR body 的预核意见只写三项 与 检查过什么、命令输出与逐条证据留在详细意见里，
+      语气提示句改用「工程师能直接读懂」。
+      判定口径不变：首节、六个必含串、语气提示句、body 正反例与两份配套文档的字面串都照旧；
+      「正文用工程师口吻」这条约束没丢，改由 writing-norms 的 PR body 行承担（本卡 measure 本就查它）。
+      另修一处让它能跑起来：measure 里按文件路径加载 scripts/verify_pr_body.py，
+      但 scripts/ 不在 sys.path 上，import _cli 会失败，补一行 sys.path.insert。
+      实跑（本机，worktree，2027-01-01）：本卡 measure 一条命令输出 VERDICT PASS。

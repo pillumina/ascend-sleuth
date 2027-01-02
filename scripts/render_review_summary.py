@@ -580,16 +580,22 @@ def cmd_scan_changed(base, paths, root):
             if tok in fence_lines:
                 continue  # 代码围栏内的代号是命令/字段名（原值），不判
             # 行内代码里的代号也是原值
-            for is_code, chunk in split_code_spans(file_lines[tok - 1]):
+            # 命中行原文与基线对应行号随命中一起记录：命中输出在逐文件循环
+            # **之后**统一打印，此前借用循环尾部残留的 file_lines/src——它们
+            # 指向最后一个被扫文件，命中行在被扫文件尾、后面还有别的改动文件时
+            # 按行号索引就越界（IndexError），取"改动前"也会取错文件的行。
+            line_text = file_lines[tok - 1]
+            for is_code, chunk in split_code_spans(line_text):
                 if is_code:
                     continue
                 for t, fam in unknown_tokens(chunk, gl):
                     # 判定用裸 token，展示才带族名——用带族名的片段去匹配基线原文
                     # 会永远匹配不上（基线只有 T13，没有「T13（触发信号）」），
                     # 结论就恒判成"本次改动引入的"。
-                    hits.append((rel, tok, "未登记代号", t, t + "（" + fam + "）"))
+                    hits.append((rel, tok, "未登记代号", t, t + "（" + fam + "）",
+                                 line_text, src))
                 for t in out_of_scope_tokens(chunk, rel, gl):
-                    hits.append((rel, tok, "越界用途", t, t))
+                    hits.append((rel, tok, "越界用途", t, t, line_text, src))
     # 同一行同一 token 落在两个非代码块里时（比如中间隔着行内代码），
     # 全量扫描按 set 去重、增量扫描没有——命中计数会虚高、同一条报两遍。
     hits = list(dict.fromkeys(hits))
@@ -599,9 +605,9 @@ def cmd_scan_changed(base, paths, root):
         total = sum(len(v) for rel, v in changed.items() if rel in scanned)
         print("增量代号扫描：相对 " + base + " 扫描面内新增 " + str(total) +
               " 行，命中 " + str(len(hits)) + " 处")
-        for rel, tok, kind, literal, frag in hits:
+        for rel, tok, kind, literal, frag, line_text, src in hits:
             print("  " + rel + ":" + str(tok) + " [" + kind + "] " + frag)
-            print("      现在：" + file_lines[tok - 1].strip()[:80])
+            print("      现在：" + line_text.strip()[:80])
             if src is None:
                 print("      （本次新增的行，没有改动前的对应行——责任在本次改动）")
                 continue

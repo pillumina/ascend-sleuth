@@ -61,6 +61,9 @@ docs:
   - path: docs/spec/case-schema.md
     layer: spec
     purpose: case 的字段定义、口径，以及哪些内容不允许进库
+  - path: docs/spec/raw-case-bundle.md
+    layer: spec
+    purpose: 真实诊断离线现场包（RawCaseBundle v1）的五部分目录、`env_profile` / `oracle` 字段口径、大日志哈希引用与首批样板审核检查单
   - path: docs/spec/design-principles.md
     layer: spec
     purpose: 十一条规范性条文——一切设计、实现、修复与演进的依据

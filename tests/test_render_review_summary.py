@@ -386,6 +386,77 @@ class ScanChangedHitTest(unittest.TestCase):
             code = rrs.cmd_scan_changed(base, ["docs"], root)
             self.assertEqual(code, 0)
 
+    def test_tail_hit_reported_when_later_changed_file_is_shorter(self):
+        """命中行在被扫文件的最后一行、后面还有更短的改动文件时不能崩。
+
+        命中输出在逐文件循环之后统一打印；此前输出行借用了循环尾部残留的
+        file_lines——它指向**最后一个**被扫文件。前面文件在文件尾命中、
+        后面文件更短时，按行号索引就越界，抛 IndexError，整条门崩掉。
+        """
+        import io
+        import contextlib
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "docs").mkdir()
+            (root / "docs" / "a.md").write_text("x\n", encoding="utf-8")
+            (root / "docs" / "b.md").write_text("x\n", encoding="utf-8")
+            make_glossary(root, [{"token": "P1", "meaning": "流程事项",
+                                  "scope": ["docs/plan/roadmap.md"]}])
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                            "commit", "-qm", "base"], cwd=root, check=True)
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root,
+                                  capture_output=True, text=True, check=True,
+                                  encoding="utf-8", errors="replace").stdout.strip()
+            # a.md：命中行在文件尾（最后一行）；b.md：也改了、无命中、更短。
+            # expand_paths 按字典序展开，a.md 先扫、b.md 最后扫。
+            (root / "docs" / "a.md").write_text("x\ny\n尾行提到 P1\n", encoding="utf-8")
+            (root / "docs" / "b.md").write_text("z\n", encoding="utf-8")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = rrs.cmd_scan_changed(base, ["docs"], root)
+            out = buf.getvalue()
+            self.assertEqual(code, 1)
+            self.assertIn("docs/a.md:3", out)
+            self.assertIn("尾行提到 P1", out)
+
+    def test_hit_uses_its_own_baseline_counterpart(self):
+        """"改动前"的对应行按命中文件自己的基线行号取，不借用别的文件残留的 src。
+
+        与上一条同根：src 也是循环尾部残留变量。最后一个被扫文件更长时
+        上一条不崩，但基线行号取错——a.md 的命中去 b.md 的基线行号里找
+        "改动前"，找不到就少打判定行，"本来就有"的结论丢失。
+        """
+        import io
+        import contextlib
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "docs").mkdir()
+            # a.md 基线 2 行，第 2 行带存量越界引用；b.md 基线 5 行
+            (root / "docs" / "a.md").write_text("x\nP1 存量越界引用。\n", encoding="utf-8")
+            (root / "docs" / "b.md").write_text("b1\nb2\nb3\nb4\nb5\n", encoding="utf-8")
+            make_glossary(root, [{"token": "P1", "meaning": "流程事项",
+                                  "scope": ["docs/plan/roadmap.md"]}])
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                            "commit", "-qm", "base"], cwd=root, check=True)
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root,
+                                  capture_output=True, text=True, check=True,
+                                  encoding="utf-8", errors="replace").stdout.strip()
+            # a.md：改第 2 行（基线对应行号 2，改前那行也会命中）；b.md：整文件替换、无命中
+            (root / "docs" / "a.md").write_text(
+                "x\nP1 存量越界引用。另外补一句。\n", encoding="utf-8")
+            (root / "docs" / "b.md").write_text("n1\nn2\nn3\nn4\nn5\n", encoding="utf-8")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = rrs.cmd_scan_changed(base, ["docs"], root)
+            out = buf.getvalue()
+            self.assertEqual(code, 1)
+            self.assertIn("本来就有", out)
+            self.assertNotIn("是本次改动引入的", out)
+
 
 class ScopeWildcardTest(unittest.TestCase):
     """scope 的尾部通配：词表里写了通配就得真生效。"""

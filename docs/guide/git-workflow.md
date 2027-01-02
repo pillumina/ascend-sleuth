@@ -29,13 +29,19 @@ git worktree remove ../ascend-sleuth-s<session>
 
 约束（机制边界 + 协作约定）：
 
-1. 工作区隔离：worktree 隔离工作区文件 / index / HEAD / 未提交改动，各 session 在自己 worktree 内任意修改，不污染他人检出（`git checkout` 携带未提交改动的问题从根上消失）。
-2. 共享面（worktree 不隔离）：`.git` 对象库与 refs 全局共享，分支名 `kb/<用途>` 必须全局唯一；共享状态文件（ingest-state.json 的 processed、metrics/timeline.yaml、index 分片、postmortems/inbox/）在各 worktree 是各自分支的副本，合流时显式解决 merge 冲突：processed 数组合并、索引分片重跑一次生成器即可（它是生成物，不必逐行解）、inbox 清空先确认无他人草稿。
+1. 工作区隔离：worktree 隔离工作区文件 / index / HEAD / 未提交改动，各 session 在自己 worktree 内任意修改，不污染他人检出。`git checkout` 携带未提交改动的问题从根上消失。
+
+2. 共享面（worktree 不隔离）：`.git` 对象库与 refs 全局共享，分支名 `kb/<用途>` 必须全局唯一。共享状态文件（`ingest-state.json` 的 processed、`metrics/timeline.yaml`、index 分片、`postmortems/inbox/`）在各 worktree 是各自分支的副本。合流时显式解决 merge 冲突：processed 数组合并；索引分片重跑一次生成器即可（它是生成物，不必逐行解）；inbox 清空先确认无他人草稿。
+
 3. 未进 git 的运行时件：一律锚到主检出（别再假设"未跟踪文件会被 git 拦住"）。实测（git 2.39）：`.gitignore` 覆盖的未跟踪件不计入 dirty，`git worktree remove` 不报错、也不需要 `--force`，随 worktree 静默一并删掉；只有"已跟踪且被修改"的文件才会被拦下并提示 `--force`。所以：
-   - 跨 session 复用的记录（`metrics/skill-exec-log.yaml`、`metrics/ev-measure-log.yaml`、`metrics/entry-activity.local/` 本机明细、`src-code/` 源码缓存、`traces/`、`postmortems/inbox/` 草稿、`proposals/{sessions,tasks,reviews,experiments}/`、`learn-progress/` 学习进度）路径一律解析到主检出——`scripts/exec_log_path.py` 是唯一事实源，agent 侧入口是 `python3 scripts/shared_dir.py <名字>`（打印绝对路径；`--list` 看全部）。写侧别用相对路径：写进 worktree 的记录，主检出那一份读者（诊断面板 / 知识整理指标 / `settle_trace_feedback.py` 等结算脚本）看不到，而且 worktree 一清就没了——"记录了但没人看得见"与"读不到就当成没有"会同时发生。
+
+   - 跨 session 复用的记录（`metrics/skill-exec-log.yaml`、`metrics/ev-measure-log.yaml`、`metrics/entry-activity.local/` 本机明细、`src-code/` 源码缓存、`traces/`、`postmortems/inbox/` 草稿、`proposals/{sessions,tasks,reviews,experiments}/`、`learn-progress/` 学习进度）路径一律解析到主检出——`scripts/exec_log_path.py` 是唯一事实源，agent 侧入口是 `python3 scripts/shared_dir.py <名字>`（打印绝对路径；`--list` 看全部）。
+   - 写侧别用相对路径。写进 worktree 的记录，主检出那一份读者（诊断面板 / 知识整理指标 / `settle_trace_feedback.py` 等结算脚本）看不到，而且 worktree 一清就没了——"记录了但没人看得见"与"读不到就当成没有"会同时发生。
    - 读 `traces/` 的脚本（`trace_metrics.py` / `settle_trace_feedback.py` / `component_tally.py` / `replay_trace.py` / `metrics_snapshot.py`）默认就取主检出那一份，不必手工指定。
    - 仍是检出内、会随 worktree 静默消失的只剩 dev 期产物：`.s2-replay/`、`.ixn-replay/`、`.flow-replay/`、`.auto-fetch/`、`eval-reports/`（不是知识记录；要留就在收工前挪出来）。
+
 4. 串行操作：涉及 ingest-state.json 的 fetch / `--mark-imported` / 游标更新必须串行（read-modify-write 无锁，并发写互相覆盖）；groom 清空 inbox 前先确认无其他 session 未提交草稿。
+
 5. 开工纪律：`git fetch origin` 确认最新 → 确认自己在自己的 worktree 与分支 → 收工前提交或 stash 清空工作区，避免未提交改动滞留共享检出。
 
 ### 诊断读侧的同步
@@ -136,8 +142,14 @@ fetch 失败时标 `kb_sync: failed`，原因写进 `kb_sync_reason`。
 追加型（一信号一文件，跨部署不冲突）：`proposals/signals/`（落在主检出，知识整理例行维护收进 PR）。
 文件名是内容哈希，不是序号——两个部署各写各的文件，不会撞号；同名文件表示同一条信号，只追加 `occurrences` 与 `last_seen`。`signal-only` 部署用它交接收尾信号；`maintainer` 也先写信号，再按分诊进入实验。本目录只放信号、证据与出处。
 
-每部署一份（不参与合并）：`sleuth.config.yaml`、`metrics/timeline.d/`、`metrics/timeline.yaml`、`metrics/field.d/`、`metrics/field.yaml`、`ingest-state.json`、`reference-ingest-state.json`、`eval/scorecard.yaml`、`.github/CODEOWNERS`（owner 名单各仓不同）。
-冲突时保留本仓那份。同期名的指标文件也按本仓处理——两份部署的统计数字混进一条趋势线本身不成立。现场统计数字同样按仓分家：fork 自己的 `metrics/field.d/` 不随上游合并，上游的报告也不进 fork 的现场趋势。没有部署登记表；部署集合来自报告本身。中心仓与 fork 的差别在累积面：中心仓在同一个仓里累积各部署的报告（各 PR 各加各的），fork 只在同步时保留本仓那份。部署标识在用户配置 `~/.config/ascend-sleuth/deployment-id`，不进 git。
+每部署一份（不参与合并）：`sleuth.config.yaml`、`metrics/timeline.d/`、`metrics/timeline.yaml`、`metrics/field.d/`、`metrics/field.yaml`、`ingest-state.json`、`reference-ingest-state.json`、`eval/scorecard.yaml`。
+
+冲突时保留本仓那份。同期名的指标文件也按本仓处理——两份部署的统计数字混进一条趋势线本身不成立。现场统计数字同样按仓分家：fork 自己的 `metrics/field.d/` 不随上游合并，上游的报告也不进 fork 的现场趋势。没有部署登记表；部署集合来自报告本身。
+
+中心仓与 fork 的差别在累积面：中心仓在同一个仓里累积各部署的报告（各 PR 各加各的），fork 只在同步时保留本仓那份。部署标识在用户配置 `~/.config/ascend-sleuth/deployment-id`，不进 git。
+
+`.github/CODEOWNERS` 不在此列：它已进主干并被平台读取，首批规则统一落当前维护者 `@pillumina`（机制见「走审批：标签与高风险双签」一节）。fork 部署把账号换成自己的 owner 名单，同步冲突时保留本仓那份。
+
 `sleuth.config.yaml` 声明这个部署的演进角色（`evolution.role`：`maintainer` / `signal-only` / `off`），
 读端只有 `scripts/evolve_mode.py`；fork 与上游的取值不同，改它属于本仓的部署配置，不是机制改动。
 
@@ -187,7 +199,10 @@ fork 负载类型的机制缺口写进 MR 描述或 issue，由维护者拿到�
 - **有合入后重建 job 的部署（下称自动部署）**：合入 main 后由 `rebuild-generated` job 跑 `python3 scripts/rebuild_generated.py --check`，有 diff 就提交。PR 只交源文件；GitHub 上的 `generated-guard`（生成物守卫）挡住手改生成物，其他平台的流水线可以调用同一条 `scripts/check_generated_untouched.py --base <基线>`。门是覆盖检查（能从源产出齐全生成物），不是逐字节相同。
 - **没有这个 job 的部署（下称手工部署）**：没有这个 job 就不会自动重建。两条路选一条，并写进该部署的说明：
   - **保留旧纪律**：PR 带生成物，提交前跑 `python3 scripts/rebuild_generated.py --check`，评审看生成物 diff；
-  - **合入后人工重建**：在 main 上跑 `python3 scripts/rebuild_generated.py --sync`——一条命令完成拉取、重建、校验、提交、推送。main 受保护或没有权限时加 `--pr-branch chore/rebuild-generated`，改成推分支后开 PR（只用于没有生成物守卫的部署）。命令会拒绝非生成物的未提交改动与生成物目录里的未跟踪文件，只丢弃已跟踪生成物的本地改动；推送前只探远端可达与快进，分支保护要等真实推送才暴露，失败时提交已在本地，按打印的恢复命令挪到分支。必须有人负责；忘记的后果是新 case 不进索引、新路由词不生效，不是只慢一步。
+  - **合入后人工重建**：在 main 上跑 `python3 scripts/rebuild_generated.py --sync`——一条命令完成拉取、重建、校验、提交、推送。main 受保护或没有权限时加 `--pr-branch chore/rebuild-generated`，改成推分支后开 PR（只用于没有生成物守卫的部署）。
+    - 命令会拒绝非生成物的未提交改动与生成物目录里的未跟踪文件，只丢弃已跟踪生成物的本地改动。
+    - 推送前只探远端可达与快进，分支保护要等真实推送才暴露；失败时提交已在本地，按打印的恢复命令挪到分支。
+    - 必须有人负责；忘记的后果是新 case 不进索引、新路由词不生效，不是只慢一步。
 
 有生成物守卫的部署不要用 `--pr-branch`：那会开一个只含生成物的 PR，被守卫判红。GitHub 上 main 受保护时，正解是把 `DEPLOY_KEY` 对应的 deploy key 加进 ruleset bypass；否则没有自动或半自动路径，只能由有绕过权限的人跑 `--sync`。
 
@@ -235,23 +250,39 @@ python3 scripts/rebuild_generated.py --sync --dry-run
 以下约定适用于文档、演进卡、技能、案例和 PR。
 
 1. 机器字段保持词法：YAML 枚举字段（`layer`/`status`/`method`/`authorization` 等）不做中文替换——它们是脚本与 CI 的契约；
+
 2. 人读 prose 首次出现即解码：docs 论证文字、EV 卡 prose 字段、PR body、批审摘要、报告里，代号第一次出现写"含义（代号）"或"代号〔含义〕"，之后才允许裸用；高危字母（E/T/G/EV/Phase，及 A/M/O/P+数字）与落地 Phase 系列裸用即歧义，首次出现必解码。定位报告、issue、PR 正文还要按 [terminology.md](../spec/terminology.md) §3.4 把流程词换成普通说法；
+
 3. 审读面优先：批量审 / PR 审读用解码渲染（`scripts/render_review_summary.py --card/--diff/--scan`，词表 `docs/glossary.yaml`），源文件不变——人审读渲染视图，不裸读 diff；渲染出的未登记代号告警即"先登记再使用"的自我约束；
+
 4. 新增代号先登记，并同时定它的生存范围：`docs/glossary.yaml`（机器数据，唯一权威）里每条带 `scope` 字段——`["*"]` 只给领域语汇（分层 L1–L3、反馈通道 S1–S3、平台与 skill 名）。记账号（roadmap 事项 A/E/M/O/P、治理缺口 G、触发信号 T、落地阶段 Phase）只在各自的计划文档里裸用，机制文档 / PR body / EV 卡 prose 要引用就写中文含义。
    **E/T 两族除外**：EV 卡讲的就是"哪条 roadmap 事项、哪个触发信号"，裸引是正常写法，机器表里它们的 scope 含 `proposals/**`。
+
 5. 越界用途可查：`python3 scripts/render_review_summary.py --scan docs/ README.md CONTEXT.md`（可传目录）会报两类——未登记代号、越界用途（新人可见面单列并优先清理，其余按文件计数可增量清理）。`docs/adr/` 是只追加的档案，豁免越界检查（不追溯改历史）。`proposals/` 的豁免按**行**而非按目录：全量 `--scan` 仍豁免整个目录，增量 `--scan-changed` 不豁免、只判相对基线新增的行——既有卡片的引用不动，新写的方案文档与卡片受检。
-6. 同形冲突登记而不改名：`A1/A2/A3` 同时是设计公理、roadmap 事项与平台代号前缀，`P0` 同时是优先级与（易混的）流程事项族——这类冲突在词表里各自登记、用 `scope` 消歧，不靠改历史编号（改编号会打烂只追加档案里的引用）。新增代号前先查是否已有同形。
+
+6. 同形冲突登记而不改名：`A1/A2/A3` 同时是设计公理、roadmap 事项与平台代号前缀，`P0` 同时是优先级与（易混的）流程事项族。这类冲突在词表里各自登记、用 `scope` 消歧，不靠改历史编号（改编号会打烂只追加档案里的引用）。新增代号前先查是否已有同形。
+
    **同一字面在不同文件里指两件事时**，词表用 `variants` 按文件各给一份含义：`scope` 只说"能不能裸用"，`variants` 说"裸用时指哪个"。实测 `A1` 在 `design-theory.md` 是设计公理、在 `roadmap.md` 是 roadmap 事项，只登记一条时解码器在公理文件里也会渲染成 roadmap 含义；
+
 7. 跨文档引用不写裸小节号：引用别处的小节写 `文件名 §N` 或直接写小节标题，不写裸 `§N`（读者不知道是哪篇；且小节号会随文档重排失效——仓库里现存约 100 处这类引用，属历史欠账，见 EV-2026-052 残留）。不设强制检查：无"复发 ≥2 次"的证据，不满足检查准入三条件；
+
 8. 不进 CI：prose 可读性是判断性规范（检查准入三条件不满足），由独立预核的黑话判定（见本文件「独立预核」节的文档档）+ reviewer 抽审保证，不设强制检查。例外是**机械可判的部分**：名单/数字是否与 `docs/_manifest.yaml` 一致、`docs/` 有无未登记文档，由 `build_docs_index.py --check` 做强制检查（那是"生成物与清单一致性"，不是可读性判断）；代号词表层（未登记代号、越界用途）由 `code-glossary` job 以**增量模式**扫——字面比对，符合准入三条件，且只判本次新增的行，存量欠账不因此让 PR 变红。行文判断（黑话、语气、是否像人话）仍不进 CI：塞进去只会逼出套话（原则六）。
 
 ### 4 开 PR 与选模板
 
-`.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。knowledge_intake（新知识升格：背景与动机+初筛结论+证据+脱敏自查）、knowledge_modification（改 expected/fix/compat 等高风险字段：背景与动机+触发条件+依据+双签）、reference（references/ 词条：导入/转正/修订，含背景与动机、查重与归类、verification 声明）、methodology（skill/脚本/文档：背景与动机+设计原则+golden 回归对照）、structure（triage-tree/namespace：背景与动机+数据依据+迁移检查单）。模板目录属上游方法论，随 fork 同步。
+`.github/PULL_REQUEST_TEMPLATE/` 下按变更对象分五类（创建 PR 时选择，或 `?template=` 直链）：五类模板的首节都是「背景与动机」（触发 / 不做的代价 / 做完的变化），缺失由 `pr-template` CI 判红。模板目录属上游方法论，随 fork 同步。
+
+| 模板 | 用在哪 | 区块 |
+|---|---|---|
+| knowledge_intake | 新知识升格 | 背景与动机+初筛结论+证据+脱敏自查 |
+| knowledge_modification | 改 expected/fix/compat 等高风险字段 | 背景与动机+触发条件+依据+双签 |
+| reference | `references/` 词条 | 导入/转正/修订，含背景与动机、查重与归类、verification 声明 |
+| methodology | skill/脚本/文档 | 背景与动机+设计原则+golden 回归对照 |
+| structure | triage-tree/namespace | 背景与动机+数据依据+迁移检查单 |
 
 模板选择与结构约束：agent 提交 PR 时模板选择由产出流程决定（to-postmortem/groom/to-reference 产出物自带对应模板类型），不靠提交时自觉选。`pr-template` CI（每次 PR 都跑）校验"用了正确模板 + 关键结构区块在"，缺失即红（如缺首节「背景与动机」，或 knowledge 类缺脱敏自查、高风险类缺双签）。Agent 预核意见区块是可选增值，CI 不校验是否填写，内网或手动提交者可留空；有则写结论、按严重程度排的问题与详细意见指针三项，其余证据留在详细意见里。模板里的「机器可填」字段目前部分自动生成（固定回归样例的 `agent_review`、初筛结论），完整自动生成在 roadmap 待定池。
 
-frontmatter 与 body 起点：GitHub 不解析 PR 模板的 YAML frontmatter（name/about/labels 是 issue 模板语法），原样带入会渲染成正文顶部粗体块。模板文件内的元数据因此放在 HTML 注释里（供人读与平台迁移适配）；创建 PR（`?template=` 或 agent `--body-file`）时正文从首个 `## ` 区块开始，注释块可留可删（渲染不可见，CI 只查 `## ` 区块）。`labels` 不随模板自动应用，需 `gh pr create --label` 显式打（如 `kb/high-risk`）。
+frontmatter 与 body 起点：GitHub 不解析 PR 模板的 YAML frontmatter（name/about/labels 是 issue 模板语法）。原样带入会渲染成正文顶部粗体块。模板文件内的元数据因此放在 HTML 注释里（供人读与平台迁移适配）；创建 PR（`?template=` 或 agent `--body-file`）时正文从首个 `## ` 区块开始，注释块可留可删（渲染不可见，CI 只查 `## ` 区块）。`labels` 不随模板自动应用，需 `gh pr create --label` 显式打（如 `kb/high-risk`）。
 
 ### 5 走审批：标签与高风险双签
 
@@ -287,10 +318,10 @@ draft(inbox/) ─► triaged(三分类标签) ─► reviewed(人审) ─► mer
 落地步骤：
 
 1. groom 在变更 PR 上打 `kb/high-risk` 标签，PR 描述列出触发的条款；
-2. `CODEOWNERS` 将 `knowledge/common/` 与 `triage-tree.d/` 指向两组评审人（领域 owner 组与体系维护人组），配合分支保护的 required review，使两组各至少一人批准；
+2. `.github/CODEOWNERS` 已在主干生效：`knowledge/common/`、`triage-tree.d/` 等共享资产路径都配了 owner 行，命中路径的 PR 需对应 owner 批准。首批规则统一落当前唯一维护者 `@pillumina`；「领域 owner 组与体系维护人组两组各一人批准」是分权后的目标形态——子树出现真实共同维护者时，把对应行改成两组账号即可；
 3. 平台限制：GitHub 与 GitLab 原生不强制"批准者来自不同小组"。CODEOWNERS 的多组配置可以逼近这一要求，最终的数量核验写入 groom-report 检查单，由开 PR 的人自查勾选。
 
-owner 尚未确定时，`CODEOWNERS.example` 保留 TODO 占位，CI 与标签流程照常运转；owner 落实后将占位文件复制为 `.github/CODEOWNERS` 并填入真实账号，强制检查随即生效。
+`CODEOWNERS.example` 保留为分权后的写法样例：占位账号 `@todo-*` 示范「两组各一人双签」的行式，各子树 owner 落实后按它的路径结构改 `.github/CODEOWNERS` 对应行。required review 的强制力依赖分支保护；当前仓库尚未开启保护（见「分支模型」），开启前这道门的强度是「需人工确认」而不是「已强制」（见「门控映射表」）。
 
 ### 6 合入
 
@@ -319,14 +350,14 @@ PR 经 required review 批准后合入 `main`。自动部署合并完没有任�
 |---|---|---|
 | YAML 语法 + 生成物新鲜度 | CI：PR 先重建生成物再跑各 `--check`；main 由 `rebuild-generated` job 重建并提交 | 硬（自动部署）；手工部署降为约定，靠人工重建 |
 | 命名空间变更审批 | `CODEOWNERS` + 分支保护 required review | 硬（开启保护后） |
-| 高风险双签 | `kb/high-risk` 标签 + CODEOWNERS 双组路径（每组至少一人批） | 需人工确认（两个 approval 是否来自两组需人核验，见下） |
+| 高风险双签 | `kb/high-risk` 标签 + `.github/CODEOWNERS` 的共享资产 owner 行 | 需人工确认（两组各一人批是分权目标；首批规则统一落单一维护者，见「走审批」一节） |
 | 脱敏 / severity 纪律 | to-postmortem 流程 + groom 例行维护抽查 | 约定 |
 | eval 回归（改 skill 时） | 按 [eval.md](eval.md) 分级手动 replay；触及输出契约/交互形态时另出盲辨对照；replay 脚本化后并入 CI 属 roadmap 事项 | 约定 → 需人工确认 |
 | eval 观测不陈旧 | CI：`eval-scorecard` job（`eval/scorecard.yaml` 记「上次回放观测到什么」；固定回归样例哈希变了而记录没重建即红） | 硬（固定回归样例哈希）/ 软（目标 case 变了只进「待复核」，不挡 merge）；不判准确率——命中率仍要 agent 跑回放 |
 | 统计脚本算得对 | CI：`unit-tests` job 按改动选测试后跑（选择逻辑见 `scripts/select_unit_tests.py` 头注）；触发面＝改 `scripts/**` 或 `tests/**` | 硬（红即挡 merge）；断言是否真打在统计规则上、选中的测试是否覆盖改动，仍是约定 |
 | EV 卡预测可复现 | CI：`proposal-audit` job（`predicted_effect.measure` 必须有命令 + 期望，或声明不可度量） | 硬（结构）/ 约定（命令是否有意义） |
 | 面板契约（渲染 / 文案 / 数据定义） | CI：`panel-checks` job（触发面含它实际读的 `skills/**`、`docs/**`：文案规范的唯一权威处与状态词表） | 硬（红即挡 merge）；「判断标准是否真在测那件事」仍是约定 |
-| 对照集不被改动者削弱 | CI：`holdout-integrity` job 哈希钉住 + `holdout-change` 标签闸门；CODEOWNERS 保护 `eval/holdout.yaml` | 硬（哈希）/ 需人工确认（谁有权 reseal——CODEOWNERS 落实前不是人把关） |
+| 对照集不被改动者削弱 | CI：`holdout-integrity` job 哈希钉住 + `holdout-change` 标签闸门；CODEOWNERS 保护 `eval/holdout.yaml` | 硬（哈希）/ 需人工确认（谁有权 reseal——首批规则只有单一维护者，改动者与批准者是同一人，仍不是独立把关） |
 | 回放固定回归样例的按负载类型覆盖 | CI：`eval-scorecard` job 内的 coverage 步（完整开关现查 yml） | 硬（某一种负载类型一条真实固定回归样例都不剩即红）；格级缺口默认只报不拦，取舍与实测用 `scripts/eval_workload_type_coverage.py --help` 与 `--nature-evidence` 现查现看 |
 每道门的命令、开关与触发面现查：`grep -n -B2 "run:" .github/workflows/kb-checks.yml`（job 名与 `run:` 一一对应）。本表只保留机制与强度标注，不再抄命令串——抄了会过期且不报错。
 
@@ -346,40 +377,35 @@ python3 scripts/rebuild_generated.py --check
 
 ### 触发分两层（改 CI 时两者都要照顾）
 
-- 粗网：`kb-checks.yml` 顶部的 workflow 级 `paths:`，决定这次 push/PR 要不要起这个 workflow。
-  它是一串目录 glob（`scripts/**`、`knowledge/**` …）加五个非 glob 的具体路径：仓根的 `README.md`、
-  `.gitattributes`、`triage-tree.yaml`、`trace-status.yaml`，以及 `kb-checks.yml` 自身（它一改就全量复验）。
-  不是逐文件清单——新增脚本不必回来补名字。
-  旧清单逐个列了 35 个 `scripts/*`，实测漏掉 37 个（改那些脚本 CI 不跑）。漏一条 `paths:` 的
-  代价是整条流水线静默不跑，所以它宁可宽，细活交给下面那层。
-  另有一层事件边界：`push` 只在 `main` 上起，`pull_request` 只在改了上述路径的 PR 上起。开发分支
-  的推送不起这个 workflow——`pull_request` 那次以主干为基线算出的文件清单才是准的。改前这些推送
-  会另起一轮：新建分支首次推送退化成全量，其后每次推送只是把 PR 那轮的大部分 job 重跑一遍。
-  `main` 的 push 保留：PR 验的是当次合并预演（`refs/pull/N/merge`），主干前进后最终合入的树
-  没有别处验。代价是未开 PR 时推送零 CI 反馈；已有 PR 的分支再推送，会以 `synchronize` 重跑
-  `pull_request`。
-- 细网：`changes` job 算出这次改了哪一面（`docs` / `knowledge` / `references` / `metrics` /
-  `proposals` / `eval` / `skills` / `code` / `panels` 九个布尔量），各 job 用
-  `if: needs.changes.outputs.<组> == 'true'` 自取所需。新增 job 时按"它的命令真正读了哪些目录"挑组
-  （看脚本里的路径字面量），不要按直觉——触发面取"读了就触发"，不按"断言强不强"取。
-- 它会退化成全量（九个布尔量全 true 并打印原因）的几种情形：本地复跑、无 `.git` 的副本
-  （端到端演练场就是这个形态）。另有三条兜底判断留在代码里，收窄 `push` 后都基本不可达：
-  `before` 为全 0（拿不到父提交）、与基线比不了（无 merge base 的推送）、`origin/<基线>`
-  解析不到（checkout 没带下该分支）。比对取不到内容时必须按全量，不能吞成"零改动"。
-- 8 个 verification job（`index-freshness` / `case-structure` / `reference-validation` /
-  `metrics-validation` / `proposal-audit` / `docs-index` / `holdout-integrity` / `eval-scorecard`）
-  的 `if` 都带 `code`：它们的判定就是"跑一遍 `scripts/<x>.py`"，改了脚本本身而不跑那道门，等于改坏了
-  验证脚本没人验（同一个洞的第二面：改 `scripts/verify_references.py` 只有 `unit-tests` 会跑，而
-  `tests/` 里没有一条覆盖它）。代价是改 `scripts/` 的 PR 仍会跑多数 job（与改前只差
-  `skill-self-contained`——它只读 `skills/`，不吃 `code`），换来只改 `docs` / `knowledge` / `skills` 的 PR 免付。
-- `changes` 自己失败时的上报形态：其余 job 全部只上报 `skipped`（GitHub 眼里等于通过）。所以
-  将来开分支保护时必须把 `changes` 也列进 required，否则一条坏 diff 会静默放行全部门。
-- 为什么不拆成多个 workflow 文件：被 `paths:` 过滤掉的 workflow 不上报 check，将来开分支保护
-  会让 PR 永远等一个不会出现的 Expected。单文件 + job 级 `if:` 下，跳过的 job 照常上报 skipped。
+workflow 起不起由粗网决定；起之后每个 job 跑不跑，由细网决定。改 CI 时两层都要照顾。
+
+#### 粗网：workflow 级 `paths:`
+
+`kb-checks.yml` 顶部的 workflow 级 `paths:` 决定这次 push/PR 要不要起这个 workflow。它是一串目录 glob（`scripts/**`、`knowledge/**` …）加五个非 glob 的具体路径：仓根的 `README.md`、`.gitattributes`、`triage-tree.yaml`、`trace-status.yaml`，以及 `kb-checks.yml` 自身（它一改就全量复验）。不是逐文件清单，新增脚本不必回来补名字。
+
+旧清单逐个列了 35 个 `scripts/*`，实测漏掉 37 个（改那些脚本 CI 不跑）。漏一条 `paths:` 的代价是整条流水线静默不跑，所以它宁可宽，细活交给细网。
+
+事件边界另有一层：`push` 只在 `main` 上起，`pull_request` 只在改了上述路径的 PR 上起。开发分支的推送不起这个 workflow，`pull_request` 那次以主干为基线算出的文件清单才是准的。改前这些推送会另起一轮：新建分支首次推送退化成全量，其后每次推送只是把 PR 那轮的大部分 job 重跑一遍。
+
+`main` 的 push 保留：PR 验的是当次合并预演（`refs/pull/N/merge`），主干前进后最终合入的树没有别处验。代价是未开 PR 时推送零 CI 反馈；已有 PR 的分支再推送，会以 `synchronize` 重跑 `pull_request`。
+
+#### 细网：`changes` job 的九个布尔量
+
+`changes` job 算出这次改了哪一面（`docs` / `knowledge` / `references` / `metrics` / `proposals` / `eval` / `skills` / `code` / `panels` 九个布尔量），各 job 用 `if: needs.changes.outputs.<组> == 'true'` 自取所需。新增 job 时按"它的命令真正读了哪些目录"挑组（看脚本里的路径字面量），不要按直觉——触发面取"读了就触发"，不按"断言强不强"取。
+
+比对取不到内容时必须按全量，不能吞成"零改动"。退化成全量（九个布尔量全 true 并打印原因）的几种情形：本地复跑、无 `.git` 的副本（端到端演练场就是这个形态）。另有三条兜底判断留在代码里，收窄 `push` 后都基本不可达：`before` 为全 0（拿不到父提交）、与基线比不了（无 merge base 的推送）、`origin/<基线>` 解析不到（checkout 没带下该分支）。
+
+#### verification job 为什么都带 `code`
+
+8 个 verification job（`index-freshness` / `case-structure` / `reference-validation` / `metrics-validation` / `proposal-audit` / `docs-index` / `holdout-integrity` / `eval-scorecard`）的 `if` 都带 `code`：它们的判定就是"跑一遍 `scripts/<x>.py`"，改了脚本本身而不跑那道门，等于改坏了验证脚本没人验。同一个洞的第二面：改 `scripts/verify_references.py` 只有 `unit-tests` 会跑，而 `tests/` 里没有一条覆盖它。代价是改 `scripts/` 的 PR 仍会跑多数 job（与改前只差 `skill-self-contained`——它只读 `skills/`，不吃 `code`），换来只改 `docs` / `knowledge` / `skills` 的 PR 免付。
+
+`changes` 自己失败时，其余 job 全部只上报 `skipped`（GitHub 眼里等于通过），一条坏 diff 会静默放行全部门。所以将来开分支保护时必须把 `changes` 也列进 required。
+
+为什么不拆成多个 workflow 文件：被 `paths:` 过滤掉的 workflow 不上报 check，将来开分支保护会让 PR 永远等一个不会出现的 Expected。单文件 + job 级 `if:` 下，跳过的 job 照常上报 skipped。
 
 ### 评审把手（reviewer 怎么判"该不该合"）
 
-判断的独立性只有一条标准：改动者不能靠"写文字"通过它。PR 里的命题（success_criteria 达成、无回归、断言全过）多由制造改动的同一过程写成，而 CI 检查的是内部自洽（索引新鲜度、YAML 合法性、模板结构齐全）——因此"CI 绿 + 测试过"对"该不该合"的信息量接近于零，reviewer 会被逼在"开全文"与"直接批"之间二选一（`mechanism/records.md` §3.1 把这一失效形态命名为"橡皮图章"）。
+判断的独立性只有一条标准：改动者不能靠"写文字"通过它。PR 里的命题（success_criteria 达成、无回归、断言全过）多由制造改动的同一过程写成，而 CI 检查的是内部自洽（索引新鲜度、YAML 合法性、模板结构齐全）。因此"CI 绿 + 测试过"对"该不该合"的信息量接近于零，reviewer 会被逼在"开全文"与"直接批"之间二选一（`mechanism/records.md` §3.1 把这一失效形态命名为"橡皮图章"）。
 
 改动侧义务：行为质量改动带受控实验的 measure；高风险 EV 卡只记录授权与回滚。reviewer 侧动作：
 
@@ -433,7 +459,7 @@ python3 scripts/precheck.py policy --base origin/main   # 改动面 → 档位 �
 - PR body 的预核意见只写三项：结论、按严重程度排的问题、详细意见指针；检查过什么、命令输出与逐条证据留在详细意见里。
 
 第 2 轮起只审增量 diff 与受影响的断言，不重跑全部门。同一发现第 2 轮仍重复就停，不开第 3 轮；
-未闭环项由作者写进 PR body 的预核段，交 reviewer 判。
+环路里未收尾的项由作者写进 PR body 的预核段，交 reviewer 判。
 
 预核先读 diff 与相关代码，后读 PR body；不把作者的自我陈述当事实。PR 描述怎么写，评审就容易怎么信，
 先读代码能少一层偏差。
@@ -486,10 +512,8 @@ skill 自包含（`skill-self-contained`）。代号未登记与越界的 `pytho
 
 ### CI 静默不上报
 
-- `changes` 自己失败时的上报形态：其余 job 全部只上报 `skipped`（GitHub 眼里等于通过）。所以
-  将来开分支保护时必须把 `changes` 也列进 required，否则一条坏 diff 会静默放行全部门。
-- 为什么不拆成多个 workflow 文件：被 `paths:` 过滤掉的 workflow 不上报 check，将来开分支保护
-  会让 PR 永远等一个不会出现的 Expected。单文件 + job 级 `if:` 下，跳过的 job 照常上报 skipped。
+- `changes` 自己失败时，其余 job 全部只上报 `skipped`（GitHub 眼里等于通过），一条坏 diff 会静默放行全部门。所以将来开分支保护时必须把 `changes` 也列进 required。
+- 为什么不拆成多个 workflow 文件：被 `paths:` 过滤掉的 workflow 不上报 check，将来开分支保护会让 PR 永远等一个不会出现的 Expected。单文件 + job 级 `if:` 下，跳过的 job 照常上报 skipped。
 
 ## 6 怎么退回去
 
