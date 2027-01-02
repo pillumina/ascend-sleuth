@@ -17,7 +17,10 @@
 #   负载类型（= 训推哪一边，去库里哪一半查）= training / inference —— **由工程师的事实确定，不由症状词判**：
 #     他贴的材料里写着（训练中 / 推理请求中 / 服务命令）→ 直接用；
 #     没写 → 在诊断第 1 步问一句（他一定知道）；
-#     他顺手给了框架名 → 按库里目录对（knowledge/training/<fw>/ 或 knowledge/inference/<fw>/）；
+#     他顺手给了框架名 → 反查库里的检索面（`python3 scripts/route_check.py --framework <fw> --side training|inference`）：
+#       框架名 → 声明了它的 case 落在哪些命名空间 + `common/`。不按框架名拼目录——
+#       库外框架名与上游框架名（`vllm-omni`）拼出来的目录不存在，检索面会静默缩到 `common/`，那批 case 一条没查；
+#       命令报「落在多个命名空间」→ 是基础组件名（CANN、`torch-npu` 这类）不是框架名，改用材料里的真实框架名；
 #     他一时不答 → 负载类型未知：两种都查，trace 标 workload_type: unknown（保底，不阻塞诊断）；
 #     中途证据与他说法相反 → 以证据为准，回一句「你说训练、日志是 vllm serve，我按推理走」。
 #     规模在每种负载类型内部的框架上扩张（新框架 = 该负载类型目录下加一层），负载类型本身不因新框架而增加。
@@ -28,9 +31,13 @@
 #     「同一正则写在两个分支里、靠分支顺序决定谁先接住」。
 #     性质判不了 → 该负载类型三个性质的索引一起加载（优雅退化）。
 #
-# 组合出检索面：`knowledge/<side>/<框架>/<性质>/`（`<side>` 是记号，取值为 training / inference），外加框架无关的 `knowledge/common/`（必拉；它只表示诊断不依赖具体框架，与根因在哪一面无关——根因跨面用 `related_entries` 链接）。
+# 检索面由两类目录组成：`knowledge/<side>/<框架>/<性质>/`（`<side>` 是记号，取值为 training / inference），外加框架无关的 `knowledge/common/`（必拉；它只表示诊断不依赖具体框架，与根因在哪一面无关——根因跨面用 `related_entries` 链接）。
 #
 # <detected_framework>：工程师提供的框架（/diagnose 从客户提供的信息/报错判断，不跑 pip list）。
+# 它的值**不直接拼目录名**：命名空间按 case 自己声明的 `compat.framework` 反查（声明它的 case 落在哪个命名空间就搜哪个），
+# 所以库外框架名、上游框架名与下游变体都落到真实目录；反查不到就是库外框架，只查 `common/`。
+# 命名空间是**检索面的单元**（一次搜索拿全相关候选），「这条 case 属于哪个框架」由 case 的 `compat.framework` 表达——
+# 两个问题分开，目录名就不必等于框架名。反查口径见 `scripts/route_check.py --framework`。
 # common/：只引用框架无关物的共性 case 落入此处（`compat` 写 `framework: cross`）。落位判据见
 # skills/knowledge-groom/SKILL.md 的「命名空间在升格时定」一条。
 #
@@ -100,7 +107,7 @@ natures:
       - ["failed to start", "cannot start", "unable to start", "启动失败", "service.*start.*fail"]   # 启动失败类（10610/11208/13508/9167 等）
       - ["ModuleNotFoundError", "ImportError", "KeyError", "AttributeError", "RuntimeError", "AssertionError", "ValueError", "TypeError"]   # 启动期异常类（ValueError 补录：2026-W36 #7023；TypeError 补录：2026-W37 #13446 Reranker config 类型错配——原缺 TypeError 致被 training 的 failed to start 误吸）
       - ["are not supported for now", "not supported for now", "Model architectures.*not supported"]   # 架构不支持（#15086：K3 版本错位，OOD 补录）
-    search_namespaces:            # 按顺序搜索，最多加载 3 个；<side> 由工程师的事实定（见 00-protocol.md 的 workload_types）
+    search_namespaces:            # 按顺序搜索，最多加载 3 个（框架面只落 1 个命名空间；落在 ≥2 个说明是基础组件名）；<side> 由工程师的事实定（见 00-protocol.md 的 workload_types）
       - <side>/<detected_framework>/
       - common/
     fallback: Tier 3
@@ -125,7 +132,7 @@ natures:
       - ["batch.*invariant", "deterministic", "非确定"]
       - ['\bNAN\b', '\bNaN\b', "loss.*nan", '\binf\b']      # 输出含 NaN/Inf
       - ["花图", "图像.*(异常|畸变|错乱)", "评分.*(低|下降|不达标)", "score.*(low|drop)"]   # 生成图像异常 / 下游评分下降（COMMON-TP-SEED-UNSYNCED TP 组内种子未同步花图 / VLLM-ASC-GPQA-OPERATOR-CLAMP 评分偏低）
-    search_namespaces:            # 按顺序搜索，最多加载 3 个；<side> 由工程师的事实定（见 00-protocol.md 的 workload_types）
+    search_namespaces:            # 按顺序搜索，最多加载 3 个（框架面只落 1 个命名空间；落在 ≥2 个说明是基础组件名）；<side> 由工程师的事实定（见 00-protocol.md 的 workload_types）
       - <side>/<detected_framework>/
       - common/
     fallback: Tier 3
@@ -150,7 +157,7 @@ natures:
       - ["显存.*(缓慢|持续).*(增长|上涨)", "reserved.*(上涨|增长)", "allocated.*不涨", "显存.*(累积|泄漏)", "显存.*OOM"]
       - ["op_statistic", "aclopCompile", "算子编译", "访存密集", "\\bNonZero\\b", "batch.*(过小|偏小)"]
       - ["dequeue", "同步接口", "aclrtSynchronizeStream", "耗时.*抖动", "吞吐.*(不足|偏低|下降)"]
-    search_namespaces:            # 按顺序搜索，最多加载 3 个；<side> 由工程师的事实定（见 00-protocol.md 的 workload_types）
+    search_namespaces:            # 按顺序搜索，最多加载 3 个（框架面只落 1 个命名空间；落在 ≥2 个说明是基础组件名）；<side> 由工程师的事实定（见 00-protocol.md 的 workload_types）
       - <side>/<detected_framework>/
       - common/
     fallback: Tier 3
