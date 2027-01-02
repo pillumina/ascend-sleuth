@@ -35,10 +35,10 @@ applies_to:
   frameworks: [hccl]
   categories: [interrupt]
 
-related_references: [ascend-hccl-comm-fault-triage, hccl-op-exec-and-cluster-event-faults, hccl-cluster-heartbeat-and-link-probe, hccl-log-key-info-fields, hccl-timeout-report-absent-host-not-issued, hccl-comm-init-and-link-faults, ascend-process-hang-triage, ascend-hardware-detect-triage, hccn-tool-network-diagnosis, ascend-asys]
+related_references: [ascend-hccl-comm-fault-triage, hccl-op-exec-and-cluster-event-faults, hccl-cluster-heartbeat-and-link-probe, hccl-log-key-info-fields, hccl-timeout-report-absent-host-not-issued, runtime-timeout-report-lines, hccl-comm-init-and-link-faults, ascend-process-hang-triage, ascend-hardware-detect-triage, hccn-tool-network-diagnosis, ascend-asys]
 
 status: active
-last_verified: 2026-12-07
+last_verified: 2026-12-31
 
 content:
   flow:
@@ -47,7 +47,7 @@ content:
       action: >-
         认签名：EI0002（`Task run failed` 与 `task_exception_handler.cc`，notify 等待超时，默认 `HCCL_EXEC_TIMEOUT` 1836 秒）、
         EI0006（`wait socket establish timeout`，建链超时，默认 `HCCL_CONNECT_TIMEOUT` 120 秒）；框架侧常见 `all_to_all timeout` 一类打屏。
-        现场也可能按更短窗口上报：run/plog 里 runtime 组件的 `report three minutes timeout` 是 3 分钟固定窗口、不可配置，与 `HCCL_EXEC_TIMEOUT` 不是同一计时，时间对齐用它自己的时间戳。
+        现场也可能按更短窗口上报：run/plog 里 runtime 组件的 `report three minutes timeout`（3 分钟固定窗口、不可配置）与不同版本出现的 `report timeout` 都是这类上报，与 `HCCL_EXEC_TIMEOUT` 不是同一计时，时间对齐用日志自己的时间戳。
         数清报错 rank 数与任务期望卡数：两者相等是全量超时，转 `hccl-op-exec-and-cluster-event-faults` 的全量分支；少于期望才走本流程。
       check: 报错 rank 数小于期望 rank 数；期望数取通信域 `rankSize`，或节点数乘每节点卡数后与 ranktable 核对
       when_to_use: 通信等待超时只出现在部分卡上（例如 64 卡任务里 63 卡报错、1 卡没有报错）
@@ -67,7 +67,7 @@ content:
       action: >-
         期望集合 `[0, rankSize-1]` 减报错集合得到缺口。报错集合按日志检索：`grep -rlE "EI0002|EI0006|wait socket establish timeout|Task run failed" <日志根>/debug <日志根>/run/plog`，
         再按 `LocalRank Key Info` 的 `userRank` 把每个日志目录归属到 rank，不要用目录名或 device 编号猜。
-        同一 rank 的 `report three minutes timeout` 每 3 分钟重复打印，按 rank 去重后再算集合与卡数，不按行数算。
+        同一 rank 的这类上报（`report three minutes timeout` 每 3 分钟重复打印）按 rank 去重后再算集合与卡数，不按行数算。
         节点多时让每台机器只回传两列（rank、是否命中），命中后再取该 rank 的日志片段，不要求回传全量日志。
         缺口多于一个时，取该通信域所有算子、所有报错卡上都缺席的那张；缺口分散时先按时间窗取最早的首报错。
         然后用 `hostIp`、`devicePhyId`、`deviceIp` 把 rank 落到节点与卡。先确认这张卡的日志采到了：目录缺失或为空是采集缺口，不能记成「没报错」。
@@ -80,8 +80,8 @@ content:
         归入第一个命中项，每类都要写下支撑的日志行或命令输出。①日志未采到（目录缺失、为空）→ 补采后重判，不出结论。
         ②心跳事件 `HeartbeatAbnormal`：`LOST`（30 秒未收到心跳）是进程退出，`STUCK`（检测窗口 (1/3~2/3) × `HCCL_EXEC_TIMEOUT`）是进程卡死，`Error cqe Occurred` 指向网络；同一时刻多条时按 ERROR CQE > STUCK > LOST 取。
         ③日志有更早的首报错 → 以该首报错为根因，其余卡的超时是连带现象。
-        ④日志在、心跳无事件、也没有更早报错 → 先看超时报告：同域其他卡 run/plog 有 `report three minutes timeout`、本卡没有，说明本卡停在 Host 没下发（机制见 `hccl-timeout-report-absent-host-not-issued`），取 `asys collect -r=stacktrace` 印证，栈里没有 CANN 内部函数即成立。
-        本卡也有这行上报时才是 device 侧等待，按栈里的 `SendTask`（卡在下发）与 `Synchronize`（卡在执行）分界。
+        ④日志在、心跳无事件、也没有更早报错 → 先看超时报告：同域其他卡 run/plog 有 `report three minutes timeout` 或 `report timeout`、本卡都没有，说明本卡停在 Host 没下发（机制见 `hccl-timeout-report-absent-host-not-issued`），取 `asys collect -r=stacktrace` 印证，栈里没有 CANN 内部函数即成立。
+        本卡也有这类上报时才是 device 侧等待，按栈里的 `SendTask`（卡在下发）与 `Synchronize`（卡在执行）分界。
         ⑤`hccn_tool -i <id> -link_stat -g` 有 down 记录，或 `-down_data` 显示链路 down，是链路问题。
         ⑥`npu-smi info` 或 event 日志有 ECC、掉卡、复位，是硬件问题。
       check: 归入其中的一类；该类有具体证据（日志行、命令输出或调用栈片段）
