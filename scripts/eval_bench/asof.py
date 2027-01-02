@@ -65,7 +65,10 @@ ORIGIN_KEY_RE = re.compile(
 正则整体锚定（`^` / `$`），判定入口是 `is_valid_origin_key`。
 """
 
-_PREFIX_REF_RE = re.compile(r"\b(?:MSLLM|VERL|COMMON)-(\d+)\b|\bhw-([a-z0-9][a-z0-9-]*)")
+_PREFIX_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:MSLLM|VERL|COMMON)-(\d+)(?![A-Za-z0-9_])"
+    r"|(?<![A-Za-z0-9_])hw-([a-z0-9][a-z0-9-]*)",
+)
 """全领域前缀编号：训练域 `MSLLM-` / `VERL-`、通用域 `COMMON-`、硬件域 `hw-`。
 
 这些编号与 vllm-ascend 的 GitHub 号形态不同，剥离与封存检查原先只认 GitHub 号。
@@ -96,9 +99,9 @@ def _extract_entry_date(text: str) -> str | None:
 def _references_issue(text: str, issue_number: int) -> bool:
     num = str(issue_number)
     return bool(
-        re.search(rf"(?:issues|pull)/{num}\b", text)
-        or re.search(rf"\bVLLM-ASC-{num}\b", text)
-        or re.search(rf"vllm-ascend#{num}\b", text),
+        re.search(rf"(?:issues|pull)/{num}(?![A-Za-z0-9_])", text)
+        or re.search(rf"(?<![A-Za-z0-9_])VLLM-ASC-{num}(?![A-Za-z0-9_])", text)
+        or re.search(rf"vllm-ascend#{num}(?![A-Za-z0-9_])", text),
     )
 
 
@@ -124,7 +127,12 @@ def _references_any_prefix(text: str) -> bool:
 def _references_prefixed(text: str, number: int) -> bool:
     """`text` 是否用训练域 / 通用域前缀引用了 `number`（如 `MSLLM-1234`）。"""
     num = re.escape(str(number))
-    return bool(re.search(rf"\b(?:MSLLM|VERL|COMMON)-{num}\b", str(text or "")))
+    return bool(
+        re.search(
+            rf"(?<![A-Za-z0-9_])(?:MSLLM|VERL|COMMON)-{num}(?![A-Za-z0-9_])",
+            str(text or ""),
+        ),
+    )
 
 
 _PR_CITE_RE = re.compile(r"(?:pull/|#|(?<![A-Za-z0-9_])PR\s*(?:[:#]\s*|\s+))(\d{3,6})(?![A-Za-z0-9_])")

@@ -339,6 +339,28 @@ class AsofTest(unittest.TestCase):
         self.assertTrue(asof._references_origin("来源 internal:inc-20270101-a1b2c3d4", "internal:inc-20270101-a1b2c3d4"))
         self.assertFalse(asof._references_origin("来源 internal:inc-20270101-a1b2c3d4", "internal:inc-20270101-a1b2c3d5"))
 
+    def test_cjk_adjacent_issue_and_prefix_references_are_stripped(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            refs = ws / "references" / "errors"
+            refs.mkdir(parents=True)
+            (refs / "issue_suffix.yaml").write_text("note: 见 issues/11459的修复\n", encoding="utf-8")
+            (refs / "vllm_prefix_suffix.yaml").write_text("note: 见 VLLM-ASC-11459的修复\n", encoding="utf-8")
+            (refs / "keep.yaml").write_text("note: 见 issues/11460的修复\n", encoding="utf-8")
+            kb = ws / "knowledge" / "training" / "mindspeed-llm" / "interrupt"
+            kb.mkdir(parents=True)
+            (kb / "MSLLM-1.yaml").write_text("cases:\n- id: MSLLM-1\n  fix: 见 MSLLM-11459的修复\n", encoding="utf-8")
+            (kb / "MSLLM-2.yaml").write_text("cases:\n- id: MSLLM-2\n  fix: 见 MSLLM-11460的修复\n", encoding="utf-8")
+
+            asof.truncate_sleuth_kb_asof(
+                ws, "2026-01-01T00:00:00Z", exclude_issue=11459, by_date=False,
+            )
+            self.assertFalse((refs / "issue_suffix.yaml").exists())
+            self.assertFalse((refs / "vllm_prefix_suffix.yaml").exists())
+            self.assertTrue((refs / "keep.yaml").exists())
+            self.assertFalse((kb / "MSLLM-1.yaml").exists())
+            self.assertTrue((kb / "MSLLM-2.yaml").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
