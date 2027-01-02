@@ -145,6 +145,9 @@ class CausalReviewTest(unittest.TestCase):
         self.review["fix_effect"]["quote"] = "链路恢复后通信正常"
         self.texts = {"incident.md": "超时前观测到同一端口掉线，链路恢复后通信正常"}
 
+    def issues(self, **changes):
+        return review_issues({**self.review, **changes}, self.case, self.texts)
+
     def quote_errors(self, review):
         # 引文格式错时，不能凭这一点判定草稿有因果缺口。
         errors = []
@@ -176,7 +179,7 @@ class CausalReviewTest(unittest.TestCase):
             self.assertEqual(bool(errors), n == 999)
 
     def test_every_link_required_even_when_summary_claims_success(self):
-        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        self.assertFalse(self.issues())
         for index, original in enumerate(self.review["links"]):
             for item in (None, {}, {"verdict": "supported", "reason": "  "},
                          {"verdict": "contradicted", "reason": "另一个端口"},
@@ -185,17 +188,15 @@ class CausalReviewTest(unittest.TestCase):
                 with self.subTest(index=index, item=item):
                     links = list(self.review["links"])
                     links[index] = {**original, **item} if item else item
-                    review = {**self.review, "verdict": "supported", "links": links}
-                    self.assertTrue(review_issues(review, self.case, self.texts))
+                    self.assertTrue(self.issues(verdict="supported", links=links))
 
     def test_quotes_cannot_switch_sources_or_claim_missing_observations(self):
         for quote in ("同一端口掉线", "交换机端口掉线", True):
-            self.assertTrue(review_issues({**self.review, "case_quote": quote}, self.case, self.texts))
+            self.assertTrue(self.issues(case_quote=quote))
         for key, value in (("quote", "恢复链路后通信恢复"), ("quote", ""), ("source", "../incident.md"),
                            ("claim", "磁盘已满"), ("reason", "同一端口掉线")):
             link = {**self.review["links"][1], key: value}
-            review = {**self.review, "links": self.review["links"] + [link]}
-            self.assertTrue(review_issues(review, self.case, self.texts), key)
+            self.assertTrue(self.issues(links=[*self.review["links"], link]), key)
 
     def test_claim_refs_stay_within_one_field_in_order(self):
         self.case["symptoms"] = ["通信超时", "本地端口掉线", "重试失败"]
@@ -205,52 +206,38 @@ class CausalReviewTest(unittest.TestCase):
         symptom = self.review["links"][0]
         for ref in ([1], [2, 3], [1, 2, 3]):
             symptom["claim_ref"] = ref
-            self.assertFalse(review_issues(self.review, self.case, self.texts))
+            self.assertFalse(self.issues())
         for ref in ([], 1, [True], [0], [-1], [1.0], [4], [2, 1], [1, 1], [1, 3], ["1"]):
             symptom["claim_ref"] = ref
             mismatches = self.quote_errors(self.review)
             self.assertEqual(len(mismatches), 1, ref)
         symptom.update(claim_ref=[1], claim="另一说法")
-        self.assertTrue(review_issues(self.review, self.case, self.texts))
+        self.assertTrue(self.issues())
         del symptom["claim"]
         self.case["symptoms"] = [{"text": "通信超时"}]
-        self.assertTrue(review_issues(self.review, self.case, self.texts))
+        self.assertTrue(self.issues())
 
-    def test_inline_integer_selects_one_item_and_still_checks_the_claim(self):
-        self.case["symptoms"] = ["通信超时", "重试失败"]
+    def test_inline_claim_refs_expand_once_and_must_select_contiguous_items(self):
         link = self.review["links"][0]
         del link["claim"]
-        for ref in (1, 2, 0, -1, 3, True, False, 1.0, "1"):
-            with self.subTest(ref=ref):
-                link["claim_ref"] = ref
-                review = expand_review_refs(self.review, self.case)
-                errors = self.quote_errors(review)
-                if type(ref) is int and ref in (1, 2):
-                    self.assertEqual(errors, [])
-                    self.assertEqual(review["links"][0]["claim_ref"], [ref])
-                else:
-                    self.assertEqual(len(errors), 1)
-                self.assertEqual(link["claim_ref"], ref)
-
-        link.update(claim_ref=1, claim="通信超时")
-        self.assertTrue(review_issues(expand_review_refs(self.review, self.case), self.case, self.texts))
-        del link["claim"]
-        link["quote"] = "原文不存在"
-        self.assertTrue(review_issues(expand_review_refs(self.review, self.case), self.case, self.texts))
-
-    def test_inline_string_arrays_still_require_valid_contiguous_numbers(self):
         self.case["symptoms"] = ["通信超时", "本地端口掉线", "重试失败", "复报"]
-        link = self.review["links"][0]
-        del link["claim"]
-        for ref in ("[1,2,3]", "[4]", " [1, 2] ", "[1,3]", "[4,5]", "[0]", "[true]", "[1.0]",
-                    '["1"]', "[[1]]", "[1,]", "[1] [2]", "1", '"[1]"', "[1e900]", "["*650+"1"+"]"*650):
-            link["claim_ref"] = ref
-            review = expand_review_refs(self.review, self.case)
-            errors = self.quote_errors(review)
-            self.assertEqual(bool(errors), ref not in ("[1,2,3]", "[4]", " [1, 2] "), ref)
-            self.assertEqual(link["claim_ref"], ref)
-            if errors and ref not in ("[1,3]", "[4,5]", "[0]"):
-                self.assertEqual(review["links"][0]["claim_ref"], ref)
+        valid = [(1, [1]), (2, [2]), ("[1,2,3]", [1, 2, 3]), ("[4]", [4]), (" [1, 2] ", [1, 2])]
+        invalid_indices = [(0, [0]), (-1, [-1]), (5, [5]), ("[1,3]", [1, 3]), ("[4,5]", [4, 5]), ("[0]", [0])]
+        malformed = (True, False, 1.0, "1", "[true]", "[1.0]", '["1"]', "[[1]]", "[1,]", "[1] [2]",
+                     '"[1]"', "[1e900]", "[" * 650 + "1" + "]" * 650)
+        for errors, cases in [(0, valid), (1, invalid_indices), (1, [(ref, ref) for ref in malformed])]:
+            for ref, expected in cases:
+                with self.subTest(ref=ref):
+                    link["claim_ref"] = ref
+                    review = expand_review_refs(self.review, self.case)
+                    self.assertEqual(review["links"][0]["claim_ref"], expected)
+                    self.assertEqual(len(self.quote_errors(review)), errors)
+                    self.assertEqual(link["claim_ref"], ref)
+
+        link["claim_ref"] = 1
+        for extra in ({"claim": "通信超时"}, {"quote": "原文不存在"}):
+            review = {**self.review, "links": [{**link, **extra}, *self.review["links"][1:]]}
+            self.assertTrue(review_issues(expand_review_refs(review, self.case), self.case, self.texts), extra)
 
     def test_whole_field_and_case_refs_cannot_repair_invalid_explicit_quotes(self):
         self.case["root_cause"] = "交换机端口掉线\n导致通信超时"
@@ -277,9 +264,8 @@ class CausalReviewTest(unittest.TestCase):
         self.assertIn("根因", errors[0])
 
     def test_unexpanded_case_ref_cannot_override_case_quote(self):
-        self.assertFalse(review_issues(self.review, self.case, self.texts))
-        mixed = {**self.review, "case_ref": "verification.detail"}
-        self.assertTrue(review_issues(mixed, self.case, self.texts))
+        self.assertFalse(self.issues())
+        self.assertTrue(self.issues(case_ref="verification.detail"))
 
     def test_all_uses_the_same_field_as_quote_validation(self):
         link = self.review["links"][0]
@@ -297,10 +283,10 @@ class CausalReviewTest(unittest.TestCase):
         link = self.review["links"][0]
         for claim in ("发生 通信超时", "通信超时\n重试未恢复", "通信超时  重试未恢复 后续停机"):
             link["claim"] = claim
-            self.assertFalse(review_issues(self.review, self.case, self.texts), claim)
+            self.assertFalse(self.issues(), claim)
         for claim in ("rank 2 发生", "通信超时 重试恢复", "通信超时 后续停机", "通信超时 交换机端口掉线"):
             link["claim"] = claim
-            self.assertTrue(review_issues(self.review, self.case, self.texts), claim)
+            self.assertTrue(self.issues(), claim)
         link.update(claim="通信超时", quote="同一端口  掉线")
         mismatches = self.quote_errors(self.review)
         self.assertIn("来源引文", mismatches[0])
@@ -310,22 +296,21 @@ class CausalReviewTest(unittest.TestCase):
         link = self.review["links"][1]
         del link["claim"]
         link.update(claim_ref=[1], reason="端口 掉线")
-        self.assertIn("只复述", " ".join(review_issues(self.review, self.case, self.texts)))
+        self.assertIn("只复述", " ".join(self.issues()))
 
     def test_nested_entries_only_break_their_own_text_run(self):
         self.case["symptoms"] = ["a", "b", {"detail": "middle"}, "c", "d"]
         for claim in ("a b", "middle", "c d", "b c", "b middle", "middle c"):
             self.review["links"][0]["claim"] = claim
-            issues = review_issues(self.review, self.case, self.texts)
-            self.assertEqual(bool(issues), claim not in ("a b", "middle", "c d"), claim)
+            self.assertEqual(bool(self.issues()), claim not in ("a b", "middle", "c d"), claim)
 
     def test_repeating_timeout_as_cause_is_not_evidence(self):
         self.case.update(root_cause="磁盘已满", fix="清理磁盘",
                          verification={"detail": "HCCL timeout"})
         review = causal_review({"draft": self.case})
-        self.assertIn("只引用了现象", " ".join(review_issues(review, self.case, {})))
-        review["links"][1]["quote"] = "timeout"
-        self.assertIn("只引用了现象", " ".join(review_issues(review, self.case, {})))
+        for quote in ("HCCL timeout", "timeout"):
+            review["links"][1]["quote"] = quote
+            self.assertIn("只引用了现象", " ".join(review_issues(review, self.case, {})))
         old = {key: {"verdict": "supported", "reason": "HCCL timeout"}
                for key in ("symptom_evidence", "evidence_cause", "cause_symptom", "cause_fix", "source_fidelity")}
         old.update(source_quote="HCCL timeout", case_quote="HCCL timeout")
@@ -334,37 +319,35 @@ class CausalReviewTest(unittest.TestCase):
     def test_coverage_and_fix_effect_are_independent(self):
         coverage = self.review["coverage"]
         coverage.update(scope="focused", checked="超时前后、版本与恢复步骤")
-        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        self.assertFalse(self.issues())
         for changes in ({"scope": "incomplete"}, {"omissions": ["未提到同时重启"]},
                         {"omissions": None}, {"checked": ""}):
-            review = {**self.review, "coverage": {**coverage, **changes}}
-            self.assertTrue(review_issues(review, self.case, self.texts))
+            self.assertTrue(self.issues(coverage={**coverage, **changes}), changes)
         for effect in (None, {"status": "verified"}, {"status": "verified", "reason": "恢复"},
                        {"status": "contradicted", "reason": "仍在超时"},
                        {"status": "not_applicable", "reason": "忽略"}):
-            self.assertTrue(review_issues({**self.review, "fix_effect": effect}, self.case, self.texts))
+            self.assertTrue(self.issues(fix_effect=effect))
         self.review["fix_effect"] = {"status": "unverified", "reason": "还没有复测"}
-        self.assertTrue(review_issues(self.review, self.case, self.texts))
+        self.assertTrue(self.issues())
         self.case["fix"] += "（效果未验证）"
-        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        self.assertFalse(self.issues())
         verified = {"status": "verified", "reason": "已恢复", "source": "incident.md", "quote": "通信正常"}
-        self.assertTrue(review_issues({**self.review, "fix_effect": verified}, self.case, self.texts))
+        self.assertTrue(self.issues(fix_effect=verified))
         self.case.update(severity="data-loss-risk", fix="停机保留现场")
         self.review["links"][-1]["claim"] = "停机保留现场"
         self.review["fix_effect"] = {"status": "not_applicable", "reason": "仅停机保护"}
-        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        self.assertFalse(self.issues())
 
     def test_pointer_lines_do_not_authorize_substrings_or_cross_line_quotes(self):
         pointers = "issue #42\nstatus: resolved"
-        for quote in (pointers, "42", "resolved", "42\nstatus: resolved"):
-            record = causal_review({"draft": self.case}, "incident.md", quote)
-            self.assertTrue(review_issues(record, self.case, {"incident.md": pointers}), quote)
-        texts = {"incident.md": "https://example.org/issues/42\nclosed\n同一端口掉线\n复测恢复"}
-        for quote in ("42", "example", "closed\n同一端口掉线"):
-            record = causal_review({"draft": self.case}, "incident.md", quote)
-            self.assertTrue(review_issues(record, self.case, texts), quote)
+        mixed = "https://example.org/issues/42\nclosed\n同一端口掉线\n复测恢复"
+        for body, invalid in [(pointers, (pointers, "42", "resolved", "42\nstatus: resolved")),
+                              (mixed, ("42", "example", "closed\n同一端口掉线"))]:
+            for quote in invalid:
+                record = causal_review({"draft": self.case}, "incident.md", quote)
+                self.assertTrue(review_issues(record, self.case, {"incident.md": body}), quote)
         record = causal_review({"draft": self.case}, "incident.md", "同一端口掉线\n复测恢复")
-        self.assertFalse(review_issues(record, self.case, texts))
+        self.assertFalse(review_issues(record, self.case, {"incident.md": mixed}))
 
     def test_source_mapping_does_not_use_metadata_or_overwrite_counterevidence(self):
         from groom_causality import preflight_sources
@@ -393,40 +376,33 @@ class CausalReviewTest(unittest.TestCase):
     def test_source_limits_are_advisory_only_and_do_not_cancel_gaps(self):
         coverage = self.review["coverage"]
         coverage.update(source_limits=["仅有脱敏节选，未附原始日志", "没有版本号"])
-        self.assertFalse(review_issues(self.review, self.case, self.texts))
+        self.assertFalse(self.issues())
         self.assertFalse(source_questions({"causal_review": self.review}))
         for changes in ({"omissions": ["原文明确说告警复发，草稿遗漏"]},
                         {"scope": "incomplete"}, {"source_limits": "未附原件"}):
-            review = {**self.review, "coverage": {**coverage, **changes}}
-            self.assertTrue(review_issues(review, self.case, self.texts))
+            self.assertTrue(self.issues(coverage={**coverage, **changes}), changes)
         for verdict in ("contradicted", "insufficient"):
             self.review["links"][1]["verdict"] = verdict
-            self.assertTrue(review_issues(self.review, self.case, self.texts))
+            self.assertTrue(self.issues())
 
     def test_nonblocking_verdicts_still_require_valid_evidence_and_explanation(self):
-        cause = self.review["links"][1]
-        for verdict in ("needs_review", "advisory"):
+        symptom, cause, fix = self.review["links"]
+        cause["reason"] = "端口掉线与超时的关系只属推测"
+        for verdict in ("needs_review", "advisory", "source_uncertain"):
             cause["verdict"] = verdict
-            self.assertFalse(review_issues(self.review, self.case, self.texts))
+            self.assertFalse(self.issues())
             questions = source_questions({"causal_review": self.review})
-            self.assertEqual(bool(questions), verdict == "needs_review")
-            for changes in ({"reason": ""}, {"quote": "原文没有"}, {"claim": "草稿没有"},
-                            {"verdict": "unknown"}):
-                links = [self.review["links"][0], {**cause, **changes}, self.review["links"][2]]
-                self.assertTrue(review_issues({**self.review, "links": links}, self.case, self.texts), changes)
-
-    def test_uncertainty_requires_a_grounded_root_cause_and_reason(self):
-        cause = self.review["links"][1]
-        cause.update(verdict="source_uncertain", reason="端口掉线与超时的关系只属推测")
-        self.assertFalse(review_issues(self.review, self.case, self.texts))
-        self.assertIn("只属推测", source_questions({"causal_review": self.review})[0])
-        for changes in ({"reason": ""}, {"quote": ""}, {"quote": "没有这段话"},
-                        {"field": "fix", "claim": "恢复链路"}):
-            links = self.review["links"] + [{**cause, **changes}]
-            issues = review_issues({**self.review, "links": links}, self.case, self.texts)
-            self.assertTrue(issues, changes)
-            if "quote" in changes:
-                self.assertIn("quote-mismatch", issues[0])
+            self.assertEqual(bool(questions), verdict != "advisory")
+            if verdict == "source_uncertain":
+                self.assertIn("只属推测", questions[0])
+                self.assertTrue(self.issues(links=[symptom, cause, {**fix, "verdict": verdict}]))
+            for changes in ({"reason": ""}, {"quote": ""}, {"quote": "原文没有"},
+                            {"claim": "草稿没有"}, {"verdict": "unknown"}):
+                with self.subTest(verdict=verdict, changes=changes):
+                    issues = self.issues(links=[symptom, {**cause, **changes}, fix])
+                    self.assertTrue(issues)
+                    if "quote" in changes or "claim" in changes:
+                        self.assertIn("quote-mismatch", issues[0])
 
     def test_trace_pointers_neither_hide_detail_nor_prove_a_claim(self):
         texts = {"trace:1": {"inline": ["issue #42"], "quotes": [{"quote": "report.md:200"}]}}
@@ -499,8 +475,7 @@ class CausalReviewTest(unittest.TestCase):
     def test_commands_and_recovery_steps_are_not_observation_quotes(self):
         for key in ("command_template", "rollback", "fix_on_mismatch"):
             self.case["diagnosis"] = [{key: "df -h"}]
-            review = {**self.review, "case_quote": "df -h"}
-            self.assertTrue(review_issues(review, self.case, self.texts))
+            self.assertTrue(self.issues(case_quote="df -h"), key)
 
     def test_case_comparison_rejects_extra_evidence_and_missing_steps(self):
         payload = {**self.case, "file": "test.yaml"}
