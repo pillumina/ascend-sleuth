@@ -178,6 +178,8 @@ def build_run_meta(
         "system_prompt_sha256": hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest(),
         "pack_sha256": h.hexdigest(),
         "sleuth_commit": identity["sleuth_commit"],
+        "kb_source_commit": identity["kb_source_commit"],
+        "runner_commit": identity["runner_commit"],
         "kb_digest": identity["kb_digest"],
         "strip_set_sha256": _run_strip_set_hash(cases, list(manifest_cases or []), strip_enabled),
         "sandbox": sandbox,

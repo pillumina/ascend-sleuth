@@ -3,6 +3,11 @@
 运行级比较键里与任务声明无关、由运行器记的三样也在这里登记与校验：`network_policy`（网络隔离强度，
 取值与矩阵见 `compare_network_policy`）、`reasoning_effort` 与 `max_tokens`（模型请求的预算参数，
 只记不设默认；两侧都声明时才要求一致，见 `compare_budget_params`）。
+
+知识库一致性由两个内容摘要把关，键集合与规则在 `stats.compare_runs`：`kb_digest`（`knowledge/` 与
+`references/` 的内容摘要，本模块 `kb_digest()`）与 `strip_set_sha256`（剥离清单摘要，本模块
+`strip_set_sha256()`）。提交号 `kb_source_commit` / `runner_commit`（及别名 `sleuth_commit`）只作溯源：
+两侧 `runner_commit` 不同默认拒绝比较，显式放行后结果标 `cross_runner`。
 """
 
 from __future__ import annotations

@@ -103,8 +103,12 @@ def _meta(dataset: str = "inference-v1", *, arm: str = "bare", sandbox: str = "n
         "temperature": None,
         "seed": None,
         "judge_models": [],
+        # 当前 runner 写的身份字段：kb_digest / strip_set_sha256 是强制键，三个提交号只作溯源（sleuth_commit 是别名）。
         "sleuth_commit": "c" * 40,
+        "kb_source_commit": "c" * 40,
+        "runner_commit": "c" * 40,
         "kb_digest": "d" * 64,
+        "strip_set_sha256": "s" * 64,
         "arm": arm,
         "sandbox": sandbox,
         "task_id": task["id"],

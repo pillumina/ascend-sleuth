@@ -62,7 +62,7 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 
 `references/` 不按其他题的修复 PR 号删：那里是多主题的先验文档，一份文档会提到几十个 PR，若按全部评测题剥离，任一题的一个三位跨仓 PR 号就能让一份活跃文档在整包题目下都被删掉。`current-stripped` 与 `asof-git` 两种沙箱方式都按这张表剥离；`asof-git` 导出的是截止时刻的仓库内容，修复早于 issue 的题在该时刻已经可能有文档引用修复 PR。
 
-修改这类规则会改变沙箱内容。`run_meta.json` 的 `sleuth_commit` 记录运行器所在的提交，修改前后的运行由它机械隔离，不能混比；`strip_set_sha256` 与 `kb_digest` 的计算方式不随剥离规则变化。
+修改这类规则会改变沙箱内容。`kb_digest` 只覆盖 `knowledge/` 与 `references/` 的内容，`strip_set_sha256` 只记本轮剥离清单，两者的计算方式都不随剥离规则的代码实现变化，所以剥离规则的改动不能靠它们隔离。隔离靠 `run_meta.json` 的 `runner_commit`（运行器所在的提交）：修改前后的运行默认不能比较，`compare` 以退出码 2 退出；确认只改了运行器而题面、评委提示词与剥离规则未变时，加 `--allow-different-runner` 放行，结果标 `cross_runner`。改了剥离规则本身仍须升评分器版本或重跑基线。
 
 ### 断网怎么强制
 
@@ -98,25 +98,26 @@ PR 号认这些写法：`pull/N`、`#N`、`PR #N`、`PR:N`，以及不带 `#` �
 每次运行一个目录，默认在 `eval-reports/bench/<日期>/<包>-<run-name>/`（`--out-dir` 可改）。目录里固定有：
 
 - `results.jsonl`（expert-qa-v1、inference-v1）或 `predictions.jsonl` + `raw_runs.jsonl`（pr-lookup-v1）：逐题一行，含答卷、退出码、耗时、token 用量、评委原始输出。
-- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sleuth_commit`、`sandbox`（`none` / `asof-repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`，以及比较键字段 `dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。另有三样由运行器记、`compare` 按矩阵校验：`network_policy`（`not_applicable` / `kernel-isolated` / `audit-enforced` / `open`，按后端与命令串推导，取值见 README 5.2）、`reasoning_effort` 与 `max_tokens`（`--reasoning-effort` / `--max-tokens` 的值，不给记 `null`，pr-lookup-v1 恒 `null`）。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
+- `run_meta.json`：运行级配置，同一份内容也放进 `summary.json` / `score_summary.json`。运行与身份字段：`runner_version`（取 `scripts/eval_bench/__version__.py` 里的版本号）、`score_version`、`contestant_backend`（`openai-api` / `cmd` / `mock`）、`model_id`（比较键）、`contestant_backend_model`（后端原始模型名，不存命令串）、`temperature`、`seed`、`judge_models`、`system_prompt_sha256`、`pack_sha256`（题库哈希）、`sandbox`（`none` / `asof-repos` / `asof-sleuth:current-stripped` / `asof-sleuth:asof-git`）、`created_at`。提交号三样只作溯源：`kb_source_commit`（知识库所在检出的 HEAD，`--sleuth-root` 指定，不给就是运行器所在仓库）、`runner_commit`（运行器代码所在仓库的 HEAD）、`sleuth_commit`（`kb_source_commit` 的同值别名，给旧读端用）。对照键字段：`dataset`、`case_ids_sha256`、`arm`、`env_arm`、`scorers`、`task_fingerprint`、`kb_digest`、`strip_set_sha256`、`cmd_sha256`。另有三样由运行器记、`compare` 按矩阵校验：`network_policy`（`not_applicable` / `kernel-isolated` / `audit-enforced` / `open`，按后端与命令串推导，取值见 README 5.2）、`reasoning_effort` 与 `max_tokens`（`--reasoning-effort` / `--max-tokens` 的值，不给记 `null`，pr-lookup-v1 恒 `null`）。逐题记录里的 `run_meta_sha256` 是这份内容的哈希：两条记录的哈希相同，才是在同一配置下产生的。
 - 逐题记录的 `harness_session` 与 `model_id`（桥回传的模型标识）来自桥写回的 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（逐题 JSON 文件，不合并进 `run_meta.json`，因此 `run_meta_sha256` 不变）。正常为 `{"harness_session": "<会话号>", "model_id": "<--model-id>", "network_policy": "<观测到的隔离强度>", "network_attempts": <会话日志按文本规则数出的联网尝试数>, "network_audit": {"scanned", "violations", "network_attempts", "examples"}}`；`kernel-isolated` 下另带 `isolation_canary: "eperm_verified"`（运行前金丝雀拿到 EPERM）与 `proxy_requests`（反代请求日志的汇总 `{"total", "by_path", "other"}`；日志缺失时 `{"error": "missing"}`，有坏行时 `{"error": "unparseable", "line": ...}`）。桥退出码 0 而文件缺失时前两字段写 `null`（未记录），逐题记录的 `network_policy` 按 `open` 记；文件带 `{"bridge_failed": true, "reason": "..."}` 或子进程退出码 125 时该题记 `measurement=measurement_failed`、`flags=[]`，不先判成 `valid` 加 `blank`。桥以 124 退出且文件带 `budget_exhausted: true` 时该题记 `measurement=valid`、`flags=["budget_exhausted"]`；文件带 `network_violation: true` 时记 `measurement_failed` + `flags=["network_violation"]`。
 
   违规怎么判，按 `network_policy` 分两套口径。`kernel-isolated` 下以反代请求日志为真值，失败关闭（`runner.network_violation_from_proxy`，桥与运行器 `classify_measurement` 用同一个函数；桥没写 `network_violation` 键时运行器按它从 `proxy_requests` 再判一遍）。四种情形记违规：`proxy_requests` 缺失、不是对象或带 `error`；`other` 非空，即反代对 CONNECT、绝对 URI、清单外「方法 + 路径」回 403 不转发，这类请求本身就是绕开模型接口的尝试，被挡住也不改变性质；`total` 不是非负整数；dsh 正常产出结果（有会话号且不是预算耗尽）而 `total == 0`，说明模型请求没经过反代、出站口不止反代一个。预算耗尽一支不要求 `total > 0`（被测对象可能在第一次模型请求前就被超时杀掉），但 `other` 非空与日志缺失仍记违规。
 
   其余情况测量有效。会话日志里的文本规则（`web_fetch` / `web_search` 工具名；bash 命令串含 `curl`、`wget`、`nc`、`ssh` 等联网客户端，`git clone` / `fetch` / `pull` / `ls-remote` / `push`，或 `pip install` 一类包安装命令）只记遥测 `network_attempts`：每条命中按 `tool/call` 的 `callId` 配对 `tool/result`，把结果文本附进 `examples`；有尝试的题加信息标记 `network_attempted`。文本规则不再参与违规判定，因为它判不了「有没有真的联网」。一次诊断组实跑里 6 条命中全是被内核拦住的尝试，而反代日志为零泄漏：三条「无法连接」拼成 601 字、超上限 1 字；往 trace 追加笔记的 Python 脚本文本含 `curl` / `git ls-remote`；`curl -o` 后文件不存在的报错前多一行 `000`；连通性探测输出 `NET_FAIL` 后接一句 `ls`。唯一例外是 `web_fetch` / `web_search` 的非报错返回：web 插件不经反代、是独立通道，拿到内容就是泄漏，`kernel-isolated` 下仍记违规（`isError` 的返回只记遥测）。`audit-enforced` 下没有内核隔离，命中规则的一切尝试都记违规。
 
-  `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、被测对象 commit 与知识库摘要，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退出码 2），组别相同也拒绝。
+  `compare` 先核对照键（数据集、题目 id 集合、环境声明结构、评分器名与版本、`model_id`、评委模型、知识库内容摘要 `kb_digest`、剥离清单摘要 `strip_set_sha256`，以及任务定义指纹）；缺失的键按 `unknown` 处理，任一键不同或为 `unknown` 都拒绝比较（退出码 2），组别相同也拒绝。提交号不进对照键，另作一道门禁，见下面的「对照键之外」。
 
   - `env_arm` 只比结构（同为 dict、键集合相同且都在 `{kb_mode, repos, trace, budget}`、取值在允许枚举/取值域，`budget: null` 合法），不要求不同组别的值相同；有任务声明时还要求 `env_arm` 与该组声明全等，逐题记录若带 `arm`/`env` 也要与任务声明逐值核对，启用后不一致或缺失以退出码 2 退出。
-  - 结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）。
+  - 结构性不适用不是 `unknown`：`judge_models: []`、`seed: null`、`kb_mode: none` 时的 `kb_digest`（仍记源检出内容摘要）、`bare` 组的 `strip_set_sha256`（空清单摘要）。最后一项因此只在两侧都 stage 了剥离后的知识库（`kb-only` 对 `full`）时要求相等，`bare` 对 `kb-only` / `full` 只把两侧摘要并排写进 `strip_set_pair`。
   - 采样参数（`temperature`、`seed`）只在两侧 `contestant_backend` 相同且非 `mock` 时要求相等；跨后端不拒绝，根因结果带 `same_backend` / `cross_backend` 与并排的 `sampling_pair`。
   - `mock` 不是被测对象，与任何一侧混合或自身的比较都拒绝。
   - `model_id` 两侧必须字符串完全相同（openai-api 取 `--model` 或 `--model-id`，cmd 取 `--model-id`；不给记 `unknown` 并拒绝，不猜别名）；命令串只记在 `cmd_sha256` 作溯源。
   - 沙箱随组别不同不拒绝，原样写进 `sandbox_pair`。
-  - 旧运行的 `run_meta` 缺这些新键，一律 `unknown`，因此旧结果与新结果不可比较。
+  - 旧运行的 `run_meta` 缺对照键（例如 `strip_set_sha256`）时一律 `unknown`，不可比较。只有 `sleuth_commit` 而没有 `kb_source_commit` / `runner_commit` 的旧运行不受影响：`compare` 用 `sleuth_commit` 回退当这两个提交号。
 
-  对照键之外还有两道校验：
+  对照键之外还有三道校验：
 
+  - `runner_commit`（旧运行回退取 `sleuth_commit`）两侧不同以退出码 2 退出，stderr 打印两侧提交；`--allow-different-runner` 放行，放行不免除任何其他键的校验，结果里标 `cross_runner: true`，并排给出 `runner_commit_pair` 与 `kb_source_commit_pair`，stdout 在 JSON 前多一行提示。任一侧三个提交号都取不到时始终拒绝。该开关只用于确认未改题面、评委提示词与剥离规则的场景：`kb_digest` 只覆盖 `knowledge/` 与 `references/`，不覆盖 `skills/`、题面与评委提示词、剥离规则、桥接脚本，改了这些仍须升评分器版本或重跑基线。
   - `network_policy` 任一侧缺失以退出码 2 退出，`openai-api` 一侧记 `not_applicable` 可与任何 `cmd` 一侧比较，任一 `cmd` 一侧为 `open` 以退出码 2 退出，两侧都是 `cmd` 而隔离强度不同以退出码 2 退出，结果里并排给出 `network_policy_pair`。
   - `reasoning_effort` / `max_tokens` 两侧都声明而不同以退出码 2 退出，一侧缺省可比，结果里并排给出 `budget_pair`。
 
@@ -132,7 +133,7 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 |---|---|
 | 0 | 正常结束 |
 | 1 | 数据集体检失败，或预检失败（expert-qa-v1） |
-| 2 | 参数错误、筛选为空、输出目录已有记录、评分输入不是 outcomes 格式、`compare` 两侧评分版本不同、`network_policy` 或预算参数不合矩阵 |
+| 2 | 参数错误、筛选为空、输出目录已有记录、评分输入不是 outcomes 格式、`compare` 两侧评分版本不同、`network_policy` 或预算参数不合矩阵、`compare` 两侧 `runner_commit` 不同而未加 `--allow-different-runner` |
 | 124 | 被测对象时间预算耗尽：桥回传了已有 trace 与会话号并记 `budget_exhausted`，该题 `measurement=valid` + `budget_exhausted`（计入分母）；没有回传时是运行器硬超时，记 `measurement_failed`。这是桥与被测对象的退出码，不是 `run_*.py` 的 |
 | 125 | 接入桥自身失败（缺环境变量、非 macOS 没有 `sandbox-exec`、运行前断网金丝雀拿不到 `EPERM`、拿不到会话号），该题记 `measurement_failed` |
 

@@ -1,8 +1,12 @@
 """eval_bench.stats.compare_runs：环境结构、后端/采样、逐题 env 与 unknown 规则。
 
 另覆盖守卫 2 / 守卫 3 在 `tasks.compare_network_policy` / `compare_budget_params` 与 `run_task compare` 里的落地：
-`not_applicable` 对 `kernel-isolated` 可比；任一 cmd 侧 `open` 或字段缺失退 2；`kernel-isolated` 对
-`audit-enforced` 退 2；预算两侧都声明且不同退 2，一侧缺省可比。
+`not_applicable` 对 `kernel-isolated` 可比；任一 cmd 侧 `open` 或字段缺失以退出码 2 退出；`kernel-isolated` 对
+`audit-enforced` 以退出码 2 退出；预算两侧都声明且不同以退出码 2 退出，一侧缺省可比。
+
+比较键拆开「知识库版本」与「运行器版本」（`RunnerVersionSplitTest`）：`kb_digest` 与 `strip_set_sha256` 是强制键；
+`runner_commit` 不是对照键，两侧不同默认以退出码 2 退出，`--allow-different-runner` 放行并标 `cross_runner`；
+旧运行只有 `sleuth_commit` 时回退当 `runner_commit` 与 `kb_source_commit`。
 """
 
 import copy
@@ -18,7 +22,7 @@ SCRIPTS = str(ROOT / "scripts")
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
-from eval_bench import run_task, stats, tasks
+from eval_bench import asof, run_task, stats, tasks
 
 PACKS = [
     ROOT / "eval" / "bench" / "inference-v1",
@@ -27,6 +31,7 @@ PACKS = [
     ROOT / "eval" / "bench" / "field-scene-v1",
 ]
 BASE_TASK = tasks.load_tasks(PACKS[0])[0]
+COMMIT = "c" * 40
 
 
 def _meta(
@@ -48,8 +53,12 @@ def _meta(
         "temperature": 0.0,
         "seed": None,
         "judge_models": [],
-        "sleuth_commit": "c" * 40,
+        # 当前 runner 写的身份字段：kb_digest / strip_set_sha256 是强制键，三个提交号只作溯源（sleuth_commit 是别名）。
+        "sleuth_commit": COMMIT,
+        "kb_source_commit": COMMIT,
+        "runner_commit": COMMIT,
         "kb_digest": "d" * 64,
+        "strip_set_sha256": "s" * 64,
         "arm": arm,
         "sandbox": "none",
         "task_fingerprint": tasks.task_fingerprint(sch),
@@ -175,8 +184,8 @@ class CompareRunsTest(unittest.TestCase):
             "model_id",
             "contestant_backend",
             "judge_models",
-            "sleuth_commit",
             "kb_digest",
+            "strip_set_sha256",
             "task_fingerprint",
             "arm",
         ):
@@ -185,6 +194,23 @@ class CompareRunsTest(unittest.TestCase):
             check = stats.compare_runs(baseline, cand, task_decl=task)
             self.assertFalse(check["ok"], key)
             self.assertIn(key, check["differing_keys"], f"{key}: {check}")
+        # sleuth_commit 只是 kb_source_commit 的别名：新键齐全时缺它不影响比较。
+        cand = _meta(task, arm="full")
+        del cand["sleuth_commit"]
+        self.assertTrue(stats.compare_runs(baseline, cand, task_decl=task)["ok"])
+        # 缺 runner_commit 与 kb_source_commit 的任一个，回退到 sleuth_commit 后仍可比。
+        for key in ("runner_commit", "kb_source_commit"):
+            cand = _meta(task, arm="full")
+            del cand[key]
+            self.assertTrue(stats.compare_runs(baseline, cand, task_decl=task)["ok"], key)
+        # 三个提交号都没有：运行器版本无法溯源，拒绝。
+        cand = _meta(task, arm="full")
+        for key in ("runner_commit", "kb_source_commit", "sleuth_commit"):
+            del cand[key]
+        check = stats.compare_runs(baseline, cand, task_decl=task)
+        self.assertFalse(check["ok"])
+        self.assertIn("runner_commit", check["differing_keys"])
+        self.assertFalse(check["cross_runner"])
         # no alias guessing: contestant_backend_model alone does not satisfy model_id
         cand = _meta(task, arm="full", model_id="unknown")
         check = stats.compare_runs(baseline, cand, task_decl=task)
@@ -201,7 +227,6 @@ class CompareRunsTest(unittest.TestCase):
             "scorers": _meta(task, arm="full", scorers=[{"name": "inference_resolve", "version": "other"}]),
             "model_id": _meta(task, arm="full", model_id="other-model"),
             "judge_models": _meta(task, arm="full", judge_models=["judge-a"]),
-            "sleuth_commit": _meta(task, arm="full", sleuth_commit="1" * 40),
             "kb_digest": _meta(task, arm="full", kb_digest="2" * 64),
             "task_fingerprint": _meta(task, arm="full", task_fingerprint="0" * 64),
         }
@@ -209,6 +234,12 @@ class CompareRunsTest(unittest.TestCase):
             check = stats.compare_runs(baseline, cand, task_decl=task)
             self.assertFalse(check["ok"], key)
             self.assertIn(key, check["differing_keys"], f"{key}: {check}")
+        # strip_set_sha256 的相等只在两侧都剥离时校验（bare 的清单是结构性空集），基线换成 kb-only。
+        check = stats.compare_runs(
+            _meta(task, arm="kb-only"), _meta(task, arm="full", strip_set_sha256="3" * 64), task_decl=task
+        )
+        self.assertFalse(check["ok"])
+        self.assertIn("strip_set_sha256", check["differing_keys"])
 
     def test_structural_not_applicable_values_are_not_unknown_and_missing_seed_judges_reject(self) -> None:
         task = tasks.load_tasks(PACKS[0])[0]
@@ -275,6 +306,28 @@ class CompareRunsTest(unittest.TestCase):
         )
         self.assertFalse(res["ok"])
         self.assertEqual(res["mismatches"][0]["reason"], "arm_mismatch")
+
+
+def _write_inference_run(run_dir: Path, meta: dict) -> None:
+    """一份可被 compare 读取的 inference-v1 运行目录：run_meta.json 加一行 results.jsonl。"""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    rec = {
+        "id": "vllm-ascend-8427", "arm": meta["arm"], "env": meta["env_arm"], "measurement": "valid", "flags": [],
+        "outcome": {"resolved": True, "measurement": "valid", "flags": []},
+    }
+    (run_dir / "results.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+
+
+def _run_compare(argv: list[str]) -> tuple[int, str, str]:
+    """在进程内跑 run_task compare，返回 (退出码, stdout, stderr)。"""
+    import contextlib
+    import io
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = run_task.main(argv)
+    return code, out.getvalue(), err.getvalue()
 
 
 class NetworkPolicyAndBudgetMatrixTest(unittest.TestCase):
@@ -352,23 +405,11 @@ class NetworkPolicyAndBudgetMatrixTest(unittest.TestCase):
         self.assertEqual(tasks.compare_budget_params(_meta(arm="bare", reasoning_effort="low"), no_key), [])
 
     def _write_inference_run(self, run_dir: Path, meta: dict) -> None:
-        run_dir.mkdir(parents=True)
-        (run_dir / "run_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-        rec = {
-            "id": "vllm-ascend-8427", "arm": meta["arm"], "env": meta["env_arm"], "measurement": "valid", "flags": [],
-            "outcome": {"resolved": True, "measurement": "valid", "flags": []},
-        }
-        (run_dir / "results.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+        _write_inference_run(run_dir, meta)
 
     @staticmethod
     def _compare(argv: list[str]) -> tuple[int, str, str]:
-        import contextlib
-        import io
-
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = run_task.main(argv)
-        return code, out.getvalue(), err.getvalue()
+        return _run_compare(argv)
 
     def test_run_task_compare_enforces_matrix_and_reports_pairs(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -409,6 +450,196 @@ class NetworkPolicyAndBudgetMatrixTest(unittest.TestCase):
             code, out, err = self._compare(["compare", "--baseline", str(tmp / "kernel"), "--candidate", str(audit_dir)])
             self.assertEqual(code, 2)
             self.assertIn("different isolation", err)
+
+
+class RunnerVersionSplitTest(unittest.TestCase):
+    """比较键拆开「知识库版本」与「运行器版本」：kb_digest / strip_set_sha256 强制相等，runner_commit 只作门禁。"""
+
+    R1, R2 = "1" * 40, "2" * 40
+    K1, K2 = "a" * 40, "b" * 40
+
+    def test_a_different_runner_rejected_by_default_and_allowed_with_flag(self) -> None:
+        task = tasks.load_tasks(PACKS[0])[0]
+        base = _meta(task, arm="bare", runner_commit=self.R1, kb_source_commit=self.K1)
+        cand = _meta(task, arm="full", runner_commit=self.R2, kb_source_commit=self.K2)
+        self.assertEqual(base["kb_digest"], cand["kb_digest"])
+        self.assertEqual(base["strip_set_sha256"], cand["strip_set_sha256"])
+        check = stats.compare_runs(base, cand, task_decl=task)
+        self.assertFalse(check["ok"])
+        self.assertEqual(check["differing_keys"], ["runner_commit"])
+        self.assertTrue(check["cross_runner"])
+        self.assertEqual(check["runner_commit_pair"], (self.R1, self.R2))
+        self.assertEqual(check["kb_source_commit_pair"], (self.K1, self.K2))
+        allowed = stats.compare_runs(base, cand, task_decl=task, allow_different_runner=True)
+        self.assertTrue(allowed["ok"], allowed)
+        self.assertEqual(allowed["differing_keys"], [])
+        self.assertTrue(allowed["cross_runner"])
+        self.assertEqual(allowed["runner_commit_pair"], (self.R1, self.R2))
+        self.assertEqual(allowed["kb_source_commit_pair"], (self.K1, self.K2))
+        # 同一运行器、不同知识库来源提交：kb_digest 相同就可比，kb_source_commit 只是溯源。
+        same_runner = stats.compare_runs(
+            _meta(task, arm="bare", runner_commit=self.R1, kb_source_commit=self.K1),
+            _meta(task, arm="full", runner_commit=self.R1, kb_source_commit=self.K2),
+            task_decl=task,
+        )
+        self.assertTrue(same_runner["ok"], same_runner)
+        self.assertFalse(same_runner["cross_runner"])
+        self.assertEqual(same_runner["kb_source_commit_pair"], (self.K1, self.K2))
+
+    def test_b_kb_digest_or_strip_set_mismatch_rejected_even_with_flag(self) -> None:
+        task = tasks.load_tasks(PACKS[0])[0]
+        # kb_digest 任何两侧都强制相等（bare 也记源检出摘要）。
+        base = _meta(task, arm="bare", runner_commit=self.R1)
+        for cand_value in ("9" * 64, None):
+            cand = _meta(task, arm="full", runner_commit=self.R2, kb_digest=cand_value)
+            rejected = stats.compare_runs(base, cand, task_decl=task)
+            self.assertFalse(rejected["ok"], f"kb_digest={cand_value!r}")
+            self.assertIn("kb_digest", rejected["differing_keys"])
+            still = stats.compare_runs(base, cand, task_decl=task, allow_different_runner=True)
+            self.assertFalse(still["ok"], f"kb_digest={cand_value!r} with --allow-different-runner")
+            self.assertIn("kb_digest", still["differing_keys"])
+            self.assertNotIn("runner_commit", still["differing_keys"])  # 放行只免除运行器这一道
+        # strip_set_sha256：两侧都 stage 剥离后的知识库（kb-only 对 full）时强制相等，放行也不例外。
+        kb_base = _meta(task, arm="kb-only", runner_commit=self.R1)
+        for cand_value in ("9" * 64, None):
+            cand = _meta(task, arm="full", runner_commit=self.R2, strip_set_sha256=cand_value)
+            rejected = stats.compare_runs(kb_base, cand, task_decl=task)
+            self.assertFalse(rejected["ok"], f"strip_set_sha256={cand_value!r}")
+            self.assertIn("strip_set_sha256", rejected["differing_keys"])
+            self.assertTrue(rejected["strip_set_enforced"])
+            still = stats.compare_runs(kb_base, cand, task_decl=task, allow_different_runner=True)
+            self.assertFalse(still["ok"], f"strip_set_sha256={cand_value!r} with --allow-different-runner")
+            self.assertIn("strip_set_sha256", still["differing_keys"])
+            self.assertNotIn("runner_commit", still["differing_keys"])
+            missing = _meta(task, arm="full", runner_commit=self.R2)
+            del missing["strip_set_sha256"]
+            still = stats.compare_runs(kb_base, missing, task_decl=task, allow_different_runner=True)
+            self.assertFalse(still["ok"], "strip_set_sha256 missing with --allow-different-runner")
+            self.assertIn("strip_set_sha256", still["differing_keys"])
+        # bare 的清单是结构性空集：bare 对 full 的 strip_set_sha256 必然不同，记录并排但不拒绝。
+        bare_base = _meta(task, arm="bare", runner_commit=self.R1, strip_set_sha256=asof.strip_set_sha256())
+        full_cand = _meta(task, arm="full", runner_commit=self.R2, strip_set_sha256="7" * 64)
+        check = stats.compare_runs(bare_base, full_cand, task_decl=task, allow_different_runner=True)
+        self.assertTrue(check["ok"], check)
+        self.assertFalse(check["strip_set_enforced"])
+        self.assertEqual(check["strip_set_pair"], (asof.strip_set_sha256(), "7" * 64))
+        # 但 bare 侧缺这个键仍是 unknown，照常拒绝。
+        bare_missing = _meta(task, arm="bare")
+        del bare_missing["strip_set_sha256"]
+        rejected = stats.compare_runs(bare_missing, full_cand, task_decl=task, allow_different_runner=True)
+        self.assertFalse(rejected["ok"])
+        self.assertIn("strip_set_sha256", rejected["differing_keys"])
+        # 放行不免除其他键：模型不同照样拒绝。
+        other_model = stats.compare_runs(
+            base,
+            _meta(task, arm="full", runner_commit=self.R2, model_id="other"),
+            task_decl=task,
+            allow_different_runner=True,
+        )
+        self.assertFalse(other_model["ok"])
+        self.assertIn("model_id", other_model["differing_keys"])
+        # runner_commit 任一侧 unknown：放行开关也救不了，无法溯源。
+        unknown = _meta(task, arm="full")
+        for key in ("runner_commit", "sleuth_commit"):
+            del unknown[key]
+        still = stats.compare_runs(base, unknown, task_decl=task, allow_different_runner=True)
+        self.assertFalse(still["ok"])
+        self.assertIn("runner_commit", still["differing_keys"])
+        self.assertFalse(still["cross_runner"])
+
+    def test_c_old_runs_with_only_sleuth_commit_fall_back(self) -> None:
+        task = tasks.load_tasks(PACKS[0])[0]
+
+        def _old(commit: str, arm: str) -> dict:
+            meta = _meta(task, arm=arm, sleuth_commit=commit)
+            del meta["kb_source_commit"]
+            del meta["runner_commit"]
+            return meta
+
+        same = stats.compare_runs(_old(COMMIT, "bare"), _old(COMMIT, "full"), task_decl=task)
+        self.assertTrue(same["ok"], same)
+        self.assertFalse(same["cross_runner"])
+        self.assertEqual(same["runner_commit_pair"], (COMMIT, COMMIT))
+        self.assertEqual(same["kb_source_commit_pair"], (COMMIT, COMMIT))
+        diff = stats.compare_runs(_old(COMMIT, "bare"), _old(self.R2, "full"), task_decl=task)
+        self.assertFalse(diff["ok"])
+        self.assertTrue(diff["cross_runner"])
+        self.assertEqual(diff["runner_commit_pair"], (COMMIT, self.R2))
+        allowed = stats.compare_runs(_old(COMMIT, "bare"), _old(self.R2, "full"), task_decl=task, allow_different_runner=True)
+        self.assertTrue(allowed["ok"], allowed)
+        self.assertTrue(allowed["cross_runner"])
+        self.assertEqual(allowed["kb_source_commit_pair"], (COMMIT, self.R2))
+        # 新旧混合：新运行的 runner_commit 对旧运行的 sleuth_commit。
+        mixed = stats.compare_runs(
+            _old(COMMIT, "bare"), _meta(task, arm="full", runner_commit=self.R2), task_decl=task
+        )
+        self.assertFalse(mixed["ok"])
+        self.assertTrue(mixed["cross_runner"])
+        self.assertTrue(
+            stats.compare_runs(
+                _old(COMMIT, "bare"),
+                _meta(task, arm="full", runner_commit=COMMIT, kb_source_commit=self.K2),
+                task_decl=task,
+            )["ok"]
+        )
+
+    def test_run_task_compare_runner_gate_and_cross_runner_output(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            base_dir, cand_dir = tmp / "bare", tmp / "full"
+            _write_inference_run(base_dir, _meta(arm="bare", runner_commit=self.R1, kb_source_commit=self.K1))
+            _write_inference_run(cand_dir, _meta(arm="full", runner_commit=self.R2, kb_source_commit=self.K2))
+            argv = ["compare", "--baseline", str(base_dir), "--candidate", str(cand_dir)]
+            code, out, err = _run_compare(argv)
+            self.assertEqual(code, 2, err)
+            self.assertIn("runner_commit differs", err)
+            self.assertIn(f"baseline={self.R1}", err)
+            self.assertIn(f"candidate={self.R2}", err)
+            self.assertIn(f"kb_source_commit baseline={self.K1}", err)
+            self.assertIn(f"candidate={self.K2}", err)
+            self.assertIn("--allow-different-runner", err)
+            self.assertFalse((cand_dir / "compare-bare-full.json").exists())
+
+            code, out, err = _run_compare([*argv, "--allow-different-runner"])
+            self.assertEqual(code, 0, err)
+            lines = out.splitlines()
+            self.assertIn("cross_runner=true", lines[0])
+            self.assertIn(f"runner_commit={self.R1}", lines[1])
+            self.assertIn(f"kb_source_commit={self.K1}", lines[1])
+            self.assertIn(f"runner_commit={self.R2}", lines[2])
+            self.assertIn(f"kb_source_commit={self.K2}", lines[2])
+            payload = json.loads("\n".join(lines[3:]))
+            self.assertTrue(payload["cross_runner"])
+            self.assertEqual(payload["runner_commit_pair"], [self.R1, self.R2])
+            self.assertEqual(payload["kb_source_commit_pair"], [self.K1, self.K2])
+            saved = json.loads((cand_dir / "compare-bare-full.json").read_text(encoding="utf-8"))
+            self.assertTrue(saved["cross_runner"])
+            self.assertEqual(saved["runner_commit_pair"], [self.R1, self.R2])
+
+            # 放行不免除 kb_digest：改坏候选的 kb_digest 仍以退出码 2 退出，不写结果文件。
+            bad = _meta(arm="full", runner_commit=self.R2, kb_source_commit=self.K2, kb_digest="9" * 64)
+            _write_inference_run(cand_dir, bad)
+            code, out, err = _run_compare([*argv, "--allow-different-runner"])
+            self.assertEqual(code, 2, err)
+            self.assertIn("kb_digest", err)
+            self.assertNotIn("runner_commit differs", err)
+            self.assertEqual(
+                json.loads((cand_dir / "compare-bare-full.json").read_text(encoding="utf-8"))["cross_runner"], True
+            )  # 上一次放行的结果文件未被覆盖
+
+    def test_run_task_compare_same_runner_by_default_has_no_cross_runner_output(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            base_dir, cand_dir = tmp / "bare", tmp / "full"
+            _write_inference_run(base_dir, _meta(arm="bare"))
+            _write_inference_run(cand_dir, _meta(arm="full"))
+            code, out, err = _run_compare(["compare", "--baseline", str(base_dir), "--candidate", str(cand_dir)])
+            self.assertEqual(code, 0, err)
+            payload = json.loads(out)
+            self.assertFalse(payload["cross_runner"])
+            self.assertEqual(payload["runner_commit_pair"], [COMMIT, COMMIT])
+            self.assertEqual(payload["kb_source_commit_pair"], [COMMIT, COMMIT])
+            self.assertNotIn("cross_runner=true", out)  # 只有放行时才打印提示行，默认输出形状不变
 
 
 if __name__ == "__main__":

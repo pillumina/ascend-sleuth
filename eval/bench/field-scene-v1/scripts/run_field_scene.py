@@ -310,6 +310,7 @@ def build_run_meta(
     seed: int | None = None,
     strip_cases: list[dict[str, Any]] | None = None,
     truncate_sleuth: bool = False,
+    sleuth_root: Path | None = None,
 ) -> dict[str, Any]:
     task_fields = _tasks.run_meta_task_fields(pack_dir, arm=arm)
     h = hashlib.sha256()
@@ -320,6 +321,8 @@ def build_run_meta(
     else:
         model_label = model_id or "unknown"
     origin_keys = _run_origin_keys(entries, strip_cases or [], truncate_sleuth)
+    # 知识库身份跟随 --sleuth-root（不给就是运行器所在仓库），与 inference-v1 / pr-lookup-v1 同一来源。
+    identity = runner.source_checkout_identity(sleuth_root)
     meta = {
         "runner_version": runner.RUNNER_VERSION,
         "score_version": SCORE_VERSION,
@@ -332,7 +335,9 @@ def build_run_meta(
         "judge_models": [],
         "system_prompt_sha256": hashlib.sha256(b"").hexdigest(),
         "pack_sha256": h.hexdigest(),
-        "sleuth_commit": runner.git_head(REPO_ROOT),
+        "sleuth_commit": identity["sleuth_commit"],
+        "kb_source_commit": identity["kb_source_commit"],
+        "runner_commit": identity["runner_commit"],
         "sandbox": sandbox,
         "created_at": runner.now_iso(),
         "task_id": task_fields["task_id"],
@@ -341,7 +346,7 @@ def build_run_meta(
         "case_ids_sha256": _tasks.case_ids_sha256(str(e.get("id")) for e in entries),
         "scorers": task_fields["scorers"],
         "task_fingerprint": task_fields["task_fingerprint"],
-        "kb_digest": _tasks.kb_digest(REPO_ROOT),
+        "kb_digest": identity["kb_digest"],
         "strip_set_sha256": _run_strip_set_hash(entries, strip_cases or [], truncate_sleuth),
         "cmd_sha256": hashlib.sha256(cmd.encode("utf-8")).hexdigest() if backend == "cmd" and cmd else None,
     }
@@ -397,6 +402,7 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         strip_cases=strip_cases,
         truncate_sleuth=args.truncate_sleuth,
+        sleuth_root=sleuth_root,
     )
     env_arm = run_meta["env_arm"]
     trace_requirement = runner.trace_requirement(env_arm, args.arm)

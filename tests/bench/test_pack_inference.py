@@ -66,8 +66,12 @@ def _compare_meta(*, arm: str = "bare", sandbox: str = "none", **overrides: obje
         "temperature": 0.0,
         "seed": None,
         "judge_models": [],
+        # 当前 runner 写的身份字段：kb_digest / strip_set_sha256 是强制键，三个提交号只作溯源（sleuth_commit 是别名）。
         "sleuth_commit": "c" * 40,
+        "kb_source_commit": "c" * 40,
+        "runner_commit": "c" * 40,
         "kb_digest": "d" * 64,
+        "strip_set_sha256": "s" * 64,
         "task_fingerprint": "e" * 64,
         "sandbox": sandbox,
     }
