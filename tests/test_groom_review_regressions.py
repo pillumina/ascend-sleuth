@@ -113,7 +113,8 @@ class ReviewRegressionTest(unittest.TestCase):
         doc = {'draft': 'd', 'draft_case_id': 'DRAFT-X', 'draft_category': 'interrupt',
                'assessment_id': assessment_id, 'content_binding': {'sha256': sha},
                'provenance': {'compared_against_commit': x.m1},
-               'assessment': {'proposed_novelty': 'variant', 'candidate_case': 'CASE-C'},
+               'assessment': {'causal_review': {'schema': 'groom-causal/v2'}, 'causal_issues': [],
+                              'proposed_novelty': 'variant', 'candidate_case': 'CASE-C'},
                'human_decision_valid': True,
                'human_decision': {'decision': 'variant', 'candidate_case': 'CASE-A',
                                   'assessment_id': assessment_id, 'content_sha256': sha}}
@@ -140,7 +141,8 @@ class ReviewRegressionTest(unittest.TestCase):
             'content_binding': {'sha256': x.b_sha},
             'provenance': {'compared_against_commit': x.m0,
                            'snapshot_authoritative': True},
-            'assessment': {'proposed_novelty': 'variant',
+            'assessment': {'causal_review': {'schema': 'groom-causal/v2'}, 'causal_issues': [],
+                              'proposed_novelty': 'variant',
                            'candidate_case': 'CASE-A', 'review_required': True},
         }
         doc, _ = apply_decision(doc, 'new_pattern', None, 'reviewer',

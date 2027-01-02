@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 try:
@@ -34,7 +34,7 @@ import _yaml  # noqa: E402
 
 SCHEMA_ASSESSMENT = "groom-assessment/v1"
 SCHEMA_SNAPSHOT = "groom-snapshot/v1"
-SCHEMA_WORK_ORDER = "groom-work-order/v1"
+SCHEMA_WORK_ORDER = "groom-work-order/v3"
 SCHEMA_RESULT = "groom-result/v1"
 
 VALID_CLASSIFICATIONS = ("duplicate", "covered", "variant", "new_pattern", "ambiguous")
@@ -96,6 +96,17 @@ def load_json(path: Path):
         return json.load(fh)
 
 
+def json_case(value):
+    """完整案例中的 YAML 日期在工作单和记录复核时统一按 ISO 文本比较。"""
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: json_case(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [json_case(v) for v in value]
+    return value
+
+
 def dump_json(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
 
@@ -132,7 +143,7 @@ def find_drafts(inbox: Path) -> list:
     """扫描 inbox，返回可消费草稿。
 
     两种形态：
-      - flat：`<case-id>.case.yaml`（现有 to-postmortem 的落点）+ 可选同名 `.md`；
+      - flat：`<case-id>.case.yaml` + 可选同名 `.md` 和本地 `.sources.yaml`；
       - directory：`<uuid>/case.yaml`（V2 预留形态）+ 可选 `postmortem.md` / `sources.yaml`。
     刻意不读 `<uuid>/sources.yaml` 当作草稿：它是来源说明，不承载 case 内容。
     """
@@ -144,8 +155,10 @@ def find_drafts(inbox: Path) -> list:
             continue
         stem = path.name[: -len(".case.yaml")]
         md = inbox / f"{stem}.md"
+        sources = inbox / f"{stem}.sources.yaml"
         drafts.append(Draft(key=stem, case_path=path, layout="flat",
-                            postmortem_path=md if md.exists() else None))
+                            postmortem_path=md if md.exists() else None,
+                            sources_path=sources if sources.exists() else None))
     for child in sorted(inbox.iterdir()):
         if not child.is_dir() or child.name.startswith(".") or child.name.startswith("_"):
             continue
@@ -170,11 +183,36 @@ def draft_cases(draft: Draft) -> list:
     data = load_yaml(draft.case_path)
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list):
         raise ValueError(f"{draft.case_path}: 顶层缺 `cases` 列表")
-    return [c for c in data["cases"] if isinstance(c, dict)]
+    if not all(isinstance(c, dict) for c in data["cases"]):
+        raise ValueError(f"{draft.case_path}: cases 列表中含有非案例条目")
+    return data["cases"]
 
 
 def assessment_path(inbox: Path, key: str) -> Path:
     return inbox / ".groom" / "assessments" / f"{sanitize_key(key)}.yaml"
+
+
+def aggregation_review_reason(assessment, *, reviewed=False):
+    """用已有判重结果解释复核原因。旧评估也能展示，无需重新比较。"""
+    if not assessment.get("review_required"):
+        return ""
+    kind = assessment.get("proposed_novelty")
+    candidate = assessment.get("candidate_case")
+    if candidate and kind == "covered":
+        return f"需人工确认候选 {candidate} 是否已覆盖本稿"
+    if candidate and kind == "duplicate":
+        return f"需人工确认本稿是否与候选 {candidate} 重复"
+    if candidate and kind == "variant":
+        return f"需人工确认本稿是否为候选 {candidate} 的变体"
+    if kind == "new_pattern" and assessment.get("confidence") == "medium":
+        ids = [str(c["candidate_case"]) for c in assessment.get("alternatives") or []
+               if isinstance(c, dict) and c.get("candidate_case")
+               and c.get("classification") == "new_pattern" and c.get("confidence") == "medium"]
+        subject = f"与候选 {'、'.join(ids)} 比较时的" if ids else ""
+        return f"{subject}判重置信度为 medium，需人工确认是否独立成案"
+    if reviewed and kind == "new_pattern" and assessment.get("confidence") == "high":
+        return "已有独立复核记录，需人工确认最终结论"
+    return ""
 
 
 def assessment_guard(inbox: Path) -> Path:
@@ -249,7 +287,7 @@ def sha_of_text(text: str) -> str:
 
 def case_fingerprint(case: dict) -> str:
     """草稿 case 的内容指纹（用于判断评估之后草稿是否被改过）。"""
-    return sha_of_text(json.dumps(case, ensure_ascii=False, sort_keys=True))
+    return sha_of_text(json.dumps(json_case(case), ensure_ascii=False, sort_keys=True))
 
 
 # 评估授权绑定的是**安全相关的 Case 内容**，不是文件字节：升格时 id / 文件名 / title 可以变，
@@ -264,6 +302,8 @@ SET_LIKE_FIELDS = {"tags", "platforms", "fix_side_effects"}
 
 
 def _canon_value(value, id_token=None, sort_list=False):
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, str):
         text = value  # 命令、正则与修复中的空白可能有语义，必须逐字绑定。
         if id_token:
@@ -312,22 +352,30 @@ def stable_sha(obj) -> str:
 
 def work_order_id(order: dict) -> str:
     """工作单的身份：快照 commit + 草稿指纹 + 候选集。结果必须回显它。"""
-    return stable_sha({
+    identity = {
         "schema": order.get("schema"),
         "snapshot_commit": (order.get("snapshot") or {}).get("commit"),
-        "draft_key": (order.get("draft") or {}).get("draft_key"),
-        "draft_sha256": (order.get("draft") or {}).get("case_sha256"),
-        "candidates": sorted(
-            [{"id": str(c.get("id")), "content_sha256": c.get("content_sha256")}
-             for c in order.get("candidates") or []],
-            key=lambda c: c["id"],
-        ),
-    })
+        "draft": order.get("draft"),
+        "candidates": sorted(order.get("candidates") or [], key=lambda c: str(c.get("id"))),
+    }
+    if "agent_input" in order:
+        # 单稿输入按序号补读，格式和候选顺序都要绑定。保留原工作单的指纹算法。
+        identity["agent_input"] = order["agent_input"]
+        identity["candidates"] = order.get("candidates")
+        if "evidence_format" in order:
+            identity["evidence_format"] = order["evidence_format"]
+        if "detail_format" in order:
+            identity["detail_format"] = order["detail_format"]
+        if "inline_prompt_sha256" in order:
+            identity["inline_prompt_sha256"] = order["inline_prompt_sha256"]
+            if "evidence_questions" in order:
+                identity["evidence_questions"] = order["evidence_questions"]
+    return stable_sha(identity)
 
 
 def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_sha: str,
                           candidate_bindings: list, result_hashes: list, reviewer_hashes: list,
-                          source_sha: str = "") -> str:
+                          source_sha: str = "", evidence_questions=()) -> str:
     """一次评估的身份：同一 commit + 同一草稿内容 + 同一候选内容 + 同一结果字节。"""
     return stable_sha({
         "schema": "groom-assessment-id/v2",
@@ -335,6 +383,7 @@ def compute_assessment_id(commit: str, draft_key: str, draft_sha: str, content_s
         "draft_key": draft_key,
         "draft_sha256": draft_sha,
         **({"source_sha256": source_sha} if source_sha else {}),
+        **({"evidence_questions": evidence_questions} if evidence_questions else {}),
         "content_sha256": content_sha,
         "candidates": sorted(candidate_bindings, key=lambda c: str(c.get("id"))),
         "results": sorted(result_hashes),

@@ -188,6 +188,8 @@ def _move_draft(root: Path, inbox: Path, draft, stamp: str, meta: dict) -> Path:
     sources = [Path(draft.case_path)]
     if draft.postmortem_path is not None and Path(draft.postmortem_path).exists():
         sources.append(Path(draft.postmortem_path))
+    if draft.sources_path is not None and draft.sources_path.exists():
+        sources.append(draft.sources_path)
     try:
         (target / ".undo.json").write_text(meta_text, encoding="utf-8")
     except OSError as exc:

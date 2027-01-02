@@ -1,0 +1,32 @@
+# 单独安装。给主控增加专用委派入口，不覆盖默认 preset 或 subagent 配置。
+- insert:
+    - id: preset-sleuth-groom
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: sleuth-groom
+        name: Groom 只读审核
+        plugins:
+          - id: mask-inherited-tools
+            name: dsh-sleuth-groom
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: false
+              write: false
+              edit: false
+              applyPatch: false
+              readLimit: 80
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+              globMaxResults: 20
+              grepMaxMatches: 20
+    - id: tool-sleuth-groom
+      name: '@deepseek-ai/dsh-tool-subagent'
+      inject: [agentPresets]
+      config:
+        provider: spawn
+        toolName: groom_review
+        agentPreset: sleuth-groom

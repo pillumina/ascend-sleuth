@@ -18,7 +18,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    causal_review, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import assessment_path  # noqa: E402
 from groom_close_draft import promoted_postmortem  # noqa: E402
@@ -89,6 +89,7 @@ class CloseDraftTest(unittest.TestCase):
             "work_order_id": order["work_order_id"],
             "snapshot_commit": order["snapshot"]["commit"],
             "draft_sha256": order["draft"]["case_sha256"],
+            "causal_review": causal_review(order),
             "candidate_ids": [c["id"] for c in order["candidates"]],
         })
         p = run_py(self.repo, "scripts/groom_record.py", "--snapshot", str(self.meta),
@@ -115,6 +116,8 @@ class CloseDraftTest(unittest.TestCase):
     # ── 用例 ──────────────────────────────────────────────────────────────
     def test_covered_writes_archived_and_moves_draft(self):
         key = self.make_draft()
+        source = self.inbox / f"{key}.sources.yaml"
+        source.write_text("origin: evidence", encoding="utf-8")
         self.assess(key, "covered", candidate="CASE-A")
         self.decide(key, "covered", candidate="CASE-A")
         # postmortem 转正到季度目录（covered 唯一落盘的知识）
@@ -128,6 +131,8 @@ class CloseDraftTest(unittest.TestCase):
         self.assertEqual(doc["sedimented"]["case_id"], "CASE-A")
         self.assertFalse((self.inbox / f"{key}.case.yaml").exists())
         self.assertTrue((self.inbox / ".done" / key).is_dir())
+        self.assertTrue((self.inbox / ".done" / key / source.name).is_file())
+        self.assertFalse(source.exists())
         log = (self.inbox / ".groom" / "close-log.jsonl").read_text(encoding="utf-8").strip()
         self.assertEqual(json.loads(log.splitlines()[-1])["state"], "archived")
 
@@ -156,6 +161,21 @@ class CloseDraftTest(unittest.TestCase):
         self.assertEqual(doc["sedimented"]["state"], "knowledge")
         self.assertEqual(doc["sedimented"]["case_id"], "CASE-NEW")
         self.assertFalse((self.inbox / f"{key}.case.yaml").exists())
+
+    def test_local_close_rejects_lost_evidence(self):
+        key = self.make_draft()
+        self.assess(key, "new_pattern")
+        self.decide(key, "new_pattern")
+        path = write_case(self.repo, "knowledge/inference/vllm-ascend/interrupt/DRAFT-A.yaml",
+                          cid="DRAFT-A", title="HCCL timeout", symptoms=("HCCL timeout",),
+                          root_cause="link failure", fix="restore link", tags=("hccl",))
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        del data["cases"][0]["verification"]
+        path.write_text(yaml.safe_dump(data), encoding="utf-8")
+        p = self.close("--draft-key", key, "--apply")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("正式案例与审核内容不一致", p.stdout)
+        self.assertEqual(self.trace_doc()["sedimented"]["state"], "submitted")
 
     def test_defer_is_ignored(self):
         key = self.make_draft()

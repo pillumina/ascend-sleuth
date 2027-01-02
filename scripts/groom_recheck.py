@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 
 from _lexical import tokens_of
+from groom_causality import REVIEW_SCHEMA
 from groom_common import (
     SET_LIKE_FIELDS, canonical_case_content, canonical_content_sha, dump_json,
     case_fingerprint, draft_cases, find_drafts, is_ancestor, load_assessment, normalize_commit,
@@ -436,6 +437,12 @@ def _check(body, repo: Path, base_ref: str, head_ref: str, enforce_marker: bool,
             add("error", "category-mismatch",
                 f"{case['id']} 的评估分类与提交内容不一致，不能据此缩小复核范围。",
                 case=case["id"])
+        # 已合入的旧 PR 仍可按当时的批准收尾。新提交必须有单案例审核结论。
+        if (not post_merge and marker.get("human_decision") in ("new_pattern", "variant")
+                and (marker.get("causal_review") != "supported"
+                     or marker.get("causal_schema") != REVIEW_SCHEMA)):
+            add("error", "causal-review-required",
+                f"{case['id']} 缺少通过的单案例因果审核，请重跑 groom 并重新登记。", case=case["id"])
         covered_ids.add(id(marker))
         if marker.get("assessed_content_sha256") != case["content_sha256"]:
             add("error", "content-mismatch",
@@ -530,14 +537,17 @@ def default_base(root: Path) -> str:
         return "origin/main"
 
 
-def local_record(inbox, draft, final_id=""):
+def local_record(inbox, draft, final_id="", *, closing=False):
     """按批准时的内容复核，记录原始草稿及配套材料，避免旧 PR 清掉新版草稿。"""
     from groom_record import assessment_record
     doc = load_assessment(inbox, draft.key)
     human = doc.get("human_decision") or {}
     if human.get("decision") in ("variant", "covered"):
         final_id = final_id or human.get("candidate_case")
-    record = assessment_record(doc, final_id)
+    # 只有已合入的旧登记按原格式重算。收尾仍须逐项比对旧 submission_id。
+    assessment = doc.get("assessment") or {}
+    legacy = closing and "causal_review" not in assessment and "source_hashes" not in assessment
+    record = assessment_record(doc, final_id, legacy=legacy)
     if record["proposed_novelty"] not in CLASSIFICATIONS - {"ambiguous"}:
         raise ValueError(f"{draft.key} 缺少具体推荐，请重新评估后再登记")
     if (record["draft"] != draft.key or record["human_decision"] not in ("new_pattern", "variant", "covered")
@@ -550,6 +560,10 @@ def local_record(inbox, draft, final_id=""):
             or canonical_content_sha(cases[0]) != record["assessed_content_sha256"]
             or (doc.get("source_sha256") and doc["source_sha256"] != stable_sha(files[:2]))):
         raise ValueError(f"{draft.key} 草稿或配套复盘在评估后有变化，请重评")
+    if not legacy and human.get("decision") in ("new_pattern", "variant"):
+        from groom_causality import promotion_issue
+        if issue := promotion_issue(doc, draft.case_path, cases[0], closing=closing):
+            raise ValueError(f"{draft.key} {issue}，请重评")
     record["files_sha256"] = stable_sha(files)
     return record
 

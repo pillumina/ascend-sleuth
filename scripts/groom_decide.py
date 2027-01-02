@@ -18,6 +18,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from groom_causality import EVIDENCE_CHANGED, PROMOTING, promotion_issue
 from groom_common import (
     VALID_HUMAN_DECISIONS, case_fingerprint, draft_cases, find_drafts, load_assessment,
     load_json, now_iso, repo_root, shared_inbox, write_assessment,
@@ -197,6 +198,18 @@ def main():
         if doc.get("draft_sha256") and current != doc.get("draft_sha256"):
             print(f"{args.draft_key} 的草稿在评估后被改过——先重跑 groom，"
                   f"旧评估不能批准新内容", file=sys.stderr)
+            return 3
+    if args.decision in PROMOTING:
+        issue = (promotion_issue(doc, draft.case_path, cases[0], deciding=True) if draft and cases
+                 else "找不到可审核的草稿")
+        if issue == EVIDENCE_CHANGED:
+            print(issue, file=sys.stderr)
+            return 3
+        if issue:
+            assessment = doc.get("assessment") or {}
+            retry = ("请修正审核引文后重新记录" if assessment.get("quote_issues") and not assessment.get("causal_issues")
+                     else "请补证后重跑 groom")
+            print(f"不能新增或替换案例：{issue}。{retry}，或暂缓、拒绝。", file=sys.stderr)
             return 3
     new_doc, changed = apply_decision(doc, args.decision, args.candidate, args.by, args.note,
                                       recommendation=recommendation,

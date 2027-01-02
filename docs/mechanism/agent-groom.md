@@ -30,8 +30,8 @@
 ```bash
 python3 scripts/groom_snapshot.py --list-remotes          # 多个远端时先让用户选；只有一个可跳过询问
 python3 scripts/groom_snapshot.py --remote <name> --require-fresh  # 只有一个时可省略 --remote
-python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --agent-views --out <work-orders.json>
-# 按本次打印的「Agent 工作单」路径逐份派发，把返回 JSON 存到 <results>/<draft_key>.result.json
+python3 scripts/groom_candidates.py --snapshot <snapshot.json> --all --inline --out <work-orders.json>
+# 每份草稿交给一个子 agent；把返回 JSON 存到 <results>/<draft_key>.result.json
 python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-orders.json> --results-dir <results/>
 ```
 
@@ -42,7 +42,7 @@ python3 scripts/groom_record.py --snapshot <snapshot.json> --work-orders <work-o
 | 概念 | 含义 | 存在哪 |
 |---|---|---|
 | 知识快照 | 一个确定的提交及其只读展开，带 `fresh` 与 `authoritative` 标记 | 共享 inbox 下 `.groom/snapshots/`，不进 git |
-| 工作单 | 一份草稿、有界候选摘录、返回格式 | 整批 JSON 和可选的逐份阅读文本，不进 git |
+| 工作单 | 一份草稿、随附来源指纹、入选案例全文和审核要求 | 运行时 JSON，不进 git |
 | 评估状态 | `assessment`（agent 建议）、`human_decision`（人决定）、来源信息 | `postmortems/inbox/.groom/assessments/`，不进 git |
 
 ## 3 完整机制
@@ -84,11 +84,33 @@ PR 合入后跑 `groom_sweep.py --fetch` 预览，确认后加 `--apply` 执行�
 
 `groom_candidates.py` 读快照的 `knowledge/_index.yaml`，对每份草稿：从标题、症状、根因、fix、tags、诊断命令里抽 token、缩写与中文字组；用 IDF 降低「训练」「启动」「失败」这类高频词的权重，按报错字面量、token 交集、缩写、标签、标题与症状重叠排序；同分类有词法证据的优先，`common/` 给固定席位，不足 3 条时用全库最高分补位；默认取 6 条、硬上限 8 条，池大小与省略数写进工作单。
 
-每条候选只带判重需要的摘录（根因、fix、症状、compat、诊断前几步），不附全文。工作单里还写入返回格式与保守规则。这一步只负责召回：它不判断两条知识是否等价，也不把「没有词法重叠」当成「无关」。
+使用 `--inline` 时，脚本先检查草稿结构、正则和能否引用判据与原文。若填写 `related_entries`，还会核对目标条目是否存在于本次知识快照。只有链接、结单状态等信息时先提示补证，跳过该稿的候选检索和模型调用。脚本报告跳过原因和首轮消息字符数。材料是否足以证明根因仍由审核人判断。
 
-`groom_record.py` 读取整批紧凑的 `work-orders.json`。加 `--agent-views` 后，脚本会为每份工作单另写一份 `work-orders.json.views/<work_order_id>.txt`，供比对和复核使用。两份内容都会占用磁盘空间。
+完整工作单交给记录脚本。`--inline` 包含 `--agent-inputs` 的全部产物，另在工作单旁生成 `agents/<work_order_id>/message.txt`。宿主在独立短会话中直接发送文件内容。消息含比较提示词、单号、草稿、可引用的来源片段和候选摘要。比较者发现截断就停止，不自行查找文件。
 
-DSH 的 `Read` 默认会截断超过 2,000 个 UTF-16 代码单元的行。阅读文本每行最多 1,800 个，超长日志也会分行。去掉行号和物理换行即可还原单份工作单，字段里的 `\n` 保持原样。一次读不完时，按页尾给出的 `offset` 续读。
+首轮提供候选标题、根因以及已有的机制、触发条件和范围。只有能确定根因和机制都不同的候选才可直接判 `new_pattern`。此时只填这两项。若首轮就断言修复等其他项相同或不同，脚本会要求补读。其余候选先用 `need_details` 一次列出序号。宿主核对单号和候选编号，附上完整 `N.json`。两部分合起来保留候选的全部字段。
+
+新建的 `--inline` 工作单在每份详情顶层附上 `detail_ref`，由单号、候选序号和候选正文生成。顶层 `reply` 提醒比较者按本轮清单作答。比较者将详情标识回填到对应的 `comparisons` 条目里。引用匹配只能说明返回中带有对应详情的标识，技术判断仍需审核人核实。旧工作单按原格式核对。
+
+新单首轮发出 `need_details` 时，同时交回单号和其余候选的排除依据。宿主用 `groom_record.py --prepare-followup` 核对候选编号与详情文件，保存首轮原始回答。第二轮只返回请求的候选和完整因果审核。例如，首轮排除 2 至 6 号、请求 1 号，第二轮只需比较 1 号并回填其 `detail_ref`。记录时脚本核对两轮合计覆盖全部候选，每个序号只出现一次，两份原始回答的指纹都计入评估编号。没有保存首轮时，单份结果仍须覆盖全部候选。
+
+补读后仍按候选分别判断。判 `new_pattern` 且根因、机制都明确不同时，可只填这两项，缺项记为未知。单份完整结果中，若比较者对符合这一条件、仅见摘要的候选多填了修复等判断，脚本舍弃多填的判断和对应理由，转人工核对排除依据。
+
+其他结论须补读并填全七项证据，超限取不到详情的标为 `ambiguous`。根因、机制或修复仍有未知项时，不能判重复、覆盖或变体。
+
+脚本把草稿和原文的文字差异列为工作单上的 `evidence_questions`。例如，原文只写未搜到报错，草稿却排除了故障。比较者须核对有无独立依据。记录时脚本重新检查原文。仅未列出同名判据时给出提示。对版本、排除依据、因果、处置步骤或分支的疑点，即使模型判断有据，仍要交人确认。需确认的疑点随评估编号一起更新。文字匹配无法证明因果，也无法找出全部矛盾。
+
+若比较者直接用摘要判变体，记录脚本会拒绝该结果。尚未补读时，可按输出中的 `need_details` 补读并重新记录该稿。首条消息超过 24,000 字符时保留全文，提示主 agent 核对后节选来源。候选详情另按 `detail_chars` 控制在一次共 24,000 字符内。若需要补读的详情合计超限，脚本按工作单顺序给出可发送的 `need_details` 和超限的 `unavailable_details`。放不下的候选只能标 `ambiguous`，列明缺口交人核对。
+
+宿主把原始结果直接写入结果目录，主控只接收摘要。默认关闭工具，每稿最多两次模型调用。补读和格式纠正也计入次数。
+
+DSH 可按需安装 [Groom 只读检索包](../../dsh-plugins/dsh-sleuth-groom/)，通过 `groom_review` 启动独立的 `spawn` 会话。该入口固定使用 `sleuth-groom` 工具集，不修改默认的 `subagent` 配置。比较者可用 `read`、`grep`、`glob` 核对技术机制和本稿原件。主控按[调用约束](../../skills/knowledge-groom/references/subagent-prompts.md#调用约束)列明可查路径，最多检索三次，每稿最多五次模型调用。工具集只限制操作类型，宿主仍须隔离不应读取的文件。
+
+此模式的工作单指纹还包含输入格式和候选顺序。记录时，脚本根据工作单和本地来源重建单稿输入与详情，任一文件缺失或内容变化都拒绝采纳。来源文件无法读取或会话记录解析失败时，脚本跳过该稿并在 `skipped` 记录原因。证据卡格式错误时，`--inline` 在检索前跳过，修好后只需重建该稿。其他草稿照常处理。
+
+DSH 的 `Read` 默认会截断超过 2,000 个 UTF-16 代码单元的行。用它读首轮消息时选同目录的 `read.txt`，按页尾的 `offset` 续读。JSON 每行最多 1,800 个代码单元。去掉行号，拼接 `BEGIN_INPUT` 与 `END_INPUT` 之间的行，保留字段里的 `\n`。只发送一份消息。
+
+`groom_record.py` 读取整批 `work-orders.json`。需要逐份查看完整工作单时，可在生成时加 `--agent-views`，另存 `work-orders.json.views/<work_order_id>.txt`。
 
 ### 3.3 子 agent 比对：有界、只读、逐条覆盖
 
@@ -96,14 +118,52 @@ DSH 的 `Read` 默认会截断超过 2,000 个 UTF-16 代码单元的行。阅�
 
 | 角色 | 输入 | 输出 | 不做什么 |
 |---|---|---|---|
-| 比较 agent | 一份工作单 | 每条候选的分类、置信度、证据维、理由 | 不写文件、不升格、不跨草稿 |
+| 比较 agent | 一份工作单、随附来源及获准查阅的材料 | 单案例因果审核、每条候选的分类、置信度、证据维、理由 | 不写文件、不升格、不跨草稿 |
 | 复核 agent（可选） | 工作单加第一份结论 | `confirm`、`challenge`、`insufficient`、误合并风险 | 不重新找候选，不能把 ambiguous 改成合并 |
 
 分类限定为 `duplicate`、`covered`、`variant`、`new_pattern`、`ambiguous`。提示词要求逐条覆盖工作单里的每个候选；漏一条会让整份评估被记录阶段判为无效。没有子 agent 机制的 harness 按同一提示顺序执行、返回同一 schema；不允许退回「按本地旧索引直接判」。
 
+比较 agent 独立判断原文的技术解释能否成立，并核对草稿有无遗漏。无需重新诊断。例如，日志同时出现写入失败和通信超时，仍要核对写入失败是否影响了同一通信组。原件只有两条报错时，应指出中间缺哪段证据。候选能解释机制，不能证明这次发生过什么。
+
+短复盘与结构化报告读全文。长材料先读证据上下文、适用条件、处置过程和后续反馈，有矛盾再扩大范围。记录核过的段落和限制。关键部分不可读时不能确认完整性。每份草稿仍用一个比较 agent，沿用判重的按需复核。
+
 ### 3.4 校验、聚合与证据绑定
 
-记录阶段用确定性规则把不一致、证据不足与高置信度误合并拦下来，并把一次评估的身份绑死。
+`to-postmortem` 优先保留可回查的原文位置。本地平铺草稿可随附同名 `.md` 和 `.sources.yaml`，目录草稿可随附 `postmortem.md` 和 `sources.yaml`。来源记录中的 `evidence_map` 按结论保存出处和必要的脱敏摘录，随草稿归档或撤销。自诊断草稿还能按 `source_session` 核对用户粘贴的原文和日志引文。没有随附正文时可核对 `verification.detail` 里的具体观测。
+
+若关键依据仅见于补查的原件，比较者用 `incomplete` 记下出处和缺口。主 agent 回查原件，补录脱敏摘录后重建工作单并重审。脚本核对本地记录，无法保证远端原件后来没有修订，也不自动打开审核结果里给出的路径。来源的变化以本机文件和已保存的用户证据为准。
+
+同一出处的依据分散在多处时，`evidence_map` 的 `quote` 可填脱敏原文列表。脚本按原顺序提供各段，每条来源引文须完整落在其中一段。证据卡有重复键或缺少出处、结论、原文时需先修复。单独一行的链接、工单号或结单状态不能证明现场事实，截取其中的数字也不能作证。节选缺少必要判据时标 `incomplete` 并说明需补哪段，不能据此断定原文否定草稿。
+
+新建的 `--inline` 单号包含提示词指纹和引用格式。`sources` 按来源分组，内层每行有一个本单唯一的编号。比较者用 `source_ref` 引用整行，脚本从版本一致的原文还原出处和引文。只需局部时，可改用 `source` 和 `quote` 引用单段原文。不能同时用编号和原句。
+
+`claim_ref: "all"` 引用整字段。单条引用可用整数，记录脚本将 `claim_ref: 2` 展开为 `[2]`。字符串字段只有第 1 项，列表从 1 开始，引用多项须给出连续编号。误写为字符串的数组只解码一次。布尔值、越界或跳号仍报错。也可用 `claim` 摘录同一字段的原文，允许折叠空白或跨相邻文本条目。
+
+`case_ref` 从本稿的 `case_refs` 选一个键，如 `diagnosis.1.check`。脚本从工作单取回对应原句作为 `case_quote`，再按原规则核对。也可以直接填 `case_quote`，不能同时填两者。`fix_effect` 另记处置效果。只给出五个肯定结论和两处引文的旧记录不能授权入库。
+
+`groom_record.py --report` 按影响列出意见。`--json` 中的 `assessment.causal_level` 取最重一档，无意见时为空。下面用同一份有条件换件的原文说明三种结果，假设候选已排除且其他检查均通过。
+
+| 草稿与原文的关系 | 因果审核 | 人可以怎么处理 |
+|---|---|---|
+| 比较者确认草稿漏掉换硬盘的条件，统一换背板会换错部件 | 强制拦截 `block`，关键遗漏进入 `causal_issues` | 改稿或补证后重审，不能直接批准 |
+| 两个分支都在，原文对检查范围有两种解释，草稿保留了适用限制 | 人工确认 `review`，比较者用 `needs_review`，疑点进入 `causal_questions` | 核对适用范围，确认本次决定后继续，剩余疑点交给 PR 评审 |
+| 两个分支及条件都在，只把几项计数概括为一组 | 仅提示 `advisory`，建议进入 `causal_suggestions` | 可继续检查入库条件，无须为这条建议补证 |
+
+若只有脚本没找到对应分支，尚不能断定草稿漏了关键条件，交人确认。比较者给出人工确认或仅提示时，均须定位到草稿和原文。旧回答中的 `insufficient`、`contradicted` 和关键遗漏仍会拦截。
+
+引文定位错误单列为 `quote_issues`。只有定位错误时报 `quote-mismatch`，修正审核结果后重新记录。与实质问题并存时优先报 `causal-review-required`。判重仍可单独触发人工确认。复测时分别统计因果意见、引文错误和判重结果，用 `promotion_gate` 查看能否继续。
+
+| 证据与草稿的关系 | 处理 |
+|---|---|
+| 脱敏复盘已说明故障部件、原因和更换建议，未附日志原件 | 读完复盘可标 `full`。未附原件记入 `coverage.source_limits`，只提示 |
+| 原文只提出根因推测，草稿保留了限定和依据 | 比较时用 `source_uncertain`，复核时写入 `source_question`。任一方提出即进入 `pending-human-review`，须由人对本次评估作出决定 |
+| 草稿把推测写成事实、声称未经验证的效果、与来源相反，或核对不到必要证据 | 进入 `causal-review-required`，改稿或补证后再评估 |
+| 原文明说告警复发，草稿只写曾经消失 | 在 `coverage.omissions` 列出会改变结论的遗漏，阻止入库 |
+| 排查步骤已在 `diagnosis` 中保留，`fix` 只列处置 | 核对整稿中的步骤、顺序和适用条件，无须在 `fix` 重复排查 |
+
+存在缺口、反证或遗漏时，仍允许暂缓、拒绝或只归档复盘。仅确认恢复不能证明根因。根因和措施有依据但效果尚未实测时，草稿的 `fix` 须注明「效果未验证」。原有的结单、双签和高危限制仍生效。
+
+工作单使用 `groom-work-order/v3`，按草稿、来源指纹与候选全文核对版本。没有候选时保留因果审核结果，标为 `ambiguous`，请人核对。登记前要有具体推荐。`groom_decide.py`、`verify_case_draft.py --gate` 和 `groom_recheck.py` 本地复核均会重读需要入库的草稿及来源。新 PR 只写审核简报，批准记录、引文和本地路径留在本机。已合入的旧 PR 仍可按原标记或内容一致的原登记收尾。旧批准不能用于新案例的登记。
 
 `groom_record.py` 核对候选来源、逐条覆盖、分类、置信度、理由和复核格式。无效结果没有可批准的评估编号，先修复重评。分类建议与人的决定分开记录，遵循[设计原则](../spec/design-principles.md)第五、六、十条。
 
@@ -113,7 +173,9 @@ DSH 的 `Read` 默认会截断超过 2,000 个 UTF-16 代码单元的行。阅�
 - 人可以确认推荐或改判，不必解决每个疑点。仍执行原有升格检查和高风险双签。`groom_decide.py` 分开记录技术分类、用户看到的原推荐和最终决定。比如技术分类为独立案例，证据不足时仍可推荐暂缓。
 - `scripts/groom_brief.py` 对照提交差异与本地评估生成审核简报，只列实际提交的案例。简报展示原推荐及理由、最终选择、用户提供的可公开改判理由和待评审的疑点。旧记录缺少原推荐时只标明比对建议。简报不读取本地备注，也不参与授权。
 
-`assessment_id` 是以下输入的哈希：快照提交、草稿 key、草稿内容指纹、每个候选的规范化内容指纹、结果文件的字节哈希、复核文件的字节哈希。结果 JSON 必须回显 `work_order_id`、`snapshot_commit`、`draft_sha256`、`candidate_ids`；`groom_record.py` 重新计算并对照当前草稿与快照。任一不符即 `promotion_gate.blocked_reason = binding-mismatch`，不采用结果。
+审核完因果依据后，判重仍可能需要人确认。例如，所有候选都判为 `new_pattern`，最高置信度为 `medium`，汇总结果为 `new_pattern/medium`。判为 `covered/high` 时，也要人确认旧案例能否覆盖本稿。若没有其他复核理由，`review_reasons` 会指出相关候选。对缺少这条说明的旧记录，`groom_status.py` 只在显示时补充，不改写评估。
+
+`assessment_id` 是以下输入的哈希：快照提交、草稿 key、草稿内容指纹、每个候选的规范化内容指纹、结果文件的字节哈希、复核文件的字节哈希。简短结果 `groom-inline/v1` 必须匹配本稿文件名和 `work_order_id`。每条 `candidate_no` 唯一且从 1 开始，记录脚本按工作单绑定的顺序还原候选 id。完整结果继续回显 `work_order_id`、`snapshot_commit`、`draft_sha256`、`candidate_ids`。两种格式都重新核对当前草稿与快照。任一不符即 `promotion_gate.blocked_reason = binding-mismatch`，不采用结果。
 
 规范化内容保留与判断、安全有关的字段：category、tags、symptoms、root_cause、fix、compat、platforms、severity、fix_side_effects、fix_type、quickly_check、diagnosis、verification。
 
@@ -155,7 +217,7 @@ history: [...]
 - **幂等**：同一份结果重跑，内容不变就不重写（时间戳与 `history` 不参与比较）。
 - **不覆盖人决定**：重跑只更新 `assessment`；`human_decision` 原样保留，但只有 `assessment_id` 与 `content_binding.sha256` 都对得上时 `human_decision_valid` 才为 true；对不上时标 `approval-stale` 并阻塞升格，旧批准进 `human_decision_history`。
 - **草稿字节不变**：评估写本地状态文件，不写回 `case.yaml`；永久 Case ID 只在升格时由人确认。
-- **过期检测**：`groom_status.py` 按每份评估的 `target_ref` 解析当前目标提交，再检查 `knowledge/` 是否前进、草稿指纹是否变化。评估是目标祖先且知识确有前进时，报「知识库在评估后前进了 N 个文件」。
+- **过期检测**：`groom_status.py` 按每份评估的 `target_ref` 解析当前目标提交，再检查 `knowledge/` 是否前进、草稿和随附来源的指纹是否变化。评估是目标祖先且知识确有前进时，报「知识库在评估后前进了 N 个文件」。
 - **目标问题也标 STALE，但原因分开**：ref 不可用、评估 ref 与当前配置目标不一致、目标落后于评估基准、两边无法比较，都会阻塞升格，报告分别写原因。目标未配置或 ref 不可用时显式说明，不用 `origin/main` 静默替换。
 
 ### 3.6 提交前复核与本地登记
@@ -230,7 +292,7 @@ history: [...]
 原型已在仓库内实现并测试；生产部署还依赖平台侧的必需检查与基线最新（见本节 5.2）。
 
 - 快照、候选、记录、决定、状态、合入前复核、收尾、清理八个脚本；确定性测试覆盖快照与离线、索引重建、候选有界、记录校验与聚合、幂等、损坏恢复、人决定保留、过期检测、并发 PR、两个独立 inbox、端到端「A 先合入、B 过期再重跑」、收尾的证据前置与出队。
-- 验证命令：`python3 -m unittest tests.test_groom_snapshot tests.test_groom_candidates tests.test_groom_record tests.test_groom_status tests.test_groom_recheck tests.test_groom_workflow tests.test_groom_binding tests.test_groom_close_draft`。
+- 验证命令：`python3 -m unittest tests.test_groom_causality tests.test_groom_snapshot tests.test_groom_candidates tests.test_groom_record tests.test_groom_status tests.test_groom_recheck tests.test_groom_workflow tests.test_groom_binding tests.test_groom_close_draft`。
 
 ### 5.2 蓝图
 
@@ -250,6 +312,7 @@ history: [...]
 |---|---|
 | `scripts/groom_snapshot.py` | 列出远端名、建快照、抓取、worktree、索引校验 |
 | `scripts/groom_candidates.py` | 候选打分与有界工作单 |
+| `scripts/groom_causality.py` | 来源摘录、每条结论的引文、遗漏与修复效果检查 |
 | `scripts/groom_record.py` | 证据一致性校验、保守聚合、来源标记 |
 | `scripts/groom_decide.py` | 写人决定 |
 | `scripts/groom_status.py` | 状态与新鲜度 |

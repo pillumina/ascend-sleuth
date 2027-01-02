@@ -6,10 +6,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    copy_inline_prompt, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 
 
@@ -70,6 +72,136 @@ class CandidateTest(unittest.TestCase):
         self.assertNotIn("CASE-OOM", ids)
         self.assertGreater(order["omitted_candidates"], 0)
         self.assertTrue(all(c.get("root_cause") for c in order["candidates"]))
+
+    def test_complete_candidates_keep_tail_evidence_and_late_conditions(self):
+        path = self.repo / "knowledge/inference/vllm-ascend/interrupt/CASE-LINK.yaml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        case = data["cases"][0]
+        case["root_cause"] = "根因" * 300 + "仅双机复现"
+        case["fix"] = "修复" * 300 + "需要重启"
+        case["symptoms"] += ["长日志" * 100 + "末尾报错"] * 5
+        case["diagnosis"] *= 3
+        case["diagnosis"].append({"check": "观测" * 200 + "第 4 步才看到链路断开", "rollback": "恢复配置"})
+        case["quickly_check"]["fallback"] = {"expected": "regex:link down"}
+        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        doc, _ = self._orders()
+        order, = doc["orders"]
+        candidate = next(c for c in order["candidates"] if c["id"] == "CASE-LINK")
+        for field, value in case.items():
+            self.assertEqual(candidate[field], value, field)
+
+    def _orders(self, *flags, drafts=()):
+        paths = [arg for path in drafts for arg in ("--draft", str(path))]
+        p = self._run(*flags, *paths)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(self.out.read_bytes()), p.stdout
+
+    def _input_path(self, order):
+        return self.out.parent / "agents" / order["work_order_id"] / "input.json"
+
+    def test_agent_inputs_isolate_drafts_and_reconstruct_candidates(self):
+        other = write_draft(self.repo, key="other", cid="DRAFT-OTHER", title="other HCCL timeout")
+        other.with_name("other.md").write_text("other case only", encoding="utf-8")
+        self.draft.with_name("draft-link.md").write_text("故障原因及反例", encoding="utf-8")
+        doc, output = self._orders("--agent-inputs", drafts=[other])
+        self.assertCountEqual([o["draft"]["draft_key"] for o in doc["orders"]], ["draft-link", "other"])
+        for order in doc["orders"]:
+            key = order["draft"]["draft_key"]
+            path = self._input_path(order)
+            packet = json.loads(path.read_bytes())
+            self.assertIn(order["work_order_id"], output)
+            self.assertEqual(packet["header"]["draft_key"], key)
+            self.assertNotIn("case_file", packet["draft"])
+            self.assertEqual(packet["draft"]["diagnosis"], order["draft"]["diagnosis"])
+            text = "故障原因及反例" if key == "draft-link" else "other case only"
+            self.assertEqual(packet["sources"], {f"{key}.md": [text]})
+            self.assertNotIn(text, output)
+            ids = [c["id"] for c in order["candidates"]]
+            self.assertEqual(packet["header"]["candidate_ids"], ids)
+            self.assertEqual(len(packet["candidates"]), len(ids))
+            for i, candidate in enumerate(packet["candidates"], 1):
+                self.assertTrue({"root_cause", "fix", "namespace", "title"} <= candidate.keys())
+                self.assertFalse({"diagnosis", "symptoms"} & candidate.keys())
+                raw = path.with_name(f"{i}.json").read_text(encoding="utf-8")
+                more = json.loads(raw)
+                self.assertEqual(packet["detail_chars"][i-1], len(raw))
+                self.assertEqual(candidate.keys() & more["candidate"].keys(), {"id"})
+                self.assertEqual(more["work_order_id"], order["work_order_id"])
+                self.assertEqual(candidate["id"], more["candidate"]["id"])
+                self.assertEqual({**candidate, **more["candidate"]}, order["candidates"][i-1])
+
+    def test_large_source_keeps_complete_material_for_manual_review(self):
+        path = self.draft.with_name("draft-link.md")
+        path.write_text("材料" * 25000 + "结尾反证", encoding="utf-8")
+        doc, output = self._orders("--agent-inputs")
+        self.assertIn("材料过长", output)
+        self.assertIn("勿自动派发", output)
+        order, = doc["orders"]
+        self.assertIn(path.name, order["draft"]["source_hashes"])
+        packet = json.loads(self._input_path(order).read_bytes())
+        self.assertEqual(packet["sources"][path.name], [path.read_text(encoding="utf-8")])
+        self.assertEqual(packet["header"]["work_order_id"], order["work_order_id"])
+        self.assertTrue(self._input_path(order).with_name("1.json").is_file())
+
+    def _attach_trace(self, draft, session, content):
+        data = yaml.safe_load(draft.read_bytes())
+        data["cases"][0]["source_session"] = session
+        draft.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        traces = self.repo / "traces"
+        traces.mkdir(exist_ok=True)
+        (traces / f"{session}.yaml").write_text(content, encoding="utf-8")
+
+    def test_bad_sources_only_affect_their_own_drafts(self):
+        malformed = write_draft(self.repo, key="malformed", cid="DRAFT-MAP")
+        malformed.with_name("malformed.sources.yaml").write_text("evidence_map: [", encoding="utf-8")
+        bad = write_draft(self.repo, key="broken", cid="DRAFT-BAD")
+        self._attach_trace(bad, "broken", "trace: [")
+        other = write_draft(self.repo, key="encoding", cid="DRAFT-ENC")
+        other.with_name("encoding.md").write_bytes(b"\xff")
+
+        valid = write_draft(self.repo, key="valid", cid="DRAFT-VALID")
+        doc, output = self._orders("--agent-inputs", drafts=[malformed, bad, other, valid])
+        orders = doc["orders"]
+        self.assertEqual([o["draft"]["draft_key"] for o in orders], ["draft-link", "malformed", "valid"])
+        self.assertEqual([self._input_path(o).exists() for o in orders], [True, False, True])
+        self.assertIn("malformed: 未派发", output)
+        self.assertCountEqual([d["draft"] for d in doc["skipped"]], ["broken", "encoding"])
+        self.assertEqual(output.count("来源无法读取"), 2)
+        self.assertEqual(self._run("--draft", str(bad)).returncode, 2)
+
+    def test_agent_sources_match_quote_validator_and_do_not_include_trace_metadata(self):
+        self._attach_trace(
+            self.draft, "demo", "trace:\n- role: agent\n  reason: agent-only\n- role: user\n"
+            "  evidence:\n    inline: ['issue #42', 'user-observation']\n"
+            "    quotes: [{file: private-path, line: 23, quote: first}, {quote: second}]\n")
+        self.draft.with_name("draft-link.sources.yaml").write_text(
+            "evidence_map:\n  a: {origin: private-id, claim: paraphrase, quote: observed}\n"
+            "  b: {origin: private-log, claim: guess, quote: [link_stat, 单 lane, 分侧检查]}\n",
+            encoding="utf-8")
+        doc, _ = self._orders("--agent-inputs")
+        packet = json.loads(self._input_path(doc["orders"][0]).read_bytes())
+        self.assertEqual(packet["sources"], {"trace:2": ["user-observation", "first", "second"],
+                                              "map:a": ["observed"], "map:b": ["link_stat", "单 lane", "分侧检查"]})
+
+    def test_inline_skips_only_unreviewable_inputs_before_retrieval(self):
+        copy_inline_prompt(self.repo)
+        keys = ("pointer", "bad-yaml", "missing-entry")
+        drafts = {key: write_draft(self.repo, key=key, cid=key) for key in keys}
+        drafts["bad-regex"] = write_draft(self.repo, key="bad-regex", cid="bad-regex", sig="foo|")
+        drafts["bad-yaml"].write_text("cases: [", encoding="utf-8")
+        drafts["pointer"].with_name("pointer.md").write_text("https://example.invalid/1", encoding="utf-8")
+        for key, changes in [("pointer", {"verification": {"source": "engineer-report", "detail": "closed"}}),
+                             ("missing-entry", {"related_entries": ["UNKNOWN-ENTRY"]})]:
+            doc = yaml.safe_load(drafts[key].read_bytes())
+            doc["cases"][0].update(changes)
+            drafts[key].write_text(yaml.safe_dump(doc), encoding="utf-8")
+        data, output = self._orders("--inline", "--agent-views", drafts=drafts.values())
+        self.assertEqual([o["draft"]["draft_key"] for o in data["orders"]], ["draft-link"])
+        self.assertCountEqual([d["draft"] for d in data["skipped"]], drafts.keys())
+        for reason in ("空分支", "related_entries 指向不存在的条目", "待补证", "首轮材料 1 份"):
+            self.assertIn(reason, output)
+        self.assertEqual(len(list((self.out.parent / "agents").glob("*/message.txt"))), 1)
+        self.assertEqual(len(list(self.out.with_name("work.json.views").glob("*.txt"))), 1)
 
     def test_agent_views_are_bounded_and_restore_each_order(self):
         second = self.out.parent / "long.case.yaml"

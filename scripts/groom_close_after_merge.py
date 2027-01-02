@@ -259,7 +259,7 @@ def plan_marker(root: Path, inbox: Path, marker: dict, merge: str) -> dict:
         return result
     if marker.get("files_sha256"):
         try:
-            if local_record(inbox, draft, marker["submitted_case_id"]) != marker:
+            if local_record(inbox, draft, marker["submitted_case_id"], closing=True) != marker:
                 raise ValueError("草稿或评估已变化，保留待核对")
         except (OSError, ValueError, RuntimeError) as exc:
             result["reason"] = str(exc)
@@ -446,7 +446,7 @@ def submitted_records(root, inbox, keys, prs, url, head, merge):
                 or head != saved.get("head") or entry.get("state") != "merged"):
             raise ValueError(f"{key} PR 链接、状态或最新提交与本地记录不符")
         if key in drafts:
-            record = local_record(inbox, drafts[key], saved.get("case_id"))
+            record = local_record(inbox, drafts[key], saved.get("case_id"), closing=True)
             if submission_id(url, head, record) != entry.get("submission_id"):
                 raise ValueError(f"{key} 提交后草稿、评估或批准已变化")
         else:
@@ -492,22 +492,23 @@ def _archive_verified(inbox, marker):
                 moved.append((draft.case_path.parent, target))
             else:
                 target.mkdir(parents=True)
-                for src in (draft.case_path, draft.postmortem_path):
+                for src in (draft.case_path, draft.postmortem_path, draft.sources_path):
                     if src:
                         dst = target / src.name
                         src.rename(dst)
                         moved.append((src, dst))
             pm = target / ("postmortem.md" if draft.layout == "directory" else f"{key}.md")
-            src = target / "sources.yaml"
+            src = target / ("sources.yaml" if draft.layout == "directory" else f"{key}.sources.yaml")
             archived = replace(draft, case_path=target / draft.case_path.name,
                                postmortem_path=pm if pm.exists() else None,
                                sources_path=src if src.exists() else None)
             if marker.get("files_sha256"):
-                if local_record(inbox, archived, marker["submitted_case_id"]) != marker:
+                if local_record(inbox, archived, marker["submitted_case_id"], closing=True) != marker:
                     raise ValueError("草稿或评估已变化，请重新核对")
             elif _binding_mismatches(marker, load_assessment(inbox, key)):
                 raise ValueError("评估或批准已变化，请重新核对")
-            if draft.case_path.exists() or (draft.layout == "flat" and (inbox / f"{key}.md").exists()):
+            if draft.case_path.exists() or (draft.layout == "flat" and any(
+                    (inbox / f"{key}{suffix}").exists() for suffix in (".md", ".sources.yaml"))):
                 raise ValueError("隔离草稿时出现同名文件，请重新核对")
             yield [str(dst) for _, dst in moved]
         except Exception:

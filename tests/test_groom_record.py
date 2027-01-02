@@ -1,21 +1,335 @@
 """Groom 记录：校验、保守聚合、人机分家、幂等、损坏恢复、provenance。"""
 
+import hashlib
 import json
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    causal_review, commit_all, copy_inline_prompt, git, init_repo, inline_result, make_index,
+    run_py, snapshot_meta, write_case, write_draft, write_json,
 )
-from groom_common import assessment_path, sanitize_key, work_order_id  # noqa: E402
-from groom_record import aggregate, pr_marker, validate_primary  # noqa: E402
+from groom_common import VALID_AXES, assessment_path, sanitize_key, work_order_id  # noqa: E402
+from groom_candidates import DETAIL_REFS, INLINE_INPUT, LINE_REFS, candidate_inputs, result_header  # noqa: E402
+from groom_record import (  # noqa: E402
+    expand_inline_result, load_results, aggregate, pr_marker, validate_primary, prepare_followup, parse_agent_json,
+)
 from groom_brief import render_brief  # noqa: E402
 from groom_decide import apply_decision  # noqa: E402
+
+
+class InlineTest(unittest.TestCase):
+    def test_parse_and_hash_same_bytes_and_isolate_related_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = write_json(root / "draft-a.result.json", {"draft_key": "draft-a", "version": 1})
+            original = path.read_bytes()
+            write_json(root / "draft-aa.result.json", {"schema": INLINE_INPUT, "work_order_id": "bad"})
+            read_bytes = Path.read_bytes
+
+            def read_then_replace(file):
+                raw = read_bytes(file)
+                if file == path:
+                    write_json(file, {"draft_key": "draft-a", "version": 2})
+                return raw
+
+            with patch.object(Path, "read_bytes", read_then_replace):
+                prim, _, errors = load_results(root)
+            self.assertEqual(set(errors), {"draft-aa"})
+            self.assertEqual(prim["draft-a"]["version"], 1)
+            self.assertEqual(prim["draft-a"]["_sha256"], hashlib.sha256(original).hexdigest())
+            self.assertNotEqual(original, path.read_bytes())
+
+    def test_only_exact_candidate_numbers_and_order_are_accepted(self):
+        order = {"draft": {"draft_key": "a", "case_sha256": "abc"}, "snapshot": {"commit": "1"},
+                 "agent_input": INLINE_INPUT, "candidates": [{"id": "C1"}, {"id": "C2"}]}
+        order["work_order_id"] = work_order_id(order)
+        doc = {"schema": INLINE_INPUT, "work_order_id": order["work_order_id"],
+               "comparisons": [{"candidate_no": 2}, {"candidate_no": 1}]}
+        result = expand_inline_result(doc, order)
+        self.assertEqual([c["candidate_case"] for c in result["comparisons"]], ["C2", "C1"])
+        for seq in ([1], [1, 1], [True, 2], [0, 1], [1, 3], [1, "2"]):
+            with self.subTest(seq=seq), self.assertRaises(ValueError):
+                expand_inline_result(dict(doc, comparisons=[{"candidate_no": n} for n in seq]), order)
+        for extra in ({"work_order_id": "wrong"}, {"header": {}}, {"need_details": [1]},
+                      {"comparisons": [{"candidate_no": 1, "candidate_case": "C2"}, {"candidate_no": 2}]}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                expand_inline_result({**doc, **extra}, order)
+
+
+class DetailTest(unittest.TestCase):
+    def setUp(self):
+        self.order = {
+            "agent_input": INLINE_INPUT, "detail_format": DETAIL_REFS, "evidence_format": LINE_REFS,
+            "draft": {"draft_key": "example", "case_sha256": "sha"}, "snapshot": {"commit": "base"},
+            "candidates": [{"id": cid, "fix": "reset"} for cid in ("one", "two")],
+        }
+        self.order["work_order_id"] = work_order_id(self.order)
+        _, self.files = candidate_inputs(self.order)
+        self.refs = [json.loads(body)["detail_ref"] for body in self.files.values()]
+        self.first = {"candidate_case": "one", "classification": "variant", "confidence": "medium",
+                      "rationale": "触发条件不同", "evidence": dict.fromkeys(VALID_AXES, "same")}
+        self.first["evidence"]["trigger"] = "different"
+        self.other = {"candidate_case": "two", "classification": "new_pattern", "confidence": "high",
+                      "rationale": "根因和机制均不同",
+                      "evidence": {"root_cause": "different", "mechanism": "different"}}
+        self.doc = {"comparisons": [self.other, self.first]}
+
+    def test_only_two_explicit_differences_can_skip_details(self):
+        self.first["evidence"] = dict.fromkeys(VALID_AXES, "unknown")
+        for kind in ("covered", "duplicate", "variant", "ambiguous", "new_pattern"):
+            self.first["classification"] = kind
+            for root, mechanism in (("different", "unknown"), ("unknown", "different"), ("same", "same"),
+                                    ("different", "different")):
+                self.first["evidence"].update(root_cause=root, mechanism=mechanism)
+                retry = {}
+                errors = validate_primary(self.order, self.doc, retry=retry)
+                fast = kind == "new_pattern" and root == mechanism == "different"
+                self.assertEqual(retry, {} if fast else {"need_details": [1]})
+                self.assertEqual(bool(errors), not fast)
+        self.first["evidence"]["fix"] = "same"
+        self.assertTrue(validate_primary(self.order, self.doc))
+        self.first["classification"] = "variant"
+        self.other["classification"] = "duplicate"
+        retry = {}
+        self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+        self.assertEqual(retry, {"need_details": [1, 2]})  # 工作单序号，不依赖返回的顺序
+
+    def test_wrong_candidate_order_or_detail_reference_cannot_authorize_merge(self):
+        other_order = {**self.order, "snapshot": {"commit": "other"}}
+        other_order["work_order_id"] = work_order_id(other_order)
+        foreign = json.loads(candidate_inputs(other_order)[1]["1.json"])["detail_ref"]
+        for ref in (None, "", 1, True, self.refs[1], foreign):
+            self.first["detail_ref"] = ref
+            self.assertIn("detail_ref", " ".join(validate_primary(self.order, self.doc)))
+        self.first["detail_ref"] = self.refs[0]
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        self.other["classification"] = "ambiguous"
+        retry = {}
+        self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+        self.assertEqual(retry, {})  # 已用过补读机会
+
+    def test_detail_can_exclude_on_two_differences_but_not_merge(self):
+        self.other["detail_ref"] = self.refs[1]
+        self.first["detail_ref"] = self.refs[0]
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        checked = self.doc["_by_candidate"]["two"]["evidence"]
+        self.assertEqual(checked["fix"], "unknown")
+        self.assertEqual(set(checked), set(VALID_AXES))
+        for kind in ("covered", "duplicate", "variant", "ambiguous", "new_pattern"):
+            self.other.update(classification=kind, evidence={"root_cause": "different", "mechanism": "unknown"})
+            self.assertTrue(validate_primary(self.order, self.doc), kind)
+        self.other.update(evidence={"root_cause": "different", "mechanism": "different"}, detail_ref=self.refs[0])
+        self.assertIn("detail_ref", str(validate_primary(self.order, self.doc)))
+
+    def test_followup_cannot_use_invented_axes_for_summary_candidates(self):
+        self.first["detail_ref"] = self.refs[0]
+        self.other["evidence"] = dict.fromkeys(VALID_AXES, "different")
+        self.other["evidence"]["fix"] = "same"
+        self.other["rationale"] = "修复相同"
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        self.assertEqual(self.doc["_by_candidate"]["two"]["evidence"]["fix"], "unknown")
+        self.assertEqual(self.other["evidence"]["fix"], "same")
+        a = aggregate(self.order, self.doc, [], {"authoritative": True})
+        self.assertEqual((a["proposed_novelty"], a["candidate_case"]), ("variant", "one"))
+        self.assertNotIn("修复相同", str(a["alternatives"]))
+        self.assertIn("未补读", str(a["review_reasons"]))
+        self.first.update(classification="new_pattern", confidence="high", evidence=dict.fromkeys(VALID_AXES, "different"))
+        self.doc.update(overall="new_pattern", rationale="修复相同")
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        a = aggregate(self.order, self.doc, [], {"authoritative": True})
+        self.assertTrue(a["review_required"])
+        self.assertNotIn("修复相同", str(a))
+        self.other["evidence"]["mechanism"] = "same"
+        self.assertTrue(validate_primary(self.order, self.doc))
+        self.other.update(classification="covered", evidence=dict.fromkeys(VALID_AXES, "same"))
+        self.assertTrue(validate_primary(self.order, self.doc))
+
+    def test_unknown_fix_or_incomplete_details_cannot_support_a_target(self):
+        self.first["detail_ref"] = self.refs[0]
+        for cls in ("covered", "duplicate", "variant"):
+            self.first["classification"] = cls
+            for axis in ("root_cause", "mechanism", "fix"):
+                self.first["evidence"][axis] = "unknown"
+                self.assertIn("ambiguous", " ".join(validate_primary(self.order, self.doc)))
+                self.first["evidence"][axis] = "same"
+        self.first["classification"] = "ambiguous"
+        self.first["evidence"]["fix"] = "unknown"
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        del self.first["evidence"]["verification"]
+        self.assertIn("七项", " ".join(validate_primary(self.order, self.doc)))
+
+    def assert_deferred(self, target, ref):
+        # 即使回填正确编号，也不能采信超限详情。
+        target["detail_ref"] = ref
+        self.assertTrue(validate_primary(self.order, self.doc))
+        del target["detail_ref"]
+        target.update(classification="ambiguous", evidence={}, confidence="low")
+        self.assertEqual(validate_primary(self.order, self.doc), [])
+        assessment = aggregate(self.order, self.doc, [], {"authoritative": True})
+        self.assertTrue(assessment["review_required"])
+        self.assertIn(target["candidate_case"], str(assessment["uncertainties"]))
+        self.assertIn("超出", str(assessment["uncertainties"]))
+
+    def test_oversize_candidate_can_only_be_deferred_for_review(self):
+        with patch("groom_record.MAX_INPUT_CHARS", len(self.files["1.json"]) - 1):
+            retry = {}
+            self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+            self.assertEqual(retry, {"unavailable_details": [1]})
+            self.assert_deferred(self.first, self.refs[0])
+
+    def test_one_request_never_exceeds_the_combined_detail_limit(self):
+        self.other.update(classification="variant", evidence=self.first["evidence"].copy())
+        with patch("groom_record.MAX_INPUT_CHARS", len(self.files["1.json"])):
+            retry = {}
+            self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+            self.assertEqual(retry, {"need_details": [1], "unavailable_details": [2]})
+            self.first["detail_ref"] = self.refs[0]
+            self.assert_deferred(self.other, self.refs[1])
+
+    def test_oversize_first_detail_leaves_budget_for_the_next(self):
+        self.order["candidates"][0]["fix"] = "long" * 100
+        self.order["work_order_id"] = work_order_id(self.order)
+        self.other.update(classification="variant", evidence=self.first["evidence"].copy())
+        retry = {}
+        with patch("groom_record.MAX_INPUT_CHARS", len(self.files["2.json"])):
+            self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+        self.assertEqual(retry, {"need_details": [2], "unavailable_details": [1]})
+
+    def legacy_detail(self, version=None):
+        old = dict(self.order, detail_format=version)
+        if version is None:
+            del old["detail_format"]
+        old["work_order_id"] = work_order_id(old)
+        self.assertNotEqual(old["work_order_id"], self.order["work_order_id"])
+        return old, json.loads(candidate_inputs(old)[1]["1.json"])
+
+    def test_old_inline_order_keeps_its_original_contract(self):
+        old, detail = self.legacy_detail()
+        self.assertNotIn("detail_ref", detail)
+        self.assertEqual(validate_primary(old, self.doc), [])
+
+    def test_v1_details_replay_without_new_reminder_but_still_need_references(self):
+        old, detail = self.legacy_detail("detail-ref/v1")
+        self.assertEqual(set(detail), {"work_order_id", "candidate", "detail_ref"})
+        self.assertTrue(validate_primary(old, self.doc))
+        self.first["detail_ref"] = detail["detail_ref"]
+        self.assertFalse(validate_primary(old, self.doc))
+
+    def test_v2_replay_keeps_original_detail_message(self):
+        _, detail = self.legacy_detail("detail-ref/v2")
+        self.assertEqual(detail["reply"], '顶层 "schema":"groom-inline/v1"、work_order_id、causal_review，'
+                                          'comparisons 全部候选 [1,2] 各一次')
+
+    def test_multiturn_rejects_duplicate_fields_including_nested_review(self):
+        for raw in (b'{"need_details":[1,2],"need_details":[1]}',
+                    b'{"causal_review":{"omissions":["gap"],"omissions":[]}}'):
+            for prefix, suffix in ((b"", b""), (b"```json\n", b"\n```"), (b"result: ", b"")):
+                with self.assertRaisesRegex(ValueError, "重复"):
+                    parse_agent_json(prefix + raw + suffix, unique=True)
+
+    def followup_order(self, count):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        if count != len(self.order["candidates"]):
+            self.order["candidates"] = [{"id": str(n)} for n in range(1, count + 1)]
+            self.order["work_order_id"] = work_order_id(self.order)
+            self.files = candidate_inputs(self.order)[1]
+        self.ident = self.order["work_order_id"]
+        self.work = write_json(self.root / "work.json", {"orders": [self.order]})
+        self.detail = self.root / "agents" / self.ident / "1.json"
+        self.detail.parent.mkdir(parents=True)
+        self.detail.write_bytes(self.files["1.json"].encode())
+        self.result_file = self.root / "example.result.json"
+
+    def read_reply(self, rows, *, error=None, **fields):
+        write_json(self.result_file, dict(work_order_id=self.ident, comparisons=rows, **fields))
+        prim, _, errors = load_results(self.root, [self.order])
+        if error is not None:
+            self.assertFalse(prim)
+            self.assertIn(error, errors["example"][0])
+        else:
+            self.assertFalse(errors)
+            return prim["example"]
+
+    def test_six_candidates_after_followup_need_schema_and_all_rows(self):
+        self.followup_order(6)
+        for body in self.files.values():
+            reply = json.loads(body)["reply"]
+            self.assertIn("[1,2,3,4,5,6]", reply)
+            self.assertIn('"schema":"groom-inline/v1"', reply)
+        rows = [{"candidate_no": i} for i in range(1, 7)]
+        self.read_reply(rows[:1], error="schema")
+        for n in (1, 4):
+            self.read_reply(rows[:n], schema=INLINE_INPUT, error="未覆盖")
+        self.read_reply(rows, schema=INLINE_INPUT)
+
+    def test_only_requested_candidates_remain_after_saving_first_turn(self):
+        self.followup_order(6)
+        row = {k: v for k, v in self.other.items() if k != "candidate_case"}
+        done = [dict(row, candidate_no=n) for n in range(2, 7)]
+        request = {"work_order_id": self.ident, "need_details": [1], "comparisons": done}
+        body = self.files["1.json"]
+
+        def prepare(**changes):
+            raw = json.dumps({**request, **changes}).encode()
+            return prepare_followup(self.work, self.root, "example", raw)
+
+        for changes in ({"work_order_id": "other"}, {"need_details": [True]}, {"need_details": [1, 1]},
+                        {"comparisons": done[:-1]}, {"need_details": [1, 2]}, {"causal_review": {}},
+                        {"comparisons": [{**done[0], "classification": "covered"}, *done[1:]]},
+                        {"comparisons": [{**done[0], "evidence": {"root_cause": "different"}}, *done[1:]]}):
+            with self.assertRaises(ValueError, msg=changes):
+                prepare(**changes)
+        self.detail.write_bytes(b"{}")
+        with self.assertRaises(ValueError):
+            prepare()
+        self.detail.write_bytes(body.encode())
+        message = prepare()
+        self.assertTrue(message.startswith(body + "\n"))
+        self.assertIn("本轮清单 [1]", message)
+        with self.assertRaises(FileExistsError):
+            prepare()
+        target = {**done[0], "candidate_no": 1, "detail_ref": json.loads(body)["detail_ref"]}
+        final = {"schema": INLINE_INPUT, "causal_review": {"schema": "groom-causal/v2"}}
+        for rows, error in [([], "未覆盖"), ([target, target], "重复"), ([target, done[0]], "不在本轮清单"),
+                            ([{**target, "detail_ref": "wrong"}], "detail_ref"),
+                            ([dict(row, candidate_no=1)], "detail_ref")]:
+            with self.subTest(rows=rows):
+                self.read_reply(rows, error=error, **final)
+        result = self.read_reply([target], **final)
+        self.assertEqual(validate_primary(self.order, result), [])
+        self.assertEqual(len(result["comparisons"]), 6)
+        self.result_file.unlink()
+        rows = [dict(self.other, candidate_case=c["id"]) for c in self.order["candidates"]]
+        write_json(self.root / "other.result.json", dict(result_header(self.order), comparisons=rows))
+        prim, _, errors = load_results(self.root, [self.order])
+        self.assertNotIn("example", prim)
+        self.assertIn("文件名不一致", str(errors["example"]))
+
+    def test_split_followup_marks_unavailable_details_for_review(self):
+        self.followup_order(2)
+        request = {"work_order_id": self.ident, "need_details": [2, 1], "comparisons": []}
+        with patch("groom_record.MAX_INPUT_CHARS", len(self.files["1.json"])):
+            message = prepare_followup(self.work, self.root, "example", json.dumps(request).encode())
+            self.assertIn("超限 [2]", message)
+            self.assertNotIn(self.refs[1], message)
+            row = {k: v for k, v in self.other.items() if k != "candidate_case"}
+            rows = [dict(row, candidate_no=1, detail_ref=self.refs[0]), dict(row, candidate_no=2)]
+            rows[1].update(rationale="详情超限", evidence={})
+            self.read_reply(rows, schema=INLINE_INPUT, causal_review={}, error="超限")
+            rows[1]["classification"] = "ambiguous"
+            result = self.read_reply(rows, schema=INLINE_INPUT, causal_review={})
+            self.assertFalse(validate_primary(self.order, result))
+            assessment = aggregate(self.order, result, [], {"authoritative": True})
+            self.assertTrue(assessment["review_required"])
 
 
 class RecommendationTest(unittest.TestCase):
@@ -39,6 +353,24 @@ class RecommendationTest(unittest.TestCase):
         return {"candidate_case": cid, "classification": kind, "confidence": confidence,
                 "rationale": reason, "evidence": axes}
 
+    def test_brief_new_pattern_requires_two_differences(self):
+        for root, mechanism, extra in [
+            ("different", "different", {}), ("same", "same", {}), ("unknown", "unknown", {}),
+            ("same", "different", {}), ("different", "unknown", {}), ("different", None, {}),
+            ("same", "different", {"trigger": "same"}),
+            ("same", "different", {"fix": "different", "trigger": "different", "symptoms": "same"}),
+        ]:
+            with self.subTest(root=root, mechanism=mechanism, extra=extra):
+                axes = {"mechanism": mechanism} if mechanism else {}
+                item = self.comparison("A", "new_pattern", "比较两项", root_cause=root, **axes, **extra)
+                result = self.assess([item])
+                unclear = root != "different" or mechanism != "different"
+                self.assertEqual(result["proposed_novelty"], "new_pattern")
+                self.assertEqual(result["review_required"], unclear)
+                self.assertEqual(result["ambiguous"], unclear)
+                if unclear:
+                    self.assertTrue(result["uncertainties"])
+
     def test_unrelated_weak_candidate_does_not_change_recommendation(self):
         weak = self.comparison("OOM", "ambiguous", "缺缓存配置，根因不同", "low",
                                root_cause="different", mechanism="unknown")
@@ -58,7 +390,8 @@ class RecommendationTest(unittest.TestCase):
         for root, mech in (("different", "unknown"), ("unknown", "different")):
             weak = self.comparison("OOM", "variant", "只有超时症状相同", "low",
                                    root_cause=root, mechanism=mech)
-            new = self.comparison("LINK", "new_pattern", "链路故障与缓存无关", root_cause="different")
+            new = self.comparison("LINK", "new_pattern", "链路故障与缓存无关",
+                                  root_cause="different", mechanism="different")
             a = self.assess([weak, new])
             self.assertEqual(a["proposed_novelty"], "new_pattern")
             self.assertFalse(a["ambiguous"])
@@ -135,6 +468,10 @@ class RecommendationTest(unittest.TestCase):
         self.assertNotIn("OTHER", body)
         self.assertNotIn("无关内容", body)
         self.assertTrue(body.endswith("### 待评审的疑点\n\n无"))
+        docs["NET"]["assessment"]["causal_questions"] = ["本地疑点和未脱敏的原句"]
+        body = render_brief(cases, docs)
+        self.assertIn("NET · 已经人工确认", body)
+        self.assertNotIn("本地疑点", body)
         with self.assertRaises(ValueError):
             render_brief(cases, {"MEM": docs["MEM"]})
         docs["NET"]["human_decision_valid"] = False
@@ -207,10 +544,30 @@ class _RecordBase(unittest.TestCase):
         work["snapshot"]["worktree"] = str(worktree)
         self.order = work["orders"][0]
         self.order["draft"]["case_file"] = str(self.draft)
+        self.order["work_order_id"] = work_order_id(self.order)
         self.work = write_json(self.base / "work.json", work)
         self.results = self.base / "results"
         self.results.mkdir()
         self.key = self.order["draft"]["draft_key"]
+        self.gate = ("scripts/verify_case_draft.py", "--gate", str(self.draft))
+        self.approve = ("scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
+        self.marker = ("scripts/groom_record.py", "--pr-marker", "--draft-key", self.key)
+
+    def prepare_repo(self):
+        # 需要修改知识文件或独立派发时，连同 Git 历史一起复制。
+        shutil.copytree(self.template, self.repo)
+        return self.repo
+
+    def prepare_orders(self, drafts, *flags):
+        if "--inline" in flags:
+            self.prompt = copy_inline_prompt(self.repo)
+        paths = [arg for draft in drafts for arg in ("--draft", str(draft))]
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--out", str(self.work), *paths, *flags)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        if "--inline" in flags:
+            self.assertIn("message.txt", p.stdout)
+        return json.loads(self.work.read_bytes())["orders"]
 
     # ---------------------------------------------------------------- helpers
     def result(self, overrides=None, all_high=True):
@@ -234,6 +591,7 @@ class _RecordBase(unittest.TestCase):
             "work_order_id": work_order_id(self.order),
             "snapshot_commit": self.order["snapshot"]["commit"],
             "draft_sha256": self.order["draft"]["case_sha256"],
+            "causal_review": causal_review(self.order),
             "candidate_ids": [c["id"] for c in self.order["candidates"]],
             "agent": {"id": "agent-test", "role": "comparator"},
             "comparisons": comparisons,
@@ -288,130 +646,31 @@ class AgentJsonTest(_RecordBase):
                 p = self.run_record()
                 self.assertEqual(p.returncode, 0, prose + "\n" + p.stdout + p.stderr)
 
-    def test_two_independent_json_objects_are_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            json.dumps(data, ensure_ascii=False) + "\n" +
-            json.dumps({"draft_key": self.key, "overall": "ambiguous"}, ensure_ascii=False) + "\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
+    def test_extra_json_values_and_broken_fences_are_rejected(self):
+        first = json.dumps(self.result(), ensure_ascii=False) + "\n"
+        fenced = "```json\n" + first + "```\n"
+        other = {"draft_key": self.key, "overall": "ambiguous"}
+        second = json.dumps(other) + "\n"
+        multiline = json.dumps(other, indent=2) + "\n"
+        for prefix, suffixes in [
+            (first, [second, "Correction:\n" + multiline, "Some explanation.\n" + multiline + "End of response.\n",
+                     "Correction: null\n"]),
+            (fenced, ["Some explanation.\nnull\n", "null\nSome explanation.\n", second + "End of response.\n",
+                      "Correction: " + second, '"ambiguous"\n', "```json\nnull\n```\n"]),
+        ]:
+            for suffix in suffixes:
+                with self.subTest(fenced=prefix == fenced, suffix=suffix), self.assertRaisesRegex(ValueError, "多个 JSON"):
+                    parse_agent_json((prefix + suffix).encode())
 
-    def test_fenced_result_plus_standalone_null_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\nnull\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_multiline_correction_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            json.dumps(data, ensure_ascii=False) + "\nCorrection:\n" +
-            json.dumps({"draft_key": self.key, "overall": "ambiguous"}, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_second_malformed_fence_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n"
-            "```json\n{\"draft_key\": \n```\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON 围栏", p.stdout + p.stderr)
-
-    def test_second_result_with_surrounding_prose_is_rejected(self):
-        data = self.result()
-        second = json.dumps({"draft_key": self.key, "overall": "ambiguous"},
-                            ensure_ascii=False)
-        for outside in ("Some explanation.\nnull\n",
-                        "null\nSome explanation.\n",
-                        second + "\nEnd of response.\n"):
-            with self.subTest(outside=outside):
-                (self.results / f"{self.key}.result.json").write_text(
-                    "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n" + outside,
-                    encoding="utf-8")
+        # 每种错误各用一份原始回答核对命令行退出码和提示。
+        for raw, error in [(fenced + "null\n", "多个 JSON"), (fenced + '```json\n{"draft_key": \n```\n', "多个 JSON 围栏"),
+                           (fenced + '```json\n{"draft_key": "x", "overall":\n', "围栏未闭合"),
+                           ("this is not json at all\n", "没有找到 JSON"), ("[]", "顶层必须是 JSON 对象")]:
+            with self.subTest(error=error):
+                (self.results / f"{self.key}.result.json").write_text(raw, encoding="utf-8")
                 p = self.run_record()
                 self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-                self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_multiline_second_object_with_surrounding_prose_is_rejected(self):
-        data = self.result()
-        second = json.dumps({"draft_key": self.key, "overall": "ambiguous"},
-                            ensure_ascii=False, indent=2)
-        (self.results / f"{self.key}.result.json").write_text(
-            json.dumps(data, ensure_ascii=False) + "\nSome explanation.\n" +
-            second + "\nEnd of response.\n", encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_standalone_json_string_after_fence_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n\"ambiguous\"\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_unclosed_second_fence_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n"
-            "```json\n{\"draft_key\": \"x\", \"overall\":\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("围栏未闭合", p.stdout + p.stderr)
-
-    def test_multiple_json_values_are_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n"
-            'Correction: {"draft_key": "' + self.key + '", "overall": "ambiguous"}\n',
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_object_plus_null_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            json.dumps(data, ensure_ascii=False) + "\nCorrection: null\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_two_fenced_values_are_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n"
-            "```json\nnull\n```\n", encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_no_json_reports_clear_error(self):
-        (self.results / f"{self.key}.result.json").write_text(
-            "this is not json at all\n", encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("没有找到 JSON", p.stdout + p.stderr)
-
-    def test_top_level_list_is_reported_not_crash(self):
-        (self.results / f"{self.key}.result.json").write_text("[]", encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("顶层必须是 JSON 对象", p.stdout + p.stderr)
+                self.assertIn(error, p.stdout + p.stderr)
 
 
 class RecordTest(_RecordBase):
@@ -420,14 +679,547 @@ class RecordTest(_RecordBase):
         super().setUpClass()
         git(cls.template, "repack", "-adq")
 
-    def prepare_repo(self):
-        # 这组测试会修改并提交知识文件，连同 Git 历史一起复制。
-        shutil.copytree(self.template, self.repo)
-        return self.repo
+    def prepare(self, *flags):
+        self.order, = self.prepare_orders([self.draft], *flags)
+        self.inputs = self.work.parent / "agents" / self.order["work_order_id"]
+        return self.order
+
+    def command(self, *args, expected=0):
+        p = run_py(self.repo, *args)
+        self.assertEqual(p.returncode, expected, p.stdout + p.stderr)
+        return p
+
+    def decision_prompt(self):
+        return self.command("scripts/groom_status.py", "--snapshot", str(self.meta), "--decision-prompt").stdout
+
+    def record_output(self, *flags):
+        p = self.run_record(*flags)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return p.stdout
+
+    def record(self, result):
+        self.write_result(result)
+        self.record_output()
+        return self.load_sidecar()
+
+    def assert_binding_mismatch(self):
+        self.assertEqual(self.run_record().returncode, 2)
+        self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
+
+    def write_source(self, text, suffix=".md"):
+        path = self.draft.with_name(self.key + suffix)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def review(self, verdict="insufficient", **fields):
+        result = self.result()
+        header = {k: result[k] for k in ("draft_key", "work_order_id", "snapshot_commit", "draft_sha256")}
+        write_json(self.results / f"{self.key}.review.json", dict(header, verdict=verdict, **fields))
+        return self.record(result)
+
+    def assert_approval_and_gate(self, approval=0, gate=0):
+        self.command(*self.approve, expected=approval)
+        self.command(*self.gate, expected=gate)
+
+    def test_numbered_evidence_is_rebuilt_from_bound_originals(self):
+        source = self.write_source("HCCL timeout\n端口掉线\n恢复端口后复测通过")
+        order = self.prepare("--inline")
+        packet = json.loads((self.inputs / "input.json").read_bytes())
+        self.assertEqual(packet["sources"][source.name]["2"], "端口掉线")
+        for i, summary in enumerate(packet["candidates"], 1):
+            self.assertNotIn("fix", summary)
+            detail = json.loads((self.inputs / f"{i}.json").read_bytes())
+            self.assertEqual({**summary, **detail["candidate"]}, order["candidates"][i - 1])
+        doc = self.result()
+        for item in doc["comparisons"]:
+            del item["evidence"]["fix"]  # 摘要里没有候选修复
+        review = doc["causal_review"]
+        for i, item in enumerate([*review["links"], review["fix_effect"]]):
+            del item["quote"], item["source"]
+            item["source_ref"] = min(i + 1, 3)
+        saved = self.record(doc)
+        self.assertTrue(saved["promotion_gate"]["allowed"])
+        links = saved["assessment"]["causal_review"]["links"]
+        self.assertEqual((links[1]["source"], links[1]["quote"]), (source.name, "端口掉线"))
+        self.command(*self.approve)
+        review["links"][1]["source_ref"] = 999
+        saved = self.record(doc)
+        self.assertTrue(saved["assessment"]["quote_issues"])
+        self.command(*self.approve, expected=3)
+        source.write_text("后来核实为误报", encoding="utf-8")
+        self.assertEqual(self.run_record().returncode, 2)
+
+    def test_split_followup_binds_both_raw_turns_and_keeps_causal_block(self):
+        order = self.prepare("--inline")
+        ident = order["work_order_id"]
+        result = inline_result(order)
+        item = result["comparisons"].pop()
+        first = write_json(self.base / "first.json", {"work_order_id": ident, "need_details": [1],
+                                                       "comparisons": [item]})
+        reply = self.command("scripts/groom_record.py", "--prepare-followup", str(first),
+                             "--draft-key", self.key, "--work-orders", str(self.work),
+                             "--results-dir", str(self.results)).stdout
+        self.assertIn("本轮清单 [1]", reply)
+        detail = json.loads((self.inputs / "1.json").read_bytes())
+        self.assertIn(detail["detail_ref"], reply.splitlines()[-1])
+        saved = self.results / "requests" / ident / "first.json"
+        self.assertEqual(saved.read_bytes(), first.read_bytes())
+        result["causal_review"]["coverage"]["omissions"] = ["缺少分支条件"]
+        result["comparisons"][0]["detail_ref"] = detail["detail_ref"]
+        path = self.write_result(result)
+        self.record_output()
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+        self.assertEqual(doc["provenance"]["result_sha256"],
+                         [hashlib.sha256(p.read_bytes()).hexdigest() for p in (first, path)])
+        self.assertEqual(self.record(result)["assessment_id"], doc["assessment_id"])
+        saved.write_bytes(saved.read_bytes() + b" ")
+        self.assertNotEqual(self.record(result)["assessment_id"], doc["assessment_id"])
+        saved.unlink()
+        self.assertEqual(self.run_record().returncode, 2)
+
+    def test_followup_keeps_exclusions_separate_from_unverified_claims(self):
+        result = inline_result(self.prepare("--inline"))
+        items = result["comparisons"]
+        items[1]["detail_ref"] = json.loads((self.inputs / "2.json").read_bytes())["detail_ref"]
+        self.assertTrue(self.record(result)["promotion_gate"]["allowed"])
+        items[0].update(evidence=dict.fromkeys(VALID_AXES, "different"), rationale="修复也不同")
+        path = self.write_result(result)
+        original = path.read_bytes()
+        for _ in range(2):
+            self.record_output("--json")
+            doc = self.load_sidecar()
+            self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+            self.assertIn("未补读", str(doc["assessment"]["review_reasons"]))
+            self.assertNotIn("修复也不同", str(doc["assessment"]))
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_early_inline_decision_reports_the_missing_detail_then_accepts_one_reply(self):
+        order = self.prepare("--inline")
+        messages = (self.inputs / "message.txt").read_text(encoding="utf-8")
+        packet = json.loads((self.inputs / "input.json").read_bytes())
+        idx = next(i for i, c in enumerate(order["candidates"], 1) if c["id"] == "CASE-LINK")
+        file = self.inputs / f"{idx}.json"
+        raw = file.read_text(encoding="utf-8")
+        detail = json.loads(raw)
+        self.assertEqual(packet["detail_chars"][idx - 1], len(raw))
+        self.assertIn("[1,2]", detail["reply"])
+        self.assertNotIn(detail["detail_ref"], messages)
+        self.assertNotIn(detail["detail_ref"], str(packet))
+        self.assertNotIn("fix", packet["candidates"][idx - 1])
+        self.assertEqual(detail["candidate"]["fix"], "restore link")
+        result = inline_result(order)
+        target = result["comparisons"][idx - 1]
+        target.update(classification="variant", confidence="medium", rationale="相同机制，触发条件不同",
+                      evidence=dict.fromkeys(VALID_AXES, "unknown"))
+        target["evidence"].update(root_cause="same", mechanism="same", trigger="different")
+        self.write_result(result)
+        p = self.run_record("--json")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        row = json.loads(p.stdout)["drafts"][0]
+        self.assertEqual(row["need_details"], [idx])
+        self.assertEqual(row["gate"]["blocked_reason"], "invalid-result")
+        self.assertFalse(self.load_sidecar()["assessment_id"])
+        self.assertIn('{"need_details":[' + str(idx) + ']}', self.run_record().stdout)
+        target.update(detail_ref=detail["detail_ref"])
+        target["evidence"]["fix"] = "same"
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["candidate_case"], "CASE-LINK")
+        self.assertEqual(doc["assessment"]["proposed_novelty"], "variant")
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        file.write_text(raw + " ", encoding="utf-8")
+        self.assert_binding_mismatch()
+
+    def test_inline_message_and_raw_result_preserve_evidence_and_review_summary(self):
+        source = self.write_source("原始记录" * 900 + "链路恢复后复测通过")
+        order = self.prepare("--inline")
+        ident = order["work_order_id"]
+        folder = self.inputs
+        msg = (folder / "message.txt").read_text(encoding="utf-8")
+        self.assertTrue(msg.endswith("\nEND_INPUT\n"))
+        view = (folder / "read.txt").read_text(encoding="utf-8")
+        self.assertTrue(all(len(line.encode("utf-16-le")) <= 3600 for line in view.splitlines()))
+        self.assertEqual(view.replace("\n", ""), msg.replace("\n", ""))
+        for instruction in ("独立判断", "GROOM_LOOKUP", "否则禁止调用任何工具", "不能把新路径当作来源键"):
+            self.assertIn(instruction, msg)
+        self.assertNotIn(str(self.repo), msg)
+        self.assertNotIn("独立复核 agent 提示词", msg)
+        data = json.loads(msg.split("\nBEGIN_INPUT\n")[1].removesuffix("\nEND_INPUT\n"))
+        self.assertEqual(data["case_refs"], ["verification.detail", "diagnosis.1.check", "diagnosis.1.expected"])
+        self.assertNotEqual(work_order_id({**order, "inline_prompt_sha256": "other"}), ident)
+        self.assertEqual(data["sources"][source.name], {"1": source.read_text(encoding="utf-8")})
+        self.assertEqual(data["work_order_id"], ident)
+        self.assertEqual([(n, c["id"]) for n, c in data["candidates"].items()],
+                         [(str(n), c["id"]) for n, c in enumerate(order["candidates"], 1)])
+        result = inline_result(order, source.name, "链路恢复后复测通过")
+        review = result["causal_review"]
+        del review["case_quote"]
+        review["case_ref"] = "diagnosis.1.check"
+        for link, ref in zip(review["links"], ("[1,2]", 1, "all"), strict=True):
+            del link["claim"]
+            link["claim_ref"] = ref
+        path = self.write_result(result)
+        raw = path.read_bytes()
+        # 更新技能后仍能核验此前派发的消息，校验时不依赖当前提示词。
+        self.prompt.write_text("updated", encoding="utf-8")
+        output = self.record_output()
+        self.assertIn("因果 0 引文 0", output)
+        doc = self.load_sidecar()
+        self.assertTrue(doc["promotion_gate"]["allowed"])
+        saved = doc["assessment"]["causal_review"]
+        self.assertEqual(saved["case_quote"], order["draft"]["diagnosis"][0]["check"])
+        self.assertEqual([link["claim_ref"] for link in saved["links"]], [[1, 2], [1], [1]])
+        self.assertEqual(path.read_bytes(), raw)
+
+        # 只有无关候选置信度降低时，整稿仍可通过。
+        private = "仅保留在本地记录的理由"
+        result["comparisons"][-1]["rationale"] = private
+        for index, expected in [(-1, "new_pattern/high allow"), (0, "new_pattern/medium pending-human-review")]:
+            result["comparisons"][index]["confidence"] = "medium"
+            self.write_result(result)
+            output = self.record_output()
+            self.assertIn(expected, output)
+            self.assertNotIn(private, output)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        reason = doc["assessment"]["review_reasons"][0]
+        self.assertIn(order["candidates"][-1]["id"], reason)
+        self.assertIn(reason, output)
+
+        (folder / "message.txt").write_bytes(("changed" + msg).encode("utf-8"))
+        self.assert_binding_mismatch()
+
+    def test_prepared_reply_is_bound_to_its_inputs_candidates_and_source(self):
+        source = self.write_source("同一端口掉线导致超时。恢复链路后复测通过。")
+        self.prepare("--agent-inputs")
+        packet = json.loads((self.inputs / "input.json").read_bytes())
+        review = causal_review(packet, source.name, packet["sources"][source.name][0])
+        for link in review["links"]:
+            del link["claim"]
+            link["claim_ref"] = [1]
+        result = {**packet["header"], "causal_review": review, "rationale": "机制均不同",
+                  "comparisons": [{"candidate_case": item["id"], "classification": "new_pattern",
+                                   "confidence": "high", "rationale": "根因和机制都不同",
+                                   "evidence": {"root_cause": "different", "mechanism": "different"}}
+                                  for item in packet["candidates"]]}
+        self.assertTrue(self.record(result)["promotion_gate"]["allowed"])
+        ident = self.order["work_order_id"]
+        old = self.order.copy()
+        del old["agent_input"]
+        self.assertNotEqual(work_order_id(old), ident)
+        self.assertNotEqual(work_order_id(dict(self.order, candidates=self.order["candidates"][::-1])), ident)
+        for name in ("input.json", "1.json"):
+            with self.subTest(name=name):
+                path = self.inputs / name
+                original = path.read_bytes()
+                changed = json.loads(original)
+                if name == "input.json":
+                    changed["candidates"][0]["root_cause"] = "unrelated cause"
+                else:
+                    changed["candidate"]["diagnosis"] = ["unrelated check"]
+                write_json(path, changed)
+                self.assert_binding_mismatch()
+                path.write_bytes(original)
+                self.record_output()
+        source.write_text("现场更新了结论", encoding="utf-8")
+        self.assert_binding_mismatch()
+
+    def test_closed_timeout_does_not_authorize_unsupported_disk_failure(self):
+        import yaml
+        data = yaml.safe_load(self.draft.read_text(encoding="utf-8"))
+        case = data["cases"][0]
+        case.update(title="HCCL timeout", symptoms=["HCCL timeout"], root_cause="磁盘已满",
+                    fix="清理磁盘", source_session="timeout",
+                    verification={"source": "investigation", "detail": "只观测到 HCCL timeout"})
+        self.draft.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        (self.repo / "traces").mkdir(exist_ok=True)
+        (self.repo / "traces" / "timeout.yaml").write_text(
+            "status: resolved\nactive_case: null\n", encoding="utf-8")
+        self.prepare()
+        result = self.result()
+        result["causal_review"]["links"][1].update(
+            verdict="insufficient", reason="超时记录没有磁盘写满的证据")
+        sidecar = self.record(result)
+        self.assertEqual(sidecar["assessment"]["proposed_novelty"], "new_pattern")
+        self.assertEqual(sidecar["promotion_gate"]["blocked_reason"], "causal-review-required")
+        output = self.command(*self.gate, expected=1).stdout
+        prompt = self.decision_prompt()
+        for text in (output, prompt):
+            self.assertIn("没有磁盘写满的证据", text)
+        self.assertNotIn("改判 variant", prompt)
+        self.assertNotIn("同意建议：new_pattern", prompt)
+        for decision in ("variant", "new_pattern", "defer", "reject", "covered"):
+            self.command("scripts/groom_decide.py", "--draft-key", self.key, "--decision", decision,
+                         "--candidate", "CASE-LINK", "--allow-unassessed",
+                         expected=3 if decision in ("variant", "new_pattern") else 0)
+
+    def test_quote_failure_has_its_own_gate_and_can_be_corrected_without_changing_the_draft(self):
+        result = self.result()
+        review = result["causal_review"]
+        review["links"][0]["claim"] = "改写后的现象"
+        original = self.draft.read_bytes()
+        self.write_result(result)
+        output = self.record_output("--report")
+        self.assertIn("quote-mismatch", output)
+        self.assertNotIn("补全证据后重跑", output)
+        doc = self.load_sidecar()
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "quote-mismatch")
+        self.assertIsNone(doc["assessment"]["causal_level"])
+        self.assertEqual(doc["assessment"]["causal_issues"], [])
+        self.assertEqual(len(doc["assessment"]["quote_issues"]), 1)
+        self.assertIn("causal_review: unverified", pr_marker(doc))
+        prompt = self.decision_prompt()
+        self.assertIn("修正审核引文", prompt)
+        self.assertNotIn("同意建议：new_pattern", prompt)
+        output = self.command(*self.approve, expected=3).stderr
+        self.assertIn("修正审核引文", output)
+        self.command(*self.gate, expected=1)
+        for link in review["links"]:
+            del link["claim"]
+            link["claim_ref"] = [1, 2] if link["field"] == "symptoms" else [1]
+        fixed = self.record(result)
+        self.assertNotEqual(doc["assessment_id"], fixed["assessment_id"])
+        self.assertEqual(fixed["assessment"]["quote_issues"], [])
+        self.assertTrue(fixed["promotion_gate"]["allowed"])
+        self.assert_approval_and_gate()
+        self.assertEqual(self.draft.read_bytes(), original)
+
+    def test_bad_effect_quote_is_separate_from_real_omission(self):
+        result = self.result()
+        review = result["causal_review"]
+        review["fix_effect"]["quote"] = "原文没有这条引文"
+        review["coverage"]["omissions"] = ["未保留重试限制"]
+        doc = self.record(result)
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+        self.assertEqual(doc["assessment"]["causal_issues"], ["草稿遗漏：未保留重试限制"])
+        self.assertIn("修复效果", doc["assessment"]["quote_issues"][0])
+
+    def test_excerpt_limit_visible_without_blocking_or_leaking_into_marker(self):
+        result = self.result()
+        limit = "只有脱敏复盘，未附原始 docx"
+        result["causal_review"]["coverage"]["source_limits"] = [limit]
+        self.write_result(result)
+        output = self.record_output("--report")
+        self.assertIn(limit, output)
+        doc = self.load_sidecar()
+        self.assertTrue(doc["promotion_gate"]["allowed"])
+        self.assertFalse(doc["assessment"]["review_required"])
+        prompt = self.decision_prompt()
+        self.assertIn(limit, prompt)
+        self.assertNotIn("补证后重跑", prompt)
+        self.command(*self.approve)
+        output = self.command(*self.marker).stdout
+        self.assertIn("causal_review: supported", output)
+        self.assertNotIn(limit, output)
+
+    def test_three_levels_keep_lower_priority_feedback_and_enforce_approval(self):
+        result = inline_result(self.prepare("--inline"))
+        review = result["causal_review"]
+        note = "保留了报错和发生时间，可补充日志检索词"
+        review["links"][0].update(verdict="advisory", reason=note)
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_level"], "advisory")
+        self.assertEqual(doc["assessment"]["causal_suggestions"], ["现象：" + note])
+        self.assertEqual(doc["assessment"]["review_reasons"], [])
+        self.assertFalse(doc["assessment"]["review_required"])
+        self.assertTrue(doc["promotion_gate"]["allowed"])
+
+        question = "故障时段一致，请确认两条告警是否属于同一端口"
+        review["links"][1].update(verdict="needs_review", reason=question)
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_level"], "review")
+        self.assertEqual(doc["assessment"]["causal_questions"], ["根因：" + question])
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.command(*self.gate, expected=1)
+        prompt = self.decision_prompt()
+        self.assertIn("[人工确认] 根因：" + question, prompt)
+        self.assertIn("[仅提示] 现象：" + note, prompt)
+        self.assertEqual(prompt.count(question), 1)
+        self.assertIn("同意建议：new_pattern", prompt)
+        self.assert_approval_and_gate()
+        self.assertTrue(self.record(result)["promotion_gate"]["allowed"])
+
+        review["links"][2].update(verdict="contradicted", reason="恢复步骤顺序与原文相反")
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_level"], "block")
+        self.assertFalse(doc["human_decision_valid"])
+        self.assertFalse(doc["promotion_gate"]["allowed"])
+        self.assert_approval_and_gate(approval=3, gate=1)
+        report = self.record_output("--report")
+        for text in ("[强制拦截]", "[人工确认] 根因：" + question, "[仅提示] 现象：" + note):
+            self.assertIn(text, report)
+
+    def test_metric_summary_is_advisory_but_missing_action_branch_is_not(self):
+        source = self.write_source("检查 SMART 计数：Reallocated_Sectors_Count、Offline_Uncorrectable。有计数换盘，否则换背板")
+        for fix, level in (("有计数换盘，否则换背板", "advisory"), ("换背板", "review")):
+            self.draft = write_draft(self.repo, key=self.key, cid="DRAFT-A", title="磁盘错误",
+                                     root_cause="背板故障", fix=fix, symptoms=("SMART 无异常",))
+            order = self.prepare("--inline")
+            result = inline_result(order, source.name, "有计数换盘，否则换背板")
+            doc = self.record(result)
+            self.assertIn("Offline_Uncorrectable", str(order["evidence_questions"]))
+            self.assertEqual(doc["assessment"]["causal_level"], level)
+            self.assertIn("Offline_Uncorrectable", str(doc["assessment"]["causal_suggestions"]))
+            self.assertEqual(doc["promotion_gate"]["allowed"], level == "advisory")
+        self.assertIn("分支", str(doc["assessment"]["causal_questions"]))
+        result["causal_review"]["coverage"]["omissions"] = ["遗漏有计数时换盘，会误换背板"]
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_level"], "block")
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+        self.command(*self.approve, expected=3)
+
+    def test_source_check_moves_supported_result_to_human_and_never_clears_a_gap(self):
+        self.draft = write_draft(self.repo, key=self.key, cid="DRAFT-A", title="HCCL timeout",
+                                 root_cause="不是硬件故障", fix="恢复链路", symptoms=("通信超时",))
+        source = self.write_source("未搜到 hardware error\n恢复链路后通信正常")
+        order = self.prepare("--inline")
+        message = (self.inputs / "message.txt").read_text(encoding="utf-8")
+        data = json.loads(message.split("\nBEGIN_INPUT\n")[1].removesuffix("\nEND_INPUT\n"))
+        self.assertIn("独立排除依据", data["evidence_questions"][0])
+        self.assertNotEqual(order["work_order_id"], work_order_id(dict(order, evidence_questions=[])))
+        result = inline_result(order, source.name, "恢复链路后通信正常")
+        review = result["causal_review"]
+        review["evidence_questions"] = []  # 模型不能取消脚本从本地原文找出的疑点。
+        review["links"][1]["verdict"] = "advisory"
+        doc = self.record(result)
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertEqual(doc["assessment"]["causal_issues"], [])
+        self.assertEqual(doc["assessment"]["review_reasons"][0], data["evidence_questions"][0])
+        self.command(*self.gate, expected=1)
+        # 旧版记录没有核对项。先重录同一份回答，不能直接补一个批准。
+        del doc["assessment"]["evidence_questions"]
+        write_json(self.sidecar(), doc)
+        refused = self.command(*self.approve, expected=3)
+        self.assertIn("重新记录", refused.stderr)
+        self.assertNotIn("补证", refused.stderr)
+        self.record(result)
+        self.assert_approval_and_gate()
+        review["links"][1]["verdict"] = "insufficient"
+        doc = self.record(result)
+        self.assertFalse(doc["promotion_gate"]["allowed"])
+        self.assertTrue(doc["assessment"]["causal_issues"])
+        self.command(*self.approve, expected=3)
+
+    def assert_requires_approval(self, doc):
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertIn("causal_review: unverified", pr_marker(doc))
+        self.command(*self.gate, expected=1)
+        self.assert_approval_and_gate()
+        self.assertIn("causal_review: supported", pr_marker(self.load_sidecar()))
+
+    def test_source_uncertainty_needs_bound_human_decision(self):
+        result = self.result()
+        result["causal_review"]["links"][1].update(
+            verdict="source_uncertain", reason="复盘只提出链路故障的可能性")
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_issues"], [])
+        self.assertIn("可能性", doc["assessment"]["review_reasons"][0])
+        self.assert_requires_approval(doc)
+        result["causal_review"]["links"][1]["reason"] = "复盘只有推测，未追溯端口"
+        self.record(result)
+        self.command(*self.gate, expected=1)
+        self.assertIn("causal_review: unverified", pr_marker(self.load_sidecar()))
+
+    def assert_source_edit_invalidates_approval(self, source, replacement, *private):
+        self.command(*self.gate)
+        self.command(*self.approve)
+        marker = self.command(*self.marker).stdout
+        self.assertIn("causal_review: supported", marker)
+        self.assertIn("causal_schema: groom-causal/v2", marker)
+        for text in private:
+            self.assertNotIn(text, marker)
+        source.write_text(replacement, encoding="utf-8")
+        status = self.command("scripts/groom_status.py", "--snapshot", str(self.meta), "--json")
+        row = json.loads(status.stdout)["drafts"][0]
+        self.assertTrue(row["stale"])
+        self.assertFalse(row["human_decision_valid"])
+        self.assertFalse(row["gate"]["allowed"])
+        self.assertEqual(row["fix_effect"], "效果待核对")
+        for cmd, code in ((self.gate, 1), (self.approve, 3), (self.marker, 3)):
+            p = self.command(*cmd, expected=code)
+            self.assertIn("材料已变化", p.stdout + p.stderr)
+        self.assert_binding_mismatch()
+
+    def test_source_change_invalidates_work_order_approval_and_marker(self):
+        source = self.write_source("端口掉线后出现 HCCL timeout")
+        self.prepare()
+        result = self.result()
+        result["causal_review"] = causal_review(self.order, source.name, "端口掉线")
+        self.record(result)
+        self.assert_source_edit_invalidates_approval(source, "端口掉线是误报", "端口掉线")
+
+    def test_missing_review_stops_external_draft(self):
+        result = self.result()
+        del result["causal_review"]
+        self.assertFalse(self.record(result)["promotion_gate"]["allowed"])
+        output = self.command(*self.gate, expected=1).stdout
+        self.assertIn("缺少有效的单案例因果审核", output)
+
+    def test_unregistered_original_cannot_authorize_a_claim(self):
+        # 即使另一个文件确有这句话，未经登记的原件也不能直接授权入库。
+        original = self.base / "incident.md"
+        original.write_text("HCCL timeout after link down", encoding="utf-8")
+        result = self.result()
+        result["causal_review"] = causal_review(self.order, str(original), original.read_text(encoding="utf-8"))
+        self.assertEqual(self.record(result)["promotion_gate"]["blocked_reason"], "quote-mismatch")
+
+    def test_local_map_and_pointer_survive_gate_and_recheck_source_edits(self):
+        self.write_source("# 原文见：https://example.org/issues/42")
+        data = ("evidence_map:\n  port:\n    origin: 'issue #42 comment 6'\n"
+                "    claim: link failure\n    quote: HCCL timeout after link down, restore link resolved it\n")
+        src = self.write_source(data, ".sources.yaml")
+        self.command("scripts/verify_case_draft.py", str(self.draft.parent))
+        self.prepare()
+        result = self.result()
+        result["causal_review"] = causal_review(self.order, "map:port", "HCCL timeout after link down")
+        result["causal_review"]["links"][2]["quote"] = "restore link resolved it"
+        result["causal_review"]["fix_effect"]["quote"] = "restore link resolved it"
+        self.write_result(result)
+        self.record_output("--report")
+        self.assertEqual(self.load_sidecar()["assessment"]["causal_issues"], [])
+        self.assert_source_edit_invalidates_approval(src, data.replace("comment 6", "comment 7"),
+                                                     "restore link resolved it", "comment 6")
+
+    def test_reviewer_suggestion_alone_does_not_require_human_review(self):
+        doc = self.review(verdict="confirm", issues=[], causal_issues=[], suggestions=["补充时间单位"])
+        self.assertEqual(doc["assessment"]["causal_level"], "advisory")
+        self.assertFalse(doc["assessment"]["review_required"])
+        self.assertTrue(doc["promotion_gate"]["allowed"])
+
+    def test_reviewer_can_raise_uncertainty_even_if_primary_supports_all_links(self):
+        question = "链路中断是否影响了同一通信组仍属推测"
+        doc = self.review(verdict="confirm", issues=[], causal_issues=[], source_question=question,
+                          suggestions=["可以合并重复的日志说明"])
+        self.assertEqual(doc["assessment"]["causal_level"], "review")
+        self.assertEqual(doc["assessment"]["causal_suggestions"], ["复核：可以合并重复的日志说明"])
+        self.assertIn(question, doc["assessment"]["review_reasons"][0])
+        self.assert_requires_approval(doc)
+
+    def test_reviewer_must_distinguish_unreadable_evidence_from_candidate_doubt(self):
+        reason = "支撑根因的必要段落无法核对"
+        missing = {"issues": [], "causal_issues": [], "source_question": "", "rationale": reason}
+        uncertain = {"issues": ["无法确认中间环节"]}
+        for fields in (uncertain, dict(uncertain, causal_issues=["没有退出记录"]),
+                       missing, dict(missing, source_question=" "), dict(missing, causal_issues=[reason])):
+            with self.subTest(fields=fields):
+                doc = self.review(**fields)
+                self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+                self.assertTrue(doc["assessment"]["causal_issues"])
+                if "rationale" in fields:
+                    self.assertIn(reason, doc["assessment"]["causal_issues"][0])
+                self.command(*self.approve, expected=3)
+                prompt = self.decision_prompt()
+                self.assertIn("效果待核对", prompt)
+                self.assertNotIn("效果已验证", prompt)
+        doc = self.review(issues=["候选环境无法比较"], causal_issues=[], rationale="仅判重不确定")
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertEqual(doc["assessment"]["causal_issues"], [])
+        self.command(*self.approve)
 
     def test_local_recheck_binds_original_report_and_limits_quarterly_changes(self):
         report = self.draft.parent / "draft-a.md"
         report.write_text("复盘原稿", encoding="utf-8")
+        self.prepare()
         self.write_result(self.result())
         p = self.run_record()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -507,6 +1299,9 @@ class RecordTest(_RecordBase):
         self.assertEqual(a["proposed_novelty"], "covered")
         self.assertEqual(a["candidate_case"], target)
         self.assertTrue(a["review_required"])
+        self.assertIn(target, a["review_reasons"][0])
+        self.assertIn("覆盖", a["review_reasons"][0])
+        self.assertEqual((a["causal_issues"], a["quote_issues"]), ([], []))
         self.assertIsNone(doc["human_decision"])
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
         self.assertEqual(doc["provenance"]["compared_against_commit"], self.meta_doc["commit"])
@@ -518,6 +1313,7 @@ class RecordTest(_RecordBase):
         a = self.load_sidecar()["assessment"]
         self.assertEqual(a["proposed_novelty"], "new_pattern")
         self.assertFalse(a["review_required"])
+        self.assertEqual(a["review_reasons"], [])
         self.assertIsNone(self.load_sidecar()["promotion_gate"]["blocked_reason"])
 
     def test_contradiction_does_not_force_a_merge(self):
@@ -561,9 +1357,13 @@ class RecordTest(_RecordBase):
         doc = self.result()
         doc["comparisons"] = doc["comparisons"][:1]     # 漏掉其余候选
         self.write_result(doc)
-        p = self.run_record()
+        p = self.run_record("--report")
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         a = self.load_sidecar()["assessment"]
+        self.assertIsNone(a["causal_level"])
+        self.assertEqual(a["causal_issues"], [])
+        self.assertNotIn("强制拦截", p.stdout)
+        self.assertIn("请核对工作单和审核结果", p.stdout)
         self.assertEqual(a["proposed_novelty"], "ambiguous")
         self.assertIn("未覆盖", a["rationale"])
         self.assertIsNone(self.load_sidecar()["assessment_id"])
@@ -593,6 +1393,7 @@ class RecordTest(_RecordBase):
             "draft_sha256": self.order["draft"]["case_sha256"],
             "agent": {"id": "reviewer-1"},
             "verdict": "challenge", "false_merge_risk": True,
+            "causal_issues": [],
             "issues": ["症状相同但根因不同：一个是链路，一个是端口"],
             "rationale": "证据不足",
         })
@@ -606,12 +1407,35 @@ class RecordTest(_RecordBase):
 
     def test_rerun_is_idempotent(self):
         self.write_result(self.result())
-        self.assertEqual(self.run_record().returncode, 0)
+
+        def summary():
+            return json.loads(self.record_output("--json"))["drafts"][0]
+
+        written = summary()
+        self.assertTrue(Path(written.pop("path")).samefile(self.sidecar()))
+        self.assertEqual(written["state"], "written")
         before = self.sidecar().read_bytes()
+        self.assertEqual(summary(), {**written, "state": "unchanged"})
         p = self.run_record()
         self.assertEqual(p.returncode, 0)
         self.assertIn("未变 1", p.stdout)
         self.assertEqual(self.sidecar().read_bytes(), before)
+
+    def test_replaying_legacy_medium_result_preserves_file_and_history(self):
+        doc = self.record(self.result(all_high=False))
+        reason = doc["assessment"]["review_reasons"][0]
+        doc["assessment"]["review_reasons"] = []
+        write_json(self.sidecar(), doc)
+        before = self.sidecar().read_bytes()
+        summary = json.loads(self.record_output("--json"))
+        self.assertEqual(summary["unchanged"], [self.key])
+        self.assertEqual(summary["drafts"][0]["assessment"]["review_reasons"], [reason])
+        self.assertEqual(self.sidecar().read_bytes(), before)
+
+        # 非自动生成的差异仍须识别。
+        doc["assessment"]["review_reasons"] = ["原有问题", reason]
+        write_json(self.sidecar(), doc)
+        self.assertEqual(json.loads(self.record_output("--json"))["written"], [self.key])
 
     def test_human_decision_survives_agent_rerun(self):
         target = self.order["candidates"][0]["id"]

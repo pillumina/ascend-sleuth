@@ -19,6 +19,9 @@ CASE_TMPL = """cases:
     fix: "{fix}"
     severity: service-affecting
     fix_type: config-change
+    verification:
+      source: engineer-report
+      detail: "现场确认 {root_cause}，执行 {fix} 后恢复"
     quickly_check:
       primary:
         command_template: "grep -i '{sig}' {{{{log_path}}}}"
@@ -28,6 +31,46 @@ CASE_TMPL = """cases:
         command_template: "echo {cid}"
         expected: "regex:{cid}"
 """
+
+
+def causal_review(order, source="verification.detail", quote=None):
+    """构造一份审核记录，用于测试程序校验，不代表模型判断。"""
+    draft = order["draft"]
+    detail = draft["verification"]["detail"]
+    ref = {"source": source, "quote": quote or detail}
+    symptoms = draft["symptoms"]
+    return {
+        "schema": "groom-causal/v2", "case_quote": detail,
+        "links": [
+            {**ref, "field": field, "claim": claim, "verdict": "supported", "reason": reason}
+            for field, claim, reason in (
+                ("symptoms", symptoms[0] if isinstance(symptoms, list) else symptoms, "现场记录来自同一故障"),
+                ("root_cause", draft["root_cause"], "现场观测与失败顺序一致"),
+                ("fix", draft["fix"], "处置消除了触发条件"),
+            )
+        ],
+        "coverage": {"scope": "full", "checked": "故障条件和恢复步骤", "omissions": []},
+        "fix_effect": {**ref, "status": "verified", "reason": "现场回报处置后恢复"},
+    }
+
+
+def copy_inline_prompt(repo):
+    rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    return Path(shutil.copyfile(ROOT / rel, repo / rel))
+
+
+def inline_result(order, source="verification.detail", quote=None):
+    """模拟首轮给出有据结论，按根因和机制排除全部候选。"""
+    return {
+        "schema": "groom-inline/v1", "work_order_id": order["work_order_id"],
+        "causal_review": causal_review(order, source, quote),
+        "comparisons": [
+            {"candidate_no": n, "classification": "new_pattern", "confidence": "high",
+             "evidence": {"root_cause": "different", "mechanism": "different"}, "rationale": "根因和机制均不同"}
+            for n in range(1, len(order["candidates"]) + 1)
+        ],
+    }
 
 
 def env():

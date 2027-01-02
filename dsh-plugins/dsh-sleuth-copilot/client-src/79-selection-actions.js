@@ -604,9 +604,25 @@
             assessmentRows.push(h('div', { key: 'rationale', className: 'scp-sed-kv-row' },
               h('dt', {}, tr('sediment.detail.rationale')), h('dd', {}, sedPick.rationale)))
           }
-          if (sedPick.reviewReasons && sedPick.reviewReasons.length) {
-            assessmentRows.push(h('div', { key: 'review', className: 'scp-sed-kv-row' },
-              h('dt', {}, tr('sediment.detail.review')), h('dd', {}, sedPick.reviewReasons.join('；'))))
+          if (['block', 'review', 'advisory'].includes(sedPick.causalLevel)) {
+            assessmentRows.push(h('div', { key: 'causalLevel', className: 'scp-sed-kv-row' },
+              h('dt', {}, tr('sediment.detail.causalLevel')), h('dd', {}, tr('sediment.detail.causal.' + sedPick.causalLevel))))
+          }
+          // 旧记录的复核项可能包含所有意见。已分项列出的内容不在末尾重复。
+          const listed = new Set()
+          for (const [field, label] of [
+            ['causalIssues', 'sediment.detail.causal.block'],
+            ['quoteIssues', 'sediment.detail.quoteIssues'],
+            ['causalQuestions', 'sediment.detail.causal.review'],
+            ['causalSuggestions', 'sediment.detail.causalSuggestions'],
+            ['sourceLimits', 'sediment.detail.sourceLimits'],
+            ['reviewReasons', 'sediment.detail.review'],
+          ]) {
+            const items = (sedPick[field] || []).filter(item => field !== 'reviewReasons' || !listed.has(item))
+            if (!items.length) continue
+            items.forEach(item => listed.add(item))
+            assessmentRows.push(h('div', { key: field, className: 'scp-sed-kv-row' },
+              h('dt', {}, tr(label)), h('dd', {}, items.join('；'))))
           }
           assessmentRows.push(h('div', { key: 'assessed', className: 'scp-sed-kv-row' },
             h('dt', {}, tr('sediment.detail.assessed')),

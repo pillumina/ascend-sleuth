@@ -4,19 +4,20 @@
 # 它只做"缩小阅读面"，不做语义判断：
 #   - 输入 = 快照的 `knowledge/_index.yaml` 行（一行一条 case，不含全文）+ 本地草稿；
 #   - 打分 = 报错字面量命中 / token 交集 / 标签与标题重叠（确定性、可复现）；
-#   - 输出 = 每份草稿一张 work order：草稿本体 + 有界候选（默认 6，硬上限 8）的摘录。
+#   - 输出 = 每份草稿一张 work order：草稿本体 + 有界候选（默认 6，硬上限 8）的完整内容。
 #
 # 为什么不直接把全库给 agent：一次 groom 十几份草稿 × 160 条 case，全量正文是十几万 token，
 # 而且大部分与草稿无关。候选检索是**注意力预算**，语义判断才是 agent 的活。
 #
 # 为什么检索也要看 root_cause/fix（索引行里没有）：索引行只有标题/症状/token，而改写过的
 # 重复根因常常症状词不同、根因词相同。本脚本用索引行做**召回**（宽松），再把候选全文的
-# root_cause/fix 摘录给 agent 复核；不在这里做"像不像"的结论。
+# root_cause/fix 给 agent 复核；不在这里做"像不像"的结论。
 #
 # 用法：
+#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --agent-inputs
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --agent-views
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --draft <draft.case.yaml> --out work.json
-#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --offline   # 允许非权威快照
+#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --inline
 #
 # 退出码：0 = 生成了工作单（可含 0 份草稿）；2 = 快照/索引不可用或参数不满足。
 
@@ -27,19 +28,188 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 from _lexical import tokens_of
+from groom_causality import (
+    PROMOTING, REQUIRED_FIELDS, REVIEW_SCHEMA, case_refs, promotion_issue, review_sources, source_hashes,
+    case_sources, evidence_questions, numbered_sources, preflight_sources, source_texts, with_verification,
+)
 from groom_common import (
     SCHEMA_WORK_ORDER, Draft, atomic_write_text, canonical_content_sha, case_fingerprint, draft_cases,
-    draft_text_of, find_drafts, load_assessment, load_json, load_yaml, now_iso,
-    sanitize_key, shared_inbox, short_sha, work_order_id,
+    draft_source_sha, draft_text_of, find_drafts, json_case, load_assessment, load_json, load_yaml, now_iso,
+    sanitize_key, sha256_full, shared_inbox, short_sha, stable_sha, work_order_id,
 )
 import pr_status
 from _cli import main_entry
+from verify_case_draft import check_case_shape
 
 DEFAULT_TOP = 6
 HARD_TOP = 8
 DEFAULT_MIN = 3
 AGENT_LINE_LIMIT = 1800  # DSH Read 默认每行最多 2,000 个 UTF-16 代码单元。
+
+# 仅限制自动交给模型的正文。长材料仍可走完整工作单，不能截掉结论和反例。
+MAX_INPUT_CHARS = 24_000
+DRAFT_METADATA = {"draft_key", "case_sha256", "source_hashes", "layout", "case_file", "case_id"}
+LINE_REFS = "lines/v1"
+DETAIL_REFS = "detail-ref/v3"
+DETAIL_FORMATS = ("detail-ref/v1", "detail-ref/v2", DETAIL_REFS)
+AGENT_INPUT = "groom-agent-input/v1"
+INLINE_INPUT = "groom-inline/v1"
+# 550bb783 及以前的单稿消息未在工作单记录提示词指纹。只接受当时的比较提示词。
+LEGACY_PROMPT_SHA256 = "56bb4cd5c06efb8d4e9cf43dc6d0d16ad0f8126701af309e72a819ff37b7b3dd"
+
+# 只用于排除根因、机制均明显不同的候选。其余字段在同一份单里按需一次补齐。
+BRIEF_FIELDS = {
+    "id", "namespace", "title", "root_cause", "cause", "mechanism", "failure_mechanism",
+    "trigger", "compat", "platforms", "environment", "scope", "fix", "fix_type", "severity",
+}
+
+
+# 首轮只能排除根因和机制均不同的候选。其余要取详情，再判断修复和范围。
+FIRST_FIELDS = BRIEF_FIELDS - {"fix", "fix_type", "severity", "compat", "platforms", "environment"}
+
+
+def result_header(order):
+    draft = order["draft"]
+    return {
+        "draft_key": draft["draft_key"], "work_order_id": order["work_order_id"],
+        "snapshot_commit": order["snapshot"]["commit"], "draft_sha256": draft["case_sha256"],
+        "candidate_ids": [c["id"] for c in order["candidates"]],
+    }
+
+
+class InvalidSource(ValueError):
+    """这份草稿的来源记录不完整，不派发给比较者。"""
+
+
+def inline_prompt():
+    ref = Path(__file__).resolve().parents[1] / "skills/knowledge-groom/references/subagent-prompts.md"
+    section = ref.read_text(encoding="utf-8").partition("## 比较 agent 提示词")[2].split("\n## ", 1)[0]
+    prompt, end, _ = section.partition("```text\n")[2].partition("\n```")
+    if not end or not prompt.strip():
+        raise ValueError("找不到比较 agent 提示词")
+    return prompt
+
+
+def inline_message(packet, order, prompt):
+    """供宿主直接发送的单稿首条消息。旧单按派发时的提示词与字段复核。"""
+    if sha256_full(prompt) != order.get("inline_prompt_sha256", LEGACY_PROMPT_SHA256):
+        raise ValueError("单稿输入 message.txt 的比较提示词已变化")
+    # 提交、草稿和候选清单由记录脚本按单号还原，避免模型抄写多个指纹和长编号。
+    data = {
+        "work_order_id": packet["header"]["work_order_id"],
+        "draft": packet["draft"], "sources": packet["sources"],
+        "candidates": {str(i): c for i, c in enumerate(packet["candidates"], 1)},
+    }
+    if "inline_prompt_sha256" in order:
+        data["case_refs"] = list(case_refs(packet["draft"]))
+    if order.get("evidence_questions"):
+        data["evidence_questions"] = order["evidence_questions"]
+    body = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) if order.get("evidence_format") == LINE_REFS
+            else json.dumps(data, ensure_ascii=False, indent=0, separators=(",", ":")))
+    return f"{prompt}\n\nBEGIN_INPUT\n{body}\nEND_INPUT\n"
+
+
+def detail_ref(order, number):
+    """详情引用同时绑定本单、候选序号和正文。首轮消息不包含此值。"""
+    return stable_sha([order["work_order_id"], number, order["candidates"][number - 1]])[:12]
+
+
+def candidate_inputs(order):
+    """派发和记录共用同一份候选拆分、序列化与补读长度。"""
+    detail_format = order.get("detail_format")
+    if "detail_format" in order and detail_format not in DETAIL_FORMATS:
+        raise ValueError("候选详情格式未知，请重建工作单")
+    fields = FIRST_FIELDS if order.get("evidence_format") == LINE_REFS else BRIEF_FIELDS
+    candidates = order["candidates"]
+    numbers = ",".join(str(n) for n in range(1, len(candidates) + 1))
+    summaries, files = [], {}
+    for i, case in enumerate(candidates, 1):
+        # 首轮和补读字段互补，只有 id 重复。保留原顺序以便逐字节复查历史工作单。
+        summaries.append({k: v for k, v in case.items() if k in fields})
+        item = {k: v for k, v in case.items() if k == "id" or k not in fields}
+        body = {"work_order_id": order["work_order_id"], "candidate": item}
+        if detail_format in DETAIL_FORMATS:
+            body["detail_ref"] = detail_ref(order, i)
+        if detail_format in ("detail-ref/v2", DETAIL_REFS):
+            if detail_format == DETAIL_REFS:
+                body["reply"] = (f'"schema":"{INLINE_INPUT}"。按本轮清单，无清单答 [{numbers}]。'
+                                 f'候选 {i} 填 detail_ref。')
+            else:
+                body["reply"] = (f'顶层 "schema":"{INLINE_INPUT}"、work_order_id、causal_review，'
+                                 f'comparisons 全部候选 [{numbers}] 各一次')
+        files[f"{i}.json"] = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    return summaries, files
+
+
+def agent_files(order, texts, *, prompt=None, sources=None):
+    """派发时复用本稿预检通过的原文。记录时从当前材料重新解析并逐字节核对。"""
+    if order.get("agent_input") not in (AGENT_INPUT, INLINE_INPUT):
+        raise ValueError("未知的单稿输入格式，请重建工作单")
+    draft = order["draft"]
+    if source_hashes(texts) != draft["source_hashes"]:
+        raise ValueError("本单来源已变化，请重建工作单")
+    numbered = order.get("evidence_format") == LINE_REFS
+    if sources is None:
+        issues = []
+        sources = case_sources(draft, texts, issues) if numbered else review_sources(texts, issues)
+        if issues:
+            raise InvalidSource("；".join(issues))
+    summaries, files = candidate_inputs(order)
+    packet = {
+        "header": result_header(order),
+        "draft": {k: v for k, v in draft.items() if k not in DRAFT_METADATA},
+        "sources": numbered_sources(sources) if numbered else sources, "candidates": summaries,
+        "detail_chars": [len(body) for body in files.values()],
+    }
+    files["input.json"] = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+    if order["agent_input"] == INLINE_INPUT:
+        files["message.txt"] = inline_message(packet, order, inline_prompt() if prompt is None else prompt)
+        if numbered:
+            # Read 有行长上限。保留可直接发送的 JSON，分行副本只供逐行读取。
+            intro, _, body = files["message.txt"].partition("\n\nBEGIN_INPUT\n")
+            view = order_text(json.loads(body.removesuffix("\nEND_INPUT\n")))
+            files["read.txt"] = f"{intro}\n\nBEGIN_INPUT\n{view}END_INPUT\n"
+    return files
+
+
+def agent_directory(root, ident):
+    # 文件名只用脚本计算的指纹和序号，不拼接来自草稿的路径。
+    if root is None or not re.fullmatch(r"[0-9a-f]{64}", ident):
+        raise ValueError("缺少单稿输入目录或工作单号无效")
+    dest = root / ident
+    if root.is_symlink() or dest.is_symlink():
+        raise ValueError("单稿输入目录不能是符号链接")
+    return dest
+
+
+def write_agent_input(root, order, texts, *, prompt=None, sources=None):
+    dest = agent_directory(root, order["work_order_id"])
+    files = agent_files(order, texts, prompt=prompt, sources=sources)
+    for name, data in files.items():
+        atomic_write_text(dest / name, data)
+    return len(files.get("message.txt", files["input.json"]))
+
+
+def verify_agent_input(root, order, texts, work_id=None):
+    """work_id 已按当前工作单算出。按派发时的提示词和当前来源逐字节复核。"""
+    dest = agent_directory(root, work_id or work_order_id(order))
+
+    def read(name):
+        path = dest / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"单稿输入 {name} 缺失或为符号链接")
+        return path.read_bytes()
+
+    message = read("message.txt") if order["agent_input"] == INLINE_INPUT else None
+    prompt = message.partition(b"\n\nBEGIN_INPUT\n")[0].decode() if message is not None else None
+    for name, data in agent_files(order, texts, prompt=prompt).items():
+        observed = message if name == "message.txt" else read(name)
+        if observed != data.encode():
+            raise ValueError(f"单稿输入 {name} 已变化，请重建工作单并重新审核")
+
 
 # 中文按二元字组、英文按词；只用于"标题/症状"的弱重叠，不用于判重。
 _CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -154,82 +324,25 @@ def rank(row, draft_units, draft_tokens, draft_tags, draft_sig_text, draft_acron
     }
 
 
-def _trunc(value, n):
-    if value is None:
-        return None
-    text = str(value).strip()
-    return text if len(text) <= n else text[:n].rstrip() + "…"
+def case_payload(path: Path, row, rel_file: str):
+    """候选条数有上限，选中的案例保留全部步骤、判据和适用条件。"""
+    data = load_yaml(path)
+    case = next((c for c in data["cases"] if c.get("id") == row["id"]), None)
+    if not case:
+        raise ValueError(f"{rel_file} 中找不到候选 {row['id']}")
+    return {**json_case(case), "namespace": row.get("ns"), "file": rel_file,
+            "content_sha256": canonical_content_sha(case)}
 
 
-def case_excerpt(path: Path, row, rel_file: str):
-    """候选的**有界**摘录：只取判重需要的字段，不把整库正文送出去。"""
-    case = {}
-    try:
-        data = load_yaml(path) or {}
-        cases = data.get("cases") if isinstance(data, dict) else None
-        if isinstance(cases, list) and cases:
-            case = cases[0] if isinstance(cases[0], dict) else {}
-    except Exception:
-        case = {}
-    symptoms = case.get("symptoms") or row.get("symptoms") or []
-    if isinstance(symptoms, str):
-        symptoms = [symptoms]
-    diagnosis = []
-    for step in (case.get("diagnosis") or [])[:3]:
-        if isinstance(step, dict):
-            diagnosis.append({
-                "check": _trunc(step.get("check"), 200),
-                "command_template": _trunc(step.get("command_template"), 200),
-                "expected": _trunc(step.get("expected"), 160),
-                "fix_on_mismatch": _trunc(step.get("fix_on_mismatch"), 200),
-            })
-    qc = case.get("quickly_check") or {}
-    primary = (qc.get("primary") or {}) if isinstance(qc, dict) else {}
+def draft_payload(draft: Draft, case: dict, texts):
     return {
-        "id": row.get("id"),
-        "title": _trunc(case.get("title") or row.get("title"), 240),
-        "category": row.get("category"),
-        "namespace": row.get("ns"),
-        "tags": (case.get("tags") or row.get("tags") or [])[:12],
-        "symptoms": [_trunc(s, 240) for s in symptoms[:5]],
-        "root_cause": _trunc(case.get("root_cause"), 500),
-        "fix": _trunc(case.get("fix"), 500),
-        "compat": _trunc(case.get("compat") or row.get("compat"), 240),
-        "platforms": case.get("platforms") or [],
-        "verification": case.get("verification") or {},
-        "quickly_check": {
-            "command_template": _trunc(primary.get("command_template"), 240),
-            "expected": _trunc(primary.get("expected"), 200),
-        },
-        "diagnosis_head": diagnosis,
-        "file": rel_file,
-        "content_sha256": canonical_content_sha(case) if case else None,
-        "retrieval": None,  # 由调用方填
-    }
-
-
-def draft_payload(draft: Draft, case: dict):
-    symptoms = case.get("symptoms") or []
-    if isinstance(symptoms, str):
-        symptoms = [symptoms]
-    return {
+        **json_case(case),
         "draft_key": draft.key,
         "layout": draft.layout,
-        "case_file": str(draft.case_path),
+        "case_file": str(draft.case_path.resolve()),
         "case_id": case.get("id"),
-        "title": case.get("title"),
-        "category": case.get("category"),
-        "tags": case.get("tags") or [],
-        "symptoms": symptoms,
-        "root_cause": case.get("root_cause"),
-        "fix": case.get("fix"),
-        "compat": case.get("compat"),
-        "platforms": case.get("platforms") or [],
-        "verification": case.get("verification") or {},
-        "quickly_check": case.get("quickly_check") or {},
-        "diagnosis": case.get("diagnosis") or [],
-        "source_session": case.get("source_session"),
         "case_sha256": case_fingerprint(case),
+        "source_hashes": source_hashes(texts),
     }
 
 
@@ -280,14 +393,9 @@ def select_candidates(rows, payload, top, min_candidates):
     out = []
     for score, row in selected:
         rel = str(row.get("file") or "")
-        path = (snapshot_path_root / rel) if rel else None
-        excerpt = case_excerpt(path, row, rel) if path and path.exists() else {
-            "id": row.get("id"), "title": _trunc(row.get("title"), 240),
-            "category": row.get("category"), "namespace": row.get("ns"),
-            "file": rel, "retrieval": None,
-        }
-        excerpt["retrieval"] = score
-        out.append(excerpt)
+        candidate = case_payload(snapshot_path_root / rel, row, rel)
+        candidate["retrieval"] = score
+        out.append(candidate)
     return out, len(scored), len(scored) - len(selected)
 
 
@@ -295,7 +403,7 @@ def select_candidates(rows, payload, top, min_candidates):
 snapshot_path_root = Path(".")
 
 
-def agent_view(order):
+def order_text(order):
     """给 Read 的单份文本。去掉物理换行即可还原紧凑 JSON，字段里的换行仍是转义序列。"""
     encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
     lines, line, used = [], [], 0
@@ -323,11 +431,14 @@ def main():
     ap.add_argument("--min-candidates", type=int, default=DEFAULT_MIN,
                     help="候选不足时用同分类/全库最高分补到至少 N 条（默认 3）")
     ap.add_argument("--out", default=None, help="工作单输出路径（默认共享 inbox 的 .groom/runs/）")
+    ap.add_argument("--agent-inputs", action="store_true", help="同时在工作单旁的 agents/ 生成按稿隔离的比较输入")
+    ap.add_argument("--inline", action="store_true", help="包含 --agent-inputs，另生成可直接发送的单稿消息")
     ap.add_argument("--agent-views", action="store_true", help="另存逐份分行的阅读文本，打印每份草稿对应的路径")
     ap.add_argument("--run-id", default=None, help="本次运行 id（默认按 commit + 时间生成）")
     ap.add_argument("--skip-open-pr", action="store_true",
                     help="跳过已登记 PR 且评估仍有效的草稿（避免重复比较；PR 关闭或评估失效时照常处理）")
     args = ap.parse_args()
+    args.agent_inputs = args.agent_inputs or args.inline
 
     meta = load_json(Path(args.snapshot))
     if not meta.get("ok"):
@@ -344,14 +455,14 @@ def main():
     if args.draft:
         drafts = []
         for p in args.draft:
-            path = Path(p)
-            if not path.is_absolute():
-                path = (Path.cwd() / path).resolve()
+            path = Path(p).resolve()
             # 两种命名都要认：<id>.case.yaml 与 <uuid>/case.yaml
             drafts.append(Draft(key=path.parent.name if path.name == "case.yaml" else path.name.replace(".case.yaml", ""),
                                 case_path=path, layout="directory" if path.name == "case.yaml" else "flat"))
     else:
         drafts = find_drafts(inbox)
+    if len({d.key for d in drafts}) != len(drafts):
+        ap.error("草稿键重复，请核对指定的草稿路径")
     if not drafts:
         print("inbox 中没有草稿——本轮无需语义比对。")
         return 0
@@ -372,7 +483,12 @@ def main():
             prs = ledger.get("prs") if isinstance(ledger.get("prs"), dict) else {}
         except Exception:
             prs = {}
+        inbox_drafts = {d.case_path.resolve(): d for d in find_drafts(inbox)}
         for draft in drafts:
+            # --draft 也要核对实际同名复盘，不能只凭草稿键跳过另一份文件。
+            draft = inbox_drafts.get(draft.case_path.resolve())
+            if not draft:
+                continue
             entry = prs.get(draft.key)
             if not isinstance(entry, dict):
                 continue
@@ -391,7 +507,18 @@ def main():
             binding = doc.get("content_binding") or {}
             try:
                 cases = draft_cases(draft)
-                sha = canonical_content_sha(cases[0]) if cases else ""
+                if len(cases) != 1 or doc.get("draft_sha256") != case_fingerprint(cases[0]):
+                    continue
+                if doc.get("source_sha256") and draft_source_sha(draft) != doc["source_sha256"]:
+                    continue
+                if human["decision"] in PROMOTING:
+                    if promotion_issue(doc, draft.case_path, cases[0]):
+                        continue
+                else:
+                    hashes = (doc.get("assessment") or {}).get("source_hashes")
+                    if hashes is not None and hashes != source_hashes(source_texts(draft.case_path, cases[0])):
+                        continue
+                sha = canonical_content_sha(cases[0])
             except Exception:
                 sha = ""
             if sha and sha == binding.get("sha256"):
@@ -399,16 +526,62 @@ def main():
                                         "跳过重复比较")
 
     orders = []
+    input_status = {}
+    sizes = []
+    try:
+        prompt = inline_prompt() if args.inline else None
+    except (OSError, ValueError) as exc:
+        print(f"无法读取比较提示词：{exc}", file=sys.stderr)
+        return 2
+    input_config = {"agent_input": AGENT_INPUT} if args.agent_inputs else {}
+    if prompt is not None:
+        input_config = {"agent_input": INLINE_INPUT, "inline_prompt_sha256": sha256_full(prompt),
+                        "evidence_format": LINE_REFS, "detail_format": DETAIL_REFS}
     for draft in drafts:
         if draft.key in skip_keys:
             skipped.append({"draft": draft.key, "reason": skip_keys[draft.key]})
             continue
-        cases = draft_cases(draft)
-        if not cases:
+        try:
+            cases = draft_cases(draft)
+            if len(cases) != 1:
+                raise ValueError("每份草稿必须包含一条案例")
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            if not args.inline:
+                print(f"{draft.key} 草稿无法读取：{exc}", file=sys.stderr)
+                return 2
+            skipped.append({"draft": draft.key, "reason": "草稿无法读取，请检查 YAML 和案例数量"})
             continue
-        payload = draft_payload(draft, cases[0])
-        candidates, pool_size, omitted = select_candidates(rows, payload, top, min_candidates)
+        try:
+            texts = source_texts(draft.case_path, cases[0])
+        except (OSError, ValueError) as exc:
+            if not args.agent_inputs:
+                print(f"{draft.key} 的来源不完整，不能只凭索引评估：{exc}", file=sys.stderr)
+                return 2
+            # 原文读不出就无法生成来源指纹，不能把它当作「没有随附材料」。
+            skipped.append({"draft": draft.key, "reason": f"来源无法读取，请修复后重新生成：{exc}"})
+            continue
+        sources = None
+        if args.inline:
+            problems = []
+            try:
+                check_case_shape(cases[0], draft.key, problems.append, snapshot)
+            except (TypeError, ValueError, OverflowError):
+                problems.append("字段类型或正则表达式无效")
+            if problems:
+                skipped.append({"draft": draft.key, "reason": "待修正，未派发：" + "；".join(problems)})
+                continue
+            sources, issues = preflight_sources(cases[0], texts)
+            if issues:
+                skipped.append({"draft": draft.key, "reason": "待补证，未派发：" + "；".join(issues)})
+                continue
+        try:
+            payload = draft_payload(draft, cases[0], texts)
+            candidates, pool_size, omitted = select_candidates(rows, payload, top, min_candidates)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"{draft.key} 的来源或候选不完整，不能只凭索引评估：{exc}", file=sys.stderr)
+            return 2
         order = {
+            **input_config,
             "schema": SCHEMA_WORK_ORDER,
             "run_id": run_id,
             "draft": payload,
@@ -424,6 +597,7 @@ def main():
             "pool_size": pool_size,
             "omitted_candidates": omitted,
             "instructions": {
+                "causal_review_first": {"schema": REVIEW_SCHEMA, "required_fields": REQUIRED_FIELDS},
                 "compare_each_candidate": True,
                 "must_cover_all_candidates": True,
                 "classifications": ["duplicate", "covered", "variant", "new_pattern", "ambiguous"],
@@ -435,11 +609,33 @@ def main():
                 ),
             },
         }
+        if args.inline:
+            sources = with_verification(payload, sources)
+            questions = evidence_questions(payload, sources)
+            if questions:
+                order["evidence_questions"] = questions
         order["work_order_id"] = work_order_id(order)
+        if args.agent_inputs:
+            ident = order["work_order_id"]
+            try:
+                size = write_agent_input(out_path.parent / "agents", order, texts, prompt=prompt, sources=sources)
+                name = "message.txt" if args.inline else "input.json"
+                status = f"agents/{ident}/{name}（{size} 字符）"
+                if args.inline:
+                    status += "，分行读取用同目录 read.txt"
+                sizes.append(size)
+                if size > MAX_INPUT_CHARS:
+                    status = f"材料过长，勿自动派发，请人工核对必要段落：{status}"
+                input_status[ident] = status
+            except InvalidSource as exc:
+                input_status[ident] = f"未派发，请修复来源后重建工作单：{exc}"
+            except (OSError, ValueError) as exc:
+                print(f"{draft.key} 无法生成比较输入：{exc}", file=sys.stderr)
+                return 2
         orders.append(order)
 
     doc = {
-        "schema": "groom-work-orders/v1",
+        "schema": "groom-work-orders/v3",
         "run_id": run_id,
         "created_at": now_iso(),
         "snapshot": {
@@ -454,15 +650,21 @@ def main():
     out_path.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"工作单：{out_path}")
     print(f"  草稿 {len(orders)} 份 · 快照 {meta.get('short')} · 候选上限 {top}")
+    if args.inline:
+        print(f"  首轮材料 {len(sizes)} 份，共 {sum(sizes)} 字符，"
+              f"其中 {sum(n > MAX_INPUT_CHARS for n in sizes)} 份过长，跳过 {len(skipped)} 份")
     for item in skipped:
         print(f"  - {item['draft']}: 跳过（{item['reason']}）")
     for order in orders:
-        cands = ", ".join(c["id"] for c in order["candidates"]) or "（无）"
-        print(f"  - {order['draft']['draft_key']}: {len(order['candidates'])} 候选"
-              f"（池 {order['pool_size']}，省略 {order['omitted_candidates']}）→ {cands}")
+        if args.agent_inputs:
+            print(f"  - {order['draft']['draft_key']}: {input_status[order['work_order_id']]}")
+        else:
+            cands = ", ".join(c["id"] for c in order["candidates"]) or "（无）"
+            print(f"  - {order['draft']['draft_key']}: {len(order['candidates'])} 候选"
+                  f"（池 {order['pool_size']}，省略 {order['omitted_candidates']}）→ {cands}")
         if args.agent_views:
             view = out_path.absolute().with_name(out_path.name + ".views") / f"{order['work_order_id']}.txt"
-            atomic_write_text(view, agent_view(order))
+            atomic_write_text(view, order_text(order))
             print(f"    Agent 工作单：{view}")
     if not meta.get("authoritative"):
         print("  ⚠ 快照非权威：本轮评估不得用于升格，需联网重跑。")

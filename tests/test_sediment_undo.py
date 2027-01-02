@@ -145,6 +145,8 @@ class SedimentUndoTest(unittest.TestCase):
         key = "draft-a"
         draft = write_flat_draft(self.repo, key, source_session="2026-11-01-demo")
         md = self.inbox / f"{key}.md"
+        sources = self.inbox / f"{key}.sources.yaml"
+        sources.write_text("origin: log", encoding="utf-8")
         sidecar = write_sidecar(self.repo, key)
         trace = write_trace(self.repo, "2026-11-01-demo")
 
@@ -159,6 +161,8 @@ class SedimentUndoTest(unittest.TestCase):
         self.assertEqual(len(moved), 1)
         self.assertTrue((moved[0] / f"{key}.case.yaml").is_file())
         self.assertTrue((moved[0] / f"{key}.md").is_file())
+        self.assertFalse(sources.exists())
+        self.assertTrue((moved[0] / sources.name).is_file())
         self.assertTrue((moved[0] / ".undo.json").is_file())
 
         doc = load_yaml(trace)

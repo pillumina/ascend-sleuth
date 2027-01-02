@@ -615,7 +615,7 @@ def _prompt_pr(root: Path, inbox: Path, target_info: dict, adapters: list, rows:
     lines += [
         "",
         "生成指令不代表同意推送。本轮尚未明确同意按本清单和目标提 PR 时，先征得同意。",
-        "边界：先落盘并过升格检查；groom_recheck.py 不通过就停；PR 开完就停，不自行合入，也不要跑 close / cleanup；"
+        "新增和替换案例要过升格检查，covered 只归档复盘。groom_recheck.py 不通过就停；PR 开完就停，不自行合入，也不要跑 close / cleanup；"
         + _label_text(target_info) + "。",
         "开完 PR 后用原草稿清单、已推送提交号和 PR 链接运行 groom_recheck.py --pr-url 登记，正文不放评估标记。",
         f"记录文件：{_ledger_rel(root, inbox)}。",
@@ -669,7 +669,7 @@ def _groom_detail() -> str:
         "python3 scripts/shared_dir.py inbox",
         "python3 scripts/groom_snapshot.py --list-remotes",
         "python3 scripts/groom_snapshot.py [--remote <远端>] --require-fresh --json > <快照 meta.json>",
-        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --draft <草稿绝对路径> --agent-views  # 每份指定草稿各传一次 --draft",
+        "python3 scripts/groom_candidates.py --snapshot <快照 meta.json> --draft <草稿绝对路径> --inline  # 每份指定草稿各传一次 --draft",
         "python3 scripts/groom_status.py --decision-prompt",
     ])
 
@@ -807,7 +807,8 @@ def _pr_detail(root: Path, target_info: dict, adapters: list, rows: list) -> str
     rows = targets
     lines = []
     for row in rows:
-        lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
+        if row["decision"] != "covered":
+            lines.append("python3 scripts/verify_case_draft.py --gate " + _q(row["path"]))
         final_id = row["promotion"]["caseId"] or "<final-id>"
         lines.append("核对最终编号：" + row["key"] + " → " + final_id)
     target = _target_target(target_info)
@@ -1012,6 +1013,12 @@ def _draft_record(root: Path, gm, row: dict, draft, inbox: Path,
         "candidate": str(row.get("candidate_case") or ""),
         "rationale": str(row.get("rationale") or ""),
         "reviewReasons": list(row.get("review_reasons") or []),
+        "causalLevel": row.get("causal_level"),
+        "causalIssues": list(row.get("causal_issues") or []),
+        "quoteIssues": list(row.get("quote_issues") or []),
+        "causalQuestions": list(row.get("causal_questions") or []),
+        "causalSuggestions": list(row.get("causal_suggestions") or []),
+        "sourceLimits": list(row.get("source_limits") or []),
         "stale": bool(row.get("stale")),
         "staleReasons": list(row.get("stale_reasons") or []),
         **_target_fields(row),

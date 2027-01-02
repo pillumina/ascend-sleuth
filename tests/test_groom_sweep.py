@@ -21,7 +21,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    commit_all, git, init_repo, run_py, write_case, write_draft,
+    causal_review, commit_all, git, init_repo, run_py, write_case, write_draft,
 )
 from groom_common import assessment_path, canonical_content_sha, case_fingerprint  # noqa: E402
 import groom_sweep  # noqa: E402
@@ -251,13 +251,33 @@ class SweepTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不能删除"):
             submission_delta(self.repo, self.merge, head, [{"draft": KEY, "human_decision": "covered"}])
 
-    def register_local_pr(self):
+    def register_local_pr(self, *, with_sources=False):
         path = assessment_path(self.inbox, KEY)
         draft = self.inbox / (KEY + ".case.yaml")
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if with_sources:
+            data = yaml.safe_load(draft.read_bytes())
+            data["cases"][0]["source_session"] = self.sid
+            draft.write_text(yaml.safe_dump(data), encoding="utf-8")
+            source = self.inbox / f"{KEY}.sources.yaml"
+            source.write_text("evidence_map:\n  port: {origin: test, claim: down, quote: link down}\n",
+                              encoding="utf-8")
+            trace = self.repo / "traces" / f"{self.sid}.yaml"
+            data = yaml.safe_load(trace.read_bytes())
+            data["trace"][0]["evidence"] = {"inline": "user observed link down"}
+            trace.write_text(yaml.safe_dump(data), encoding="utf-8")
         doc["draft"] = KEY
         doc["draft_sha256"] = case_fingerprint(yaml.safe_load(draft.read_bytes())["cases"][0])
-        doc["assessment"] = {"proposed_novelty": "new_pattern"}
+        case = yaml.safe_load(draft.read_bytes())["cases"][0]
+        doc["assessment"] = {"proposed_novelty": "new_pattern",
+                             "causal_review": causal_review({"draft": case}),
+                             "causal_issues": [], "quote_issues": [], "source_hashes": {}}
+        if with_sources:
+            from groom_causality import source_hashes, source_texts
+            doc["assessment"]["causal_review"] = causal_review({"draft": case}, "map:port", "link down")
+            hashes = source_hashes(source_texts(draft, case))
+            self.assertEqual(set(hashes), {"trace:1", f"{KEY}.sources.yaml"})
+            doc["assessment"]["source_hashes"] = hashes
         doc["provenance"]["compared_against_commit"] = git(self.repo, "rev-parse", "HEAD^").stdout.strip()
         path.write_text(yaml.safe_dump(doc), encoding="utf-8")
         url = "https://github.com/owner/repo/pull/7"
@@ -417,12 +437,38 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(entry["state"], "merged")
         self.assertFalse(draft.exists())
 
+    def test_pre_causal_registration_only_authorizes_closing_the_same_merged_pr(self):
+        from groom_recheck import local_records, submission_id
+        path, draft, ledger = self.register_local_pr()
+        entry = ledger["prs"][KEY]
+        record, = local_records(self.repo, [KEY])
+        record.pop("causal_schema")
+        record.pop("causal_review")
+        old_id = submission_id(entry["url"], self.merge, record)
+        doc = yaml.safe_load(path.read_bytes())
+        doc["assessment"] = {"proposed_novelty": "new_pattern"}
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "没有有效的提交批准"):
+            local_records(self.repo, [KEY])
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.merge)
+        args = ["scripts/groom_close_after_merge.py", "--merge", self.merge, "--pr-head", self.merge,
+                "--pr-url", entry["url"], "--draft-key", KEY, "--apply", "--json"]
+        entry["state"] = "merged"
+        pr_status.save_ledger(self.repo, ledger)
+        self.assertNotEqual(run_py(self.repo, *args).returncode, 0)
+        self.assertTrue(draft.exists())
+        entry["submission_id"] = old_id
+        pr_status.save_ledger(self.repo, ledger)
+        closed = run_py(self.repo, *args)
+        self.assertEqual(closed.returncode, 0, closed.stdout + closed.stderr)
+        self.assertFalse(draft.exists())
+
     def test_close_rechecks_isolated_files_and_recovers_from_log_failure(self):
         import groom_close_after_merge as close
         import contextlib
         import io
 
-        path, draft, ledger = self.register_local_pr()
+        path, draft, ledger = self.register_local_pr(with_sources=True)
         entry = ledger["prs"][KEY]
         entry["state"] = "merged"
         pr_status.save_ledger(self.repo, ledger)
@@ -458,12 +504,16 @@ class SweepTest(unittest.TestCase):
             status, result = run_close()
         self.assertEqual(status, 2, result)
         self.assertIn("log locked", result["results"][0]["reason"])
+        source = self.inbox / f"{KEY}.sources.yaml"
+        self.assertTrue(source.is_file())
         self.assertEqual(draft.read_bytes(), original)
         self.assertTrue(path.exists())
         status, result = run_close()
         self.assertEqual(status, 0, result)
         self.assertFalse(path.exists())
         self.assertFalse(draft.exists())
+        self.assertFalse(source.exists())
+        self.assertTrue((self.inbox / ".done" / KEY / source.name).is_file())
         self.assertEqual(self.trace_state(), "knowledge")
         self.assertEqual(len((self.inbox / ".groom" / "close-log.jsonl").read_bytes().splitlines()), 1)
 

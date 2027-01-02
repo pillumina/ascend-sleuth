@@ -853,7 +853,11 @@ const SEDIMENT = {
       path: 'postmortems/inbox/2026-10-28-pd-prefill-hang.case.yaml', caseId: 'VLLM-ASC-15201',
       state: 'need_decision', stage: '待决定', stageTone: 'warn', ageDays: 16, ageSource: 'created_at',
       createdAt: '2026-10-28T09:00:00+08:00', assessedShort: '4823d40',
-      novelty: 'new_pattern', confidence: 'high', candidate: '', rationale: '6 个候选的 quickly_check 都与证据不符。', reviewReasons: [],
+      novelty: 'new_pattern', confidence: 'medium', candidate: '', rationale: '6 个候选的 quickly_check 都与证据不符。',
+      reviewReasons: ['原文编号越界', '确认两个端口是否相同', '请核对候选范围'],
+      sourceLimits: ['复盘未附原始日志'],
+      causalLevel: 'review', causalSuggestions: ['可以列出各项计数'],
+      quoteIssues: ['原文编号越界'], causalQuestions: ['确认两个端口是否相同'],
       stale: false, staleReasons: [], decision: '', decisionValid: false, decisionBy: '', decisionAt: '',
       source: { sessionId: ID, mismatch: 'none', sedimented: 'submitted' },
       promotion: { caseId: '', casePath: '', postmortemPath: '' }, pr: null,
@@ -2840,6 +2844,13 @@ if (process.env.SCP_HTML_OUT) {
   expect('沉淀队列：按下一步分组', view.text.includes('待继续 groom') && view.text.includes('待提 PR'))
   expect('沉淀队列：显示年龄', view.text.includes('16 天'))
 
+  click(byClass(view, 'scp-sed-row')[0])
+  view = await t.settle()
+  const feedback = byClass(view, 'scp-sed-kv-row').map(nodeText)
+  for (const line of ['因果审核人工确认', '材料局限（仅提示）复盘未附原始日志', '改进建议（仅提示）可以列出各项计数',
+    '修正引文原文编号越界', '人工确认确认两个端口是否相同', '复核项请核对候选范围']) {
+    expect('沉淀详情分项展示 ' + line, feedback.includes(line), JSON.stringify(feedback))
+  }
   const rows = byClass(view, 'scp-sed-row')
   click(rows[1])
   view = await t.settle()

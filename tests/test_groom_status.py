@@ -13,7 +13,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft,
+    causal_review, commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft,
     write_json,
 )
 from groom_status import print_decision_prompts, status_rows  # noqa: E402
@@ -53,15 +53,38 @@ class StatusTest(unittest.TestCase):
         key = self.order["draft"]["draft_key"]
         comparisons = [{
             "candidate_case": c["id"], "classification": "new_pattern", "confidence": "high",
-            "evidence": {"root_cause": "different"}, "rationale": "different", "review_required": False,
+            "evidence": {"root_cause": "different", "mechanism": "different"},
+            "rationale": "different", "review_required": False,
         } for c in self.order["candidates"]]
         write_json(self.results / f"{key}.result.json", {
             "draft_key": key, "agent": {"id": "status-test"}, "comparisons": comparisons,
             "work_order_id": work_order_id(self.order),
             "snapshot_commit": self.order["snapshot"]["commit"],
             "draft_sha256": self.order["draft"]["case_sha256"],
+            "causal_review": causal_review(self.order),
             "candidate_ids": [c["id"] for c in self.order["candidates"]],
         })
+
+    def test_legacy_pending_review_shows_candidate_without_rewriting_assessment(self):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["promotion_gate"] = {"allowed": False, "blocked_reason": "pending-human-review"}
+        a = doc["assessment"]
+        a.update(review_required=True, confidence="medium", review_reasons=[])
+        a["alternatives"][0]["confidence"] = "medium"
+        a["alternatives"][0]["rationale"] = "原始候选理由"
+        for reasons in ([], ["已有独立复核意见"]):
+            a["review_reasons"] = reasons
+            path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+            before = path.read_bytes()
+            row = status_rows(self.repo, self.meta_doc["commit"], self.inbox)[0]
+            if reasons:
+                self.assertEqual(row["review_reasons"], reasons)
+            else:
+                self.assertIn("CASE-A", row["review_reasons"][0])
+                self.assertIn("medium", row["review_reasons"][0])
+                self.assertNotIn("原始候选理由", row["review_reasons"][0])
+            self.assertEqual(path.read_bytes(), before)
 
     def test_fresh_after_assessment(self):
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
@@ -150,10 +173,30 @@ class StatusTest(unittest.TestCase):
         rows = status_rows(self.repo, self.meta_doc["commit"], self.inbox)
         row = next(r for r in rows if r["draft"] == "draft-a")
         self.assertTrue(row["needs_reapproval"], row)
+        self.assertIn("重新确认", row["next_action"])
         out = io.StringIO()
         with redirect_stdout(out):
             print_decision_prompts(rows)
         self.assertIn("重新确认", out.getvalue())
+
+    def test_changed_source_checks_only_require_recording_for_promoting_decisions(self):
+        path = assessment_path(self.inbox, "draft-a")
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"]["evidence_questions"] = ["上次记录的疑点已变化"]
+        doc["human_decision_valid"] = True
+        for decision in ("new_pattern", "variant", "covered", "reject", "defer"):
+            doc["human_decision"] = {"decision": decision}
+            path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
+            row = status_rows(self.repo, self.meta_doc["commit"], self.inbox)[0]
+            self.assertFalse(row["causal_issues"], row)
+            if decision in ("new_pattern", "variant"):
+                self.assertFalse(row["gate"]["allowed"])
+                self.assertFalse(row["human_decision_valid"])
+                self.assertIn("重新记录", row["next_action"])
+                self.assertNotIn("重跑", row["next_action"])
+            else:
+                self.assertFalse(row["stale"], row)
+                self.assertTrue(row["human_decision_valid"])
 
     def test_freshness_git_calls_are_shared_between_drafts(self):
         """同一评估基准的草稿共用 ref 解析、祖先判定与知识库 diff。

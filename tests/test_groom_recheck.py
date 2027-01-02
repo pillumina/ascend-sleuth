@@ -44,6 +44,8 @@ def marker(assessed, content_sha, submitted_case_id="CASE-B", category="interrup
         f"candidate_case: {candidate}\n"
         f"human_decision: {human}\n"
         + human_ids +
+        "causal_schema: groom-causal/v2\n"
+        "causal_review: supported\n"
         "review_required: false\n"
         "-->\n"
     )
@@ -133,6 +135,15 @@ class RecheckTest(unittest.TestCase):
     def test_fresh_assessment_passes(self):
         findings, _ = check(marker(self.m0, self.b_sha), self.repo, self.m0, self.head_b, enforce_marker=True)
         self.assertEqual(findings, [])
+
+    def test_pre_merge_requires_causal_review_even_with_human_approval(self):
+        legacy = marker(self.m0, self.b_sha).replace("causal_schema: groom-causal/v2\n", "")
+        findings, _ = check(legacy, self.repo, self.m0, self.head_b, enforce_marker=True)
+        self.assertIn("causal-review-required", [f["code"] for f in findings])
+        for line in ("", "causal_review: unverified\n"):
+            body = marker(self.m0, self.b_sha).replace("causal_review: supported\n", line)
+            findings, _ = check(body, self.repo, self.m0, self.head_b, enforce_marker=True)
+            self.assertIn("causal-review-required", [f["code"] for f in findings])
 
     def test_optional_target_ref_in_marker_is_accepted(self):
         # groom_record --pr-marker 现在会带 target_ref；它是可选的，不能变成必填字段。
