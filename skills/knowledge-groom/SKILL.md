@@ -410,7 +410,7 @@ python3 scripts/groom_close_after_merge.py --draft-key <key> --pr-url <PR链接>
 7. **同 namespace 合并建议**：相似 case 对自动提示。
 8. **索引维护（收尾不提交生成物）**：所有 KB 变更（升格 / 合并 / 退休 / 补内容）完成后先本地预览。跑 `python3 scripts/rebuild_generated.py --check` 会重建索引、路由聚合、reference 索引、timeline 与条目使用记录并校验。它也会写工作区，看完用 `git checkout -- <生成物>` 还原。**有合入后重建 job 的部署由主干 job 提交生成物，PR 不带**；无重建 job 的部署两种纪律按 CLAUDE.md「生成物归主干」条二选一，此处不重复。生成物会顺手把第 4 步算出来的分数写进索引，并在头注按**模式**披露这一次的分数来源（有记录 / 退回先验 / 两者并存）。门是**覆盖检查**（每条 case 的索引行都在、与内容对得上），另有两条内容门：全库条目 id 唯一、案例文件名与 id 一致。`--check` 报问题 = 变更不完整、索引行被手改过，或那两条内容门不通过。要归一化（顺序/注释回到生成器规则）就重跑一次；`--canonical` 是那个自检（不作门）。软退休的 case 移 `_archive/` 后自动从活跃索引消失。
 
-8.5. **组期：组装本期读数（需要留档时）**：在需要留档的本次知识整理跑 `python3 scripts/metrics_snapshot.py`，把结构侧 / 内容流程侧拼成一份新期文件写进 `metrics/timeline.d/`，复核分母后随 PR 提交（诊断侧命中 / 误诊 / 路由 / 反馈 / 归因已收敛到 `metrics/field.yaml`，不写进 live 期）；`metrics/timeline.yaml` 由主干 job 重建（本地可跑 `python3 scripts/build_timeline.py` 预览，但不提交）。期号按 ISO 周编号，同周多次运行由生成器自动加后缀；不要求每周跑。
+8.5. **需要留档时组装本期读数**。运行 `python3 scripts/metrics_snapshot.py --emit-yaml`，生成结构和内容流程的读数。将输出保存到 `metrics/timeline.d/<期号>.yaml`，复核分母后随 PR 提交。诊断侧的命中、误诊、路由、反馈和归因统一写入 `metrics/field.yaml`，不写进本期文件。主干任务重建 `metrics/timeline.yaml`，本地可运行 `python3 scripts/build_timeline.py` 预览，不提交生成物。默认期号包含 ISO 周和日期。已有同名期号时，脚本自动加后缀。无需每周运行。
 
    条目使用记录与本期读数是**两个粒度**：记录每次运行都追加（一行一条，3.5 / 3.6 写），期文件按需组装（这一步）。读端读的是生成物（`metrics/entry-activity/<部署>.yaml`、`metrics/timeline.yaml` 与 `metrics/field.yaml`），不读源。
 
