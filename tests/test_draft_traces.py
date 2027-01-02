@@ -417,6 +417,59 @@ class DraftTest(unittest.TestCase):
                              encoding="utf-8")
         self.assertEqual(auto.scan(self.root), {"items": [], "errors": 0})
 
+    def test_untimed_event_source_seq_uses_top_level_report_basis(self):
+        self.path.with_suffix(".report.md").write_text("当前报告", encoding="utf-8")
+        doc = {
+            "session_id": "one", "status": "resolved", "summary": "observed",
+            "report_status": "ok", "report_mode": "full", "report_basis_seq": 4,
+            "feedback": {"outcome": "resolved", "confirmed_at": "2026-01-01T00:02:00+00:00"},
+            "reports": [{"at": "2026-01-01T00:02:00+00:00", "source": "field",
+                         "result": "from_report"}],
+            "trace": [
+                {"role": "agent", "action": "triage", "step": 1, "source_seq": 7},
+                {"action": "report", "step": 6, "ts": 1767225660057},
+                {"action": "feedback", "at": "2026-01-01T00:02:00+00:00", "outcome": "resolved"},
+            ],
+        }
+        self.path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+                             encoding="utf-8")
+        self.assertEqual(auto.scan(self.root), {"items": [], "errors": 0})
+        doc["trace"][0]["source_seq"] = 3
+        self.path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+                             encoding="utf-8")
+        scan = auto.scan(self.root)
+        self.assertEqual(scan["errors"], 0)
+        self.assertEqual([item["sid"] for item in scan["items"]], ["one"])
+
+    def test_numeric_second_precision_matches_equivalent_representations(self):
+        self.path.with_suffix(".report.md").write_text("当前报告", encoding="utf-8")
+        for value, expected in (
+            ("1767225660", 0),
+            (1767225660, 0),
+            (1767225660.042, 1),
+            (1767225660042, 1),
+        ):
+            with self.subTest(value=value, expected=expected):
+                doc = {
+                    "session_id": "one", "status": "resolved", "summary": "observed",
+                    "report_status": "ok", "report_mode": "full",
+                    "feedback": {"outcome": "resolved",
+                                 "confirmed_at": "2026-01-01T00:02:00+00:00"},
+                    "reports": [{"at": "2026-01-01T00:02:00+00:00", "source": "field",
+                                 "result": "from_report"}],
+                    "trace": [
+                        {"role": "agent", "step": 2, "action": "check", "ts": value},
+                        {"action": "report", "ts": 1767225660057},
+                        {"action": "feedback", "at": "2026-01-01T00:02:00+00:00",
+                         "outcome": "resolved"},
+                    ],
+                }
+                self.path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+                                     encoding="utf-8")
+                scan = auto.scan(self.root)
+                self.assertEqual(scan["errors"], 0)
+                self.assertEqual(len(scan["items"]), expected)
+
     def test_zip_restores_confirmed_report_for_receiver(self):
         report = self._produce_report_and_confirm(case=True)
         self.item = auto.scan(self.root)["items"][0]

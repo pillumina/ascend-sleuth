@@ -148,7 +148,16 @@ def _time_window(value):
         width = 24 * 60 * 60 * 1000
     elif isinstance(value, str):
         text = value.strip()
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        try:
+            number = float(text)
+        except ValueError:
+            number = None
+        if number is not None:
+            if number >= 1e12:
+                width = 1
+            elif number >= 1e9:
+                width = 1000 if number.is_integer() else 1
+        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             width = 24 * 60 * 60 * 1000
         else:
             match = re.search(r"T\d{2}:\d{2}:\d{2}(?:\.(\d+))?", text)
@@ -156,7 +165,8 @@ def _time_window(value):
                 digits = len(match.group(1) or "")
                 width = 1000 if digits == 0 else max(1, 10 ** (3 - min(digits, 3)))
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        width = 1 if float(value) >= 1e12 else 1000
+        number = float(value)
+        width = 1 if number >= 1e12 or not number.is_integer() else 1000
     return ms, ms + width - 1
 
 
@@ -172,7 +182,9 @@ def _untimed_history(event, index, report_event, report_index, report_basis):
     if report_index is None or index >= report_index:
         return False
     source_seq = _as_int(event.get("source_seq"))
-    if source_seq is not None and report_basis is not None:
+    if source_seq is not None:
+        if report_basis is None:
+            return False
         return source_seq <= report_basis
     report_step = _as_int(report_event.get("step")) if report_event else None
     step = _as_int(event.get("step"))
@@ -212,7 +224,15 @@ def _draft_report_usable(doc):
         report_event = report_events[-1][1] if report_events else None
         index = report_events[-1][0] if report_events else None
     report_index = index
-    report_basis = _as_int(report_event.get("basis_seq")) if report_event else None
+    basis_values = []
+    if report_event:
+        event_basis = _as_int(report_event.get("basis_seq"))
+        if event_basis is not None:
+            basis_values.append(event_basis)
+    doc_basis = _as_int(doc.get("report_basis_seq"))
+    if doc_basis is not None:
+        basis_values.append(doc_basis)
+    report_basis = max(basis_values) if basis_values else None
 
     fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
     confirmed = _time_window(fb.get("confirmed_at"))
