@@ -230,7 +230,6 @@
 | [roadmap.md](../plan/roadmap.md) | 演进计划与各事项的条件 |
 | `skills/<name>/SKILL.md` | 流程行为。流程自包含，不依赖 `docs/` |
 | [writing-norms.md](../spec/writing-norms.md)、[terminology.md](../spec/terminology.md) | 人读文本的行文规则与内部术语 |
-| [rollout-assessment.md](../plan/rollout-assessment.md) | 排下一步工作、评估能否推广 |
 | `docs/adr/` | 查当初为什么这样选 |
 
 内部记账号只在各自的计划文档里使用。机制文档、PR 说明、卡正文要引用就写中文含义，规则见 [glossary.yaml](../glossary.yaml) 的生存范围字段。

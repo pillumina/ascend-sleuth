@@ -562,11 +562,10 @@ entries:
   - token: P0
     short: 优先级（最高）
     family: 优先级
-    scope: ["docs/plan/rollout-assessment.md", "proposals/**"]
+    scope: ["proposals/**"]
     meaning: >-
-      优先级标记（最高档），用于 rollout-assessment 的行动清单；
+      历史提案里的优先级标记（最高档）；
       **与 roadmap 流程事项 P1–P4 无关**——同形不同义，按文件区分
-    see: docs/plan/rollout-assessment.md
   - token: A2-910B
     short: 平台（A2 代 910B）
     family: 平台
