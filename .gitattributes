@@ -29,11 +29,12 @@ triage-tree.d/*.yaml merge=union
 # 一项时两边都留住；只有散文段落被两边同时改才真冲突，那时按语义合。
 triage-tree.d/00-protocol.md merge=union
 
-# 条目使用记录的源（一周一个文件、一行一条自包含记录）配 union：这是**追加型共享源**——
+# 条目使用记录的源里，只有历史周文件（2026-W42 一类，一行一条自包含记录）配 union：它们是**追加型共享源**，
 # 一次知识整理往当周文件追加若干行，两人同周各写各的行时两侧都留住；读端按 id 求和，行序不影响结果。
 # 之所以能配 union，前提是「一行一条」：嵌套结构做行级合并会拼出非法 YAML（下面索引那段的实测）。
-# 记录里没有「每次重建都变」的字段（run 是本次运行的时间戳，属于数据本身），union 之后不会漂移。
-metrics/entry-activity.d/*.yaml merge=union
+# 覆盖式部署快照 deploy-<部署>.yaml **不配 union**：它每次运行从本地全部 trace 重算后整体覆盖，
+# 两人同时更新同一部署快照时走常规 git 冲突，取任一侧后重跑 python3 scripts/trace_entry_activity.py --apply 即可。
+metrics/entry-activity.d/20[0-9][0-9]-W*.yaml merge=union
 
 # 源码仓目录：一层一个文件、追加型数据（补一个仓改一个层文件）。union 让两人各补一层、
 # 或同层各补一个仓时两边都留住；它只有短列表结构，行级合并不会拼出非法 YAML。

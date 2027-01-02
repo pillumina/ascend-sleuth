@@ -2,13 +2,13 @@
 
 日常整理内容时，系统会在结束前记录遇到的问题。维护者希望了解全库情况时，才会主动发起一次全面检查。下文说明每周要做哪些工作、每次检查何时停止、需要多少预算，以及如何配置长期任务和查看结果。
 
-读者是要跑一轮、排一周的活、定停止条件或改进流程的人。前置是 [evolution-mechanism.md](evolution-mechanism.md)（机制入口）、[records.md](records.md)（记录与卡）、[evaluation.md](evaluation.md)（判定规则）。只想知道系统在做什么的人不必读本文。
+读者是要跑一轮、排一周的活、定停止条件或改进流程的人。前置是 [evolution-mechanism.md](evolution-mechanism.md)（机制入口）与 [records.md](records.md)（记录与卡）。判定规则见 [evaluation.md](evaluation.md)。只想知道系统在做什么的人不必读本文。
 
-范围：触发入口、运行模式与授权、一轮的边界与停止、每周流程、采样、内容维护、长期任务、工程形态。不含评估与判定规则（[evaluation.md](evaluation.md)）、记录字段（[records.md](records.md)）、groom 的内部协议（[agent-groom.md](agent-groom.md)）。
+范围：触发入口、运行模式与授权、一轮的边界与停止、每周流程、采样、内容维护、长期任务、工程形态。不含评估与判定规则（[evaluation.md](evaluation.md)）与记录字段（[records.md](records.md)）。groom 的内部协议见 [agent-groom.md](agent-groom.md)。
 
 ## 1 解决什么问题
 
-自演进会持续运行，还会改自己。没有边界就审计不了，也停不下来。入口协议、一轮的目标与停止条件、预算、固定的每周动作是四件必须写清的事。判定怎么算（[evaluation.md](evaluation.md)）、卡要记什么（[records.md](records.md)）、单个 skill 内部的执行规则（各 skill 正文）不在本文。
+自演进会持续运行，还会改自己。没有边界就审计不了，也停不下来。入口协议、一轮的目标与停止条件、预算、固定的每周动作是四件必须写清的事。判定怎么算（[evaluation.md](evaluation.md)）与卡要记什么（[records.md](records.md)）不在本文。单个 skill 内部的执行规则（各 skill 正文）同样不在本文。
 
 ## 2 最小可执行模型
 
@@ -136,7 +136,7 @@
 
 trace 归因的幂等状态在 `.s2-replay/evolve/trace-state.json`：键是 `(source_id, trace_id, content_sha256, attribution_schema)`；同内容同 schema 跳过，trace 内容变化或 schema 升级才重算。`snapshot_id` 由当前活跃 trace 集合再哈希，用来判断状态是否对应当前 trace 集。`traces sync` 会把归因组件映射到 `regions.py` 的可变异区；没有匹配就空，不猜。未来 collector 实现 `TraceSource` 并换 `source_id`，不复制归因/状态机。
 
-metrics 的消费分三步。诊断只写本地 trace；`trace_entry_activity.py --apply` 把现场使用折成 `metrics/entry-activity.d/<周>.yaml` 并更新共享游标；`metrics_snapshot.py --kind live` 在周界组装 `metrics/timeline.d/<期号>.yaml`；`metrics_field.py --apply` 产出一份只带比率与分母的现场读数，供中心按部署看趋势。groom/PR 提交这些 tracked 源，原始 trace、`metrics/entry-activity.local/` 与 `.local/field-state.json` 不上仓。
+metrics 的消费分三步。诊断只写本地 trace；`trace_entry_activity.py --apply` 从本地全部 trace 重算，整体覆盖 `metrics/entry-activity.d/deploy-<部署>.yaml`，没有游标；`metrics_snapshot.py --kind live` 在周界组装 `metrics/timeline.d/<期号>.yaml`；`metrics_field.py --apply` 产出一份只带比率与分母的现场读数，供中心按部署看趋势。groom/PR 提交这些 tracked 源，原始 trace、`metrics/entry-activity.local/` 与 `.local/field-state.json` 不上仓。
 
 `evolve run/brief` 只读 `metrics/timeline.yaml`、`gates.yaml`、`skill-exec-log.yaml` 和 `entry-activity/<部署>.yaml`。缺文件标 unavailable，不补零，也不把本地明细当中心数据。
 
@@ -313,5 +313,5 @@ issue 回放校准集的 selection 与 test 分离是规模条件：池子撑不
 
 ## 7 外部参考
 
-- [NanmiCoder/dsh-agent-teams](https://github.com/NanmiCoder/dsh-agent-teams)：多 agent 协作的运行时与活动面板，提供成员树、任务图、实时状态与历史归档，数据源是 `<workspace>/.agent-teams/<teamId>/`。它只覆盖会话直播里的 agent 执行部分；卡流转、指标与任务总览仍需自建。它属于执行载体，不是自演进工程本身。
+- [NanmiCoder/dsh-agent-teams](https://github.com/NanmiCoder/dsh-agent-teams)：多 agent 协作的运行时与活动面板。它提供成员树、任务图、实时状态与历史归档；数据源是 `<workspace>/.agent-teams/<teamId>/`。它只覆盖会话直播里的 agent 执行部分；卡流转、指标与任务总览仍需自建。它属于执行载体，不是自演进工程本身。
 - [SkillOpt](https://github.com/microsoft/SkillOpt)：把优化对象从模型参数换成文本，并保留一份跨轮累积的 meta-skill。本设计不引入它的代码或运行时；快更新（按批次小改文本）按同一机制在 `scripts/evolve/loops/skillopt.py` 实现，慢更新（跨 epoch 写长期指导）与 meta-skill 未实现。外部工作的完整对照在 [evaluation.md](evaluation.md) 与设计附录 H。
