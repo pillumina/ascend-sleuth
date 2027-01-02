@@ -32,10 +32,10 @@
 
 **阶段二.5：候选自带回链与修复依据（「判断缺口 · 修复依据」消费点）**——**候选命中后固定执行，不写成"按需"**：`compat_state` 为 `mismatch` / `unknown` 的线索 case 跳过本阶段，不读它的 `ref_knowledge` 修复依据；命中只说明"这条 case 像"，不说明"该补的先验已经在手上了"。把"需不需要先验"交给当场自评，等于让最顺的那条路径永远不读先验。执行顺序（**只读 `status: active`**）：
 
-1. **候选带 `ref_knowledge` → 读它**：按每条 `role` 用——`signature-source`（签名的含义与判别面）、`fix-methodology`（修复路径的方法依据）、`root-cause-context`（根因成立的背景）。这是最精准的入口：关系是沉淀时写下的，不需要当场猜。**只有少数 case 有这条手写回链**，没有它不等于没有先验可补——背景那一半已在步骤 2 收尾查过，此处不重复查。
+1. **候选带 `ref_knowledge` → 按角色核对关联依据**：按每条 `role` 用——`signature-source`（签名的含义与判别面）、`fix-methodology`（修复路径的方法依据）、`root-cause-context`（根因成立的背景）。这是最精准的入口：关系是沉淀时写下的，不需要当场猜。**只有少数 case 有这条手写回链**，没有它不等于没有先验可补——背景那一半已在步骤 2 收尾查过，此处不重复查。
 2. **按需补修复依据（`purpose: fix`）**：`command-side-effect` / 工具解读这类"修复路径的依据"词条，在候选命中、要给修复建议时按 `ref_knowledge.role: fix-methodology` 或工具名直接读单文件。
 3. **查表类（error-code / fault-pattern / env-var-table / compat-matrix）不在这里**：它们是码 / 签名 / 名 / 版本检索键，键来自证据而不是来自候选，已在步骤 2 收尾的键触发里按检索键取过，此处不重复查。
-4. **流程类（methodology）也不在这里**：它要的是"选中一条读全文"，走步骤 5 的流程选择器；摘要行承载不了判据。
+4. **关联词条是排查流程（`methodology`）时**，核对它作为修复依据的适用条件。全路若还要按该流程排查，步骤 4 按 [排查流程](../reference-gaps.md#排查流程) 执行，复用已读正文。只核对修复依据时，记 `fix`，不记 `procedure_follow`。
 
 - **只读 `status: active`**——draft / pending-review / deprecated 一律不加载（未验证知识不进上下文——这是"agent 不引用错误先验"的机制化，不是自觉）；
 - **trace 三态必记**：`{action: reference_lookup, purpose: fix, outcome: hit|miss|skipped, ref_id, platform, output, reason}`——`hit` 读到并用了、`miss` 查了没有相关词条、`skipped` 没查（**写明为什么**，例："本次修复路径不依赖工具解读，候选也未带 `ref_knowledge`"）。**候选全未命中时**这一步不适用，但**步骤 2 的背景查询照做**（它不依赖候选），别把两件事写成同一条 `skipped`。

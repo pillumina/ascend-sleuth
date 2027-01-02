@@ -33,7 +33,7 @@ description: >
 | **全路**「完整排查到根因」 | 未命中继续深度排查 → 定位报告 → 沉淀候选 | —— |
 | **紧急**「生产中断，先恢复」 | 按 `references/emergency.md` 先 stabilize | 不钻深度排查、不写 postmortem |
 
-**怎么写进过程**：把选择记进 trace 的顶层 `summary` 与首条 user 事件，让续接的人一眼看到这单的目标。路径不同不改变下面骨架的**前四步**（收集、路由、候选加载与验证、探询）——路由质量与证据采集三条路都要，省掉它们会让快路变成瞎猜。真正的分叉在两处：**步骤 5 深度排查**与**步骤 6 产出**。
+**怎么写进过程**：把选择记进 trace 的顶层 `summary` 与首条 user 事件，让续接的人一眼看到这单的目标。三条路径都要收集症状、分类、加载案例和核验。软件域全路还要在分类后预选流程，验证时按需比较不同解释，未命中时进入深度排查。各条路径按上表交付结果。
 
 工程师已说明目标就按他的选择走，不再问。开头已贴完整报错与日志，且没有要求快速结论或紧急恢复时，默认按**全路**走。只在交付结论时问一次是否还要深入排查、整理成案例，或到此为止。
 
@@ -45,7 +45,7 @@ description: >
 
 ## 流程（骨架）
 
-> 核心循环 = 收集 →（数据缺口则取采集面）→ 路由 →（键触发 + 背景：证据里的码/签名/名/平台组件词当场查）→ 两阶段加载 + 2.5 reference → 验证 →（未命中）深度排查 → 产出。每步只写「做什么 / 完成判据 / 读哪个文件」；步骤细节只写在对应文件里，本文不重复。
+> 核心循环 = 收集 → 路由与查表（软件域全路预选排查流程）→ 加载案例与补证据 → 验证并区分可能原因 → 全路未命中时深度排查 → 产出。每步只写「做什么 / 完成判据 / 读哪个文件」；步骤细节只写在对应文件里，本文不重复。
 
 > **开单先同步知识基线**（诊断读知识库的那一版 commit 坐标）：`trace_begin.py` 建单时读 `.local/settings.json` 的 `sync` 段，fetch 远端知识库（超时 10 秒），落后时按 ff-only 合并；失败不阻塞开单。一次合并对 `knowledge/` 立即生效，对 `skills/` 下次会话生效；带进 `dsh-plugins/` 的面板代码要重启 DSH 后生效。
 
@@ -61,18 +61,19 @@ description: >
    **完成判据**：覆盖表每行有值或列为待问项；现场时间线已写进 trace。
    → **必读** `references/steps/1-collect.md`
 2. **判域 → 分类 → `triage-tree.yaml`（Tier 1）**：先按 `domains.yaml` 判硬件还是软件；命中硬件域读 `domains.yaml` 的 pack 下 `flow.md`，跳过下面的负载类型与性质；软件域先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。步骤 3、4、5 拿到设备面决定性证据时可改判（`domain_source: corrected`，规则在步骤 2 那份文件）。
-   **完成判据**：triage 字段齐；键触发与背景层各留一条 `reference_lookup`（含 `skipped` 理由）。
+   **完成判据**：triage 字段齐；键触发与背景层各留一条 `reference_lookup`（含 `skipped` 理由）。软件域全路在读案例前按 `references/reference-gaps.md` 预选排查流程。
    → **必读** `references/steps/2-route.md`
 3. **两阶段加载 case 层（Tier 2）**：阶段一读命中 `(namespace × category)` 的读侧视图筛候选（≤5，排序由你按相关性判断，`score` 只破平）；阶段二载全文跑 `quickly_check`，并按现场运行版本算 `compat_state`（口径见步骤 4）；阶段 2.5 只给 `match` 的候选读 `ref_knowledge` 取修复依据，`mismatch` / `unknown` 只当线索、跳过阶段 2.5。
    **完成判据**：候选 ≤5 且逐条有 `quickly_check` 结论与 `compat_state`；`match` 候选的阶段 2.5 已取依据或记 `skipped` 加理由。
    → **必读** `references/steps/3-cases.md`
 4. **验证 diagnosis checks**：用步骤 3 算好的 `compat_state` 判命中；`match` 才可能命中，`mismatch` / `unknown` 不记 `hit`、只当线索（可引字段、核验路径见步骤 4），候选仍不排除。检查项对照已提供信息顺序验证：检查项 mismatch 且有 `fix_on_mismatch` → 提示 fix（**先看 severity**）；无 `fix_on_mismatch` → 标 `excluded_cases` 试下一个。
+   全路在确认命中前检查是否仍有多种解释或缺少判读标准，按 `references/reference-gaps.md` 取用流程，先核对能区分这些解释的证据。
    命中前用已查到的背景事实反证一次修复前提：事实明确排除前提才否决，适用面对不上记 `unknown` 并写进第 0 步核验。`hit` 事件记支撑 fix 的 `ref_ids`。
    命中后若 case 带 `related_entries`，按链接读设备面条目；severity 取最严，缺决定性证据只给 `provisional` 与一条确认命令。
-   **完成判据**：`match` 命中进入步骤 6；没有命中时按线索或排除进入步骤 5。
+   **完成判据**：版本匹配、检查通过且无待核对的关键证据才确认命中，进入步骤 6。未命中时全路进入步骤 5，快路给定位线索和核验命令。
    → 读 `references/steps/4-verify.md`
-5. **深度排查（未命中）**：**先取方法流程**（默认一条），并拿步骤 2 的背景先验框定方向；Tier 3 grep `postmortems/`；疑似框架/算子层且 Tier 3 未覆盖走源码分析；证据里有设备面线索时给一句采集面（不读硬件表）；都没有 → 诚实说「知识库未覆盖」并建议 `/to-postmortem`。
-   **完成判据**：流程取用与 Tier 3 各留事件（含 `miss` 理由）；结论能指回证据或明确未覆盖。
+5. **深度排查（未命中）**：**先复用或补选排查流程**，并拿步骤 2 的背景先验框定方向；Tier 3 grep `postmortems/`；疑似框架/算子层且 Tier 3 未覆盖走源码分析；证据里有设备面线索时给一句采集面（不读硬件表）；都没有 → 诚实说「知识库未覆盖」并建议 `/to-postmortem`。
+   **完成判据**：核对流程取用记录，Tier 3 单独留事件（含 `miss` 理由）；结论能指回证据或明确未覆盖。
    → 读 `references/steps/5-deep-dive.md`
 6. **产出**：`status` + 顶层 `summary` + 定位报告（**全路**）+ `sediment_candidates`（**全路**）+ `feedback` 状态与反馈方式 + `severity` / `fix_emitted`；`summary` 与三段内容字段走 content 写入口，报告同步修订。
    **完成判据**：上述字段齐；报告前源码分析已走完或写明拿不到的原因；trace 收尾字段（`ended_at` / `stop_reason`）写齐。
