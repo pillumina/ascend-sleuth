@@ -498,6 +498,7 @@ def truncate_sleuth_kb_asof(
 
     pr_targets = _coerce_pr_targets(exclude_prs) + _coerce_pr_targets(strip_prs)
     target_repos = [repo for repo, _num in pr_targets if repo]
+    target_pr_nums = {num for _repo, num in pr_targets}
 
     kb_dir = workspace / "knowledge"
     if kb_dir.is_dir():
@@ -508,11 +509,14 @@ def truncate_sleuth_kb_asof(
             entry_day = _extract_entry_date(text)
             issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
             file_repos = _repos_from_path(path, workspace)
-            if not file_repos or any(
+            needs_upstream = not file_repos or any(
                 not any(_repo_matches(candidate, repo) for candidate in file_repos)
                 for repo in target_repos
-            ):
-                file_repos |= _upstream_repos_from_text(text)
+            )
+            if needs_upstream and target_pr_nums:
+                cited_pr_nums = {int(match.group(1)) for match in _PR_CITE_RE.finditer(text)}
+                if cited_pr_nums & target_pr_nums:
+                    file_repos |= _upstream_repos_from_text(text)
             is_excluded = bool(issues or strip_prs or origin_keys) and _cites_any(
                 text, path.stem, issues, strip_prs, origin_keys, file_repos=file_repos,
             )
