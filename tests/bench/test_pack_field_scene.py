@@ -9,6 +9,7 @@ import json
 import os
 import shlex
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -57,6 +58,134 @@ class TestDataset(unittest.TestCase):
             sample = state_machine.load_sample(state_machine.PACK_DIR / entry["sample_file"])
             self.assertEqual(sample["slice"], entry["slice"])
             self.assertNotIn("#", str(sample["input"]["phenomenon"]))
+
+
+def _validation_sleuth_root(tmp: Path, files: dict[str, str] | None = None) -> Path:
+    root = tmp / "sleuth"
+    infer_dir = root / "eval" / "bench" / "inference-v1"
+    (infer_dir / "samples").mkdir(parents=True)
+    real_manifest = json.loads(
+        (ROOT / "eval" / "bench" / "inference-v1" / "manifest.json").read_text(encoding="utf-8"),
+    )
+    fs_manifest = state_machine.load_manifest()
+    kernel_ids = {c["source_kernel"]["sample_id"] for c in fs_manifest["cases"]}
+    cases = [c for c in real_manifest["cases"] if c["id"] in kernel_ids]
+    (infer_dir / "manifest.json").write_text(
+        json.dumps({"cases": cases}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    for case in cases:
+        sample_path = infer_dir / case["sample_file"]
+        sample_path.parent.mkdir(parents=True, exist_ok=True)
+        sample_path.write_text("id: placeholder\n", encoding="utf-8")
+    for rel, content in (files or {}).items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return root
+
+
+class TestOverlapAudit(unittest.TestCase):
+    """field-scene 的重叠审计同样只认案例主体，并在报错里指认命中的文件路径。"""
+
+    def test_incidental_mentions_are_not_coverage_and_subject_hit_names_the_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _validation_sleuth_root(
+                Path(td),
+                {
+                    "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-1767.yaml": (
+                        "# 顺带提到 issue 1038\n"
+                        "cases:\n"
+                        "- id: VLLM-ASC-1767\n"
+                        "  upstream:\n"
+                        "  - repo: vllm-project/vllm-ascend\n"
+                        "    issue: 1767\n"
+                        "  references:\n"
+                        "  - https://github.com/vllm-project/vllm-ascend/issues/1038\n"
+                        "  diagnosis:\n"
+                        "  - check: '同签名 issue #1038'\n"
+                        "  verification:\n"
+                        "    detail: '维护者结论来自 issue #1038'\n"
+                        "  validation_record:\n"
+                        "    note: '#1038'\n"
+                    ),
+                },
+            )
+            self.assertEqual(validate_dataset.validate_pack(state_machine.PACK_DIR, root), [])
+
+            subject = root / "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-1038.yaml"
+            subject.parent.mkdir(parents=True, exist_ok=True)
+            subject.write_text("cases:\n- id: VLLM-ASC-1038\n", encoding="utf-8")
+            errors = validate_dataset.validate_pack(state_machine.PACK_DIR, root)
+            self.assertTrue(errors)
+            self.assertIn(subject.relative_to(root).as_posix(), "\n".join(errors))
+
+    def test_stem_domain_ids_and_upstream_issue_count_as_subject(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _validation_sleuth_root(
+                Path(td),
+                {
+                    "knowledge/training/mindspeed-llm/interrupt/MSLLM-1038.yaml": (
+                        "cases:\n- id: MSLLM-1038\n"
+                    ),
+                    "knowledge/training/verl/interrupt/VERL-1043.yaml": (
+                        "cases:\n- id: VERL-1043\n"
+                    ),
+                    "knowledge/common/interrupt/COMMON-1170.yaml": (
+                        "cases:\n- id: COMMON-1170\n"
+                    ),
+                    "knowledge/inference/vllm-ascend/interrupt/other.yaml": (
+                        "cases:\n- id: VLLM-ASC-9999\n  upstream:\n"
+                        "  - repo: vllm-project/vllm-ascend\n    issue: 1368\n"
+                    ),
+                },
+            )
+            errors = validate_dataset.validate_pack(state_machine.PACK_DIR, root)
+            joined = "\n".join(errors)
+            for rel in (
+                "knowledge/training/mindspeed-llm/interrupt/MSLLM-1038.yaml",
+                "knowledge/training/verl/interrupt/VERL-1043.yaml",
+                "knowledge/common/interrupt/COMMON-1170.yaml",
+                "knowledge/inference/vllm-ascend/interrupt/other.yaml",
+            ):
+                self.assertIn(rel, joined)
+
+    def test_eval_asset_cjk_suffix_issue_reference_is_recognized(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _validation_sleuth_root(
+                Path(td),
+                {"eval/samples/note.yaml": "note: 见 issues/1038的修复\n"},
+            )
+            errors = validate_dataset.validate_pack(state_machine.PACK_DIR, root)
+            self.assertTrue(errors)
+            joined = "\n".join(errors)
+            self.assertIn("eval/samples/note.yaml", joined)
+            self.assertIn("#1038", joined)
+
+    def test_unparsable_knowledge_yaml_is_skipped_and_counted(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _validation_sleuth_root(
+                Path(td),
+                {"knowledge/inference/vllm-ascend/interrupt/broken.yaml": "cases: [unclosed\n"},
+            )
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "validate_dataset.py"),
+                    "--check",
+                    "--pack-dir",
+                    str(state_machine.PACK_DIR),
+                    "--sleuth-root",
+                    str(root),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertIn("DATASET PASS: 14 dev samples verified", proc.stdout)
+            self.assertIn("Skipped 1 unparsable", proc.stdout)
 
 
 class TestLogSandbox(unittest.TestCase):
