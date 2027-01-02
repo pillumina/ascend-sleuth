@@ -6,6 +6,12 @@
 - 引文与原件不一致 / 行不存在 / 缺字段 → 结果标记 `invalid_citation`；
 - 解析后的路径（先展开 `..` 与符号链接）不在沙箱根下 → 结果标记 `citation_outside_root`，
   按决策记录第二条记值 0；它与 `invalid_citation` 严格分开（不把越界报成引文不一致）。
+- 被引文件在沙箱里不存在（`NOFILE`：文件不在、路径解析失败、是目录）→ 结果标记
+  `unverifiable_citation`，单独计数、单独标记，不进 `invalid_citation`，也不进通过率
+  分母；全部引用都无法核验时整题记未记录（`value=None`、`recorded=False`，既不记 0
+  也不算通过）。边界：沙箱里没有该文件 ≠ 引错——任务声明 `repos: none`、沙箱没有源码
+  快照时，引用上游源码位置是合理行为，只是本沙箱核不了；`MISMATCH` / `NOLINE` /
+  `READ-ERROR` 仍记 `invalid_citation`（对得上路径却引错了内容或行）。
 
 `bare` 组没有沙箱也不跑流程，证据纪律维度结构性不适用（`applicable=False`，不记 0
 也不记未记录）；`kb-only` / `full` 缺过程记录时记未记录（`recorded=False`），声明为
@@ -300,42 +306,52 @@ def score(inp: ScoreInput) -> ScoreRecord:
     total = len(checks)
     passed = counts.get("PASS", 0)
     outside_count = counts.get(_OUTSIDE_VERDICT, 0)
+    unverifiable_count = counts.get("NOFILE", 0)
     invalid_count = sum(
         n for verdict, n in counts.items()
-        if verdict in ("MISMATCH", "NOFILE", "NOLINE", "READ-ERROR")
+        if verdict in ("MISMATCH", "NOLINE", "READ-ERROR")
     )
+    verifiable = total - unverifiable_count
 
     flags: list[str] = []
     if outside_count:
         flags.append("citation_outside_root")
     if invalid_count:
         flags.append("invalid_citation")
+    if unverifiable_count:
+        flags.append("unverifiable_citation")
 
     if total == 0:
         value: float | None = 0.0
     elif outside_count:
         # 决策记录第二条：越界按结果标记 citation_outside_root 并记值 0。
         value = 0.0
+    elif verifiable == 0:
+        # 全部引用都无法核验：没法核对不等于引错，既不记 0 也不算通过。
+        value = None
     else:
-        value = round(passed / total, 4)
+        value = round(passed / verifiable, 4)
 
     detail = {
         "arm": inp.arm,
         "total": total,
         "passed": passed,
-        "pass_rate": (round(passed / total, 4) if total else None),
+        "pass_rate": (round(passed / verifiable, 4) if verifiable else None),
         "outside_root": outside_count,
         "invalid": invalid_count,
+        "unverifiable": unverifiable_count,
         "counts": counts,
         "items": checks,
     }
     if total == 0:
         detail["reason"] = "no_citations"
+    elif verifiable == 0:
+        detail["reason"] = "all_unverifiable"
     return _result_record(
         inp,
         value=value,
         applicable=True,
-        recorded=True,
+        recorded=not (total > 0 and verifiable == 0),
         flags=flags,
         detail=detail,
     )

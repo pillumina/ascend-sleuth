@@ -172,6 +172,7 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 - 包内 `run_*.py` 只产原生逐题结果，不 import 评分器注册表；`scripts/eval_bench/run_task.py run` 在包内运行器结束后读回落盘结果，逐题构造 `ScoreInput`（规范字段加包内 `native` 与 `backend_kind`），按任务声明 `scorers` 逐个调用 `eval_bench.scorers.call_scorer`。
 - 每个评分器提供一个维度，返回 `ScoreRecord`：`dimension`、`scorer`、`scorer_version`、`value`、`applicable`、`recorded`、`measurement`（`valid` / `measurement_failed`）、`flags`、`detail`。评分器不能把 `measurement_failed` 改回 `valid`。
 - 逐题结果写入 `<run_dir>/dimension_scores.jsonl`（含 `case_id`、`arm`、`env`、`backend_kind`、`scores`），并追加到包内逐题记录的 `scores` 与 `flags`；汇总写入各包 summary 的 `dimensions`：每个维度分列 `applicable` / `not_applicable` / `recorded` / `not_recorded` / `measurement_failed` / `denominator` / `successes` / `rate` / `mean` / `wilson_ci95` / `small_sample` / `flags`；`measurement_failed` 不进分母，`applicable=false` 与 `recorded=false` 分别计数，不记 0 也不混入未记录。各维度分列，不合成总分。
+- 证据纪律（`evidence-v1`）区分「引错」与「没法核」：被引文件不在沙箱里（`NOFILE`）记无法核验，标 `unverifiable_citation`，不记无效，也不进通过率分母；全部引用都无法核验时该维度记未记录。
 - 加一个维度只改三处：新建 `scripts/eval_bench/scorers/<维度名>.py`、新建 `tests/bench/test_scorer_<维度名>.py`（至少一个合成坏样本必须报错的测试）、在任务声明 `scorers` 列表加一行；不碰任何 `run_*.py`。
 - `run_task.py run` 原样传递评委参数（`--judge`、`--judge-model`（可重复）、`--judge-base`、`--judge-key`）给支持的包（inference-v1、expert-qa-v1）。inference-v1 无评委运行不生成 `outcomes.json`，`compare` 回退读 `results.jsonl` 与 `dimension_scores.jsonl`；`judge_models: []` 是结构性不适用，可被 compare 接受。
 
