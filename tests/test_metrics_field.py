@@ -66,8 +66,8 @@ class FieldTestBase(unittest.TestCase):
         (self.root / "traces" / "s2.yaml").write_text(S2, encoding="utf-8")
         d = self.root / "metrics" / "entry-activity.d"
         d.mkdir(exist_ok=True)
-        (d / "2026-W20.yaml").write_text(
-            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, "
+        (d / "deploy-test-dep.yaml").write_text(
+            "- {run: snapshot, deployment: test-dep, week: 2026-W20, sessions: 1, "
             "kind: case, id: CASE-1, selected: 0, loaded: 0, resolved: 0, misdiagnosed: 0, "
             "self_resolved: 0, excluded: 0}\n", encoding="utf-8")
         self.env = {**os.environ, "ASCEND_SLEUTH_DEPLOYMENT": "test-dep",
@@ -154,9 +154,9 @@ class WriterTest(FieldTestBase):
     def test_report_carries_only_bad_entries_from_rows(self):
         d = self.root / "metrics" / "entry-activity.d"
         d.mkdir(exist_ok=True)
-        (d / "2026-W49.yaml").write_text("\n".join([
-            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, kind: case, id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0, case_error: 1, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
-            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1}",
+        (d / "deploy-test-dep.yaml").write_text("\n".join([
+            "- {run: snapshot, deployment: test-dep, week: 2026-W49, sessions: 1, kind: case, id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
+            "- {run: snapshot, deployment: test-dep, week: 2026-W49, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0}",
         ]) + "\n", encoding="utf-8")
         (self.root / "traces" / "s4.yaml").write_text(
             "session_id: s4\nstatus: escalated\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
@@ -179,11 +179,10 @@ class WriterTest(FieldTestBase):
         self.assertEqual(len(self.reports()), 1)
         d = self.root / "metrics" / "entry-activity.d"
         d.mkdir(exist_ok=True)
-        (d / "2026-W49.yaml").write_text(
-            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, "
+        (d / "deploy-test-dep.yaml").write_text(
+            "- {run: snapshot, deployment: test-dep, week: 2026-W49, sessions: 1, "
             "kind: case, id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, "
-            "self_resolved: 0, excluded: 0, case_error: 1, execution_error: 0, unattributed: 0, "
-            "attribution_conflict: 0}\n", encoding="utf-8")
+            "self_resolved: 0, excluded: 0}\n", encoding="utf-8")
         r = self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:05:00+08:00")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len(self.reports()), 2)
@@ -192,7 +191,11 @@ class WriterTest(FieldTestBase):
     def test_bad_entry_row_is_counted_in_the_report(self):
         d = self.root / "metrics" / "entry-activity.d"
         d.mkdir(exist_ok=True)
-        (d / "2026-W49.yaml").write_text("not-valid: [\n", encoding="utf-8")
+        (d / "deploy-test-dep.yaml").write_text(
+            "not-valid: [\n"
+            "- {run: snapshot, deployment: test-dep, week: 2026-W20, sessions: 1, "
+            "kind: case, id: CASE-1, selected: 0, loaded: 0, resolved: 0, misdiagnosed: 0, "
+            "self_resolved: 0, excluded: 0}\n", encoding="utf-8")
         r = self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.latest_report()["skipped_entry_rows"], 1)
@@ -200,11 +203,11 @@ class WriterTest(FieldTestBase):
     def test_attribution_exceeding_misdiagnosis_refuses_to_write(self):
         d = self.root / "metrics" / "entry-activity.d"
         d.mkdir(exist_ok=True)
-        (d / "2026-W49.yaml").write_text(
-            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, "
+        (d / "deploy-test-dep.yaml").write_text(
+            "- {run: snapshot, deployment: test-dep, week: 2026-W49, sessions: 1, "
             "kind: case, id: CASE-1, selected: 1, loaded: 1, resolved: 0, misdiagnosed: 1, "
             "self_resolved: 0, excluded: 0}\n", encoding="utf-8")
-        # 两个 session 都归因到 CASE-1，但源行只有 1 次误诊 → 不一致，拒写
+        # 两个 session 都归因到 CASE-1，但快照行只有 1 次误诊 → 不一致，拒写
         for sid in ("s3", "s4"):
             (self.root / "traces" / f"{sid}.yaml").write_text(
                 f"session_id: {sid}\nstatus: escalated\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
@@ -373,6 +376,8 @@ class BuilderTest(FieldTestBase):
 class HealthFieldTest(FieldTestBase):
     def test_report_makes_the_deployment_clean(self):
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        r = self.run_script("build_field.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
         findings, state, _view = mh._compute_field(self.root, {"report_stale_days": 14})
         self.assertEqual(state["reports"], 1)
         self.assertFalse(any("从没上报" in text for _l, _f, text, _a, _p in findings))
@@ -392,9 +397,9 @@ class HealthFieldTest(FieldTestBase):
     def test_health_counts_recent_review_leads(self):
         d = self.root / "metrics" / "entry-activity.d"
         d.mkdir(exist_ok=True)
-        (d / "2026-W49.yaml").write_text("\n".join([
-            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, kind: case, id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0, case_error: 1, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
-            "- {run: 2026-12-01-1000, deployment: test-dep, checkout: a, kb_rev: a, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1}",
+        (d / "deploy-test-dep.yaml").write_text("\n".join([
+            "- {run: snapshot, deployment: test-dep, week: 2026-W49, sessions: 1, kind: case, id: CASE-1, selected: 2, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
+            "- {run: snapshot, deployment: test-dep, week: 2026-W49, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0}",
         ]) + "\n", encoding="utf-8")
         (self.root / "traces" / "s4.yaml").write_text(
             "session_id: s4\nstatus: escalated\nupdated_at: 2026-12-01T10:00:00\ntrace:\n"
@@ -410,6 +415,7 @@ class HealthFieldTest(FieldTestBase):
             "  - {role: agent, action: attribution, verdict: case_error}\n",
             encoding="utf-8")
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        self.run_script("build_field.py")
         findings, state, _view = mh._compute_field(self.root, {"report_stale_days": 14,
                                                                 "review_window_days": 90})
         self.assertEqual((state["case_review"], state["reference_leads"]), (1, 1))
@@ -421,6 +427,7 @@ class HealthFieldTest(FieldTestBase):
             S1.replace("  - {role: user, action: feedback, outcome: resolved}", ""),
             encoding="utf-8")
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        self.run_script("build_field.py")
         findings, _state, _view = mh._compute_field(self.root, {"report_stale_days": 14})
         self.assertTrue(any("没有任何反馈回报" in text for _l, _f, text, _a, _p in findings), findings)
 
@@ -431,6 +438,7 @@ class HealthFieldTest(FieldTestBase):
                        "  - {role: agent, action: feedback, case: CASE-1, outcome: pending}"),
             encoding="utf-8")
         self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        self.run_script("build_field.py")
         findings, _state, _view = mh._compute_field(self.root, {"report_stale_days": 14})
         self.assertTrue(any("未回报" in text and "只覆盖已回报部分" in text
                             for _l, _f, text, _a, _p in findings), findings)
@@ -439,6 +447,13 @@ class HealthFieldTest(FieldTestBase):
         findings, state, _view = mh._compute_field(self.root, {"report_stale_days": 14})
         self.assertFalse(state["enabled"])
         self.assertTrue(any("通道未启用" in text for _l, _f, text, _a, _p in findings))
+
+    def test_reports_without_rebuilt_view_are_flagged(self):
+        """有报告但没跑 build_field.py：体检读的是生成物，要点名重建而不是读源。"""
+        self.run_script("metrics_field.py", "--apply", "--now", "2026-12-01T10:00:00+08:00")
+        findings, state, _view = mh._compute_field(self.root, {"report_stale_days": 14})
+        self.assertFalse(state["enabled"])
+        self.assertTrue(any("生成物未重建" in text for _l, _f, text, _a, _p in findings), findings)
 
 
 if __name__ == "__main__":

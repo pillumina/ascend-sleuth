@@ -292,32 +292,42 @@ def _field_readability_findings(view: dict) -> list:
 
 
 def _compute_field(root: Path, field_gates: dict):
-    """现场读数面：报告的新鲜度与解析缺口。只出 warn——中心不能强迫另一台机器跑命令。
+    """现场读数面：生成物的新鲜度与缺口。只出 warn——中心不能强迫另一台机器跑命令。
 
-    部署集合来自报告本身。判据数值在 `metrics/gates.yaml` 的 `field:` 段。
+    读的是生成物 `metrics/field.yaml`（每台部署取最新一份、按周累计后的那份），与面板、体检的
+    反馈闸门同一份读源——此前这里直接读源目录 `metrics/field.d/`，源与生成物不一致时（没重建、
+    或某份报告形状坏掉被 `build_field.py` 拒收）体检与面板会给出两个不同的答案。源本身的形状
+    由 `build_field.py --check`（CI）把关，这里不再重复判；缺生成物就按"通道未启用"报。
+    判据数值在 `metrics/gates.yaml` 的 `field:` 段。
     """
     from . import field as fr
 
-    sources, source_errors = fr.load_sources(root)
     findings = []
+    view = fr.load_view(root)
+    if view is None:
+        # 不读源文件；只看目录里有没有报告，好把"还没人上报"与"有报告但没重建"分开说。
+        has_reports = any(fr.source_dir(root).glob("*.yaml")) if fr.source_dir(root).is_dir() else False
+        if has_reports:
+            findings.append(("warn", "现场读数",
+                             "metrics/field.yaml 不存在：已有部署报告但生成物未重建",
+                             "python3 scripts/build_field.py", None))
+        else:
+            findings.append(("warn", "现场读数",
+                             "现场读数通道未启用：还没有任何部署报告",
+                             "知识整理收尾跑 python3 scripts/metrics_field.py --apply，报告随 PR 提交",
+                             None))
+        return findings, {"enabled": False, "deployments": 0, "reports": 0, "last_report": None,
+                          "per_deployment": [], "local_deployment": None, "review_window_days":
+                          int(field_gates.get("review_window_days", 90)),
+                          "stale_days": int(field_gates.get("report_stale_days", 14)),
+                          "overdue": 0, "case_review": 0, "execution_leads": 0, "reference_leads": 0}, None
+
     latest = {}
-    latest_docs = {}
-    for doc in sources:
-        doc_errors = fr.validate_source(doc)
-        if doc_errors:
-            for err in doc_errors:
-                findings.append(("warn", "现场读数", err,
-                                 "修好这份报告后重跑 python3 scripts/build_field.py", None))
-            continue
-        dep = str(doc.get("deployment") or "")
-        stamp = fr.parse_stamp(doc)
-        if dep and stamp and (dep not in latest or stamp > latest[dep]):
-            latest[dep] = stamp
-            latest_docs[dep] = (stamp, doc)
-    for err in source_errors:
-        findings.append(("warn", "现场读数", err,
-                         "修好源后重跑 python3 scripts/build_field.py", None))
-    skipped = sum(int(doc.get("skipped_traces") or 0) for _s, doc in latest_docs.values())
+    for row in view.get("deployments") or []:
+        stamp = fr.parse_stamp({"generated_at": row.get("last_report")})
+        if row.get("id") and stamp:
+            latest[str(row["id"])] = stamp
+    skipped = sum(int(d.get("skipped_traces") or 0) for d in (view.get("deployments") or []))
     if skipped:
         findings.append(("warn", "现场读数",
                          f"现场报告里有 {skipped} 条 trace 解析失败，没进分母",
@@ -325,7 +335,7 @@ def _compute_field(root: Path, field_gates: dict):
                          None))
     stale = int(field_gates.get("report_stale_days", 14))
     today = date.today()
-    if not sources:
+    if not latest:
         findings.append(("warn", "现场读数",
                          "现场读数通道未启用：还没有任何部署报告",
                          "知识整理收尾跑 python3 scripts/metrics_field.py --apply，报告随 PR 提交",
@@ -358,11 +368,6 @@ def _compute_field(root: Path, field_gates: dict):
                                  None))
     # 条目级复审：只算窗口内有坏结局的条目；计数仍报累计，窗口只决定行动面。
     window = int(field_gates.get("review_window_days", 90))
-    view, view_errors = fr.build_view(sources, review_window_days=window, stale_days=stale)
-    if view_errors:
-        for err in view_errors:
-            findings.append(("warn", "现场读数", err,
-                             "修好源后重跑 python3 scripts/build_field.py", None))
     entries = (view or {}).get("entries") or []
     references = (view or {}).get("references") or []
 
@@ -399,9 +404,9 @@ def _compute_field(root: Path, field_gates: dict):
 
     findings.extend(_field_readability_findings(view))
     state = {
-        "enabled": bool(sources),
+        "enabled": bool(latest),
         "deployments": len(latest),
-        "reports": len(sources),
+        "reports": len(latest),
         "last_report": max(latest.values()).isoformat() if latest else None,
         "per_deployment": [
             {"id": dep,

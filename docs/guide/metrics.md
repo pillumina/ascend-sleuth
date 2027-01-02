@@ -7,29 +7,35 @@
 ### 装完面板之后：指标为什么还是空的（记录不会自己长出来）
 
 新克隆或刚拉完代码的机器上，「指标」tab 会显示缺件或几乎空白。这不是坏了：仓库里只带
-**搬运行**（三个案例的历史计数迁移），不带任何机器上的诊断数据。记录要自己长出来，而它不会
+**搬运行**（三个案例的历史计数迁移，在 `metrics/entry-activity.d/2026-W42.yaml`，该文件的头注释只作
+历史留存）与各部署自己提交的**快照**，不带任何机器上的逐会话数据。记录要自己长出来，而它不会
 在诊断时自动写——诊断只写轨迹。
 
-链路是两跳显式的：
+链路是两跳显式的（第二跳整体覆盖本部署的快照 `metrics/entry-activity.d/deploy-<部署>.yaml`，没有游标）：
 
 ```bash
-python3 scripts/trace_entry_activity.py             # 先 dry-run：读 traces/ 与会话日志，看要写什么
-python3 scripts/trace_entry_activity.py --apply     # 追加源行 metrics/entry-activity.d/<周>.yaml
+python3 scripts/trace_entry_activity.py             # 先 dry-run：读 traces/ 与会话日志，看快照会有多少行、落在哪几周
+python3 scripts/trace_entry_activity.py --apply     # 从本地全部 trace 重算，整体覆盖 deploy-<部署>.yaml
 python3 scripts/trace_entry_activity.py --local-only # 只重建本机明细（面板自动走这一档）
 python3 scripts/build_entry_activity.py             # 重建生成物 metrics/entry-activity/<部署>.yaml（面板读它）
 ```
 
 `--local-only` 与 `--apply` 的分界是写什么：前者只写 `metrics/entry-activity.local/`（gitignored），
-后者还追加条目使用记录行并更新共享游标。面板重建成本明细时只能用前者；后者是知识整理例行维护的入口。
+后者还整体覆盖快照。面板重建成本明细时只能用前者；后者是知识整理例行维护的入口。
 
 这三条是知识整理的第 3.6 步（见 `skills/knowledge-groom/SKILL.md`），日常不跑也不影响诊断。
+
+快照每次都从本地全部 trace 重算：同一份 trace 跑两次逐字节一致；删掉任何本地临时状态再跑，计数
+不变；现场回报改判或撤销时，旧周归零、新周生效，不写 `-1` 冲销行。`--apply` 遇到快照为空
+（本地没有可记录的活动）拒绝写入并报错，已有快照保持原样。
 
 三个前提，缺了那一格会写「本次没记」而不是数字：
 
 - 轨迹顶层写了 `harness_session` —— 否则 token 与工具耗时关联不上会话账单；
   会话日志按几个候选目录逐个找：`DSH_HOME`、`~/.dsh`、桌面版放数据的目录，找到第一份为止。
   都找不到时不会覆盖已有的本机明细：`--local-only` 以非零退出（面板据此报失败），`--apply`
-  仍照写增量行、退出 0；
+  仍照写快照（这些会话的工具分布缺席）、退出 0；若旧明细里本来有账单而这次读不到日志，`--apply`
+  拒绝覆盖快照并退出 2（否则快照里的工具分布会整段消失）；
 - 轨迹顶层有 `created_at` 与 `ended_at` —— 单次成本按 `created_at` → `ended_at` 切窗口；没写 `ended_at`
   就退到 `updated_at`，本机明细里标 `bound_to: updated_at`、面板上写明。同一段对话里做过两单时，
   只有这个窗口能把两单的读数分开（本会话累计会被两单各算一遍）。窗口边界是手写时间，读数是下限；
@@ -82,7 +88,7 @@ python3 scripts/build_entry_activity.py             # 重建生成物 metrics/en
 | 内容流程侧 | `log_skill_exec.py` → `tail_exec_log.py --summary` | `content_flow_runs`、`evolve_check_runs`、`evolve_check_no_signal` |
 | 现场读数 | `metrics_field.py`（读本机 `traces/`，按 session 汇成一台部署的全量累计快照）→ `build_field.py` 聚合 | 跨部署的命中率、误诊率、路由准确率（按部署分组、按周累计） |
 | 评测侧 | 交互回放 / golden / issue 回放等按需 | `ixn_*`、`golden_suite`、issue 回放内容验证（口径见下） |
-| 条目使用记录 | `trace_entry_activity.py`（汇总本机诊断，追加 `kind: case` / `kind: ref` / `kind: tool` 行，另写本机明细 `metrics/entry-activity.local/`）+ `settle_trace_feedback.py`（结算现场回报，追加 `resolved` / `misdiagnosed` / `self_resolved` 计数行）；读端是生成物，由 `build_entry_activity.py` 重建 | 条目使用增量（被选中、被加载、解决、误诊、自证解决）、先验三态与消费点 |
+| 条目使用记录 | `trace_entry_activity.py`（从本地全部 trace 重算：被选中 / 被加载 / 被排除、先验三态与消费点、现场回报的最终结论，整体覆盖 `metrics/entry-activity.d/deploy-<部署>.yaml`，另写本机明细 `metrics/entry-activity.local/`；`settle_trace_feedback.py --apply` 是同一份快照的兼容入口）；读端是生成物，由 `build_entry_activity.py` 重建 | 条目每周计数（被选中、被加载、解决、误诊、自证解决）、先验三态与消费点 |
 | 工具分布 | 会话日志 → `trace_entry_activity.py` 的 `kind: tool` 行 → `build_entry_activity.py` 生成物的 `tools` 段 | 按工具的次数、耗时 p50/p90、失败与超时数 |
 
 `metrics_snapshot.py` 把诊断侧、结构侧、内容流程侧拼成一期骨架（评测侧按需；拿不到的块不写，不用 0 冒充）。
@@ -121,7 +127,7 @@ traces 是各检出各一份的运行时件：在 worktree 里跑知识整理收
 
 | 量 | 写在哪 | 谁写 |
 |---|---|---|
-| 计数（被选中、被加载、解决、误诊、自证解决、先验三态、消费点、被排除） | `metrics/entry-activity.d/<周>.yaml` 的追加行 | `trace_entry_activity.py`、`settle_trace_feedback.py` |
+| 计数（被选中、被加载、解决、误诊、自证解决、先验三态、消费点、被排除） | `metrics/entry-activity.d/deploy-<部署>.yaml` 的快照行（每次整体覆盖；历史累计值在 `2026-W42.yaml` 的搬运行） | `trace_entry_activity.py`（`settle_trace_feedback.py --apply` 写同一份） |
 | 排序分数 | 索引生成物 `knowledge/_index.yaml` 与 `knowledge/_index/*.list` | `score_entries.py` 从计数加冷启动先验算出，`build_index.py` 写进生成物；有合入后重建 job 的部署由主干 job 在合入后提交 |
 | 人工覆盖的分数 | 案例的可选字段 `score_override`（`score`、`reason`、`by`） | 人，两人复核 |
 
@@ -133,7 +139,7 @@ traces 是各检出各一份的运行时件：在 worktree 里跑知识整理收
 人工看（`score_entries.py --json` 的 `raw_posterior`），是否达到门槛看 `feedback_sufficient`，
 反馈条数看 `feedback_count`。人工覆盖 `score_override` 优先于这条门槛。
 
-已知限制与边界：算分不感知 `kb_rev`（旧知识版本下的误诊靠 12 周衰减自然退去，等出现"修完仍被旧误诊压分"的真实案例再做版本感知加权）；条目退化保持人工决定（系统只出坏结局与低置信候选清单，不做自动降级）；先验词条不做数值置信度或排序分数，退化由坏结局清单、使用计数与 90 天过期检查驱动。
+已知限制与边界：算分不感知 `kb_rev`（旧知识版本下的误诊靠 12 周衰减自然退去，等出现「修完仍被旧误诊压分」的真实案例再做版本感知加权）；条目退化保持人工决定（系统只出坏结局与低置信候选清单，不做自动降级）；先验词条不做数值置信度或排序分数，退化由坏结局清单、使用计数与 90 天过期检查驱动。
 
 案例文件里因此不再有 `confidence` 块：计数搬进记录（历史累计值由 `scripts/migrate_confidence_baseline.py` 搬成 `kind: baseline` 行），分数搬进索引。
 一个量在两处表达时，对不上没有判据说该信哪一处（口径与取舍见 [diagnosis-observability.md](../mechanism/diagnosis-observability.md) 3.4）。
@@ -157,7 +163,7 @@ python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干
 - 聚合时每台部署只取最新一份，再按周把各部署的计数相加。趋势点是累计口径，不是当周增量。
 - 报告另有可选的 `entries` / `references`：只收有坏结局的条目（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母与归因拆分；归因从 trace 现算（对象取 `feedback` 的 case），晚到的结论下一次上报生效；中心按 id 跨部署求和，只出合计，不出按部署明细。复审列表按 `metrics/gates.yaml` 的 `review_window_days` 取近期，`case_error` 才算待复审 case，`execution_error` 是执行错线索，reference 的 `fix_basis` 只给次数不算率。
 - 部署集合来自报告本身：体检提示已有报告的部署超期、本部署尚未上报与覆盖计数，不做全局名册；超期只作提醒不挡他人 PR。首次写入时部署标识落到用户配置 `~/.config/ascend-sleuth/deployment-id`（Windows 用 `%APPDATA%`），一台机器一份，重 clone 不丢；旧 `.local/deployment-id` 只读并自动迁移。
-- 条目聚合行（`metrics/entry-activity.d/` 的 `kind: case/ref/tool` 行，不含 session id 与客户原文）随本次知识整理 PR 提交，供中心算分；逐会话明细仍只留本机。
+- 条目快照（`metrics/entry-activity.d/deploy-<部署>.yaml` 的 `kind: case/ref/tool` 行，不含 session id 与客户原文）随本次知识整理 PR 提交，供中心算分；逐会话明细仍只留本机。
 - 现场读数卡只显示团队合计、条目复审与覆盖计数（N 台报过 / M 台近期上报 / K 台超期），不列每台部署的 id 或指标；累计读数卡仍显示本部署标识（自己的，不是别人的）。逐部署明细用 `python3 scripts/metrics_health.py` 的 CLI 看。
 - 覆盖计数里的近期与超期按**当天日期**判：某台部署上次上报距今不超过 `stale_days` 天算近期，多于算超期；没有上报时间的部署既不算近期也不算超期。`stale_days` 取 `metrics/gates.yaml` 的 `field.report_stale_days`（默认 14 天），体检判超期用同一个阈值；两处算"距今天数"的方式不同（面板按经过的时长四舍五入，体检按日历日差算），边界上最多差一天。
 - 诊断侧使用指标（命中、误诊、路由、反馈、归因）只读 `metrics/field.yaml`；`metrics/timeline.yaml` 的 live 期只保留结构侧与内容流程侧。设计与取舍见 [ADR-0013](../adr/0013-field-metrics-reporting.md)。
@@ -212,14 +218,15 @@ grep -n "白名单" scripts/verify_metrics.py   # live 指标字段白名单与�
 （CLAUDE.md「多 agent 协作」：各 worktree 是各自分支副本，合流时显式合并），
 期号唯一性、命名规则与生成物一致性由 `verify_metrics.py --check`、`build_timeline.py --check` 兜底。
 
-现场数据分两条路出去，都不要求工程师在诊断时做额外动作：条目聚合行（`kind: case/ref/tool`，按 `(deployment, run, week, kind, id)` 聚合，不含 session id 与客户原文）随知识整理 PR 提交，供中心算分；逐会话明细留在本机 `metrics/entry-activity.local/`。跨部署的比率由知识整理收尾那一步产出（`scripts/metrics_field.py --apply`），随同一次 PR 提交。
+现场数据分两条路出去，都不要求工程师在诊断时做额外动作：条目快照（`kind: case/ref/tool`，按 `(deployment, week, kind, id)` 聚合，不含 session id 与客户原文）随知识整理 PR 提交，供中心算分；逐会话明细留在本机 `metrics/entry-activity.local/`。跨部署的比率由知识整理收尾那一步产出（`scripts/metrics_field.py --apply`），随同一次 PR 提交。
 
 ```
 0. 记录层（条目使用记录这一层）先落定（同一个知识整理里的结算、汇总、算分与索引重建，组期之前跑完）：
-   python3 scripts/settle_trace_feedback.py --apply  # 结算现场回报，追加 resolved/misdiagnosed/self_resolved 计数行
-   python3 scripts/trace_entry_activity.py --apply   # 汇总本机诊断，追加 kind: case/ref/tool 行，写本机明细
+   python3 scripts/settle_trace_feedback.py          # dry-run：逐条看每个 (session, case) 的最终结论落在哪个周、哪个桶
+   python3 scripts/trace_entry_activity.py --apply   # 从本地全部 trace 重算，整体覆盖 deploy-<部署>.yaml，写本机明细
+                                                     # （settle_trace_feedback.py --apply 写的是同一份快照，顺序与次数都无所谓）
    python3 scripts/build_entry_activity.py           # 源 → 生成物 metrics/entry-activity/<部署>.yaml
-   python3 scripts/verify_entry_activity.py          # 门：行形状 / (deployment,run,week,kind,id) 唯一 / id 查得到 / 行不晚于运行周 / 部署名一致
+   python3 scripts/verify_entry_activity.py          # 门：行形状 / 快照 (deployment,week,kind,id) 唯一 / id 查得到 / 部署名一致
    python3 scripts/build_entry_activity.py --check   # 门：生成物与源一致（与上一条同在 CI 的 metrics-validation）
    python3 scripts/score_entries.py                  # 算分：记录计数 + 冷启动先验，不落盘
    python3 scripts/rebuild_generated.py --check      # 重建索引/时序/记录生成物并校验；有合入后重建 job 时由主干 job 提交；本地只作预览，跑完 `git checkout -- <生成物>` 还原
@@ -243,7 +250,7 @@ grep -n "白名单" scripts/verify_metrics.py   # live 指标字段白名单与�
 
 ### 季度回顾（固定动作）
 
-诊断侧趋势读 `metrics/field.yaml`（`weeks` 是按周累计的各部署读数）与 `metrics/field.d/` 历史报告。核对命中单占比 / 命中后解决率 / 误诊率 / 路由准确率 / 反馈债，校准 [roadmap](../plan/roadmap.md) 的闸门数值，确认学习闭环在数据上成立。结构侧趋势读 `metrics/timeline.yaml` 的 live/结构快照。趋势直接从 YAML 读取，不需人眼 diff。
+诊断侧趋势读 `metrics/field.yaml`（`weeks` 是按周累计的各部署读数）与 `metrics/field.d/` 历史报告。核对命中单占比 / 命中后解决率 / 误诊率 / 路由准确率 / 反馈债。据此校准 [roadmap](../plan/roadmap.md) 的闸门数值，确认学习闭环在数据上成立。结构侧趋势读 `metrics/timeline.yaml` 的 live/结构快照。趋势直接从 YAML 读取，不需人眼 diff。
 
 回顾前先跑一次体检：`python3 scripts/metrics_health.py` —— 它把"哪些指标超期没更新、
 哪些闸门越界没人处理、哪些指标本期不可解读"直接列出来，避免回顾时对着过期快照讨论趋势。
@@ -312,5 +319,5 @@ grep -n "白名单" scripts/verify_metrics.py   # live 指标字段白名单与�
 
 - 手工改坏了共享的 `metrics/timeline.yaml`：不要手改这份生成物，重跑 `python3 scripts/build_timeline.py` 从源重建。
 - 源文件写错：`metrics/timeline.d/<期号>.yaml` 是 append-only 的源，不改历史期号（`2026-09-12` 之前的期豁免、不追溯改名）。
-- 条目使用记录被手改：重建命令只把错值搬进生成物，修不了源。处置是删掉被改的那些行，用同一批本机记录重跑该 `run` 的汇总（`python3 scripts/trace_entry_activity.py --apply`）。
+- 条目快照被手改或被合并拼出重复行：重建命令只把错值搬进生成物，修不了源。处置是重跑 `python3 scripts/trace_entry_activity.py --apply` 整体覆盖——快照没有游标，重跑就是修复。
 - 已合入指标口径的回滚不在本文范围。

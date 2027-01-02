@@ -2,21 +2,25 @@
 """verify_entry_activity.py —— 条目使用记录的门（源结构 + 生成物一致 + 引用完整性）。
 
 为什么单独一个校验脚本：`build_entry_activity.py --check` 只保证**生成物与源一致**——源自己写错
-（重复的三元组、run 落在别的周、id 在知识库里查不到）它照原样搬进生成物，一致得很。这一层是
+（重复键、行落在别的周、id 在知识库里查不到）它照原样搬进生成物，一致得很。这一层是
 「源本身的判据」，与索引那边 `build_index.py`（能解析）对 `verify_case_draft.py`（字段合法）同构。
 
-四条判据（都可机械判、后果确定、且都是这份文件族特有的失效形态）：
+五条判据（都可机械判、后果确定、且都是这份文件族特有的失效形态）：
 
-  ① 文件名与事件归周     文件名是行的 ISO 周：结算行取 feedback 事件时间（`at` / `confirmed_at`），
-                          选中 / 加载 / 工具行取 trace 的 `created_at`，缺失才退回运行周。`run` 是
-                          写入机器的本地时间戳；行归周可以早于 run 所在周（事件发生在更早），但不得晚于它。
-  ② (deployment, run, week, kind, id) 唯一  这是行的唯一键；多台部署或同一 run 落到不同周的行不冲突。
-                          同一行被 union 重复保留（字节相同）不算重复，先按字节去重。
-  ③ id 存在               案例 / 先验 id 必须能在知识库里查到（含 `_archive/`）。查不到的行
-                          不计入排行、列入清理清单——不报的话，退休或改 id 之后旧记录会永远
-                          挂在生成物里，面板上显示成一条不存在的条目。
-  ④ 生成物与部署名         生成物文件名必须等于文件内 `covered.deployment`。不一致会让面板按
-                          本部署取数时读到另一份，而两份的形状完全一样，读错不会报错。
+  ① 文件名与归周           历史周文件 `<YYYY-Www>.yaml`：文件名是行的 ISO 周，`run` 是写入机器的本地
+                            时间戳；行归周可以早于 run 所在周（事件发生在更早），但不得晚于它。
+                            快照 `deploy-<部署>.yaml`：行里自带 `week`，不按 run 归周（`run` 固定写
+                            `snapshot`）。
+  ② 唯一键                 快照行 `(deployment, week, kind, id)`；历史行 `(deployment, run, week, kind, id)`。
+                            快照里同键两行只在合并拼出两份时出现（读端已只留第一行并报出）；历史行被
+                            union 重复保留（字节相同）不算重复，先按字节去重。
+  ③ id 存在                案例 / 先验 id 必须能在知识库里查到（含 `_archive/`）。查不到的行
+                            不计入排行、列入清理清单——不报的话，退休或改 id 之后旧记录会永远
+                            挂在生成物里，面板上显示成一条不存在的条目。
+  ④ 生成物与部署名         生成物文件名必须等于文件内 `covered.deployment`；快照文件名里的部署必须等于
+                            行里的 `deployment`。不一致会让面板按本部署取数时读到另一份，而两份的
+                            形状完全一样，读错不会报错。
+  ⑤ 快照只收运行行         `kind: baseline` 搬运行只住历史周文件；快照里出现它说明搬运脚本写错了地方。
 
 用法：
   python3 scripts/verify_entry_activity.py            # 人读判定
@@ -74,9 +78,16 @@ def known_ids(root: Path):
     return cases, refs
 
 
+def row_key(r: dict):
+    """一行的唯一键：快照行按 (deployment, week, kind, id)，历史行多一个 run。"""
+    if r.get("_snapshot"):
+        return (str(r.get("deployment")), str(r.get("_week")), r.get("kind"), str(r.get("id")))
+    return (str(r.get("deployment")), str(r.get("run")), str(r.get("_week")), r.get("kind"), str(r.get("id")))
+
+
 def verify(root: Path):
     problems, notes = [], []
-    rows, read_problems = ea.read_source(root)
+    rows, read_problems = ea.read_source(root, notes)
     problems += read_problems
 
     seen, dupes, orphans, week_mismatch = {}, [], [], []
@@ -84,15 +95,22 @@ def verify(root: Path):
         where = f"{r['_file']}:{r['_line']}"
         for b in ea.check_row_shape(r):
             problems.append(f"{where}: {b}")
-        key = (str(r.get("deployment")), str(r.get("run")), str(r.get("_week")), r.get("kind"), str(r.get("id")))
+        key = row_key(r)
         sig = ea.format_row({k: v for k, v in r.items() if not k.startswith("_")})
         if key in seen:
             if seen[key] != sig:
-                dupes.append(f"{where}: (deployment, run, week, kind, id) 重复且内容不同：{key}")
+                dupes.append(f"{where}: 唯一键 {key} 重复且内容不同")
             else:
                 notes.append(f"{where}: 与上一行逐字节相同（union 重复保留），只算一次")
         else:
             seen[key] = sig
+        if r.get("_snapshot"):
+            dep_in_name = ea.snapshot_deployment_of(r["_file"])
+            if dep_in_name and str(r.get("deployment")) != dep_in_name:
+                problems.append(f"{where}: 快照文件名里的部署（{dep_in_name}）与行里的 deployment（{r.get('deployment')}）不一致")
+            if r.get("kind") == "baseline":
+                problems.append(f"{where}: 搬运行（kind: baseline）只住历史周文件，不该出现在快照里")
+            continue
         w = ea.week_of_run(str(r.get("run") or ""))
         if w and w != r.get("_week") and str(r.get("_week") or "") > w:
             week_mismatch.append(f"{where}: 行落在 {r.get('_week')}，晚于 run {r['run']} 所在的 {w}（按事件时间落周时不得晚于运行周）")
@@ -153,7 +171,7 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=1))
     elif code == 0:
         print(f"✓ 条目使用记录通过：{report['rows']} 行、{len(report['deployments'])} 个部署；"
-              f"(deployment, run, week, kind, id) 唯一、id 都能在知识库里查到、生成物与部署名一致。")
+              f"唯一键、id 都能在知识库里查到、归周、生成物与部署名一致。")
     return code
 
 

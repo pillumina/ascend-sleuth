@@ -211,20 +211,23 @@ class EntrySectionsTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         (self.root / "metrics" / "entry-activity.d").mkdir(parents=True)
-        self.path = self.root / "metrics" / "entry-activity.d" / "2026-W49.yaml"
+        self.src = self.root / "metrics" / "entry-activity.d"
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def write_rows(self, rows):
-        self.path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    def write_rows(self, dep: str, rows):
+        """快照 `deploy-<部署>.yaml`：行里带 week，不带 checkout / kb_rev。"""
+        (self.src / f"deploy-{dep}.yaml").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
     def test_only_bad_entries_are_kept_with_denominators(self):
-        self.write_rows([
-            "- {run: 2026-12-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 2, kind: case, id: CASE-1, selected: 3, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0, case_error: 1, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
-            "- {run: 2026-12-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 2, kind: case, id: CASE-2, selected: 1, loaded: 1, resolved: 1, misdiagnosed: 0, self_resolved: 0, excluded: 0, case_error: 0, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
-            "- {run: 2026-12-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0, fix_basis: 1}",
-            "- {run: 2026-12-01-1000, deployment: dep-b, checkout: b, kb_rev: b, sessions: 1, kind: case, id: CASE-1, selected: 9, loaded: 9, resolved: 0, misdiagnosed: 9, self_resolved: 0, excluded: 0, case_error: 9, execution_error: 0, unattributed: 0, attribution_conflict: 0}",
+        self.write_rows("dep-a", [
+            "- {run: snapshot, deployment: dep-a, week: 2026-W49, sessions: 2, kind: case, id: CASE-1, selected: 3, loaded: 2, resolved: 1, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
+            "- {run: snapshot, deployment: dep-a, week: 2026-W49, sessions: 2, kind: case, id: CASE-2, selected: 1, loaded: 1, resolved: 1, misdiagnosed: 0, self_resolved: 0, excluded: 0}",
+            "- {run: snapshot, deployment: dep-a, week: 2026-W49, sessions: 1, kind: ref, id: ref-one, lookups: 3, hit: 3, miss: 0, skipped: 0}",
+        ])
+        self.write_rows("dep-b", [
+            "- {run: snapshot, deployment: dep-b, week: 2026-W49, sessions: 1, kind: case, id: CASE-1, selected: 9, loaded: 9, resolved: 0, misdiagnosed: 9, self_resolved: 0, excluded: 0}",
         ])
         attribution = {"cases": {"CASE-1": {"case_error": 1, "execution_error": 0,
                                             "attribution_conflict": 0, "last_week": "2026-W49"}},
@@ -239,8 +242,8 @@ class EntrySectionsTest(unittest.TestCase):
         self.assertEqual(refs["ref-one"]["fix_basis"], 1)
 
     def test_last_bad_week_takes_the_later_of_row_and_attribution(self):
-        self.write_rows([
-            "- {run: 2026-12-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 1, kind: case, id: CASE-1, selected: 1, loaded: 1, resolved: 0, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
+        self.write_rows("dep-a", [
+            "- {run: snapshot, deployment: dep-a, week: 2026-W49, sessions: 1, kind: case, id: CASE-1, selected: 1, loaded: 1, resolved: 0, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
         ])
         entries, _refs = fr.entry_sections(
             self.root, "dep-a",
@@ -249,9 +252,9 @@ class EntrySectionsTest(unittest.TestCase):
         self.assertEqual(entries["CASE-1"]["last_bad_week"], "2026-W50")
 
     def test_legacy_row_without_attribution_is_unattributed(self):
-        # 2026-12-04 之前写下的行没有归因字段；读取时归入 unattributed，不猜成 case_error。
-        self.write_rows([
-            "- {run: 2026-10-01-1000, deployment: dep-a, checkout: a, kb_rev: a, sessions: 1, kind: case, id: CASE-1, selected: 1, loaded: 1, resolved: 0, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
+        # 行里没有归因字段（归因从 trace 现算）；没传归因时读取归入 unattributed，不猜成 case_error。
+        self.write_rows("dep-a", [
+            "- {run: snapshot, deployment: dep-a, week: 2026-W40, sessions: 1, kind: case, id: CASE-1, selected: 1, loaded: 1, resolved: 0, misdiagnosed: 1, self_resolved: 0, excluded: 0}",
         ])
         entries, _refs = fr.entry_sections(self.root, "dep-a", {})
         self.assertEqual(entries["CASE-1"]["unattributed"], 1)
