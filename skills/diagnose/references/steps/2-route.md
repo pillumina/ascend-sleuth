@@ -54,14 +54,16 @@
    branch: interrupt, category: interrupt, routed: [training/mindspeed-llm/, common/]}
 ```
 - `workload_type`：`training` / `inference`，或 `unknown`（他没答、材料也没写——那就不猜）
-- `workload_type_source`：`evidence`（材料里读到的）｜`user`（问他、他答的）｜`framework`（对到了库里目录）｜`unknown`（只有 `workload_type: unknown` 时才用它——四档词表与判定见 `../diagnosis-trace.md`）
+- `workload_type_source`：`evidence`（材料里读到的）｜`user`（问他、他答的）｜`framework`（框架名反查到的命名空间只在一侧）｜`unknown`（只有 `workload_type: unknown` 时才用它——四档词表与判定见 `../diagnosis-trace.md`）
+  `framework` 这一档要求框架名**只在一侧**有 case：两侧都命中（`cann` 这类基础组件名）或都没命中（库外框架名）
+  时它给不出唯一答案，这一档不成立——负载类型改由材料（`evidence`）或问话（`user`）定。
 - `branch` 现在是**性质**名（`interrupt` / `precision` / `performance`），不再带 `training_` / `inference_` 前缀
   ——负载类型已经在 `workload_type` 里，分支名再带一次就是两处记同一件事。分层前写下的历史 trace 保持原样，不改写。
 - `routed` 记的仍是 namespace 列表（**带负载类型前缀**，如 `["inference/vllm-ascend/", "common/"]`）——
   路由准确率的分母取它，所以负载类型在 `routed` 里必须看得到。
 
 路由规则：
-- 负载类型已定 → 取该负载类型三个性质分支；框架检测到 → `search_namespaces` 先 `<side>/<framework>/`，再 `common/`
+- 负载类型已定 → 取该负载类型三个性质分支；框架检测到 → `search_namespaces` 里那一格按框架名**反查**（步骤 1 的 `route_check.py --framework` 给出的命名空间，判据是 case 自己声明的 `compat.framework`），再 `common/`
 - 负载类型已定但框架未检测到 → 只 `common/`
 - **负载类型未知** → 训练与推理都查（`<side>/` 展开成两个负载类型），trace 写 `workload_type: unknown`。这不该是常态：
   按它的代价（候选面翻倍）在 trace 里记一笔，够频繁就说明步骤 1 那句问话没问出去。
@@ -74,6 +76,10 @@
 **先验查询（本步骤收尾，先于候选加载）**：两半——**键触发**（把证据里能当检索键的东西当场查掉：错误码 `E1xxxx` / `EIxxxx` / `507xxx` / `0x……`、可 grep 的故障签名（`fault kernel_name=`、`event_id`）、具体环境变量名、要核对的版本组合）与**背景层**（平台 / 软件 / 工具事实）。两半都在**候选加载之前**做，两半都留 trace：
 
 - 错误码 → 读 `ascend-error-code-structure` 的 `module_files` 前缀映射定位族文件（`references/errors/<族>.yaml`），族内 grep code 读 meaning / solution（**按码 grep，不整读全族**：最大一族已到 8000+ token，现算见 `python3 scripts/index_read_cost.py` 的先验层一节）。**族文件里查不到这个码时不要就此收场**——`references/errors/_code-gaps.yaml` 是"错误表缺行但库里有事实"的索引：按 code 查一行，`seen_in` 直接指出该码在哪个故障模式词条里有症状→根因→修法（实测有十余个码属于这种：官方表没有行，隔壁表有答案）。也没有 → 才是真的没有，把码写进 `_code-gaps.yaml` 的 `no_home` 段（覆盖缺口要记录，下次遇到能省一次全库翻找）；
+  **设备面来源的码不进这个兜底**：npu-smi 的 `Error Code`、iBMC 的 `ALM-0x…` 这类码按域查 `knowledge/hardware/`
+  的设备面条目（判域签名写在条目 `signature` 里），既不查错误表也不写 `no_home`——
+  `_code-gaps.yaml` 的口径不收十六进制设备码（写死在生成器 `scripts/build_error_gap_index.py` 里），
+  手工写进去的行会被下次重建冲掉；
 - 故障签名 → 按域定位 `references/fault-patterns/<域>.yaml`，域内 grep symptoms 读 cause / fix；
 - 环境变量 → `references/env-vars/<表>.yaml` 内 grep name；
 - 版本组合 → `references/compat-matrices/` 按传导链分层，按要核对的层直接读该层文件：framework 层 `references/compat-matrices/vllm-ascend-torch-npu.yaml` / `references/compat-matrices/verl-npu.yaml`、adapter 层 `references/compat-matrices/torch-npu-cann.yaml`、base 层 `references/compat-matrices/cann-hdk.yaml`（CANN↔驱动/固件，如 `cann: 9.0.1` 一行直接给配套 `hdk` 列表）——**先落本库矩阵，再考虑联网查证**（厂商文档站多为 JS 渲染，正文表格常取不到）；

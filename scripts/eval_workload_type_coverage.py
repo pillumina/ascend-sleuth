@@ -176,14 +176,21 @@ def nature_evidence(root: Path, rows: list) -> list:
               f"{type(e).__name__}；先跑 `python3 scripts/build_triage_tree.py`）", file=sys.stderr)
         return []
     out = []
+    resolved = {}   # (框架名, 侧) → 检索面；同一对只反查一次
     for r in rows:
         if not r["workload_type"] or not r["nature"]:
             continue
         p = root / GOLDEN / r["fixture"]
         doc = load(p)
         # 负载类型与性质从夹具声明的 namespace 读；检索面按该负载类型展开（与诊断时同构）
-        branches = RC.effective_branches(natures, r["workload_type"],
-                                         framework=(doc.get("input") or {}).get("framework"),
+        # 框架名那一格按 case 声明的 compat.framework 反查（与 route_check --framework 同一份口径）
+        fw = str((doc.get("input") or {}).get("framework") or "")
+        side = r["workload_type"]
+        key = (fw, side)
+        if key not in resolved:
+            resolved[key] = RC.resolve_framework_ns(root, fw, [side])
+        branches = RC.effective_branches(natures, side,
+                                         framework_ns=resolved[key],
                                          workload_types=workload_types)
         text = str((doc.get("input") or {}).get("symptoms") or "")
         hits, _broken = RC.hits_for(text, branches)

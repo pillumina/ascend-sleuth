@@ -48,7 +48,7 @@ user 事件无 `action`，不参与词表检查。**新增 action 时同步改 `
   |---|---|---|
   | `evidence` | 材料里读到的 | 贴的是训练脚本 / loss 曲线；贴的是 `vllm serve` 启动命令 |
   | `user` | 问了、他答的 | 追问「这单是训练还是推理」后他回答 |
-  | `framework` | 由框架名对到库里目录 | 框架是 verl → `knowledge/training/verl/` |
+  | `framework` | 由框架名反查到的命名空间在哪一侧 | 框架是 verl → `knowledge/training/verl/`；框架是 `vllm-omni` → `knowledge/inference/vllm-ascend/`（声明它的 case 落在这个目录）；两侧都命中或都没命中 → 这一档不成立 |
   | `unknown` | 一时拿不到（`workload_type` 同时为 `unknown`） | 他没回、材料里也没有线索 |
 
   中途证据与他的说法相反时以证据为准：`workload_type_source: evidence`，并在 `reason` 里写明改向的理由与回给他那句话。

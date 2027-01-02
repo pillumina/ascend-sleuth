@@ -149,8 +149,10 @@ sedimented:
 #   fillable  —— 已存在就沿用；缺失时面板给输入位，写入口一并写盘
 #   must_exist —— 必须已存在；写入口不写、面板不给输入位（缺失时给「先去回报」引导）
 axes:
+  # outcome 轴没有独立入口：现场回报由 `--field report` 写（同一事件里写 feedback.outcome 与 reports 记录），
+  # 面板的回报表单走的就是它；专用的 `--field outcome` 参数已删。stage 仍记 PR2——那是面板侧接线的批次。
   - { field: status,     writer: scripts/trace_transition.py,                    stage: PR1 }
-  - { field: outcome,    writer: scripts/trace_transition.py --field outcome,    stage: PR2 }
+  - { field: outcome,    writer: scripts/trace_transition.py --field report,    stage: PR2 }
   - { field: sedimented, writer: scripts/trace_transition.py --field sedimented, stage: PR1 }
 
 # `stop_reason` 的写侧词表：`trace_transition.py` 按这份校验（面板与命令行共用）。

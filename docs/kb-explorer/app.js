@@ -813,7 +813,7 @@ function viewTriage(){
         +chip(s.label||"","chip-cat")
         +'<span class="b-ns">'+(s.namespaces||[]).map(function(n){return chip(n,"chip-plat");}).join("")+"</span>"
         +'</div><div class="b-region"><div class="inner"><div class="lbl" style="font-size:10px;letter-spacing:.14em;color:var(--ink-3);font-weight:700">'
-        +"负载类型由工程师的事实确定（材料里写着 / 第 1 步问一句 / 框架名对到库里目录）；一时不答则两种都查并记 workload_type: unknown</div></div></div></div>";}).join("")+"</div>";
+        +"负载类型由工程师的事实确定（材料里写着 / 第 1 步问一句 / 框架名反查到哪一侧）；一时不答则两种都查并记 workload_type: unknown</div></div></div></div>";}).join("")+"</div>";
   }
   h+='</div><div class="branches" data-branches></div></div>';
   $view.innerHTML=h;

@@ -120,5 +120,50 @@ class EnumerateTest(unittest.TestCase):
         self.assertEqual(_entry.workload_and_nature(self.root, outside), ("", ""))
 
 
+class FrameworkHitsTest(unittest.TestCase):
+    """框架名 → 命名空间的反查（目录是检索面，归属看 case 自己的 compat 声明）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _case(self, rel, cid, frameworks):
+        _write(self.root, rel, {"cases": [{
+            "id": cid, "category": "interrupt",
+            "compat": [{"framework": fw, "ranges": ["0.1.0"]} for fw in frameworks],
+        }]})
+
+    def test_case_frameworks_reads_compat_declarations(self):
+        self.assertEqual(_entry.case_frameworks({"compat": [
+            {"framework": "vllm-omni", "ranges": ["0.18.0"]},
+            {"framework": "vllm", "ranges": ["0.22.0"]},
+            {"framework": "vllm-omni", "ranges": ["0.19.0"]},
+        ]}), ["vllm-omni", "vllm"])
+        self.assertEqual(_entry.case_frameworks({}), [])
+
+    def test_framework_hits_finds_namespace_by_declaration(self):
+        """反查按 case 的 compat 声明找目录，不按目录名拼——库外框架名与上游框架名因此能落到真实目录。"""
+        self._case("inference/vllm-ascend/interrupt/A.yaml", "A", ["vllm-omni"])
+        self._case("training/verl/interrupt/B.yaml", "B", ["verl"])
+        hits = _entry.framework_hits(self.root, "vllm-omni")
+        self.assertEqual([ns for ns, _ids in hits], ["inference/vllm-ascend"])
+        self.assertEqual(hits[0][1], ["A"])
+
+    def test_framework_hits_is_side_scoped(self):
+        """路由先定负载类型再取候选目录面，反查也按侧收窄。"""
+        self._case("inference/vllm-ascend/interrupt/A.yaml", "A", ["vllm-ascend"])
+        self.assertEqual(_entry.framework_namespaces(self.root, "vllm-ascend", side="training"), [])
+        self.assertEqual(_entry.framework_namespaces(self.root, "vllm-ascend", side="inference"),
+                         ["inference/vllm-ascend"])
+
+    def test_unknown_framework_resolves_to_nothing(self):
+        """库外框架名反查为空 → 调用方据此只查 common/，而不是拼一个不存在的目录。"""
+        self._case("inference/vllm-ascend/interrupt/A.yaml", "A", ["vllm-ascend"])
+        self.assertEqual(_entry.framework_namespaces(self.root, "veomni"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

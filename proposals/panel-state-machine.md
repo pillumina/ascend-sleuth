@@ -104,7 +104,7 @@
 ```yaml
 axes:
   - { field: status,     writer: scripts/trace_transition.py,                   stage: PR1 }
-  - { field: outcome,    writer: scripts/trace_transition.py --field outcome,   stage: PR2 }
+  - { field: outcome,    writer: scripts/trace_transition.py --field report,   stage: PR2 }
   - { field: sedimented, writer: scripts/trace_transition.py --field sedimented, stage: PR1 }
 
 stop_reasons:
