@@ -553,6 +553,7 @@ class EndToEndBridgeTest(unittest.TestCase):
             self.assertTrue(rec["harness_session"])
             self.assertTrue(rec["harness_session"].startswith("session-"))
             self.assertEqual(rec["model_id"], "model-e2e")
+            self.assertEqual(rec["answer_source"], "stdout")
             self.assertEqual(rec["measurement"], "valid")
             self.assertEqual(rec["flags"], [])
             self.assertNotIn("harness_session", meta)
@@ -629,6 +630,151 @@ time.sleep(120)
 """,
         encoding="utf-8",
     )
+
+
+def _write_report_stub(path: Path) -> None:
+    """假被测对象：建单（跑桥给的 trace_begin 命令），按环境变量决定写不写 stdout、要不要在轨迹目录
+    留下 <slug>.report.md、要不要睡到超时。三个开关各自独立，用例按需组合：
+      FAKE_STDOUT_TEXT   非空则把它写进 SLEUTH_OUT（stdout 有答卷）；
+      FAKE_REPORT_BODY   非空则在轨迹目录写 <slug>.report.md（内容就是这一段）；
+      FAKE_SLEEP_S       非空则最后睡这么久（配合 EVAL_TIMEOUT_S 造超时）。"""
+    path.write_text(
+        r"""import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import time
+import uuid
+
+prompt = sys.argv[1] if len(sys.argv) > 1 else ""
+marker = "\u8f93\u5165:\n"
+idx = prompt.find(marker)
+if idx >= 0:
+    payload, _ = json.JSONDecoder().raw_decode(prompt[idx + len(marker):])
+else:
+    payload = {}
+text = pathlib.Path(payload["prompt_file"]).read_text(encoding="utf-8")
+cmds = [line for line in text.splitlines() if line.startswith("python3 ")]
+if cmds:
+    argv = shlex.split(cmds[-1])
+    if argv and argv[0] == "python3":
+        argv[0] = sys.executable
+    # 建单命令的输出收进管道：stdout 只留答卷，用例才造得出「stdout 为空」。
+    subprocess.run(argv, check=True, capture_output=True)
+sid = "session-" + str(uuid.uuid4())
+sessions = pathlib.Path(os.environ["DSH_HOME"]) / "sessions" / "ws" / sid
+sessions.mkdir(parents=True, exist_ok=True)
+body = os.environ.get("FAKE_REPORT_BODY") or ""
+if body:
+    slug = ""
+    traces_dir = ""
+    match = re.search(r'--slug "([^"]+)"', text)
+    if match:
+        slug = match.group(1)
+    match = re.search(r'--traces-dir "([^"]+)"', text)
+    if match:
+        traces_dir = match.group(1)
+    report = pathlib.Path(traces_dir) / (slug + ".report.md")
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(body, encoding="utf-8")
+answer = os.environ.get("FAKE_STDOUT_TEXT") or ""
+if answer:
+    out = os.environ.get("SLEUTH_OUT")
+    if out:
+        pathlib.Path(out).write_text(answer, encoding="utf-8")
+    print(answer, end="")
+sleep_s = os.environ.get("FAKE_SLEEP_S") or ""
+if sleep_s:
+    time.sleep(float(sleep_s))
+""",
+        encoding="utf-8",
+    )
+
+
+@unittest.skipUnless(HAS_BASH, "adapter_bridge.sh needs bash")
+class BridgeReportRecoveryTest(unittest.TestCase):
+    """stdout 空时桥把诊断报告当答卷；stdout 非空时行为不变。"""
+
+    def test_answer_source_reader_accepts_known_values_only(self) -> None:
+        """运行器读 partial 的 answer_source：认得的取值原样给出，认不得的当没有。"""
+        self.assertEqual(runner.answer_source_from_partial({"answer_source": "stdout"}), "stdout")
+        self.assertEqual(
+            runner.answer_source_from_partial({"answer_source": "diagnose_report"}),
+            "diagnose_report",
+        )
+        self.assertEqual(runner.answer_source_from_partial({"answer_source": "none"}), "none")
+        self.assertIsNone(runner.answer_source_from_partial({"answer_source": "other"}))
+        self.assertIsNone(runner.answer_source_from_partial({"answer_source": 7}))
+        self.assertIsNone(runner.answer_source_from_partial({}))
+        self.assertIsNone(runner.answer_source_from_partial(None))
+
+    def _bridge_env(self, tmp: Path, stub: Path, extra: dict[str, str]) -> tuple[dict[str, str], Path]:
+        sleuth_dir = tmp / "sleuth"
+        sleuth_dir.mkdir(exist_ok=True)
+        traces = tmp / "traces"
+        env = _clean_env({
+            "EVAL_TRACE": str(traces / "case.yaml"),
+            "EVAL_SLEUTH_DIR": str(sleuth_dir),
+            "EVAL_MODEL_ID": "model-recovery",
+            "EVAL_CASE_ID": "case-" + uuid.uuid4().hex[:8],
+            "DSH_HOME": str(tmp / "dsh"),
+            "SLEUTH_AGENT_CMD": json.dumps([sys.executable, str(stub)], ensure_ascii=False),
+            **extra,
+        })
+        return env, traces
+
+    def test_empty_stdout_answers_with_diagnose_report(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "report_stub.py"
+            _write_report_stub(stub)
+            body = "# 诊断报告\n\n根因：样例。\n"
+            env, traces = self._bridge_env(tmp, stub, {"FAKE_REPORT_BODY": body})
+            proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertEqual(proc.stdout, body)
+            recovered = traces / "diagnose_report.md"
+            self.assertTrue(recovered.is_file())
+            self.assertEqual(recovered.read_text(encoding="utf-8"), body)
+            partial = json.loads((traces / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertEqual(partial["answer_source"], "diagnose_report")
+
+    def test_nonempty_stdout_keeps_stdout_answer(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "report_stub.py"
+            _write_report_stub(stub)
+            env, traces = self._bridge_env(tmp, stub, {
+                "FAKE_STDOUT_TEXT": "answer text\n",
+                "FAKE_REPORT_BODY": "# 诊断报告\n",
+            })
+            proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertEqual(proc.stdout, "answer text\n")
+            self.assertFalse((traces / "diagnose_report.md").exists())
+            partial = json.loads((traces / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertEqual(partial["answer_source"], "stdout")
+
+    def test_timeout_recovers_report_and_records_answer_source(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            stub = tmp / "report_stub.py"
+            _write_report_stub(stub)
+            body = "# 诊断报告（超时前写好的）\n"
+            env, traces = self._bridge_env(tmp, stub, {
+                "FAKE_REPORT_BODY": body,
+                "FAKE_SLEEP_S": "30",
+                "EVAL_TIMEOUT_S": "2",
+            })
+            proc = _run([BASH, str(BRIDGE), "command"], env=env)
+            self.assertEqual(proc.returncode, 124, msg=proc.stderr)
+            self.assertEqual(proc.stdout, body)
+            partial = json.loads((traces / "run_meta_partial.json").read_text(encoding="utf-8"))
+            self.assertTrue(partial["budget_exhausted"])
+            self.assertEqual(partial["answer_source"], "diagnose_report")
 
 
 def _write_audit_stub(path: Path) -> None:

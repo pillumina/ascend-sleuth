@@ -29,6 +29,10 @@
 # network_policy（kernel-isolated / audit-enforced）、network_attempts（会话日志按文本规则数出的联网尝试数）、
 # network_audit {violations, network_attempts, examples}；kernel-isolated 下另带 isolation_canary: "eperm_verified" 与
 # proxy_requests {total, by_path, other}（反代请求日志的汇总，日志缺失或无法解析时带 error）。
+# 另带 answer_source：答卷来源（stdout / diagnose_report / none）。stdout 为空或只有空白时，桥按 trace 头
+# 登记的 report_file 找诊断报告，找不到再找 <session_id>.report.md 与 <slug>.report.md（本题轨迹目录与剥离
+# 沙箱根的 traces/ 两处都查）；找到就以它作答卷，并把该文件拷回本题目录命名 diagnose_report.md，
+# answer_source 记 diagnose_report。stdout 非空时行为不变。
 # 「是否泄漏」的判定分两源（见 runner.network_violation_from_proxy 与 PROTOCOL.md 第 4 节）：
 #   - kernel-isolated：反代是 Seatbelt 唯一放行的出站口，以反代日志为准，失败关闭——proxy_requests.other 非空
 #     （反代拒转过 CONNECT / 绝对 URI / 清单外路径）、日志缺失或无法解析、dsh 正常产出结果而 total == 0
@@ -398,18 +402,19 @@ PY
 }
 write_partial() {
   # $1 是要并入 partial 的额外 JSON 对象（例如 {"budget_exhausted": true}），$2 是 network_audit_json 的输出，
-  # $3 是 proxy_requests_json 的输出。违规两源：文本审计的 violations 与 runner.network_violation_from_proxy
-  # （桥与运行器的 classify_measurement 用同一个函数）。
-  py_runner - "$PARTIAL_FILE" "${SESSION_ID:-}" "$EVAL_MODEL_ID" "$NETWORK_POLICY" "$1" "$2" "$3" <<'PY'
+  # $3 是 proxy_requests_json 的输出，$4 是答卷来源（stdout / diagnose_report / none）。违规两源：文本审计的
+  # violations 与 runner.network_violation_from_proxy（桥与运行器的 classify_measurement 用同一个函数）。
+  py_runner - "$PARTIAL_FILE" "${SESSION_ID:-}" "$EVAL_MODEL_ID" "$NETWORK_POLICY" "$1" "$2" "$3" "$4" <<'PY'
 import json, sys
 from pathlib import Path
 from eval_bench import runner
 
-out, session_id, model_id, policy, extra_json, audit_json, proxy_json = sys.argv[1:8]
+out, session_id, model_id, policy, extra_json, audit_json, proxy_json, answer_source = sys.argv[1:9]
 audit = json.loads(audit_json)
 proxy = json.loads(proxy_json)
 partial = {"harness_session": session_id or None, "model_id": model_id, "network_policy": policy}
 partial.update(json.loads(extra_json))
+partial["answer_source"] = answer_source or runner.ANSWER_SOURCE_NONE
 partial["network_audit"] = audit
 partial["network_attempts"] = int(audit.get("network_attempts") or 0)
 if policy == runner.NETWORK_POLICY_KERNEL:
@@ -423,6 +428,94 @@ Path(out).write_text(json.dumps(partial, ensure_ascii=False) + "\n", encoding="u
 PY
 }
 
+# 答卷回收：被测对象的 stdout 为空（或只有空白）时，诊断流程已经写好的报告就是答卷。
+# 找法：按 trace 头登记的 report_file（相对轨迹目录），找不到再找 <session_id>.report.md 与 <slug>.report.md。
+# 两个落点都查：本题轨迹目录（桥写 trace 头的地方）与剥离沙箱根的 traces/（诊断流程写报告的地方）。
+# 找到就以它作答卷，并拷回本题目录 diagnose_report.md；找不到维持现状（答卷为空）。
+find_diagnose_report() {
+  py_runner - "$TRACES_DIR" "$SLEUTH_DIR_ABS/traces" "$SLUG" "$TRACES_DIR/$SLUG.yaml" "$TRACE_ABS" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+search_dirs = [Path(p) for p in sys.argv[1:3]]
+slug = sys.argv[3]
+trace_paths = [Path(p) for p in sys.argv[4:]]
+
+
+def trace_doc(path: Path) -> dict:
+    """读 trace：YAML 读不动（agent 被切断、文件只写了一半）时退到正则，只认顶层那一行。"""
+    try:
+        from _yaml import load_file
+
+        doc = load_file(path)
+    except Exception:
+        doc = None
+    if isinstance(doc, dict):
+        return doc
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    match = re.search(r'(?m)^report_file:[ \t]*"?([^"\n]*)"?', text)
+    return {"report_file": match.group(1).strip()} if match else {}
+
+
+names = []
+for path in trace_paths:
+    doc = trace_doc(path)
+    name = str(doc.get("report_file") or "").strip()
+    if name:
+        names.append(name)
+    session_id = str(doc.get("session_id") or "").strip()
+    if session_id:
+        names.append(f"{session_id}.report.md")
+names.append(f"{slug}.report.md")
+
+for name in names:
+    # report_file 有 traces/<名> 与 <名> 两种写法，都归一到轨迹目录下的文件名（与面板、导出脚本同一口径）。
+    relative = name.replace("\\", "/")
+    match = re.search(r"(?:^|/)traces/(.+)$", relative)
+    if match:
+        relative = match.group(1)
+    relative = relative.lstrip("./")
+    if not relative or relative.startswith("/") or ".." in Path(relative).parts:
+        continue
+    for directory in search_dirs:
+        path = directory / relative
+        # 空文件不算报告：找到了也答不出东西，记 none 更诚实。
+        if path.is_file() and path.stat().st_size > 0:
+            print(path)
+            break
+    else:
+        continue
+    break
+PY
+}
+
+# 答卷来源：stdout 非空记 stdout；为空时按 trace 头登记的位置回收诊断报告，记 diagnose_report；
+# 都没找到记 none（没有答卷）。partial 与逐题记录用同一口径（eval_bench.runner 的取值词表）。
+ANSWER_SOURCE="none"
+RECOVERED_REPORT=""
+
+resolve_answer() {
+  local stdout_text=""
+  if [[ -f "$WORK/report.md" ]]; then
+    stdout_text="$(cat "$WORK/report.md")"
+  fi
+  if [[ -n "${stdout_text//[[:space:]]/}" ]]; then
+    ANSWER_SOURCE="stdout"
+    return 0
+  fi
+  RECOVERED_REPORT="$(find_diagnose_report || true)"
+  if [[ -z "$RECOVERED_REPORT" ]]; then
+    return 0
+  fi
+  ANSWER_SOURCE="diagnose_report"
+  mkdir -p "$CASE_DIR" 2>/dev/null || true
+  cp "$RECOVERED_REPORT" "$CASE_DIR/diagnose_report.md" 2>/dev/null || true
+}
+
 # 预算耗尽一支：被测对象超时（adapter 留下 agent_timeout 标记或退 124）仍回传已有 trace 与会话号。
 TIMEOUT_MARKER="$WORK/agent_timeout"
 if [[ -f "$TIMEOUT_MARKER" || "$ADAPTER_RC" -eq 124 ]]; then
@@ -431,7 +524,11 @@ if [[ -f "$TIMEOUT_MARKER" || "$ADAPTER_RC" -eq 124 ]]; then
   AUDIT_JSON="$(network_audit_json)"
   PROXY_JSON="$(proxy_requests_json)"
   mkdir -p "$TRACES_DIR"
-  write_partial '{"budget_exhausted": true}' "$AUDIT_JSON" "$PROXY_JSON"
+  resolve_answer
+  write_partial '{"budget_exhausted": true}' "$AUDIT_JSON" "$PROXY_JSON" "$ANSWER_SOURCE"
+  if [[ -n "$RECOVERED_REPORT" ]]; then
+    cat "$RECOVERED_REPORT"
+  fi
   exit 124
 fi
 
@@ -458,6 +555,11 @@ copy_trace
 AUDIT_JSON="$(network_audit_json)"
 mkdir -p "$TRACES_DIR"
 PROXY_JSON="$(proxy_requests_json)"
-write_partial '{}' "$AUDIT_JSON" "$PROXY_JSON"
+resolve_answer
+write_partial '{}' "$AUDIT_JSON" "$PROXY_JSON" "$ANSWER_SOURCE"
 
-cat "$WORK/report.md"
+if [[ -n "$RECOVERED_REPORT" ]]; then
+  cat "$RECOVERED_REPORT"
+else
+  cat "$WORK/report.md"
+fi

@@ -160,6 +160,7 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 
   提示词同时写明「本环境没有 scripts/，只用下面这一条命令建单，不要手写 trace header」。`--traces-dir` 必须传：不传时 `resolve_traces` 经 `git-common-dir` 向上写进主检出 `traces/`，污染面板与周批指标。`--no-sync` 保证不联网；沙箱没有 `scripts/kb_rev.py` 时 `kb_rev` 按脚本回退写 `unknown`。命令不带 `--harness-session`（会话号在起 agent 前还不知道），trace header 里的 `harness_session` 留空，会话号只走下面的回传路径。
 - 会话号与回传：桥在起 agent 前后记录 `$DSH_HOME/sessions`（缺省 `$HOME/.dsh/sessions`）下的目录集合，取差集里唯一的 `session-<uuid>` 目录名作为本次会话号；拿不到就退 125。桥把 `{"harness_session": ..., "model_id": ...}` 写到 `$(dirname "$EVAL_TRACE")/run_meta_partial.json`（退出后仍在；失败写 `{"bridge_failed": true, "reason": "..."}` 且 stdout 为空、退 125）。运行器在写逐题记录前读它：inference-v1 写入 `results.jsonl`，pr-lookup-v1 写入 `raw_runs.jsonl`（`predictions.jsonl` 是纯预测不写）；`run_meta.json` 与 `run_meta_sha256` 不变。
+- 答卷回收：被测对象的 stdout 为空或只有空白时，桥按 trace 头登记的 `report_file` 找诊断报告（找不到再找 `<session_id>.report.md` 与 `<slug>.report.md`；本题轨迹目录与剥离沙箱根的 `traces/` 两处都查），找到就以它作答卷并拷回本题目录 `diagnose_report.md`，stdout 非空时照旧用 stdout；partial 的 `answer_source` 记 `stdout` / `diagnose_report` / `none`，逐题记录同值，只作记录，不进比较键、不改测量判定。
 - trace 文件格式两边相同，所以 `verify_evidence.py` 对两边都能用。
 
 ## 7 迁移与抽取时的约束
