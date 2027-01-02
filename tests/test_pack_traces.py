@@ -80,7 +80,7 @@ class TracePackTest(unittest.TestCase):
         (self.traces / "packing.json").write_text(json.dumps(config), encoding="utf-8")
         with mock.patch.object(sys, "platform", "win32"), mock.patch.object(auto, "log_lock") as lock, \
                 mock.patch.object(auto, "open", create=True, side_effect=PermissionError("denied")) as probe:
-            with self.assertRaisesRegex(ValueError, "Windows 沙箱未授权该导出目录.*低完整性.*完全权限.*exports"):
+            with self.assertRaisesRegex(ValueError, "Windows 沙箱未授权该导出目录.*低完整性.*exports"):
                 auto.pack(self.repo, request="1")
             probe.assert_called_once()
             lock.assert_not_called()
@@ -130,22 +130,26 @@ class TracePackTest(unittest.TestCase):
         self.assertEqual(auto.pack(self.repo)["total"], 2)
 
     def test_bad_inputs_do_not_leak_or_replace_pack(self):
+        marker = "BAD_YAML_MARKER_7f3c9a"
         self.trace("ok")
-        self.trace("bad").write_text("secret: [private", encoding="utf-8")
+        self.trace("bad").write_text(f"secret: [{marker}", encoding="utf-8")
         self.trace("other").write_text("session_id: mismatch\nstatus: resolved\n", encoding="utf-8")
         child = dict(env(), GIT_CONFIG_COUNT="1")
         child.pop("GIT_CONFIG_KEY_0", None)
         with mock.patch("tests.groom_fixtures.env", return_value=child):
             p = run_py(self.repo, ROOT / "scripts" / "pack_traces.py")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertNotIn("private", p.stdout + p.stderr)
+        self.assertNotIn(marker, p.stdout)
+        self.assertNotIn(marker, p.stderr)
         self.assertEqual(json.loads(p.stdout)["errors"], ["bad.yaml", "other.yaml"])
         self.assertEqual(set(self.contents()), {"ok.yaml", "ok.evidence.json"})
         saved = self.zip.read_bytes()
-        self.trace("ok").write_text("bad: [", encoding="utf-8")
+        saved_index = self.index.read_bytes()
+        self.trace("ok").write_text(f"bad: [{marker}", encoding="utf-8")
         with self.assertRaises(ValueError):
             auto.pack(self.repo)
         self.assertEqual(self.zip.read_bytes(), saved)
+        self.assertEqual(self.index.read_bytes(), saved_index)
 
     def test_destination_and_request(self):
         self.trace("ok")

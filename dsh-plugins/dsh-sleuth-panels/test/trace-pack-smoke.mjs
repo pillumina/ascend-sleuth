@@ -135,16 +135,111 @@ try {
   fs.writeFileSync(path.join(dir, 'drafting-state.json'), JSON.stringify({ blockedRequest: latest.id }))
   const blocked = await draft()
   assert.equal(blocked.pending, false)
-  assert.match(blocked.last.summary, /原会话不可用/)
+  assert.match(blocked.last.summary, /当前授权检查未通过/)
+  assert.doesNotMatch(blocked.last.summary, /原会话不可用|有写权限的会话|切换会话/)
   assert.equal((await draft({ action: 'disable' })).enabled, false)
   assert.equal((await draft({ ...selection, action: 'now' })).enabled, false)
   assert.equal(fs.readFileSync(oldConfig, 'utf8'), before)
   assert.equal(fs.readFileSync(path.join(dir, 'packing.json'), 'utf8'), packed)
   mode = 'read-only'
-  assert.equal((await draft({ ...selection, action: 'now' })).ok, false)
+  const deniedDraft = await draft({ ...selection, action: 'now' })
+  assert.equal(deniedDraft.ok, false)
+  assert.match(deniedDraft.error, /只读/)
+  assert.match(deniedDraft.error, /部署默认/)
+  assert.doesNotMatch(deniedDraft.error, /切换会话/)
   assert.equal((await call('now')).ok, false)
   assert.equal((await call('enable')).ok, false)
   console.log('trace packing panel: ok')
 } finally {
   fs.rmSync(root, { recursive: true, force: true })
+}
+
+// 整页面板（无会话上下文）使用部署默认档位，不借用其他会话的权限；状态展示档位与来源。
+{
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'trace-perm-'))
+  try {
+    fs.mkdirSync(path.join(root, '.git'))
+    const policyArgs = []
+    let mode = 'workspace-write'
+    let sessionGets = 0
+    let sessionLists = 0
+    const other = { id: 'full', header: { cwd: root } }
+    const rpc = panelRpc(root, {
+      cwd: root, sessionDir: root, sleuthRepoRoot: root,
+      sessions: {
+        get: id => { sessionGets++; return id === 'full' ? other : null },
+        list: () => { sessionLists++; return [other] },
+      },
+      sandboxPolicy: { resolve: arg => { policyArgs.push(arg); return { mode } } },
+      agentDefaultModel: { currentSelection: () => ({ provider: 'test', model: 'demo' }) },
+    })
+    const pack = (action, extra = {}) => rpc(action ? 'ascend-trace-pack-config' : 'ascend-trace-pack-state',
+      { ...(action ? { action } : {}), ...extra })
+    const draft = (args = {}) => rpc(args.action ? 'ascend-trace-draft-config' : 'ascend-trace-draft-state', args)
+    const initialPack = await pack()
+    assert.equal(initialPack.ok, true)
+    assert.deepEqual(initialPack.permission, {
+      mode: 'workspace-write', source: 'deployment', label: '工作区写', sourceLabel: '部署默认', missing: false,
+    })
+    assert.deepEqual(initialPack.mismatch, [])
+    assert.equal(sessionGets, 0, '无会话时不查询其他会话')
+    assert.equal(sessionLists, 0, '无会话时不枚举其他会话')
+    assert.equal((await pack('enable')).ok, true)
+    const packConfig = JSON.parse(fs.readFileSync(path.join(root, 'traces', 'packing.json'), 'utf8'))
+    assert.equal(packConfig.sessionId, null)
+    assert.equal(packConfig.sandboxMode, 'workspace-write')
+    const initialDraft = await draft()
+    assert.equal(initialDraft.permission.mode, 'workspace-write')
+    assert.equal(initialDraft.permission.source, 'deployment')
+    assert.equal(initialDraft.permission.sourceLabel, '部署默认')
+    assert.equal((await draft({ action: 'enable', provider: 'test', model: 'demo' })).ok, true)
+    const draftConfig = JSON.parse(fs.readFileSync(path.join(root, 'traces', 'drafting.json'), 'utf8'))
+    assert.equal(draftConfig.sessionId, null)
+    assert.equal(draftConfig.sandboxMode, 'workspace-write')
+    assert.equal(sessionGets, 0)
+    assert.equal(sessionLists, 0)
+    assert.ok(policyArgs.length > 0 && policyArgs.every(arg => arg === undefined),
+      '部署默认权限解析不传会话')
+
+    mode = 'danger-full-access'
+    const changed = await pack()
+    assert.equal(changed.permission.mode, 'danger-full-access')
+    assert.equal(changed.permission.source, 'deployment')
+    assert.ok(changed.mismatch.some(line => line.includes('权限档位')
+      && line.includes('工作区写') && line.includes('完全权限')), JSON.stringify(changed.mismatch))
+    const blockedNow = await pack('now')
+    assert.equal(blockedNow.ok, false)
+    assert.match(blockedNow.error, /授权不一致/)
+    assert.match(blockedNow.error, /权限档位/)
+    assert.match(blockedNow.error, /工作区写.*完全权限/)
+    assert.doesNotMatch(blockedNow.error, /工作区、权限或模型/)
+    assert.equal((await pack('disable')).ok, true)
+    mode = 'workspace-write'
+    assert.equal((await pack('now')).ok, true, '恢复授权档位后可重新单次运行')
+
+    mode = 'read-only'
+    fs.writeFileSync(path.join(root, 'traces', 'drafting-state.json'), JSON.stringify({
+      blockedRequest: draftConfig.id, blockedReason: 'read-only', blockedMode: 'read-only',
+    }))
+    const blockedDraft = await draft()
+    assert.equal(blockedDraft.pending, false)
+    assert.match(blockedDraft.last.summary, /只读/)
+    assert.match(blockedDraft.last.summary, /授权时（工作区写）/)
+    assert.doesNotMatch(blockedDraft.last.summary, /原会话不可用|有写权限的会话|切换会话/)
+    const deniedDraft = await draft({ action: 'now', provider: 'test', model: 'demo' })
+    assert.equal(deniedDraft.ok, false)
+    assert.match(deniedDraft.error, /只读/)
+    assert.match(deniedDraft.error, /部署默认/)
+    assert.doesNotMatch(deniedDraft.error, /切换会话/)
+    const gone = await pack('enable', { sessionId: 'gone' })
+    assert.equal(gone.ok, false)
+    assert.match(gone.error, /找不到当前会话/)
+    assert.equal(sessionGets, 1, '只查询请求指定的会话，不借用其他会话')
+    assert.equal(policyArgs.at(-1), undefined, '会话不可用时不解析其他会话权限')
+    mode = 'workspace-write'
+    assert.equal((await draft({ action: 'now', provider: 'test', model: 'demo' })).ok, true,
+      '恢复授权档位后可重新单次运行')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 }

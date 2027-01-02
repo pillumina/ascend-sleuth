@@ -15,7 +15,17 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import draft_traces as auto  # noqa: E402
 import pack_traces  # noqa: E402
+import trace_transition as tt  # noqa: E402
+import _trace_state as state  # noqa: E402
 from tests.groom_fixtures import env, git, run_py  # noqa: E402
+
+
+class _FixedTime:
+    def time(self):
+        return 1767225660.5
+
+    def time_ns(self):
+        return 1767225660500000000
 
 
 class DraftTest(unittest.TestCase):
@@ -42,6 +52,62 @@ class DraftTest(unittest.TestCase):
         return auto.save(self.root, ROOT, request, dict(self.item, markdown="模拟复盘",
                          yaml=yaml.safe_dump({"cases": [self.case]})))
 
+    def _load_store(self):
+        import importlib.util
+        helper = ROOT / "dsh-plugins" / "dsh-sleuth-trace-offload" / "py" / "trace_offload_store.py"
+        spec = importlib.util.spec_from_file_location("trace_offload_store_for_draft_test", helper)
+        store = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(store)
+        return store
+
+    def _transition_args(self, **kw):
+        from argparse import Namespace
+        values = dict(dry_run=False, scheme_version=None, expect_sha256=None, to=None,
+                      field=None, report_source=None, report_result=None, report_note=None,
+                      retract_report=False, retract_source=None, retract_result=None,
+                      retract_note=None, undo_log=None, by="user", source="panel",
+                      content_file=None, verdict=None, review_note=None, state=None,
+                      case_id=None, inbox_path=None, candidate_index=None,
+                      candidate_summary=None, ref_id=None, revert_candidate=False,
+                      reopen=False, correct_ending=False, backfill_ending=False, kind=None,
+                      handed_to=None, duplicate_of=None, note=None, summary=None,
+                      severity=None, fix_emitted=None, stop_reason=None)
+        values.update(kw)
+        return Namespace(**values)
+
+    def _write_report_traces(self, *, case=True, report_ts=1767225600000):
+        doc = {
+            "session_id": "one",
+            "trace_schema": "ascend-sleuth-trace/2",
+            "trace_producer": "dsh-sleuth-trace-offload",
+            "status": "resolved",
+            "summary": "合成诊断",
+            "current_step": 4,
+            "offload_substantive_seq": 4,
+            "offload_session_seq": 4,
+            "feedback": {"case": "CASE-A" if case else "", "outcome": "pending", "confirmed_at": ""},
+            "trace": [{"role": "user", "step": 1, "ts": report_ts, "content": "合成现场"}],
+        }
+        if case:
+            doc["active_case"] = "CASE-A"
+        self.path.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    def _produce_report_and_confirm(self, *, case=True):
+        self._write_report_traces(case=case)
+        report = self.path.with_suffix(".report.md")
+        report.write_text("合成报告", encoding="utf-8")
+        store = self._load_store()
+        plan = {"filename": "one.yaml", "harness_session": "h1", "report_update": {
+            "report_file": report.name, "basis_seq": 4, "basis_version": "v4",
+            "report_event_id": "r1"}}
+        with patch.object(store, "time", _FixedTime()):
+            result = store.do_apply_report(self.root, plan)
+        self.assertTrue(result["ok"], result)
+        with patch.object(tt, "now_iso", return_value="2026-01-01T00:02:00+00:00"):
+            tt.apply_transition(ROOT, self.traces, "one", self._transition_args(
+                field="report", report_source="field", report_result="from_report"))
+        return report
+
     def test_incomplete_git_environment(self):
         child = dict(env(), GIT_CONFIG_COUNT="1", PYTHONPATH=str(ROOT / "scripts"))
         child.pop("GIT_CONFIG_KEY_0", None)
@@ -66,8 +132,9 @@ class DraftTest(unittest.TestCase):
 
             with self.subTest(folder=folder), patch.object(sys, "platform", "win32"), \
                     patch.object(pack_traces, "open", create=True, side_effect=deny):
-                with self.assertRaisesRegex(ValueError, "Windows 沙箱未授权该目录.*低完整性.*完全权限") as err:
+                with self.assertRaisesRegex(ValueError, "Windows 沙箱未授权该目录.*低完整性") as err:
                     auto.preflight(self.root, ROOT, "42")
+                self.assertNotIn("切换会话", str(err.exception))
                 self.assertIn(str(folder), str(err.exception))
         self.assertFalse(list(self.root.rglob("*.tmp")))
         self.assertFalse(list(self.root.rglob("*.lock")))
@@ -106,7 +173,17 @@ class DraftTest(unittest.TestCase):
             {"report_status": status} for status in ("stale", "failed", "running")
         ] + [
             {"report_mode": "off"}, {"report_mode": False},
-            {"feedback": {"outcome": "resolved", "confirmed_at": "2026-12-02"},
+            {"revisions": [{"at": "2026-12-03", "by": "user", "kind": "fact_corrected"}],
+             "feedback": {"outcome": "resolved", "confirmed_at": "2026-12-02"},
+             "trace": [{"action": "report", "ts": "2026-12-01"}]},
+            {"trace": [{"action": "report", "ts": "2026-12-01"},
+                       {"role": "user", "ts": "2026-12-03", "content": "新事实"}],
+             "feedback": {"outcome": "resolved", "confirmed_at": "2026-12-02"}},
+            {"report_status": "ok", "report_basis_seq": 4, "offload_substantive_seq": 7,
+             "report_new_records": 3,
+             "feedback": {"outcome": "resolved", "confirmed_at": "2026-12-02"},
+             "trace": [{"action": "report", "ts": "2026-12-01"}]},
+            {"reports": [{"at": "2026-12-02", "source": "vendor", "result": "from_report"}],
              "trace": [{"action": "report", "ts": "2026-12-01"}]},
         ]
         for fields in variants:
@@ -134,7 +211,10 @@ class DraftTest(unittest.TestCase):
         report.write_text("正常报告", encoding="utf-8")
         original = self.path.read_bytes()
         for fields in ({"report_status": "stale"}, {"report_status": "failed"},
-                       {"report_status": "running"}, {"report_mode": "off"}):
+                       {"report_status": "running"}, {"report_mode": "off"},
+                       {"report_mode": False},
+                       {"revisions": [{"at": "2026-12-03", "by": "user", "kind": "fact_corrected"}],
+                        "trace": [{"action": "report", "ts": "2026-12-01"}]}):
             with self.subTest(fields=fields):
                 self.path.write_bytes(original)
                 self.item = auto.scan(self.root)["items"][0]
@@ -158,6 +238,123 @@ class DraftTest(unittest.TestCase):
         self.item = auto.scan(self.root)["items"][0]
         self.assertTrue(self.item["report"])
         self.assertTrue(self.save()["key"])
+
+    def _assert_positive_confirmation(self, case):
+        report = self._produce_report_and_confirm(case=case)
+        doc = yaml.safe_load(self.path.read_text(encoding="utf-8"))
+        derived = state.derive(doc, set())
+        self.assertTrue(derived["closed"])
+        self.assertEqual(doc["report_status"], "ok")
+        self.assertTrue(derived["reportStale"])
+        self.assertEqual(doc["feedback"]["outcome"], "resolved")
+        self.assertEqual(doc["reports"][-1]["at"], "2026-01-01T00:02:00+00:00")
+        events = [e for e in doc.get("trace") or [] if e.get("action") == "feedback"]
+        if case:
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["outcome"], "resolved")
+            self.assertEqual(events[0]["case"], "CASE-A")
+        else:
+            self.assertEqual(events, [])
+        result = auto.scan(self.root)
+        self.assertEqual(result["errors"], 0)
+        self.assertEqual([item["sid"] for item in result["items"]], ["one"])
+        self.item = result["items"][0]
+        self.assertEqual(self.item["report"],
+                         pack_traces.hashlib.sha256(report.read_bytes()).hexdigest())
+        key = self.save()["key"]
+        self.assertTrue((self.inbox / (key + ".md")).exists())
+        self.assertTrue((self.inbox / (key + ".case.yaml")).exists())
+        self.assertEqual(auto.scan(self.root), {"items": [], "errors": 0})
+        exported = pack_traces.read_trace(self.path, exporting=True)
+        self.assertEqual(exported[1][report.name], report.read_bytes())
+
+    def test_positive_confirmation_with_case_scans_and_saves_once(self):
+        self._assert_positive_confirmation(case=True)
+
+    def test_positive_confirmation_without_case_scans_and_saves_once(self):
+        self._assert_positive_confirmation(case=False)
+
+    def test_positive_confirmation_with_only_confirmed_at(self):
+        doc = yaml.safe_load(self.path.read_bytes())
+        doc.update(
+            report_status="ok",
+            feedback={"outcome": "resolved", "confirmed_at": "2026-12-02T00:02:00+00:00"},
+            trace=[{"action": "report", "ts": "2026-12-01T00:01:00+00:00"}])
+        self.path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        self.path.with_suffix(".report.md").write_text("当前报告", encoding="utf-8")
+        result = auto.scan(self.root)
+        self.assertEqual(result["errors"], 0)
+        self.assertEqual([item["sid"] for item in result["items"]], ["one"])
+
+    def test_fact_correction_before_report_does_not_block(self):
+        doc = yaml.safe_load(self.path.read_bytes())
+        doc.update(
+            report_status="ok",
+            feedback={"outcome": "resolved", "confirmed_at": "2026-12-02T00:02:00+00:00"},
+            revisions=[{"at": "2026-12-01T00:00:30+00:00", "by": "user", "kind": "fact_corrected"}],
+            trace=[{"action": "report", "ts": "2026-12-01T00:01:00+00:00"}])
+        self.path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        self.path.with_suffix(".report.md").write_text("当前报告", encoding="utf-8")
+        self.assertEqual([item["sid"] for item in auto.scan(self.root)["items"]], ["one"])
+
+    def test_fact_correction_after_report_blocks_until_rebuilt(self):
+        self._produce_report_and_confirm(case=True)
+        self.assertEqual(len(auto.scan(self.root)["items"]), 1)
+        content = self.root / "content.json"
+        content.write_text(json.dumps(
+            {"set": {"summary": "更正后的摘要"}, "kind": "fact_corrected", "reason": "补充事实"},
+            ensure_ascii=False), encoding="utf-8")
+        with patch.object(tt, "now_iso", return_value="2026-01-01T00:03:00+00:00"):
+            tt.apply_transition(ROOT, self.traces, "one", self._transition_args(
+                field="content", content_file=str(content), by="user"))
+        doc = yaml.safe_load(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(doc["status"], "resolved")
+        self.assertEqual(doc["report_status"], "ok")
+        self.assertEqual(doc["report_basis_seq"], 4)
+        self.assertEqual(doc["offload_substantive_seq"], 4)
+        self.assertEqual(doc["revisions"][-1]["kind"], "fact_corrected")
+        self.assertEqual(doc["revisions"][-1]["at"], "2026-01-01T00:03:00+00:00")
+        self.assertEqual(auto.scan(self.root), {"items": [], "errors": 0})
+        # 后台生成报告自己写的修订不算新事实。
+        doc["revisions"] = [{"at": "2026-01-01T00:04:00+00:00",
+                             "by": "background_report", "kind": "report_revision"}]
+        self.path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        self.assertEqual(len(auto.scan(self.root)["items"]), 1)
+        # 后台新事实把报告标成 stale 后仍然暂缓。
+        doc.update(offload_substantive_seq=7, report_basis_seq=4, report_status="stale",
+                   report_new_records=3)
+        self.path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        self.assertEqual(auto.scan(self.root), {"items": [], "errors": 0})
+
+    def test_stale_detection_uses_timestamps_not_trace_order(self):
+        doc = yaml.safe_load(self.path.read_bytes())
+        doc.update(
+            report_status="ok",
+            feedback={"outcome": "resolved", "confirmed_at": "2026-12-02T00:02:00+00:00"},
+            trace=[{"role": "user", "ts": "2026-12-03T00:03:00+00:00", "content": "新事实"},
+                   {"action": "report", "ts": "2026-12-01T00:01:00+00:00"}])
+        self.path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        self.path.with_suffix(".report.md").write_text("当前报告", encoding="utf-8")
+        self.assertEqual(auto.scan(self.root), {"items": [], "errors": 0})
+
+    def test_zip_restores_confirmed_report_for_receiver(self):
+        report = self._produce_report_and_confirm(case=True)
+        self.item = auto.scan(self.root)["items"][0]
+        self.save()
+        original = self.path.read_bytes()
+        (self.root / ".gitignore").write_text("traces/\n", encoding="utf-8")
+        result = pack_traces.pack(self.root)
+        receiver = self.root / "receiver"
+        (receiver / "traces").mkdir(parents=True)
+        with zipfile.ZipFile(result["path"]) as archive:
+            (receiver / "traces/one.yaml").write_bytes(archive.read("one.yaml"))
+            (receiver / "traces/one.report.md").write_bytes(archive.read("one.report.md"))
+        scanned = auto.scan(receiver)
+        self.assertEqual(scanned["errors"], 0)
+        self.assertEqual([item["sid"] for item in scanned["items"]], ["one"])
+        self.assertEqual(scanned["items"][0]["report"],
+                         pack_traces.hashlib.sha256(report.read_bytes()).hexdigest())
+        self.assertEqual(self.path.read_bytes(), original)
 
     def test_state_change_during_save_rolls_back_draft(self):
         report = self.path.with_suffix(".report.md")

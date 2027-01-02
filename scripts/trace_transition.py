@@ -289,7 +289,9 @@ def _append_trace_event(text: str, doc: dict, event: dict) -> str:
     event = dict(event)
     event.setdefault("role", "agent")
     event.setdefault("step", _trace_event_step(doc))
-    line = "  - " + json.dumps(tc.to_jsonable(event), ensure_ascii=False, sort_keys=True) + "\n"
+    body = json.dumps(tc.to_jsonable(event), ensure_ascii=False, sort_keys=True) + "\n"
+    def item(indent: str) -> str:
+        return indent + "- " + body
     spans = top_level_spans(text)
     if "trace" in spans:
         start, end = spans["trace"]
@@ -298,13 +300,24 @@ def _append_trace_event(text: str, doc: dict, event: dict) -> str:
         head = block if first_nl == -1 else block[:first_nl]
         rest = "" if first_nl == -1 else block[first_nl + 1:]
         tail_val = head.split(":", 1)[1].strip() if ":" in head else ""
+        indent = "  "
         if tail_val == "[]" or (tail_val == "" and not rest.strip()):
             block = "trace:\n"
-        elif not block.endswith("\n"):
-            block += "\n"
-        return text[:start] + block + line + text[end:]
+        else:
+            # 已有序列可能是 PyYAML 默认的无缩进 `- item`，也可能是两空格缩进；
+            # 追加项沿用已有条目的缩进，否则混排会让整份 trace 解析失败。
+            for row in rest.splitlines():
+                stripped = row.lstrip(" \t")
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if stripped.startswith("-"):
+                    indent = row[:len(row) - len(stripped)]
+                break
+            if not block.endswith("\n"):
+                block += "\n"
+        return text[:start] + block + item(indent) + text[end:]
     sep = "" if text.endswith("\n") else "\n"
-    return text + sep + "trace:\n" + line
+    return text + sep + "trace:\n" + item("  ")
 
 
 def _hit_case_of(events) -> str:

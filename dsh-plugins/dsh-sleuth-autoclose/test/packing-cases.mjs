@@ -1,11 +1,11 @@
 // 用临时检出和模拟宿主验证打包与自动收尾的授权、排期和暂停互不干扰。
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export async function checkPacking(start) {
-  const repo = await mkdtemp(join(tmpdir(), 'pack-host-'))
+  const repo = await realpath(await mkdtemp(join(tmpdir(), 'pack-host-')))
   const traces = join(repo, 'traces')
   const save = (id, action, enabled = true) => writeFile(join(traces, 'packing.json'),
     JSON.stringify({ id, repo, enabled, action, sessionId: null, sandboxMode: 'workspace-write' }))
@@ -13,6 +13,8 @@ export async function checkPacking(start) {
   let dispose, pause
   let fail = false
   let mode = 'workspace-write'
+  const policyArgs = []
+  let sessionGets = 0
   const sweeps = []
   const submission = 'a'.repeat(64)
 
@@ -24,8 +26,11 @@ export async function checkPacking(start) {
   }
   const ctx = {
     get(name) {
-      if (name === 'sandboxPolicy') return { resolve: () => ({ mode }) }
-      if (name === 'sessions') return { list: () => [] }
+      if (name === 'sandboxPolicy') return { resolve: arg => { policyArgs.push(arg); return { mode } } }
+      if (name === 'sessions') return {
+        list: () => [],
+        get: () => { sessionGets++; return { id: 'other' } },
+      }
       if (name === 'shell') return { async run({ command, sandboxPolicy, workdir }) {
         assert.equal(sandboxPolicy.workspaceRoot, repo)
         assert.equal(workdir, repo)
@@ -103,6 +108,10 @@ export async function checkPacking(start) {
     await plugin.tick()
     assert.equal(calls.length, 10, '只读授权不执行打包')
     assert.equal(plugin.state.blockedRequest, '5')
+    assert.equal(plugin.state.blockedReason, 'read-only')
+    assert.equal(plugin.state.blockedMode, 'read-only')
+    assert.equal(sessionGets, 0, '无会话授权的任务不查询其他会话')
+    assert.ok(policyArgs.length > 0 && policyArgs.every(arg => arg === undefined))
     assert.notEqual(plugin.state.id, '5')
     mode = 'workspace-write'
     dispose()

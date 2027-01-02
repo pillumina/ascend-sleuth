@@ -107,7 +107,7 @@ plugin_manager remove_bundle(target: 'dsh-sleuth-autoclose')
 - 每次运行调 `groom_sweep --repo <检出> --apply --fetch --source plugin --json`。
 - `lastResultSummary` 分别统计 `completed` / `ready` / `pending` / `failed`，`lastResults` 保存逐稿 `draft` / `status` / `reason` / `merge` / `submission_id`。部分成功时摘要会同时显示已完成、待核对和失败数量，`lastFailure` 继续保留第一处失败供旧面板读取。
 - 新契约的 `results` 与 `draft_results` 都是逐稿列表；旧的按 PR 分组 payload 仍可读取，不会把同组多份草稿猜成各自成功。没有 `sweep-log` 的失败（记录文件锁、Python、shell）由面板用状态文件兜底。
-- shell 的权限档位取发现检出所用会话的档位（与面板的 `readPolicy(session)` 一致）：会话是完全权限就不走沙箱，工作区写档位下受沙箱限制；没有会话时退回部署默认。插件不硬编码 workspace-write。工作区写时写边界落在主检出上，部署默认根不覆盖检出时也能写 `.groom`。
+- 自动收尾的 shell 权限档位取发现检出所用会话的档位（收尾任务另有策略，与打包、沉淀不同）：会话是完全权限就不走沙箱，工作区写档位下受沙箱限制；没有会话时退回部署默认。插件不硬编码 workspace-write。工作区写时写边界落在主检出上，部署默认根不覆盖检出时也能写 `.groom`。
 - 结果由 sweep 自己写 `.groom/sweep-log.jsonl`；插件另写运行状态
   `.groom/autoclose-state.json`，面板读这两份。
 - 连续失败 3 次自动暂停（`paused`），避免每天刷同一错误；恢复用 `resume` 或配置
@@ -148,7 +148,7 @@ plugin_manager remove_bundle(target: 'dsh-sleuth-autoclose')
 
 ### Windows 目录权限与打开文件夹
 
-打包进程会在导出目录里独占创建一个临时文件，试写后立即删除。若提示「Windows 沙箱未授权该导出目录」，先检查当前用户的目录写权限和已有子目录的低完整性标签。更新 DSH 后完全退出再启动。需要临时打包时，先关每日打包，再切换会话到「完全权限」并点「立即打包」。完成后切回原权限，再按需要开启每日打包。
+打包进程会在导出目录里独占创建一个临时文件，试写后立即删除。若提示「Windows 沙箱未授权该导出目录」，先检查当前用户的目录写权限和已有子目录的低完整性标签。更新 DSH 后完全退出再启动。打包和沉淀按请求时的会话档位保存授权：整页面板没有会话上下文时使用部署默认档位，切换其他会话的权限不会改变已保存的授权。修复目录权限后重试；临时打包可先关闭每日打包，再点「立即打包」。
 
 「打开文件夹」请使用面板 0.11.48 或更高版本。点击后由桌面宿主定位 `traces.zip`，不改变打包权限。桌面不允许打开文件时，请按面板显示的路径手动打开。
 
@@ -187,7 +187,7 @@ ZIP 中的诊断副本会把本机待审状态 `submitted` 改成 `none`，清�
 
 ### 设置与旧记录
 
-打包需要工作区写权限。设置与最近运行结果分别保存在主检出的 `traces/packing.json` 和 `traces/packing-state.json`，与自动收尾的开关、间隔和失败次数分开记录。
+打包需要工作区写权限。面板显示当前生效档位及来源；当前状态与开启任务时的授权不一致时会拦截并提示。设置与最近运行结果分别保存在主检出的 `traces/packing.json` 和 `traces/packing-state.json`，与自动收尾的开关、间隔和失败次数分开记录。
 
 打包保留旧草稿、PR 记录和 `groom.zip`。手动 `/to-postmortem`、`/knowledge-groom` 仍可使用。手动核对旧 PR 时，先用 `python scripts/groom_sweep.py --fetch` 预览，确认后再加 `--apply`。详见[合入后收尾说明](../../docs/mechanism/agent-groom.md)。
 

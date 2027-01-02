@@ -1,4 +1,4 @@
-import { access, readFile, rename, writeFile } from 'node:fs/promises'
+import { access, readFile, realpath, rename, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -50,7 +50,10 @@ export function createTraceTask(ctx, config, gitCommonRoot, blocked, task) {
       if (!dir) continue
       try { await access(join(dir, 'scripts', script)) } catch { continue }
       cwd = resolve(dir)
-      root = await gitCommonRoot(cwd)
+      const mainRoot = await gitCommonRoot(cwd)
+      // 别名入口（8.3 短路径、根 junction/软链）下 git 返回的主检出仍带别名；
+      // 读源与 .auto 统一用真实根，来源文件仍由 drafting.js 核对是否经过链接。
+      try { root = await realpath(mainRoot) } catch { root = mainRoot }
       statePath = join(root, 'traces', task + '-state.json')
       const prior = await readJson(statePath)
       if (prior?.id) Object.assign(state, prior)
@@ -64,19 +67,35 @@ export function createTraceTask(ctx, config, gitCommonRoot, blocked, task) {
     return false
   }
 
-  function policy(grant) {
-    const session = grant.sessionId ? ctx.get('sessions')?.get?.(grant.sessionId) : null
-    if (!session && grant.sessionId !== null) return null
-    const p = ctx.get('sandboxPolicy')?.resolve(session ? { session } : undefined)
-    if (!p || !['workspace-write', 'danger-full-access'].includes(p.mode) || p.mode !== grant.sandboxMode) return null
-    return p.mode === 'workspace-write' ? { ...p, workspaceRoot: root } : p
+  function evaluatePolicy(grant) {
+    const hasSession = grant.sessionId !== null
+    const session = hasSession && grant.sessionId ? ctx.get('sessions')?.get?.(grant.sessionId) : null
+    if (hasSession && !session) return { ok: false, reason: 'session', mode: '' }
+    const p = ctx.get('sandboxPolicy')?.resolve(hasSession ? { session } : undefined)
+    if (!p || typeof p.mode !== 'string') return { ok: false, reason: 'unavailable', mode: '' }
+    if (!['workspace-write', 'danger-full-access'].includes(p.mode)) {
+      return { ok: false, reason: 'read-only', mode: p.mode }
+    }
+    if (p.mode !== grant.sandboxMode) return { ok: false, reason: 'mode', mode: p.mode }
+    return { ok: true, policy: p.mode === 'workspace-write' ? { ...p, workspaceRoot: root } : p }
+  }
+
+  function deniedMessage(grant, decision) {
+    if (decision.reason === 'session') return '授权时使用的会话已不可用，请在面板核对后重新开启任务'
+    if (decision.reason === 'unavailable') return '无法解析当前权限档位，请检查 DSH 权限设置后重新开启任务'
+    if (decision.reason === 'read-only') {
+      return '当前权限档位（' + (decision.mode || '只读') + '）没有工作区写权限，请在面板核对后重新开启任务'
+    }
+    return '当前权限档位（' + (decision.mode || '未知') + '）与授权时（' + (grant.sandboxMode || '未知')
+      + '）不一致，请在面板核对后重新开启任务'
   }
 
   async function runShell(command, grant, readsTraces = false, signal = controller.signal) {
     const shell = ctx.get('shell')
     signal.throwIfAborted()
-    const sandboxPolicy = policy(grant)
-    if (!sandboxPolicy) throw new Error('写入权限已改变，请在面板重新开启任务')
+    const decision = evaluatePolicy(grant)
+    if (!decision.ok) throw new Error(deniedMessage(grant, decision))
+    const sandboxPolicy = decision.policy
     const request = { command, workdir: cwd, signal, sandboxPolicy, timeoutMs, stdoutMaxBytes: 4194304,
       env: { PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } }
     const spec = typeof shell.resolve === 'function' ? shell.resolve(request) : request
@@ -116,10 +135,14 @@ export function createTraceTask(ctx, config, gitCommonRoot, blocked, task) {
     const manual = fresh && ['now', 'all'].includes(grant.action)
     if (!manual && (grant.enabled !== true || (!fresh && (state.paused || Date.parse(state.nextRun) > Date.now())))) return
     if (running || blocked()) return
-    if (!policy(grant)) {
+    const decision = evaluatePolicy(grant)
+    if (!decision.ok) {
       // 没有执行过的请求不算已消费。权限恢复后仍要补跑。
-      if (state.blockedRequest !== grant.id) {
+      if (state.blockedRequest !== grant.id || state.blockedReason !== decision.reason
+          || state.blockedMode !== (decision.mode || '')) {
         state.blockedRequest = grant.id
+        state.blockedReason = decision.reason
+        state.blockedMode = decision.mode || ''
         await persist()
       }
       return
@@ -150,7 +173,8 @@ export function createTraceTask(ctx, config, gitCommonRoot, blocked, task) {
         const check = async () => {
           const current = await readJson(join(root, 'traces', 'drafting.json'))
           signal.throwIfAborted()
-          if (current?.id !== grant.id || !policy(grant)) throw new Error('沉淀授权已改变')
+          const currentDecision = evaluatePolicy(grant)
+          if (current?.id !== grant.id || !currentDecision.ok) throw new Error('沉淀授权已改变')
           const model = ctx.get('agentDefaultModel')?.currentSelection?.()
           if (!model?.provider || !model.model || model.provider !== grant.provider || model.model !== grant.model) {
             throw new Error('默认模型已变化，请核对后重新开启自动沉淀')
@@ -187,6 +211,8 @@ export function createTraceTask(ctx, config, gitCommonRoot, blocked, task) {
     const paused = failures >= MAX_FAILURES
     const nextRun = paused || !grant.enabled ? '' : new Date(Date.now() + dayMs).toISOString()
     delete state.blockedRequest
+    delete state.blockedReason
+    delete state.blockedMode
     Object.assign(state, run, { failures, paused, nextRun })
     await persist()
   }

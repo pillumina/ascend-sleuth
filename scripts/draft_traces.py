@@ -65,7 +65,7 @@ def check_request(root, repo, request):
 
 def draft_denied(path):
     return ("Windows 沙箱未授权该目录或文件。请更新 DSH 或检查低完整性标签与用户写权限。"
-            "可先关闭自动沉淀，切换会话到「完全权限」，点「立即沉淀」。完成后切回工作区写权限再按需开启。"
+            "修复后重试；临时沉淀可先关闭自动沉淀，再点「立即沉淀」。"
             f"路径为 {path}")
 
 

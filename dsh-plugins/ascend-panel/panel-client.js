@@ -5294,6 +5294,16 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const pending = data?.pending
       const muted = { color: T.text2, marginTop: 6, fontSize: 'var(--t-sm)', lineHeight: 1.6 }
       const time = value => new Date(value).toLocaleString()
+      const permission = data?.permission
+      const permissionNote = permission
+        ? '生效权限：' + String(permission.label || permission.mode || '未知')
+          + ' · 来源：' + String(permission.sourceLabel || permission.source || '未知')
+        : ''
+      const mismatch = Array.isArray(data?.mismatch) ? data.mismatch : []
+      const mismatchNote = mismatch.length
+        ? '当前状态与开启任务时的授权不一致：' + mismatch.join('；')
+          + '。请先关闭自动任务，核对后再重新开启。'
+        : ''
       if (drafting) return h('div', { style: { minWidth: 0 } },
         h(TaskSwitch, { label: '自动沉淀', enabled, disabled: busy || (!enabled && !data?.model),
           onClick: () => send(enabled ? 'disable' : 'enable') }),
@@ -5301,6 +5311,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         h('div', { style: muted, overflowWrap: 'anywhere' }, data?.model
           ? '模型服务 · ' + data.model.provider + ' / ' + data.model.model
           : data ? '请先设置 DSH 默认模型，再刷新此页。' : '正在读取…'),
+        permissionNote && h('div', { style: muted }, permissionNote),
+        mismatchNote && h('div', { role: 'note', style: { ...muted, color: T.warn } }, mismatchNote),
         h('div', { style: muted }, '此任务不查重、不提 PR。请在 Copilot 的「沉淀」队列审核。'),
         h('div', { role: 'status', style: { ...muted, color: !pending && last?.ok === false ? T.error : T.text2 } },
           data?.running ? last.summary : pending ? '已请求沉淀，等待任务完成。' : last?.ok === false && !last.at ? last.summary : last?.at ? '上次沉淀 ' + time(last.at) + ' · ' + last.summary : '尚未沉淀'),
@@ -5316,6 +5328,8 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         h('div', { style: muted }, '相同附件只存一份，按各诊断的清单查找。优先用脱敏副本，没有副本时直接附原件。分享前请检查。'),
         h('div', { style: { ...muted, overflowWrap: 'anywhere', fontFamily: 'var(--font-mono)' } },
           data?.path || 'traces.zip'),
+        permissionNote && h('div', { style: muted }, permissionNote),
+        mismatchNote && h('div', { role: 'note', style: { ...muted, color: T.warn } }, mismatchNote),
         data && !data.exists && last?.ok && !pending && h('div', { style: muted }, '当前目录没有 ZIP。可等待新诊断，或重新打包全部。'),
         h('div', { role: 'status', style: { ...muted, color: !pending && last?.ok === false ? T.error : T.text2 } },
           pending ? '等待打包。若正在收尾，将在收尾结束后打包。'

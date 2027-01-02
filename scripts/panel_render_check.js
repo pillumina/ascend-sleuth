@@ -874,8 +874,16 @@ async function main() {
   const ascSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-client.js'), 'utf8')
   const ascHost = (method) => {
     if (method === 'ascend-traces-list') return { ok: true, sessions: [] }
-    if (method === 'ascend-trace-draft-state') return { ok: true, enabled: false, last: {}, model: { provider: 'mock', model: 'demo' } }
-    if (method === 'ascend-trace-pack-state') return { ok: true, enabled: false, last: {}, path: 'traces/exports/traces.zip' }
+    if (method === 'ascend-trace-draft-state') return {
+      ok: true, enabled: false, last: {}, model: { provider: 'mock', model: 'demo' },
+      permission: { mode: 'workspace-write', source: 'deployment', label: '工作区写', sourceLabel: '部署默认' },
+      mismatch: [],
+    }
+    if (method === 'ascend-trace-pack-state') return {
+      ok: true, enabled: false, last: {}, path: 'traces/exports/traces.zip',
+      permission: { mode: 'workspace-write', source: 'deployment', label: '工作区写', sourceLabel: '部署默认' },
+      mismatch: [],
+    }
     if (method === 'ascend-autoclose-state') return { ok: true, merged: [], last: null, failures: 0, log: [] }
     if (method === 'ascend-metrics-load') return { ok: true, periods }
     if (method === 'ascend-kb-health') return { ok: true, cases: { total: 52, lowConfidence: 12, byCategory: { interrupt: 30, performance: 10, precision: 12 }, byNamespace: { 'inference/vllm-ascend': { total: 46 } } }, references: { total: 95, draftCount: 0, staleCount: 2, byType: { tool: 20, fact: 30 } } }
@@ -5149,6 +5157,10 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
       if (method === 'ev-board-load') return { ok: true, data: board }
       if (method === 'ev-health-load') return { ok: true, data: health }
       if (method === 'ascend-autoclose-config') { saves.push(args); return { ok: true, enabled: true } }
+      if (method === 'ascend-trace-pack-state') return {
+        ...ascHost(method),
+        mismatch: ['权限档位：授权时 工作区写（workspace-write），当前 只读（read-only，部署默认）'],
+      }
       if (method === 'ascend-autoclose-state') return {
         ok: true, config: { enabled: true }, lastCleanup: { deleted: { snapshots: ['old.json'] } },
         plugin: { firstRunPending: true, preview: { ready: [{ submission_id: 'A' }, { draft: '未登记' }] } },
@@ -5190,6 +5202,10 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
     expect('打包无需现场反馈，自动沉淀仍限已解决且未沉淀的诊断',
       ac.text.includes('有报告或沉淀候选就能打包，无需等待现场反馈') && ac.text.includes('已解决且未沉淀')
       && ac.text.includes('没有副本时直接附原件') && !ac.text.includes('已解决且通过回报核对'))
+    expect('自动沉淀与打包卡展示生效档位、来源与授权不一致',
+      ac.text.includes('生效权限：工作区写 · 来源：部署默认')
+      && ac.text.includes('当前状态与开启任务时的授权不一致')
+      && ac.text.includes('授权时 工作区写') && ac.text.includes('当前 只读'), ac.text.slice(0, 600))
     expect('自动收尾失败项有状态文案', /FAILURE_LABELS/.test(ascSrc) && /statusText\(item\)/.test(ascSrc))
     const buttons = []
     collectHandlers(ac.tree, buttons)

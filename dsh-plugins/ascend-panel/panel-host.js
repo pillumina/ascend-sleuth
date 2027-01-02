@@ -1243,6 +1243,89 @@ return {
       } catch { return false }
     }
 
+    function modeLabel(mode) {
+      const labels = { 'workspace-write': '工作区写', 'danger-full-access': '完全权限', 'read-only': '只读' }
+      return labels[mode] || (mode ? String(mode) : '未知')
+    }
+    function sourceLabel(source) {
+      return source === 'session' ? '当前会话' : source === 'deployment' ? '部署默认' : '未知来源'
+    }
+    // 只按请求是否带会话解析权限：没有会话时取部署默认，不扫描其他会话借用其档位。
+    function taskPermission(sessionId) {
+      const source = sessionId ? 'session' : 'deployment'
+      let mode = ''
+      let missing = false
+      if (sessionId) {
+        let session = null
+        try { session = sessions?.get?.(sessionId) || null } catch { session = null }
+        if (!session) missing = true
+        else {
+          try {
+            const policy = sandboxPolicySvc?.resolve?.({ session })
+            if (policy && typeof policy.mode === 'string') mode = policy.mode
+          } catch { mode = '' }
+        }
+      } else {
+        try {
+          const policy = sandboxPolicySvc?.resolve?.()
+          if (policy && typeof policy.mode === 'string') mode = policy.mode
+        } catch { mode = '' }
+      }
+      return { mode, source, label: modeLabel(mode), sourceLabel: sourceLabel(source), missing }
+    }
+
+    function permissionView(permission) {
+      return { mode: permission.mode, source: permission.source,
+        label: permission.label, sourceLabel: permission.sourceLabel, missing: permission.missing }
+    }
+
+    function taskMismatch(config, repo, sessionId, permission, model, drafting) {
+      const diffs = []
+      if (config.repo !== repo) {
+        diffs.push('工作区：授权时 ' + String(config.repo || '未记录') + '，当前 ' + repo)
+      }
+      const grantedSession = config.sessionId === undefined ? null : config.sessionId
+      if (grantedSession !== sessionId) {
+        diffs.push('会话：授权时 ' + (grantedSession || '无会话上下文')
+          + '，当前 ' + (sessionId || '无会话上下文'))
+      }
+      if (config.sandboxMode !== permission.mode) {
+        diffs.push('权限档位：授权时 ' + modeLabel(config.sandboxMode)
+          + '（' + String(config.sandboxMode || '未记录') + '），当前 ' + permission.label
+          + '（' + String(permission.mode || '未知') + '，' + permission.sourceLabel + '）')
+      }
+      if (drafting && model && (config.provider !== model.provider || config.model !== model.model)) {
+        diffs.push('模型：授权时 ' + String(config.provider || '') + ' / ' + String(config.model || '')
+          + '，当前 ' + String(model.provider || '') + ' / ' + String(model.model || ''))
+      }
+      return diffs
+    }
+
+    function blockedSummary(config, last) {
+      const current = taskPermission(config.sessionId === undefined ? null : config.sessionId)
+      const reason = String(last?.blockedReason || '')
+      const observedMode = String(last?.blockedMode || current.mode || '')
+      const observedLabel = modeLabel(observedMode)
+      const grantedLabel = modeLabel(config.sandboxMode)
+      let detail
+      if (reason === 'session') {
+        detail = '授权时使用的会话已不可用'
+      } else if (reason === 'mode' || reason === 'read-only') {
+        detail = '当前权限档位（' + observedLabel + '，' + current.sourceLabel
+          + '）与授权时（' + grantedLabel + '）不一致'
+      } else if (current.missing) {
+        detail = '授权时使用的会话已不可用'
+      } else if (current.mode && current.mode !== config.sandboxMode) {
+        detail = '当前权限档位（' + current.label + '，' + current.sourceLabel
+          + '）与授权时（' + grantedLabel + '）不一致'
+      } else {
+        detail = '当前授权检查未通过（授权时 ' + grantedLabel + '，当前 ' + observedLabel
+          + '，' + current.sourceLabel + '）'
+      }
+      return { id: config.id, ok: false,
+        summary: detail + '，任务已暂停。恢复授权后会自动补跑，也可在面板重新开启任务。' }
+    }
+
     // 只处理用户点击的固定导出文件。受限 PowerShell 退出成功并不代表桌面收到了请求。
     // 打包使用插件所在的检出，避免读到其他会话的诊断。
     async function traceTask(args, action, drafting = false) {
@@ -1250,7 +1333,8 @@ return {
       const selection = drafting ? ctx.get('agentDefaultModel')?.currentSelection?.() : null
       const model = selection?.provider && selection?.model
         ? { provider: selection.provider, model: selection.model } : null
-      const sessionId = args?.sessionId || null
+      const sessionId = args?.sessionId ? String(args.sessionId) : null
+      const permission = taskPermission(sessionId)
       const repo = pluginRoot || await resolveRepoCwd(sessionId)
       const root = await mainCheckoutOf(repo)
       if (!root) return { ok: false, error: '找不到主检出，请检查面板的安装路径。' }
@@ -1266,19 +1350,31 @@ return {
       let last = await read(task + '-state.json')
       if (action) {
         if ((drafting && action === 'all') || !['enable', 'disable', 'now', 'all'].includes(action)) return { ok: false, error: '请刷新面板后重试。' }
-        const session = sessionId ? sessions?.get(sessionId) : null
-        const mode = sandboxPolicySvc?.resolve(session ? { session } : undefined)?.mode
-        if ((sessionId && !session) || !['workspace-write', 'danger-full-access'].includes(mode)) {
-          return { ok: false, error: '需要工作区写权限才能执行此任务。' }
+        if (permission.missing) {
+          return { ok: false, error: '找不到当前会话，无法确认权限档位。请刷新面板或重新选择会话后重试。',
+            permission: permissionView(permission) }
+        }
+        const mode = permission.mode
+        const enabledRun = config.enabled === true && (action === 'now' || action === 'all')
+        const diffs = enabledRun
+          ? taskMismatch(config, repo, sessionId, permission, model, drafting) : []
+        if (!['workspace-write', 'danger-full-access'].includes(mode)) {
+          const mismatchNote = diffs.length
+            ? '当前状态与开启任务时的授权不一致：' + diffs.join('；') + '。' : ''
+          return { ok: false,
+            error: mismatchNote + '当前生效权限为「' + permission.label + '」（来源：' + permission.sourceLabel
+              + '），需要工作区写权限才能执行' + task + '。请检查 DSH 权限设置或目录写权限。',
+            permission: permissionView(permission), mismatch: diffs }
         }
         if (drafting && action !== 'disable' && (!model || model.provider !== args.provider || model.model !== args.model)) {
           return { ok: false, error: '请刷新并核对 DSH 默认模型后重试。' }
         }
         // 单次运行不能替已开启的每日任务重新授权。
-        if (config.enabled && (action === 'now' || action === 'all') &&
-            (config.repo !== repo || config.sessionId !== sessionId || config.sandboxMode !== mode ||
-             (drafting && (config.provider !== model.provider || config.model !== model.model)))) {
-          return { ok: false, error: '任务的工作区、权限或模型已变化。请先关闭自动任务，核对后再单次运行或重新开启。' }
+        if (diffs.length) {
+          return { ok: false,
+            error: '当前状态与开启任务时的授权不一致：' + diffs.join('；')
+              + '。请先关闭自动任务，核对后再重新开启或单次运行。',
+            permission: permissionView(permission), mismatch: diffs }
         }
         const dir = await at('.')
         try { await fs.listDir(dir) } catch { await fs.mkdir(dir) }
@@ -1288,20 +1384,24 @@ return {
         await fs.writeText(await at(task + '.json'), JSON.stringify(config, null, 2) + '\n',
           undefined, undefined, { mode: 'workspace-write', workspaceRoot: root })
       }
+      const currentPermission = permissionView(permission)
+      const mismatch = config.id && config.enabled === true
+        ? taskMismatch(config, repo, sessionId, permission, model, drafting) : []
       if (config.id && last.blockedRequest === config.id) {
-        last = { id: config.id, ok: false, summary: '原会话不可用或写权限已改变。恢复权限后会补跑，也可在有写权限的会话中重新开启任务。' }
+        last = blockedSummary(config, last)
       }
       if (drafting) {
         const stopping = config.action === 'disable' && last.running === true
         const running = stopping || (config.id === last.id && last.running === true)
         if (stopping) last.summary = '正在停止沉淀，已保存的草稿会保留。'
         return { ok: true, enabled: config.enabled === true, model, last, running,
-          pending: running || (!!config.id && config.action !== 'disable' && config.id !== last.id) }
+          pending: running || (!!config.id && config.action !== 'disable' && config.id !== last.id),
+          permission: currentPermission, mismatch }
       }
       const exists = await hasTraceZip(root)
       const pending = config.id && config.action !== 'disable' && config.id !== last.id
       return { ok: true, enabled: config.enabled === true, pending: !!pending, last, exists,
-        path: root + '/traces/exports/traces.zip' }
+        path: root + '/traces/exports/traces.zip', permission: currentPermission, mismatch }
     }
 
     async function loadHealth(cwd) {

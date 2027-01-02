@@ -1080,6 +1080,27 @@ trace:
         ev = doc["trace"][-1]
         self.assertEqual((ev["case"], ev["outcome"], ev["source"]), ("VLLM-ASC-1", "resolved", "panel"))
 
+    def test_report_event_appends_to_indentless_trace(self):
+        path = self.traces / "s1.yaml"
+        doc = {
+            "session_id": "s1", "status": "in_progress", "summary": "训练挂起",
+            "severity": "service-affecting", "fix_emitted": True,
+            "active_case": "VLLM-ASC-1", "updated_at": "2026-10-30T09:00:00+08:00",
+            "trace": [{"role": "agent", "step": 2, "action": "hit", "case": "VLLM-ASC-1"}],
+        }
+        text = yaml.safe_dump(doc, allow_unicode=True, sort_keys=False)
+        self.assertIn("\ntrace:\n- ", text)
+        path.write_text(text, encoding="utf-8")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 by="user", source="panel"))
+        parsed = self.load()
+        self.assertEqual([e.get("action") for e in parsed["trace"]], ["hit", "feedback"])
+        self.assertEqual(parsed["feedback"]["outcome"], "resolved")
+        lines = path.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(any(line.startswith('- {"action": "feedback"') for line in lines),
+                        lines)
+
     def test_retract_appends_pending_withdrawal_event(self):
         path = self.write_body()
         tt.apply_transition(ROOT, self.traces, "s1",

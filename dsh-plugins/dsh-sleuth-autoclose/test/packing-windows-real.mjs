@@ -60,7 +60,8 @@ try {
   assert.equal(readFileSync(join(out, 'existing.txt'), 'utf8'), 'keep')
   if (process.argv.includes('--expect-denied')) {
     assert.equal(result.ok, false)
-    assert.match(result.summary, /Windows 沙箱未授权该导出目录.*低完整性.*完全权限.*exports/)
+    assert.match(result.summary, /Windows 沙箱未授权该导出目录.*低完整性.*exports/)
+    assert.doesNotMatch(result.summary, /切换会话|完全权限/)
     assert.ok(!existsSync(join(out, 'traces.zip.lock')))
     assert.ok(!existsSync(join(out, 'traces.zip')))
     console.log('Windows DSH workspace-write: actionable preflight denial OK')
@@ -117,7 +118,8 @@ try {
   task = createTraceTask(ctx, { repo: root }, async dir => dir, () => false, 'drafting')
   await task.tick()
   if (process.argv.includes('--expect-denied')) {
-    assert.match(task.state.summary, /Windows 沙箱未授权该目录.*低完整性.*完全权限.*inbox/)
+    assert.match(task.state.summary, /Windows 沙箱未授权该目录.*低完整性.*inbox/)
+    assert.doesNotMatch(task.state.summary, /切换会话|完全权限/)
     assert.deepEqual(headers, [])
     assert.deepEqual(requests, [])
   } else {

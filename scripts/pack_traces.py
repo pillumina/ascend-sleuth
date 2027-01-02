@@ -126,6 +126,94 @@ def _read_file(path):
         return stream.read()
 
 
+def _as_int(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _draft_report_usable(doc):
+    """同名报告在场时，自动沉淀只在报告之后只有正向确认时放行。
+
+    报告状态仍是 ok，但确认解决会让共享状态判据把 reportStale 置真；这里区分
+    「仅确认解决」与「报告之后又有事实更正、实质事件、重开或反向回报」，后者暂缓。
+    后台生成报告自己写的 report_revision 不算新事实；时间缺失的旧记录保守拦下。
+    """
+    derived = state.derive(dict(doc, report_file=doc.get("report_file") or "report.md"), set())
+    if (derived["reportStatus"] in ("stale", "failed", "running")
+            or derived["reportMode"] == "off" or doc.get("report_mode") is False
+            or derived["reportNewRecords"]):
+        return False
+    basis = _as_int(doc.get("report_basis_seq"))
+    substantive = _as_int(doc.get("offload_substantive_seq"))
+    if basis is not None and substantive is not None and substantive > basis:
+        return False
+
+    trace = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
+    report_times = [state._event_ms(e.get("ts")) for e in trace if e.get("action") == "report"]
+    report_times = [t for t in report_times if t is not None]
+    report_ms = max(report_times) if report_times else None
+
+    fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
+    confirmed_ms = state._event_ms(fb.get("confirmed_at"))
+    report_entries = [r for r in (doc.get("reports") or []) if isinstance(r, dict)]
+    report_entry_times = [state._event_ms(r.get("at")) for r in report_entries]
+    feedback_times = [t for t in [confirmed_ms] + report_entry_times if t is not None]
+    if report_ms is None:
+        # 旧单没有可比的 report 事件时间：沿用原保守判据，有回报时间就暂缓。
+        return not feedback_times
+
+    # 报告之后的事实更正（revisions）。后台报告自身写的修订不算新事实。
+    for revision in doc.get("revisions") or []:
+        if not isinstance(revision, dict):
+            continue
+        if (str(revision.get("by") or "") == "background_report"
+                or str(revision.get("kind") or "") == "report_revision"):
+            continue
+        at = state._event_ms(revision.get("at"))
+        if at is None or at > report_ms:
+            return False
+
+    # 报告之后的 trace 事件：只允许正向确认的 feedback，其余按实质变化处理。
+    for event in trace:
+        action = str(event.get("action") or "")
+        if action == "report":
+            continue
+        at = state._event_ms(event.get("ts") if event.get("ts") is not None else event.get("at"))
+        if at is None:
+            return False
+        if at <= report_ms:
+            continue
+        if action == "feedback" and str(event.get("outcome") or "") == "resolved":
+            continue
+        return False
+
+    # 报告之后的回报：正向现场确认不挡，其余回报或非现场回报暂缓。
+    if confirmed_ms is not None and confirmed_ms > report_ms:
+        if str(fb.get("outcome") or "") != "resolved":
+            return False
+    for entry, at in zip(report_entries, report_entry_times):
+        if at is None or at <= report_ms:
+            continue
+        if str(entry.get("source") or "") != "field" or str(entry.get("result") or "") != "from_report":
+            return False
+
+    # 报告之后的转移：允许正向收尾到 resolved，重开或反向等变化暂缓。
+    for transition in doc.get("transitions") or []:
+        if not isinstance(transition, dict):
+            continue
+        at = state._event_ms(transition.get("at"))
+        if at is None or at <= report_ms:
+            continue
+        if str(transition.get("action") or "") != "reopen" and str(transition.get("to") or "") == "resolved":
+            continue
+        return False
+    return True
+
+
 def read_trace(path, *, exporting=False, logs=(), moved=None):
     """沉淀只读诊断和同名报告。仅导出时附证据。"""
     sid = path.stem
@@ -144,9 +232,7 @@ def read_trace(path, *, exporting=False, logs=(), moved=None):
     if not exporting and body is not None:
         # 旧单未必声明 report_file，以实际同名报告参与现有的过期判断。
         # 暂缓整单，扫描与保存共用此入口，不能把旧结论交给模型或写成草稿。
-        derived = state.derive(dict(doc, report_file=report.name), set())
-        if (derived["reportStale"] or derived["reportStatus"] == "running"
-                or derived["reportMode"] == "off" or doc.get("report_mode") is False):
+        if not _draft_report_usable(dict(doc, report_file=report.name)):
             return None
     if exporting and not packable(doc, body or b""):
         return None
@@ -412,7 +498,7 @@ def probe_exports(dest, workspace_write):
         if workspace_write and sys.platform == "win32" and getattr(exc, "winerror", None) not in (32, 33):
             raise ValueError(
                 "Windows 沙箱未授权该导出目录。请更新 DSH 或检查目录的低完整性标签与用户写权限。"
-                "临时打包可先关每日打包，切换会话到「完全权限」，点「立即打包」。完成后切回工作区写权限再按需开启。"
+                "修复目录权限后重试；临时打包可先关闭每日打包，再点「立即打包」。"
                 f"目录为 {dest}"
             ) from exc
         raise
