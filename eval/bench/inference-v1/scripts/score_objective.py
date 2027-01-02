@@ -371,36 +371,107 @@ def compare_paired(
     }
 
 
-def _collect_existing_sleuth_overlaps(sleuth_root: Path) -> tuple[set[int], set[int]]:
-    """Collect vllm-ascend issue numbers present in upstream `knowledge/` and `eval/*`."""
-    kb_nums: set[int] = set()
-    eval_nums: set[int] = set()
-    ref_re = re.compile(r"vllm-ascend/issues/(\d+)|\bVLLM-ASC-(\d+)\b|vllm-ascend-(\d+)\b")
+_CASE_ID_PREFIX_RE = re.compile(r"(?<![A-Za-z0-9_])VLLM-ASC-(\d+)(?![A-Za-z0-9_])")
+_EVAL_FILENAME_ISSUE_RE = re.compile(
+    r"(?<![A-Za-z0-9_])vllm-ascend-(\d+)(?!\d)"
+    r"|(?<![A-Za-z0-9_])VLLM-ASC-(\d+)(?!\d)"
+    r"|(?<![A-Za-z0-9_])issues/(\d+)(?!\d)",
+)
+_EVAL_CONTENT_REF_RE = re.compile(
+    r"vllm-ascend/issues/(\d+)(?![A-Za-z0-9_])"
+    r"|(?<![A-Za-z0-9_])VLLM-ASC-(\d+)(?![A-Za-z0-9_])"
+    r"|(?<![A-Za-z0-9_])vllm-ascend-(\d+)(?![A-Za-z0-9_])",
+)
+
+
+def _number_from_upstream_value(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if text.isdigit():
+            return int(text)
+        match = re.search(r"(?:issues|pull|#)(\d+)(?![A-Za-z0-9_])", text)
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _kb_subject_numbers_from_yaml(data: Any) -> set[int]:
+    """按知识库 case 结构提取案例主体号，不扫描 references / diagnosis / verification / 注释。"""
+    numbers: set[int] = set()
+    if not isinstance(data, dict):
+        return numbers
+    cases = data.get("cases")
+    if isinstance(cases, list):
+        iterable = cases
+    elif "id" in data:
+        iterable = [data]
+    else:
+        iterable = []
+    for case in iterable:
+        if not isinstance(case, dict):
+            continue
+        case_id = case.get("id")
+        if isinstance(case_id, int) and not isinstance(case_id, bool):
+            numbers.add(case_id)
+        elif isinstance(case_id, str):
+            match = _CASE_ID_PREFIX_RE.search(case_id)
+            if match:
+                numbers.add(int(match.group(1)))
+            elif case_id.strip().isdigit():
+                numbers.add(int(case_id.strip()))
+        for upstream in case.get("upstream") or []:
+            if not isinstance(upstream, dict):
+                continue
+            for key in ("issue", "pr", "url"):
+                number = _number_from_upstream_value(upstream.get(key))
+                if number is not None:
+                    numbers.add(number)
+    return numbers
+
+
+def _collect_existing_sleuth_overlaps(sleuth_root: Path) -> tuple[dict[int, set[str]], dict[int, set[str]], int]:
+    """按案例主体号收集上游 `knowledge/` 与 `eval/*` 的重叠，返回命中文件路径与解析失败计数。"""
+    kb_subjects: dict[int, set[str]] = defaultdict(set)
+    eval_subjects: dict[int, set[str]] = defaultdict(set)
+    skipped_yaml = 0
 
     kb_dir = sleuth_root / "knowledge" / "inference" / "vllm-ascend"
     if kb_dir.is_dir():
-        for p in kb_dir.rglob("*.yaml"):
-            m = re.search(r"VLLM-ASC-(\d+)", p.stem)
-            if m:
-                kb_nums.add(int(m.group(1)))
-            txt = p.read_text(encoding="utf-8", errors="ignore")
-            for a, b, _ in ref_re.findall(txt):
-                if a or b:
-                    kb_nums.add(int(a or b))
+        for p in sorted(kb_dir.rglob("*.yaml")):
+            try:
+                data = yaml.safe_load(p.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 - 单个 YAML 解析失败跳过并计数，不中断审计
+                skipped_yaml += 1
+                continue
+            numbers: set[int] = set()
+            match = _CASE_ID_PREFIX_RE.search(p.stem)
+            if match:
+                numbers.add(int(match.group(1)))
+            numbers |= _kb_subject_numbers_from_yaml(data)
+            rel = p.relative_to(sleuth_root).as_posix()
+            for number in numbers:
+                kb_subjects[number].add(rel)
 
     for sub in ("samples", "golden", "interaction"):
         d = sleuth_root / "eval" / sub
         if not d.is_dir():
             continue
-        for p in d.rglob("*"):
+        for p in sorted(d.rglob("*")):
             if not p.is_file():
                 continue
-            m = re.search(r"(?<!\d)(\d{4,5})(?!\d)", p.name)
-            if m:
-                eval_nums.add(int(m.group(1)))
+            rel = p.relative_to(sleuth_root).as_posix()
+            match = _EVAL_FILENAME_ISSUE_RE.search(p.relative_to(d).as_posix())
+            if match:
+                number = next(int(group) for group in match.groups() if group)
+                eval_subjects[number].add(rel)
             txt = p.read_text(encoding="utf-8", errors="ignore")
-            for a, b, c in ref_re.findall(txt):
-                eval_nums.add(int(a or b or c))
+            for groups in _EVAL_CONTENT_REF_RE.findall(txt):
+                number = next(int(group) for group in groups if group)
+                eval_subjects[number].add(rel)
 
     for rel in (
         "eval/issue-replay/vllm-ascend.yaml",
@@ -408,13 +479,25 @@ def _collect_existing_sleuth_overlaps(sleuth_root: Path) -> tuple[set[int], set[
         "eval/flow/vllm-ascend.yaml",
     ):
         fp = sleuth_root / rel
-        if fp.is_file():
+        if not fp.is_file():
+            continue
+        try:
             y = yaml.safe_load(fp.read_text(encoding="utf-8")) or {}
-            for item in y.get("calibration") or y.get("samples") or []:
-                issue = item.get("issue") or item.get("source_issue")
-                if issue is not None:
-                    eval_nums.add(int(issue))
-    return kb_nums, eval_nums
+        except Exception:  # noqa: BLE001 - 解析失败跳过并计数
+            skipped_yaml += 1
+            continue
+        if not isinstance(y, dict):
+            continue
+        for item in y.get("calibration") or y.get("samples") or []:
+            if not isinstance(item, dict):
+                continue
+            issue = item.get("issue") or item.get("source_issue")
+            if issue is not None:
+                try:
+                    eval_subjects[int(issue)].add(rel)
+                except (TypeError, ValueError):
+                    continue
+    return dict(kb_subjects), dict(eval_subjects), skipped_yaml
 
 
 def _origin_key_scan_files(sleuth_root: Path) -> tuple[list[Path], list[Path]]:
@@ -451,8 +534,8 @@ def _origin_key_overlap(sleuth_root: Path, origin_key: str) -> tuple[list[str], 
 def _check_overlap_policy(
     entry: dict[str, Any],
     sleuth_root: Path,
-    kb_issues: set[int],
-    eval_issues: set[int],
+    kb_subjects: dict[int, set[str]],
+    eval_subjects: dict[int, set[str]],
 ) -> list[str]:
     """Enforce zero overlap on `standard` tier and exact declared overlaps on `hard_cross_repo`.
 
@@ -483,47 +566,72 @@ def _check_overlap_policy(
 
     if tier == "standard":
         if issue is not None:
-            if issue in kb_issues or issue in eval_issues:
-                errs.append(f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval issue #{issue}")
+            kb_hits = sorted(kb_subjects.get(issue) or set())
+            eval_hits = sorted(eval_subjects.get(issue) or set())
+            if kb_hits or eval_hits:
+                locations: list[str] = []
+                if kb_hits:
+                    locations.append("KB: " + ", ".join(kb_hits))
+                if eval_hits:
+                    locations.append("eval: " + ", ".join(eval_hits))
+                errs.append(
+                    f"Standard sample {sid} overlaps existing Ascend-Sleuth subject case(s) "
+                    f"for issue #{issue} ({'; '.join(locations)})",
+                )
         elif origin_key:
             kb_hits, eval_hits = _origin_key_overlap(sleuth_root, str(origin_key))
             if kb_hits or eval_hits:
                 errs.append(
-                    f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval source fingerprint {origin_key}",
+                    f"Standard sample {sid} overlaps existing Ascend-Sleuth source fingerprint {origin_key} "
+                    f"(KB: {kb_hits or 'none'}; eval: {eval_hits or 'none'})",
                 )
         if decl_kb or decl_eval:
             errs.append(f"Standard sample {sid} must not declare upstream overlaps")
         return errs
 
     if issue is not None:
-        if (issue in kb_issues) != bool(decl_kb):
+        kb_hits = sorted(kb_subjects.get(issue) or set())
+        eval_hits = sorted(eval_subjects.get(issue) or set())
+        if bool(kb_hits) != bool(decl_kb):
+            subject_note = ", ".join(kb_hits) if kb_hits else "none (incidental references ignored)"
             errs.append(
-                f"KB overlap mismatch for {sid}: actual={issue in kb_issues}, declared={decl_kb}",
+                f"KB overlap mismatch for {sid}: actual={bool(kb_hits)}, declared={decl_kb}; "
+                f"subject case(s): {subject_note}",
             )
-        if (issue in eval_issues) != bool(decl_eval):
+        if bool(eval_hits) != bool(decl_eval):
+            eval_note = ", ".join(eval_hits) if eval_hits else "none"
             errs.append(
-                f"Eval overlap mismatch for {sid}: actual={issue in eval_issues}, declared={decl_eval}",
+                f"Eval overlap mismatch for {sid}: actual={bool(eval_hits)}, declared={decl_eval}; "
+                f"matched asset(s): {eval_note}",
             )
         return errs
 
     kb_hits, eval_hits = _origin_key_overlap(sleuth_root, str(origin_key))
     if bool(kb_hits) != bool(decl_kb):
         errs.append(
-            f"KB overlap mismatch for {sid}: actual={bool(kb_hits)}, declared={decl_kb}",
+            f"KB overlap mismatch for {sid}: actual={bool(kb_hits)}, declared={decl_kb}; "
+            f"subject case(s): {kb_hits or 'none'}",
         )
     if bool(eval_hits) != bool(decl_eval):
         errs.append(
-            f"Eval overlap mismatch for {sid}: actual={bool(eval_hits)}, declared={decl_eval}",
+            f"Eval overlap mismatch for {sid}: actual={bool(eval_hits)}, declared={decl_eval}; "
+            f"matched asset(s): {eval_hits or 'none'}",
         )
     return errs
 
 
-def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> list[str]:
+def audit_dataset(
+    pack_dir: Path = PACK_DIR,
+    sleuth_root: Path = REPO_ROOT,
+    *,
+    stats: dict[str, Any] | None = None,
+) -> list[str]:
     """Audit eval/bench/inference-v1 samples against native Sample contract, SHA-256, cutoff, and overlap.
 
     Args:
         pack_dir: Path to `eval/bench/inference-v1/`.
         sleuth_root: Ascend-Sleuth repository root.
+        stats: Optional dict populated with `unparsable_kb_yaml` (skipped parse failures).
 
     Returns:
         List of error strings (empty list means full pass).
@@ -544,7 +652,9 @@ def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
     if len(entries) != manifest.get("case_count"):
         errors.append(f"manifest case_count mismatch: {manifest.get('case_count')} vs {len(entries)}")
 
-    kb_issues, eval_issues = _collect_existing_sleuth_overlaps(sleuth_root)
+    kb_subjects, eval_subjects, skipped_yaml = _collect_existing_sleuth_overlaps(sleuth_root)
+    if stats is not None:
+        stats["unparsable_kb_yaml"] = skipped_yaml
     seen_ids: set[str] = set()
     seen_prs: set[str] = set()
     yaml_files = {p.name for p in (pack_dir / "samples").glob("*.yaml")}
@@ -554,7 +664,7 @@ def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
         if sid in seen_ids:
             errors.append(f"Duplicate sample id: {sid}")
         seen_ids.add(sid)
-        errors.extend(_check_overlap_policy(entry, sleuth_root, kb_issues, eval_issues))
+        errors.extend(_check_overlap_policy(entry, sleuth_root, kb_subjects, eval_subjects))
 
         sample_path = pack_dir / entry["sample_file"]
         if not sample_path.is_file():
@@ -737,7 +847,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     if args.cmd == "check-dataset":
-        errs = audit_dataset(args.pack_dir, args.sleuth_root)
+        stats: dict[str, Any] = {}
+        errs = audit_dataset(args.pack_dir, args.sleuth_root, stats=stats)
         if errs:
             for e in errs:
                 print(f"ERROR: {e}", file=sys.stderr)
@@ -746,10 +857,13 @@ def main(argv: list[str] | None = None) -> int:
         by_tier = manifest.get("summary", {}).get("by_tier") or {}
         tier_str = " + ".join(f"{cnt} {name}" for name, cnt in sorted(by_tier.items()))
         tier_note = f"{tier_str}, " if tier_str else ""
-        print(
+        message = (
             f"DATASET PASS: {manifest['case_count']} native Sample YAMLs verified "
-            f"({tier_note}0 schema errors, 0 time-travel leaks, 0 undeclared KB/eval overlaps).",
+            f"({tier_note}0 schema errors, 0 time-travel leaks, 0 undeclared KB/eval overlaps)."
         )
+        if stats.get("unparsable_kb_yaml"):
+            message += f" Skipped {stats['unparsable_kb_yaml']} unparsable KB/eval YAML file(s)."
+        print(message)
         return 0
     return 0
 

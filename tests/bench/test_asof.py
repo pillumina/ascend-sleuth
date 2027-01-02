@@ -71,7 +71,7 @@ class AsofTest(unittest.TestCase):
         issues, prs, paths = asof.overlap_strip_set(manifest, "vllm-ascend-8427")
         self.assertIn(8959, prs)  # the case's own fix PR: VLLM-ASC-7871 cites it without citing the issue
         self.assertIn(3979, issues)  # another overlap-declaring evaluation case
-        self.assertIn("knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-1767.yaml", paths)
+        self.assertIn("knowledge/inference/vllm-ascend/precision/VLLM-ASC-7854.yaml", paths)
         with tempfile.TemporaryDirectory() as td:
             dest = Path(td) / "kb"
             stats = asof.stage_sleuth_asof(

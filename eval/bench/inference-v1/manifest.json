@@ -27,7 +27,7 @@
     },
     "title_spoiler_risk_count": 32,
     "cross_repo_cases": 25,
-    "upstream_kb_overlap_count": 10,
+    "upstream_kb_overlap_count": 9,
     "upstream_eval_overlap_count": 6
   },
   "cases": [
@@ -506,9 +506,8 @@
       "fixing_pr_merge_shas": [
         "a1558b99c2a0f8202fb453b0a7e8d8f7a6176733"
       ],
-      "upstream_kb_overlap": [
-        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-1767.yaml"
-      ],
+      "upstream_kb_overlap": [],
+      "upstream_kb_overlap_note": "no subject KB case for issue 3979; VLLM-ASC-1767 only mentions #3979 in references/comments",
       "upstream_eval_overlap": []
     },
     {
@@ -1190,9 +1189,9 @@
         "a5622f56d906cf90ba54f604a2bc767de77d971a"
       ],
       "upstream_kb_overlap": [
-        "knowledge/inference/vllm-ascend/precision/VLLM-ASC-13863.yaml",
         "knowledge/inference/vllm-ascend/precision/VLLM-ASC-7854.yaml"
       ],
+      "upstream_kb_overlap_note": "VLLM-ASC-13863 only cites issue 7854 in diagnosis text; removed incidental path",
       "upstream_eval_overlap": [
         "eval/flow/vllm-ascend.yaml"
       ]
@@ -1327,9 +1326,9 @@
         "1225c613fb95153ea838b3d43de7d5e755bd65aa"
       ],
       "upstream_kb_overlap": [
-        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10998.yaml",
         "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-8808.yaml"
       ],
+      "upstream_kb_overlap_note": "VLLM-ASC-10998 only cites issue 8808 in comments/diagnosis; removed incidental path",
       "upstream_eval_overlap": []
     },
     {
@@ -1433,10 +1432,9 @@
         "7e817f291bc23935d66440b3576a66c3933ef921"
       ],
       "upstream_kb_overlap": [
-        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10097.yaml",
-        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9024.yaml",
-        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9482.yaml"
+        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9024.yaml"
       ],
+      "upstream_kb_overlap_note": "VLLM-ASC-10097 and VLLM-ASC-9482 only mention issue 9024 in diagnosis/comments; removed incidental paths",
       "upstream_eval_overlap": []
     },
     {
@@ -1740,9 +1738,9 @@
         "49a1fed17ee148aa11c7a70f59ffc068dafa387b"
       ],
       "upstream_kb_overlap": [
-        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10322.yaml",
-        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-17642.yaml"
+        "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-10322.yaml"
       ],
+      "upstream_kb_overlap_note": "VLLM-ASC-17642 only mentions issue 10322 in comments; removed incidental path",
       "upstream_eval_overlap": [
         "eval/samples/vllm-ascend-10322.yaml"
       ]
