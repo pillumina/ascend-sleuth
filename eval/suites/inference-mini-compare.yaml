@@ -1,0 +1,41 @@
+# 推理诊断包两组对照的最小套件：`bare` 对 `full`，各跑 mini-dev 里根因轴为 model 或 dist 的 4 题，跑完自动 compare。
+# 改动前后要对照时复制这份文件、改 cmd 与 model_id，先 --dry-run 再正式跑：
+#   python3 scripts/eval_bench/run_task.py suite eval/suites/inference-mini-compare.yaml --dry-run
+#   python3 scripts/eval_bench/run_task.py suite eval/suites/inference-mini-compare.yaml
+#
+# 真实运行要具备的外部条件（--dry-run 不需要）：
+#   1. backend=cmd 时 --cmd 指向能接 stdin 题面、stdout 交答卷的命令；--model-id 必填，缺了 compare 以 unknown 拒绝。
+#      下面的 cmd 是把题面前 200 字原样回显的占位命令，只用来把链路跑通，不是被测对象：它不写过程记录，full 组按
+#      docs/adr/0016 记 measurement_failed，会把下面的熔断阈值触发掉（退出码 3），换成真正的接入桥后才有数据。
+#   2. full 组跑完整 /diagnose：--cmd 填 eval/bench/examples/adapter_bridge.sh，环境变量 SLEUTH_AGENT_CMD 指向
+#      examples/dsh_isolated.sh，并发必须 1（桥按会话目录差集识别会话号）；只在 macOS 上能跑，没有 sandbox-exec 时该题记 measurement_failed。
+#   3. 模型密钥放在被测环境变量里（默认 ZAI_CODING_CN_API_KEY），不写进本文件；本文件随仓库提交。
+#   4. kb-only / full 组的知识库沙箱（--truncate-sleuth）由任务声明的 kb_mode 决定，run_task 自动传入，这里不用也不能写。
+#   5. 评委（judge: true 与 judge_model）只在 inference-v1 / expert-qa-v1 有效；不给评委就没有正确性数据，报表里分母为 0。
+suite: inference-mini-compare
+runs:
+  - name: bare
+    task: inference-sleuth-vs-bare
+    arm: bare
+    backend: cmd
+    cmd: 'python3 -c "import sys; print(sys.stdin.read()[:200])"'
+    model_id: example-model
+    timeout_s: 600
+    selector:
+      root_cause_axis: [model, dist]
+  - name: full
+    task: inference-sleuth-vs-bare
+    arm: full
+    backend: cmd
+    cmd: 'python3 -c "import sys; print(sys.stdin.read()[:200])"'
+    model_id: example-model
+    timeout_s: 600
+    concurrency: 1
+    selector:
+      root_cause_axis: [model, dist]
+compare_pairs:
+  - baseline: bare
+    candidate: full
+budget:
+  max_cases: 4
+  abort_on_measurement_failed_rate: 0.1

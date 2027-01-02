@@ -7,6 +7,8 @@
 - `compare`：核对对照键与逐题 arm/env，输出联合表骨架并消费 `dimension_scores.jsonl`。
 - `rescore`：不调模型，对已有运行目录重算 evidence / compliance / usage 三个维度并写到全新目录
   （逻辑与用法说明在 `eval_bench.rescore` 的模块 docstring）。
+- `suite`：按一份套件 YAML 顺序跑若干次 `run`、逐对调 `compare` 并出分维度分桶报表；`--dry-run` 零费用校验
+  （逻辑与用法说明在 `eval_bench.suite` 的模块 docstring，字段说明在 `eval/suites/README.md`）。
 """
 
 from __future__ import annotations
@@ -1491,7 +1493,7 @@ def _compare_command(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="eval/bench unified task entry: run, compare and rescore.")
+    parser = argparse.ArgumentParser(description="eval/bench unified task entry: run, compare, rescore and suite.")
     sub = parser.add_subparsers(dest="subcommand", required=True)
 
     p_run = sub.add_parser("run", help="Preflight a task declaration, run its package runner, and execute declared scorers.")
@@ -1583,6 +1585,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rescore.add_argument("--task", default=None, help="Optional task id, when run_meta lacks task_id or it is stale.")
     p_rescore.add_argument("--pack-dir", type=Path, default=None, help="Pack directory containing manifest.json (needs --task).")
+
+    p_suite = sub.add_parser(
+        "suite",
+        help="Run a suite YAML: sequential `run`s, automatic `compare` pairs and a per-dimension sliced report.",
+        description=(
+            "最小套件运行器：runs[] 的键与 `run` 子命令的参数同名，compare_pairs 自动调 `compare`，budget 设 max_cases 与"
+            "测量失败率熔断。--dry-run（别名 --preflight-only）零费用校验结构、任务、筛选结果数量与配对的对照键，"
+            "打印将要执行的命令行。字段说明见 eval/suites/README.md。"
+        ),
+    )
+    p_suite.add_argument("suite_file", type=Path, help="Suite YAML under eval/suites/ (or any path).")
+    p_suite.add_argument(
+        "--dry-run",
+        "--preflight-only",
+        dest="dry_run",
+        action="store_true",
+        help="Validate the suite and print the planned command lines without running anything.",
+    )
+    p_suite.add_argument(
+        "--out-root",
+        type=Path,
+        default=None,
+        help="Directory for per-run output dirs (<out-root>/<run name>) and suite_report.json; default eval-reports/bench/suites/<suite>/<stamp>/.",
+    )
     return parser
 
 
@@ -1597,6 +1623,10 @@ def main(argv: list[str] | None = None) -> int:
         from eval_bench import rescore  # 局部导入：rescore 复用本模块的评分函数，顶层互导会成环
 
         return rescore.rescore_command(args)
+    if args.subcommand == "suite":
+        from eval_bench import suite  # 局部导入：suite 复用本模块的任务解析与聚合函数，顶层互导会成环
+
+        return suite.suite_command(args)
     return 2
 
 
