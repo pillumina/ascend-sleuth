@@ -194,6 +194,15 @@ class DetailTest(unittest.TestCase):
             assessed = aggregate(self.order, self.doc, [], {"authoritative": True})
             self.assertIn("two", str(assessed["uncertainties"]))
 
+    def test_oversize_first_detail_leaves_budget_for_the_next(self):
+        self.order["candidates"][0]["fix"] = "long" * 100
+        self.order["work_order_id"] = work_order_id(self.order)
+        self.other.update(classification="variant", evidence=self.first["evidence"].copy())
+        retry = {}
+        with patch("groom_record.MAX_INPUT_CHARS", len(self.files["2.json"])):
+            self.assertTrue(validate_primary(self.order, self.doc, retry=retry))
+        self.assertEqual(retry, {"need_details": [2], "unavailable_details": [1]})
+
     def test_old_inline_order_keeps_its_original_contract(self):
         old = dict(self.order)
         del old["detail_format"]
@@ -642,117 +651,34 @@ class AgentJsonTest(_RecordBase):
                 p = self.run_record()
                 self.assertEqual(p.returncode, 0, prose + "\n" + p.stdout + p.stderr)
 
-    def test_two_independent_json_objects_are_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            json.dumps(data, ensure_ascii=False) + "\n" +
-            json.dumps({"draft_key": self.key, "overall": "ambiguous"}, ensure_ascii=False) + "\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_fenced_result_plus_standalone_null_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\nnull\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_multiline_correction_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            json.dumps(data, ensure_ascii=False) + "\nCorrection:\n" +
-            json.dumps({"draft_key": self.key, "overall": "ambiguous"}, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_second_malformed_fence_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n"
-            "```json\n{\"draft_key\": \n```\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON 围栏", p.stdout + p.stderr)
-
-    def test_second_result_with_surrounding_prose_is_rejected(self):
-        data = self.result()
-        second = json.dumps({"draft_key": self.key, "overall": "ambiguous"},
-                            ensure_ascii=False)
-        for outside in ("Some explanation.\nnull\n",
-                        "null\nSome explanation.\n",
-                        second + "\nEnd of response.\n"):
-            with self.subTest(outside=outside):
-                (self.results / f"{self.key}.result.json").write_text(
-                    "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n" + outside,
-                    encoding="utf-8")
+    def test_extra_json_values_and_broken_fences_are_rejected(self):
+        first = json.dumps(self.result(), ensure_ascii=False) + "\n"
+        fenced = "```json\n" + first + "```\n"
+        other = {"draft_key": self.key, "overall": "ambiguous"}
+        second = json.dumps(other, ensure_ascii=False) + "\n"
+        multiline = json.dumps(other, ensure_ascii=False, indent=2) + "\n"
+        multiple = "多个 JSON"
+        cases = [
+            (first, second, multiple),
+            (first, "Correction:\n" + multiline, multiple),
+            (first, "Some explanation.\n" + multiline + "End of response.\n", multiple),
+            (first, "Correction: null\n", multiple),
+            (fenced, "null\n", multiple),
+            (fenced, "Some explanation.\nnull\n", multiple),
+            (fenced, "null\nSome explanation.\n", multiple),
+            (fenced, second + "End of response.\n", multiple),
+            (fenced, "Correction: " + second, multiple),
+            (fenced, '"ambiguous"\n', multiple),
+            (fenced, '```json\n{"draft_key": \n```\n', "多个 JSON 围栏"),
+            (fenced, '```json\n{"draft_key": "x", "overall":\n', "围栏未闭合"),
+            (fenced, "```json\nnull\n```\n", multiple),
+        ]
+        for prefix, extra, error in cases:
+            with self.subTest(fenced=prefix == fenced, extra=extra):
+                (self.results / f"{self.key}.result.json").write_text(prefix + extra, encoding="utf-8")
                 p = self.run_record()
                 self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-                self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_multiline_second_object_with_surrounding_prose_is_rejected(self):
-        data = self.result()
-        second = json.dumps({"draft_key": self.key, "overall": "ambiguous"},
-                            ensure_ascii=False, indent=2)
-        (self.results / f"{self.key}.result.json").write_text(
-            json.dumps(data, ensure_ascii=False) + "\nSome explanation.\n" +
-            second + "\nEnd of response.\n", encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_standalone_json_string_after_fence_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n\"ambiguous\"\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_unclosed_second_fence_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n"
-            "```json\n{\"draft_key\": \"x\", \"overall\":\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("围栏未闭合", p.stdout + p.stderr)
-
-    def test_multiple_json_values_are_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n"
-            'Correction: {"draft_key": "' + self.key + '", "overall": "ambiguous"}\n',
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_object_plus_null_is_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            json.dumps(data, ensure_ascii=False) + "\nCorrection: null\n",
-            encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
-
-    def test_two_fenced_values_are_rejected(self):
-        data = self.result()
-        (self.results / f"{self.key}.result.json").write_text(
-            "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n"
-            "```json\nnull\n```\n", encoding="utf-8")
-        p = self.run_record()
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("多个 JSON", p.stdout + p.stderr)
+                self.assertIn(error, p.stdout + p.stderr)
 
     def test_no_json_reports_clear_error(self):
         (self.results / f"{self.key}.result.json").write_text(
@@ -790,6 +716,11 @@ class RecordTest(_RecordBase):
         header = {k: result[k] for k in ("draft_key", "work_order_id", "snapshot_commit", "draft_sha256")}
         write_json(self.results / f"{self.key}.review.json", dict(header, verdict=verdict, **fields))
         return self.record(result)
+
+    def assert_approval_and_gate(self, approval=0, gate=0):
+        for cmd, expected in ((self.approve, approval), (self.gate, gate)):
+            p = run_py(self.repo, *cmd)
+            self.assertEqual(p.returncode, expected, p.stdout + p.stderr)
 
     def test_numbered_evidence_is_rebuilt_from_bound_originals(self):
         source = self.draft.with_name("draft-a.md")
@@ -1078,8 +1009,7 @@ class RecordTest(_RecordBase):
         self.assertNotEqual(doc["assessment_id"], fixed["assessment_id"])
         self.assertEqual(fixed["assessment"]["quote_issues"], [])
         self.assertTrue(fixed["promotion_gate"]["allowed"])
-        self.assertEqual(run_py(self.repo, *self.approve).returncode, 0)
-        self.assertEqual(run_py(self.repo, *self.gate).returncode, 0)
+        self.assert_approval_and_gate()
         self.assertEqual(self.draft.read_bytes(), original)
 
     def test_bad_effect_quote_is_separate_from_real_omission(self):
@@ -1137,8 +1067,7 @@ class RecordTest(_RecordBase):
         self.assertIn("[仅提示] 现象：" + note, prompt.stdout)
         self.assertEqual(prompt.stdout.count(question), 1)
         self.assertIn("同意建议：new_pattern", prompt.stdout)
-        self.assertEqual(run_py(self.repo, *self.approve).returncode, 0)
-        self.assertEqual(run_py(self.repo, *self.gate).returncode, 0)
+        self.assert_approval_and_gate()
         self.assertTrue(self.record(result)["promotion_gate"]["allowed"])
 
         review["links"][2].update(verdict="contradicted", reason="恢复步骤顺序与原文相反")
@@ -1146,8 +1075,7 @@ class RecordTest(_RecordBase):
         self.assertEqual(doc["assessment"]["causal_level"], "block")
         self.assertFalse(doc["human_decision_valid"])
         self.assertFalse(doc["promotion_gate"]["allowed"])
-        self.assertEqual(run_py(self.repo, *self.approve).returncode, 3)
-        self.assertEqual(run_py(self.repo, *self.gate).returncode, 1)
+        self.assert_approval_and_gate(approval=3, gate=1)
         report = self.run_record("--report")
         for text in ("[强制拦截]", "[人工确认] 根因：" + question, "[仅提示] 现象：" + note):
             self.assertIn(text, report.stdout)
@@ -1200,8 +1128,7 @@ class RecordTest(_RecordBase):
         self.assertIn("重新记录", refused.stderr)
         self.assertNotIn("补证", refused.stderr)
         self.record(result)
-        self.assertEqual(run_py(self.repo, *self.approve).returncode, 0)
-        self.assertEqual(run_py(self.repo, *self.gate).returncode, 0)
+        self.assert_approval_and_gate()
         review["links"][1]["verdict"] = "insufficient"
         doc = self.record(result)
         self.assertFalse(doc["promotion_gate"]["allowed"])
@@ -1218,9 +1145,7 @@ class RecordTest(_RecordBase):
         self.assertIn("可能性", doc["assessment"]["review_reasons"][0])
         self.assertIn("causal_review: unverified", pr_marker(doc))
         self.assertEqual(run_py(self.repo, *self.gate).returncode, 1)
-        p = run_py(self.repo, *self.approve)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(run_py(self.repo, *self.gate).returncode, 0)
+        self.assert_approval_and_gate()
         self.assertIn("causal_review: supported", pr_marker(self.load_sidecar()))
         result["causal_review"]["links"][1]["reason"] = "复盘只有推测，未追溯端口"
         self.record(result)
@@ -1313,9 +1238,7 @@ class RecordTest(_RecordBase):
         self.assertIn(question, doc["assessment"]["review_reasons"][0])
         self.assertIn("causal_review: unverified", pr_marker(doc))
         self.assertEqual(run_py(self.repo, *self.gate).returncode, 1)
-        p = run_py(self.repo, *self.approve)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(run_py(self.repo, *self.gate).returncode, 0)
+        self.assert_approval_and_gate()
         self.assertIn("causal_review: supported", pr_marker(self.load_sidecar()))
 
     def test_reviewer_must_distinguish_unreadable_evidence_from_candidate_doubt(self):
@@ -1532,8 +1455,17 @@ class RecordTest(_RecordBase):
 
     def test_rerun_is_idempotent(self):
         self.write_result(self.result())
-        self.assertEqual(self.run_record().returncode, 0)
+
+        def summary():
+            p = self.run_record("--json")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            return json.loads(p.stdout)["drafts"][0]
+
+        written = summary()
+        self.assertTrue(Path(written.pop("path")).samefile(self.sidecar()))
+        self.assertEqual(written["state"], "written")
         before = self.sidecar().read_bytes()
+        self.assertEqual(summary(), {**written, "state": "unchanged"})
         p = self.run_record()
         self.assertEqual(p.returncode, 0)
         self.assertIn("未变 1", p.stdout)

@@ -17,7 +17,7 @@
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --agent-inputs
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --agent-views
 #   python3 scripts/groom_candidates.py --snapshot <meta.json> --draft <draft.case.yaml> --out work.json
-#   python3 scripts/groom_candidates.py --view <单份工作单.json> [--details CASE-A CASE-B]
+#   python3 scripts/groom_candidates.py --snapshot <meta.json> --all --inline
 #
 # 退出码：0 = 生成了工作单（可含 0 份草稿）；2 = 快照/索引不可用或参数不满足。
 
@@ -33,7 +33,7 @@ import yaml
 from _lexical import tokens_of
 from groom_causality import (
     PROMOTING, REQUIRED_FIELDS, REVIEW_SCHEMA, case_refs, promotion_issue, review_sources, source_hashes,
-    case_sources, evidence_questions, numbered_sources, preflight, source_texts,
+    case_sources, evidence_questions, numbered_sources, preflight_sources, source_texts, with_verification,
 )
 from groom_common import (
     SCHEMA_WORK_ORDER, Draft, atomic_write_text, canonical_content_sha, case_fingerprint, draft_cases,
@@ -60,15 +60,6 @@ INLINE_INPUT = "groom-inline/v1"
 # 550bb783 及以前的单稿消息未在工作单记录提示词指纹。只接受当时的比较提示词。
 LEGACY_PROMPT_SHA256 = "56bb4cd5c06efb8d4e9cf43dc6d0d16ad0f8126701af309e72a819ff37b7b3dd"
 
-# 仅改变比较 agent 的阅读顺序。草稿、候选和指纹始终保留在原工作单中。
-# 新增字段默认首轮可见，避免把未知的适用条件隐去。
-DETAIL_FIELDS = {
-    "diagnosis", "quickly_check", "references", "upstream", "evidence_commands",
-    "actions", "validation_record", "sample_log", "rollback", "confirm_with",
-    "file", "content_sha256", "retrieval",
-}
-
-
 # 只用于排除根因、机制均明显不同的候选。其余字段在同一份单里按需一次补齐。
 BRIEF_FIELDS = {
     "id", "namespace", "title", "root_cause", "cause", "mechanism", "failure_mechanism",
@@ -78,43 +69,6 @@ BRIEF_FIELDS = {
 
 # 首轮只能排除根因和机制均不同的候选。其余要取详情，再判断修复和范围。
 FIRST_FIELDS = BRIEF_FIELDS - {"fix", "fix_type", "severity", "compat", "platforms", "environment"}
-
-
-def candidate_parts(candidates, brief, *, first_fields=BRIEF_FIELDS):
-    """首轮字段和补读字段互补，只有 id 重复，保留原有顺序。"""
-    summaries, details = [], []
-    for case in candidates:
-        fields = case.keys() - first_fields if brief else DETAIL_FIELDS
-        summaries.append({k: v for k, v in case.items() if k not in fields})
-        details.append({k: v for k, v in case.items() if k == "id" or k in fields})
-    return summaries, details
-
-
-def agent_view(order, details=None, *, brief=False):
-    """只读一份工作单。--view 与批量派发共用候选拆分规则。"""
-    if isinstance(order, dict) and "orders" in order:
-        orders = order["orders"]
-        if not isinstance(orders, list) or len(orders) != 1:
-            raise ValueError("请按 draft_key 提取单份完整工作单")
-        order = orders[0]
-    if not isinstance(order, dict) or order.get("schema") != SCHEMA_WORK_ORDER:
-        raise ValueError("请重新生成单份完整工作单")
-    candidates = order.get("candidates")
-    if not isinstance(candidates, list) or order.get("work_order_id") != work_order_id(order):
-        raise ValueError("工作单内容已变化，请重建工作单")
-    summaries, extra = candidate_parts(candidates, brief)
-    view = {"work_order_id": order["work_order_id"]}
-    if brief:
-        view["mode"] = "brief"
-    if details is not None:
-        want = set(details)
-        if not want or not want.issubset({c["id"] for c in candidates}):
-            raise ValueError("请指定本单中的候选 id")
-        return {**view, "details": [c for c in extra if c["id"] in want]}
-    if not brief:
-        view["detail_fields"] = {c["id"]: sorted(c.keys() - {"id"}) for c in extra}
-    return {**view, "draft": order["draft"], "snapshot": {"commit": order["snapshot"]["commit"]},
-            "candidates": summaries}
 
 
 def result_header(order):
@@ -165,18 +119,22 @@ def detail_ref(order, number):
 
 def candidate_inputs(order):
     """派发和记录共用同一份候选拆分、序列化与补读长度。"""
-    if "detail_format" in order and order["detail_format"] not in DETAIL_FORMATS:
+    detail_format = order.get("detail_format")
+    if "detail_format" in order and detail_format not in DETAIL_FORMATS:
         raise ValueError("候选详情格式未知，请重建工作单")
     fields = FIRST_FIELDS if order.get("evidence_format") == LINE_REFS else BRIEF_FIELDS
-    summaries, details = candidate_parts(order["candidates"], brief=True, first_fields=fields)
-    files = {}
-    for i, item in enumerate(details, 1):
+    candidates = order["candidates"]
+    numbers = ",".join(str(n) for n in range(1, len(candidates) + 1))
+    summaries, files = [], {}
+    for i, case in enumerate(candidates, 1):
+        # 首轮和补读字段互补，只有 id 重复。保留原顺序以便逐字节复查历史工作单。
+        summaries.append({k: v for k, v in case.items() if k in fields})
+        item = {k: v for k, v in case.items() if k == "id" or k not in fields}
         body = {"work_order_id": order["work_order_id"], "candidate": item}
-        if order.get("detail_format") in DETAIL_FORMATS:
+        if detail_format in DETAIL_FORMATS:
             body["detail_ref"] = detail_ref(order, i)
-        if order.get("detail_format") in ("detail-ref/v2", DETAIL_REFS):
-            numbers = ",".join(str(n) for n in range(1, len(details) + 1))
-            if order["detail_format"] == DETAIL_REFS:
+        if detail_format in ("detail-ref/v2", DETAIL_REFS):
+            if detail_format == DETAIL_REFS:
                 body["reply"] = (f'"schema":"{INLINE_INPUT}"。按本轮清单，无清单答 [{numbers}]。'
                                  f'候选 {i} 填 detail_ref。')
             else:
@@ -186,24 +144,24 @@ def candidate_inputs(order):
     return summaries, files
 
 
-def agent_files(order, texts, *, prompt=None):
-    """从完整工作单和本单来源生成输入。记录时用同一逻辑重建，防止派发材料错位。"""
+def agent_files(order, texts, *, prompt=None, sources=None):
+    """派发时复用本稿预检通过的原文。记录时从当前材料重新解析并逐字节核对。"""
     if order.get("agent_input") not in (AGENT_INPUT, INLINE_INPUT):
         raise ValueError("未知的单稿输入格式，请重建工作单")
     draft = order["draft"]
     if source_hashes(texts) != draft["source_hashes"]:
         raise ValueError("本单来源已变化，请重建工作单")
-    issues = []
     numbered = order.get("evidence_format") == LINE_REFS
-    sources = (numbered_sources(case_sources(draft, texts, issues))
-               if numbered else review_sources(texts, issues))
-    if issues:
-        raise InvalidSource("；".join(issues))
+    if sources is None:
+        issues = []
+        sources = case_sources(draft, texts, issues) if numbered else review_sources(texts, issues)
+        if issues:
+            raise InvalidSource("；".join(issues))
     summaries, files = candidate_inputs(order)
     packet = {
         "header": result_header(order),
         "draft": {k: v for k, v in draft.items() if k not in DRAFT_METADATA},
-        "sources": sources, "candidates": summaries,
+        "sources": numbered_sources(sources) if numbered else sources, "candidates": summaries,
         "detail_chars": [len(body) for body in files.values()],
     }
     files["input.json"] = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
@@ -227,9 +185,9 @@ def agent_directory(root, ident):
     return dest
 
 
-def write_agent_input(root, order, texts, *, prompt=None):
+def write_agent_input(root, order, texts, *, prompt=None, sources=None):
     dest = agent_directory(root, order["work_order_id"])
-    files = agent_files(order, texts, prompt=prompt)
+    files = agent_files(order, texts, prompt=prompt, sources=sources)
     for name, data in files.items():
         atomic_write_text(dest / name, data)
     return len(files.get("message.txt", files["input.json"]))
@@ -466,15 +424,11 @@ def order_text(order):
 def main():
     global snapshot_path_root
     ap = argparse.ArgumentParser(description="生成 Groom 子 agent 工作单（候选有界）")
-    mode = ap.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--snapshot", help="groom_snapshot.py --json 的 meta 文件")
-    mode.add_argument("--view", help="只读单份工作单，输出首轮判重字段")
-    ap.add_argument("--brief", action="store_true", help="仅与 --view 合用，先读主因和处置，补读时也带此参数")
-    ap.add_argument("--details", nargs="+", metavar="ID", help="与 --view 合用，补读这些候选的其余字段")
+    ap.add_argument("--snapshot", required=True, help="groom_snapshot.py --json 的 meta 文件")
     ap.add_argument("--draft", action="append", default=None, help="指定草稿 case 文件（可重复）")
     ap.add_argument("--all", action="store_true", help="处理共享 inbox 里的全部草稿")
-    ap.add_argument("--top", type=int, help=f"每份草稿候选上限（默认 {DEFAULT_TOP}，硬上限 {HARD_TOP}）")
-    ap.add_argument("--min-candidates", type=int,
+    ap.add_argument("--top", type=int, default=DEFAULT_TOP, help=f"每份草稿候选上限（默认 {DEFAULT_TOP}，硬上限 {HARD_TOP}）")
+    ap.add_argument("--min-candidates", type=int, default=DEFAULT_MIN,
                     help="候选不足时用同分类/全库最高分补到至少 N 条（默认 3）")
     ap.add_argument("--out", default=None, help="工作单输出路径（默认共享 inbox 的 .groom/runs/）")
     ap.add_argument("--agent-inputs", action="store_true", help="同时在工作单旁的 agents/ 生成按稿隔离的比较输入")
@@ -486,20 +440,6 @@ def main():
     args = ap.parse_args()
     args.agent_inputs = args.agent_inputs or args.inline
 
-    if args.view is not None:
-        if (args.out or args.draft or args.all or args.skip_open_pr or args.run_id or args.agent_inputs or args.agent_views
-                or args.top is not None or args.min_candidates is not None):
-            ap.error("--view 只读，不能与生成工作单的参数混用")
-        try:
-            view = agent_view(load_json(Path(args.view)), args.details, brief=args.brief)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            print(f"无法读取工作单：{exc}", file=sys.stderr)
-            return 2
-        print(json.dumps(view, ensure_ascii=False, separators=(",", ":")))
-        return 0
-    if args.details is not None or args.brief:
-        ap.error("--brief 和 --details 需要 --view")
-
     meta = load_json(Path(args.snapshot))
     if not meta.get("ok"):
         print(f"快照不可用：{meta.get('fetch_error') or meta}", file=sys.stderr)
@@ -508,9 +448,8 @@ def main():
         print("注意：快照非权威（离线或索引不可用）——记录阶段会把评估标为不可升格。", file=sys.stderr)
     snapshot = Path(meta["worktree"])
     snapshot_path_root = snapshot
-    top = max(1, min(DEFAULT_TOP if args.top is None else args.top, HARD_TOP))
-    minimum = DEFAULT_MIN if args.min_candidates is None else args.min_candidates
-    min_candidates = max(0, min(minimum, top))
+    top = max(1, min(args.top, HARD_TOP))
+    min_candidates = max(0, min(args.min_candidates, top))
 
     inbox = shared_inbox(Path(meta["repo"]))
     if args.draft:
@@ -621,6 +560,7 @@ def main():
             # 原文读不出就无法生成来源指纹，不能把它当作「没有随附材料」。
             skipped.append({"draft": draft.key, "reason": f"来源无法读取，请修复后重新生成：{exc}"})
             continue
+        sources = None
         if args.inline:
             problems = []
             try:
@@ -630,7 +570,8 @@ def main():
             if problems:
                 skipped.append({"draft": draft.key, "reason": "待修正，未派发：" + "；".join(problems)})
                 continue
-            if issues := preflight(cases[0], texts):
+            sources, issues = preflight_sources(cases[0], texts)
+            if issues:
                 skipped.append({"draft": draft.key, "reason": "待补证，未派发：" + "；".join(issues)})
                 continue
         try:
@@ -669,14 +610,15 @@ def main():
             },
         }
         if args.inline:
-            questions = evidence_questions(payload, case_sources(payload, texts, []))
+            sources = with_verification(payload, sources)
+            questions = evidence_questions(payload, sources)
             if questions:
                 order["evidence_questions"] = questions
         order["work_order_id"] = work_order_id(order)
         if args.agent_inputs:
             ident = order["work_order_id"]
             try:
-                size = write_agent_input(out_path.parent / "agents", order, texts, prompt=prompt)
+                size = write_agent_input(out_path.parent / "agents", order, texts, prompt=prompt, sources=sources)
                 name = "message.txt" if args.inline else "input.json"
                 status = f"agents/{ident}/{name}（{size} 字符）"
                 if args.inline:

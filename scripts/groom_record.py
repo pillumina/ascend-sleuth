@@ -116,10 +116,6 @@ def _result_paths(results_dir: Path):
     return primary, reviews
 
 
-def load_agent_json(path: Path):
-    return parse_agent_json(path.read_bytes())
-
-
 def _unique_fields(pairs):
     result = {}
     for key, value in pairs:
@@ -216,6 +212,20 @@ def _reject_second_result(text: str):
             raise ValueError("找到多个 JSON 值，无法确定哪一个是结果；请只返回一个 JSON 对象")
 
 
+def _detail_budget(files, requested):
+    """按工作单顺序分配补读额度，跳过放不下的候选后继续检查其余候选。"""
+    budget = MAX_INPUT_CHARS
+    sent, unavailable = {}, []
+    for n in sorted(requested):
+        body = files[f"{n}.json"]
+        if len(body) <= budget:
+            sent[n] = body
+            budget -= len(body)
+        else:
+            unavailable.append(n)
+    return sent, unavailable
+
+
 def _followup_plan(order, raw):
     """首轮只能排除根因和机制明确不同的候选，剩余序号必须一次列全。"""
     first = parse_agent_json(raw, unique=True)
@@ -247,15 +257,7 @@ def _followup_plan(order, raw):
     if pending:
         raise ValueError(f"首轮未覆盖候选 {sorted(pending)}，须给出排除依据或请求补读")
     _, files = candidate_inputs(order)
-    budget = MAX_INPUT_CHARS
-    sent, unavailable = {}, []
-    for n in sorted(requested):
-        body = files[f"{n}.json"]
-        if len(body) <= budget:
-            sent[n] = body
-            budget -= len(body)
-        else:
-            unavailable.append(n)
+    sent, unavailable = _detail_budget(files, requested)
     return done, sent, unavailable
 
 
@@ -471,15 +473,11 @@ def _check_details(order, by_id, retry):
             requested.append(n)
     if requested:
         if not used and not errors and retry is not None:
-            # 宿主还能补读一次。按候选顺序分配额度，不能把超限文件列入实际发送清单。
-            remaining = MAX_INPUT_CHARS
-            for n in requested:
-                size = len(files[f"{n}.json"])
-                if size <= remaining:
-                    retry.setdefault("need_details", []).append(n)
-                    remaining -= size
-                else:
-                    retry.setdefault("unavailable_details", []).append(n)
+            sent, unavailable = _detail_budget(files, requested)
+            if sent:
+                retry["need_details"] = list(sent)
+            if unavailable:
+                retry["unavailable_details"] = unavailable
         errors.append(f"候选 {requested} 缺少详情，不能凭摘要给出该结论")
     return errors
 
@@ -1225,22 +1223,18 @@ def main():
         new_doc = build_assessment(order, doc or {}, review_docs, meta, existing, errors, binding)
         if existing and stable_view(existing) == stable_view(new_doc):
             unchanged.append(key)
-            summaries.append({"draft": key, "state": "unchanged",
-                              "assessment": new_doc["assessment"],
-                              "human_decision": new_doc.get("human_decision"),
-                              "gate": new_doc.get("promotion_gate")})
+            summary = {"draft": key, "state": "unchanged"}
         else:
             write_assessment(inbox, key, new_doc)
             written.append(key)
-            summaries.append({"draft": key, "state": "written",
-                              "path": str(assessment_path(inbox, key)),
-                              "assessment": new_doc["assessment"],
-                              "human_decision": new_doc.get("human_decision"),
-                              "gate": new_doc.get("promotion_gate")})
+            summary = {"draft": key, "state": "written", "path": str(path)}
+        summary.update(assessment=new_doc["assessment"], human_decision=new_doc.get("human_decision"),
+                       gate=new_doc.get("promotion_gate"))
         if retry and binding["ok"] and len(errors) == 1:
-            summaries[-1].update(retry)
+            summary.update(retry)
+        summaries.append(summary)
         if args.report:
-            print_report(new_doc, assessment_path(inbox, key))
+            print_report(new_doc, path)
 
     if args.json:
         print(dump_json({"schema": "groom-record-summary/v1", "run_id": orders_doc.get("run_id"),

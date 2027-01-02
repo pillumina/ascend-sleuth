@@ -367,7 +367,7 @@ class CausalReviewTest(unittest.TestCase):
         self.assertFalse(review_issues(record, self.case, texts))
 
     def test_source_mapping_does_not_use_metadata_or_overwrite_counterevidence(self):
-        from groom_causality import preflight
+        from groom_causality import preflight_sources
         for body, name, quote in [
             ("claim: disconnected\norigin: rank3.log:232", "a.sources.yaml", "disconnected"),
             ("evidence_map:\n  port: {origin: test, claim: bad, quote: still down}\n"
@@ -376,7 +376,8 @@ class CausalReviewTest(unittest.TestCase):
              "map:port", "recovered"),
         ]:
             texts = {"a.sources.yaml": body}
-            self.assertTrue(preflight(self.case, texts))
+            _, issues = preflight_sources(self.case, texts)
+            self.assertTrue(issues)
             review = causal_review({"draft": self.case}, name, quote)
             self.assertTrue(review_issues(review, self.case, texts))
 

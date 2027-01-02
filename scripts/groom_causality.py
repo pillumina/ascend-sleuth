@@ -171,12 +171,15 @@ def review_sources(texts, issues):
 
 
 def case_sources(case, texts, issues):
+    return with_verification(case, review_sources(texts, issues))
+
+
+def with_verification(case, sources):
     """只在没有随附原文时回退到验证记录。采集命令和预期输出不充当来源。"""
-    sources = review_sources(texts, issues)
-    if not sources:
-        detail = dict(case_evidence(case)).get("verification.detail")
-        sources["verification.detail"] = [s for s in _strings(detail) if not _pointer(s)]
-    return sources
+    if sources:
+        return sources
+    detail = dict(case_evidence(case)).get("verification.detail")
+    return {"verification.detail": [s for s in _strings(detail) if not _pointer(s)]}
 
 
 def numbered_sources(sources):
@@ -217,18 +220,18 @@ def resolve_evidence(review, sources):
     return review
 
 
-def preflight(case, texts):
-    """派发前只找确定阻止入库的缺项，不判断因果关系或效果。"""
+def preflight_sources(case, texts):
+    """派发前检查缺项，保留解析过的随附材料供同一稿生成核对项和比较输入。"""
     issues = []
-    sources = case_sources(case, texts, issues)
+    sources = review_sources(texts, issues)
     for field, label in REQUIRED_FIELDS.items():
         if not any(s.strip() for s in _strings(case.get(field))):
             issues.append(f"草稿缺少{label}（{field}）")
     if not any(_text(s) for _, v in case_evidence(case) for s in _strings(v)):
         issues.append("缺少可引用的诊断判据或验证记录")
-    if not any(not _pointer(line) for rows in numbered_sources(sources).values() for line in rows.values()):
+    if not any(with_verification(case, sources).values()):
         issues.append("请补充现场原文或 verification.detail，链接和结单状态不能作证")
-    return issues
+    return sources, issues
 
 
 def case_evidence(case):
