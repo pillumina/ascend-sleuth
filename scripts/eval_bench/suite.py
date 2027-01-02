@@ -605,12 +605,15 @@ def plan_suite(path: Path, *, out_root: Path | None = None, dry_run: bool = Fals
 
 
 def _display_path(path: Path | str) -> str:
-    """仓库内的路径按相对形态显示，仓库外的原样；只影响打印，执行的参数是绝对路径。"""
+    """仓库内的路径按相对形态显示，仓库外的按绝对形态显示；一律用正斜杠，Windows 上也不带反斜杠。
+
+    只影响打印（shlex.join 不会因为反斜杠给路径加引号），执行的参数仍是解析后的绝对路径。
+    """
     resolved = Path(path).resolve()
     try:
         return resolved.relative_to(REPO_ROOT).as_posix()
     except ValueError:
-        return str(resolved)
+        return resolved.as_posix()
 
 
 def _command_line(argv: list[str]) -> str:

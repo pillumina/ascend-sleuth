@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import io
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,20 @@ def _ids_of(argv: list[str]) -> list[str]:
     return raw.split(",") if raw else []
 
 
+def _printed_paths(stdout: str, flag: str) -> list[Path]:
+    """从 dry-run 打印的命令行里取某个路径参数的值：用 shlex.split 还原 shlex.join 的引号，再交给 pathlib。
+
+    不按空格切字符串：仓库外的路径在 Windows 上带反斜杠，shlex.join 会给它加单引号，按空格切会把引号留在路径上
+    （`endswith` 随之恒假）；路径比较一律用 pathlib，不写死分隔符（docs/spec/test-portability.md R4）。
+    """
+    out: list[Path] = []
+    for line in stdout.splitlines():
+        tokens = shlex.split(line.strip())
+        if flag in tokens:
+            out.append(Path(tokens[tokens.index(flag) + 1]))
+    return out
+
+
 class FakeExecutor:
     """记录调用并按 run 的 --out-dir 写一份合成的 dimension_scores.jsonl；`fail_run` 让指定运行名退非 0，
     `failed_ids` 让指定运行名的某些题记 measurement_failed。"""
@@ -138,11 +153,11 @@ class DryRunPassTest(unittest.TestCase):
             # 筛选结果数量：mini-dev 10 题按 root_cause_axis ∈ {model, dist} 筛到 4 题，max_cases=4 不再截
             self.assertEqual(stdout.count("cases=4（subset=mini-dev 10 题"), 2)
             self.assertIn("root_cause_axis: dist=2, model=2", stdout)
-            # 两侧题集一致，compare 的两侧目录是两次运行的 out-dir
-            baseline = stdout.split("--baseline ", 1)[1].split(" ", 1)[0]
-            candidate = stdout.split("--candidate ", 1)[1].split(" ", 1)[0]
-            self.assertTrue(baseline.endswith("bare"), baseline)
-            self.assertTrue(candidate.endswith("full"), candidate)
+            # 两侧题集一致，compare 的两侧目录是两次运行的 out-dir；run 的 --out-dir 与 compare 的两侧目录按 pathlib 核对
+            out_root = Path(td).resolve()
+            self.assertEqual(_printed_paths(stdout, "--out-dir"), [out_root / "bare", out_root / "full"])
+            self.assertEqual(_printed_paths(stdout, "--baseline"), [out_root / "bare"])
+            self.assertEqual(_printed_paths(stdout, "--candidate"), [out_root / "full"])
             self.assertEqual(list(Path(td).iterdir()), [], "dry-run 不在 --out-root 下创建任何目录")
 
     def test_preflight_only_is_an_alias(self) -> None:
