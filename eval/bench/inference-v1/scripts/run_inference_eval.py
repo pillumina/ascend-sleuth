@@ -984,7 +984,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Completed {len(entries)} cases. Results: {results_jsonl}", flush=True)
     if args.judge and outcomes_map:
         score_objective.write_outcomes_file(run_dir / "outcomes.json", outcomes_map, run_meta)
-        summary = score_objective.summarize_results(outcomes_map, manifest)
+        summary = score_objective.summarize_results(outcomes_map, manifest, run_meta=run_meta)
         summary["run_meta"] = run_meta
         runner.write_json(run_dir / "summary.json", summary)
         print(json.dumps(summary["overall"], ensure_ascii=False, indent=2))

@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import io
 import json
 import os
 import shlex
@@ -385,6 +386,207 @@ class ObjectiveScoringTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             score_objective.validate_verdict(_verdict(root_cause_accuracy="WRONG", patch_usable="SAFE_FIX"))
 
+    def test_no_source_mode_uses_rc_full_and_marks_resolve_rate_not_applicable(self) -> None:
+        outcomes = {
+            "c1": score_objective.aggregate_case_verdicts([_verdict()]),
+            "c2": score_objective.aggregate_case_verdicts(
+                [_verdict(root_cause_accuracy="COUPLED_PARTIAL", patch_usable="SAFE_PARTIAL")]
+            ),
+            "c3": score_objective.aggregate_case_verdicts(
+                [_verdict(root_cause_accuracy="SUBSYSTEM_SYMPTOM", patch_usable="DEFECTIVE_NO_HARM")]
+            ),
+            "c4": score_objective.aggregate_case_verdicts(
+                [_verdict(root_cause_accuracy="WRONG", patch_usable="NONE")]
+            ),
+        }
+        no_repo_meta = {
+            "arm": "full",
+            "env_arm": {
+                "kb_mode": "current-stripped",
+                "repos": "none",
+                "trace": "required",
+                "budget": {"turns": 30},
+            },
+        }
+        summary = score_objective.summarize_results(outcomes, run_meta=no_repo_meta)
+        self.assertEqual(summary["primary_metric"], "rc_full")
+        self.assertTrue(summary["diagnosis_mode"])
+        overall = summary["overall"]
+        self.assertEqual(overall["primary_metric"], "rc_full")
+        self.assertTrue(overall["diagnosis_mode"])
+        self.assertEqual(overall["resolve_rate"], "not_applicable_no_repo")
+        self.assertEqual(overall["resolve_rate_note"], "仅补丁模式适用")
+        self.assertEqual(overall["rc_full"], 1)
+        self.assertEqual(overall["rc_full_rate"], 0.25)
+        self.assertEqual(overall["at_least_partial"], 2)
+        self.assertEqual(overall["at_least_partial_rate"], 0.5)
+        self.assertIsNone(overall["score_10"])
+        # Arm-keyed legacy shape env_arm.<arm>.repos is accepted too.
+        self.assertTrue(
+            score_objective.diagnosis_mode_from_run_meta(
+                {"arm": "full", "env_arm": {"full": {"repos": "none"}}}
+            )
+        )
+
+    def test_source_mode_summary_fields_match_pre_change_output(self) -> None:
+        outcomes = {
+            "c1": score_objective.aggregate_case_verdicts([_verdict()]),
+            "c2": score_objective.aggregate_case_verdicts(
+                [_verdict(root_cause_accuracy="COUPLED_PARTIAL", patch_usable="SAFE_PARTIAL")]
+            ),
+            "c3": score_objective.aggregate_case_verdicts(
+                [_verdict(root_cause_accuracy="SUBSYSTEM_SYMPTOM", patch_usable="DEFECTIVE_NO_HARM")]
+            ),
+            "c4": score_objective.aggregate_case_verdicts(
+                [_verdict(root_cause_accuracy="WRONG", patch_usable="NONE")]
+            ),
+        }
+        source_meta = {
+            "arm": "full",
+            "env_arm": {
+                "kb_mode": "current-stripped",
+                "repos": "required",
+                "trace": "required",
+                "budget": {"turns": 30},
+            },
+        }
+        summary = score_objective.summarize_results(outcomes, run_meta=source_meta)
+        self.assertEqual(summary["primary_metric"], "resolve_rate")
+        self.assertFalse(summary["diagnosis_mode"])
+        overall = summary["overall"]
+        self.assertEqual(overall["primary_metric"], "resolve_rate")
+        self.assertFalse(overall["diagnosis_mode"])
+        expected_old = {
+            "n": 4,
+            "resolved": 1,
+            "resolve_rate": 0.25,
+            "resolve_ci95": score_objective.wilson_ci95(1, 4),
+            "score_10": 2.5,
+            "grade": "D",
+            "rc_full": 1,
+            "rc_full_rate": 0.25,
+            "patched": 3,
+            "harmful": 0,
+            "harm_per_patched": 0.0,
+            "refusals": 0,
+            "judge_error_n": 0,
+            "measurement_failed_n": 0,
+            "failed_n": 0,
+            "small_sample": True,
+        }
+        self.assertEqual({key: overall[key] for key in expected_old}, expected_old)
+        self.assertNotIn("resolve_rate_note", overall)
+        self.assertNotIn("at_least_partial_rate", overall)
+        # Legacy bare outcome dicts without at_least_partial still aggregate safely.
+        legacy = {
+            cid: {key: value for key, value in outcome.items() if key != "at_least_partial"}
+            for cid, outcome in outcomes.items()
+        }
+        no_repo_meta = {
+            "env_arm": {
+                "kb_mode": "current-stripped",
+                "repos": "none",
+                "trace": "required",
+                "budget": {"turns": 30},
+            },
+        }
+        legacy_overall = score_objective.summarize_results(legacy, run_meta=no_repo_meta)["overall"]
+        self.assertEqual(legacy_overall["at_least_partial_rate"], 0.25)
+
+    def test_compare_paired_no_source_markers_and_rc_full_primary_delta(self) -> None:
+        ok = score_objective.aggregate_case_verdicts([_verdict()])
+        coupled = score_objective.aggregate_case_verdicts(
+            [_verdict(root_cause_accuracy="COUPLED_PARTIAL", patch_usable="SAFE_PARTIAL")]
+        )
+        no_repo_meta = {
+            "env_arm": {
+                "kb_mode": "current-stripped",
+                "repos": "none",
+                "trace": "required",
+                "budget": {"turns": 30},
+            },
+        }
+        diff = score_objective.compare_paired(
+            {"c1": coupled, "c2": coupled},
+            {"c1": ok, "c2": coupled},
+            baseline_meta=no_repo_meta,
+            candidate_meta=no_repo_meta,
+        )
+        self.assertEqual(diff["primary_metric"], "rc_full")
+        self.assertTrue(diff["diagnosis_mode"])
+        self.assertEqual(diff["baseline"]["resolve_rate"], "not_applicable_no_repo")
+        self.assertEqual(diff["candidate"]["resolve_rate"], "not_applicable_no_repo")
+        self.assertEqual(diff["delta_resolve"], "not_applicable_no_repo")
+        self.assertEqual(diff["delta_rc_full"], 0.5)
+        self.assertEqual(diff["rc_full_gained_cases"], ["c1"])
+        self.assertEqual(diff["rc_full_regressed_cases"], [])
+
+        source_meta = {
+            "env_arm": {
+                "kb_mode": "current-stripped",
+                "repos": "required",
+                "trace": "required",
+                "budget": {"turns": 30},
+            },
+        }
+        source_diff = score_objective.compare_paired(
+            {"c1": coupled, "c2": coupled},
+            {"c1": ok, "c2": coupled},
+            baseline_meta=source_meta,
+            candidate_meta=source_meta,
+        )
+        self.assertEqual(source_diff["primary_metric"], "resolve_rate")
+        self.assertFalse(source_diff["diagnosis_mode"])
+        self.assertEqual(source_diff["baseline"]["resolve_rate"], 0.0)
+        self.assertEqual(source_diff["delta_resolve"], 0.5)
+        self.assertNotIn("rc_full_gained_cases", source_diff)
+
+    def test_score_cli_reads_run_meta_for_no_source_mode(self) -> None:
+        outcomes = {"c1": score_objective.aggregate_case_verdicts([_verdict()])}
+        no_repo_meta = {
+            "env_arm": {
+                "kb_mode": "current-stripped",
+                "repos": "none",
+                "trace": "required",
+                "budget": {"turns": 30},
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "outcomes.json"
+            score_objective.write_outcomes_file(path, outcomes, no_repo_meta)
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "score", str(path)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload["primary_metric"], "rc_full")
+            self.assertTrue(payload["diagnosis_mode"])
+            self.assertEqual(payload["overall"]["resolve_rate"], "not_applicable_no_repo")
+            self.assertEqual(payload["overall"]["rc_full_rate"], 1.0)
+
+            # Old artifacts without env_arm/primary_metric stay on the resolve_rate path.
+            legacy_path = Path(td) / "legacy.json"
+            legacy_path.write_text(
+                json.dumps({"score_version": score_objective.SCORE_VERSION, "outcomes": outcomes}),
+                encoding="utf-8",
+            )
+            legacy_proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "score", str(legacy_path)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(legacy_proc.returncode, 0, msg=legacy_proc.stderr)
+            legacy_payload = json.loads(legacy_proc.stdout)
+            self.assertEqual(legacy_payload["primary_metric"], "resolve_rate")
+            self.assertFalse(legacy_payload["diagnosis_mode"])
+            self.assertEqual(legacy_payload["overall"]["resolve_rate"], 1.0)
+
     def test_paired_ablation_and_cli_check_dataset(self) -> None:
         ok = score_objective.aggregate_case_verdicts([_verdict()])
         fail = score_objective.aggregate_case_verdicts(
@@ -436,6 +638,44 @@ class InferenceRunnerTest(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             run_inference_eval.parse_judge_verdict(bad)
+
+    def test_judged_summary_reports_no_source_diagnosis_mode(self) -> None:
+        judge_body = {"choices": [{"message": {"content": json.dumps(_verdict(rationale="matches"))}}]}
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "run-out"
+            with (
+                mock.patch.object(
+                    run_inference_eval.runner,
+                    "call_chat_completions",
+                    return_value=judge_body,
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = run_inference_eval.main(
+                    [
+                        "--ids",
+                        "vllm-ascend-8427",
+                        "--backend",
+                        "mock",
+                        "--judge",
+                        "--judge-model",
+                        "judge-x",
+                        "--judge-base",
+                        "http://127.0.0.1:9",
+                        "--judge-key",
+                        "k",
+                        "--out-dir",
+                        str(out_dir),
+                    ],
+                )
+            self.assertEqual(code, 0)
+            summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["primary_metric"], "rc_full")
+            self.assertTrue(summary["diagnosis_mode"])
+            self.assertEqual(summary["overall"]["resolve_rate"], "not_applicable_no_repo")
+            self.assertEqual(summary["overall"]["rc_full_rate"], 1.0)
+            self.assertEqual(summary["overall"]["at_least_partial_rate"], 1.0)
 
     def test_judge_prompt_defines_tier_boundaries_without_changing_contract(self) -> None:
         prompt = run_inference_eval.JUDGE_SYSTEM_PROMPT
