@@ -116,8 +116,11 @@ class TraceMetricsTest(_MetricsHarness):
         self.assertEqual((j["sessions_total"], j["retrospective_excluded"]), (1, 1))
         self.assertIn("事后整理 trace（不计入诊断统计） | 1 条", self.run_metrics())
 
-    def test_session_metrics_skips_retrospective_sessions(self):
-        """现场读数逐 session 算指标时同样跳过事后整理 trace。"""
+    def test_session_metrics_counts_retrospective_sessions_without_scoring_them(self):
+        """现场读数逐 session 算指标时：事后整理 trace 不进诊断指标，但留下一个计数。
+
+        跳过而不计数，标记 `retrospective` 就等于悄悄退出统计：总数少了什么都说不出来。
+        """
         self.write_session("s1-live", case=self.case_a)
         self.write_session("s2-retro", case=self.case_a, extra="origin: retrospective\n")
         scripts = str(ROOT / "scripts")
@@ -126,7 +129,13 @@ class TraceMetricsTest(_MetricsHarness):
         from metrics.compute import session_metrics
         rows, errors = session_metrics(ROOT, self.traces)
         self.assertEqual(errors, [])
-        self.assertEqual([stem for stem, _m in rows], ["s1-live"])
+        got = {stem: m for stem, m in rows}
+        self.assertEqual(sorted(got), ["s1-live", "s2-retro"])
+        self.assertEqual(got["s1-live"].get("retrospective_sessions", 0), 0)
+        self.assertEqual(got["s2-retro"]["retrospective_sessions"], 1)
+        # 事后整理会话不进诊断指标：命中数与分母都不算它。
+        self.assertEqual(got["s2-retro"].get("tier2_hit", 0), 0)
+        self.assertEqual(got["s2-retro"].get("sessions_total", 0), 0)
 
     # ---------------------------------------------------------------- 路由准确率
     def test_routing_accuracy_compares_routed_ns_with_hit_case_ns(self):

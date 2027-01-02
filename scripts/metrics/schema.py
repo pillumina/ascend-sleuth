@@ -150,8 +150,12 @@ LATER_RATIO_FIELDS = ("hit_rate", "resolution_rate")
 RATIO_FIELDS = LEGACY_RATIO_FIELDS + LATER_RATIO_FIELDS
 #: 旧版报告的必填计数与比率；其余字段是后加的，读取旧报告时按 0 / null 补齐。
 LEGACY_COUNT_FIELDS = ("sessions_total", "tier2_hit")
+#: 后加的计数。`retrospective_sessions` 是事后整理会话数（`origin: retrospective`）：
+#: 这类会话不进任何比率分母，但要显式计数——靠打标记静默退出统计，没人察觉就少了会话。
+#: 诊断侧读数里的同一个数叫 `retrospective_excluded`（live 快照契约里的既有字段名，
+#: 改它要动 gates.yaml 与 timeline.yaml）；这里是现场报告这一族的 `sessions_*` 命名。
 LATER_COUNT_FIELDS = ("sessions_in_progress", "sessions_duplicate", "unreported_hits",
-                      "pending_hit_sessions")
+                      "pending_hit_sessions", "retrospective_sessions")
 COUNT_FIELDS = LEGACY_COUNT_FIELDS + LATER_COUNT_FIELDS
 MAX_FIELDS = ("oldest_pending_days",)
 MAP_COUNT_FIELDS = ("feedback_capture", "triage_miss_classes")

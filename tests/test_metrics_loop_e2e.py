@@ -134,8 +134,12 @@ class MetricsLoopTest(unittest.TestCase):
         self.assertEqual(self.generated_case()["resolved"], 1)
         self.assertEqual(self.generated_case()["misdiagnosed"], 0)
         pos = self.score()
-        self.assertEqual(pos["source"], "records")
-        self.assertGreater(pos["score"], 0.4)
+        # 小样本保护：1 条有效反馈不够门槛，排序分停在先验（0.3），后验分仍看得见。
+        self.assertEqual(pos["feedback_count"], 1)
+        self.assertFalse(pos["feedback_sufficient"])
+        self.assertEqual(pos["source"], "prior")
+        self.assertEqual(pos["score"], 0.3)
+        self.assertGreater(pos["raw_posterior"], 0.4)
 
         r = self.run_py("metrics_field.py", "--root", str(self.root), "--apply",
                         "--now", "2026-12-18T10:00:00+08:00")
@@ -161,8 +165,12 @@ class MetricsLoopTest(unittest.TestCase):
         self.assertEqual(self.generated_case()["resolved"], 0)
         self.assertEqual(self.generated_case()["misdiagnosed"], 1)
         neg = self.score()
-        self.assertEqual(neg["source"], "records")
-        self.assertLess(neg["score"], 0.3)
+        # 改判后仍只有 1 条有效反馈：排序分同样停在先验，后验分低于先验。
+        self.assertEqual(neg["feedback_count"], 1)
+        self.assertFalse(neg["feedback_sufficient"])
+        self.assertEqual(neg["source"], "prior")
+        self.assertEqual(neg["score"], 0.3)
+        self.assertLess(neg["raw_posterior"], 0.3)
 
         # 复核判为知识条目错：追加 attribution 事件，进入现场报告的坏结局条目
         r = self.tt("--field", "review", "--verdict", "case_error",
@@ -238,6 +246,26 @@ class MetricsLoopTest(unittest.TestCase):
         # 撤销后归因清空：session_attribution 不再把已翻回的误诊挂到条目上
         from metrics import compute as mc
         self.assertNotIn("s1", mc.session_attribution(self.root, self.root / "traces"))
+
+    def test_retrospective_sessions_are_counted_but_stay_out_of_denominators(self):
+        """事后整理会话不进比率分母，但现场报告里显式计数。
+
+        打上 `origin: retrospective` 就能退出诊断统计；不显式计数的话，报告里少了会话
+        却看不出少了什么。
+        """
+        (self.root / "traces" / "s2-retro.yaml").write_text(
+            TRACE_YAML.replace("session_id: s1", "session_id: s2-retro")
+            + "origin: retrospective\n",
+            encoding="utf-8")
+        r = self.run_py("metrics_field.py", "--root", str(self.root), "--apply",
+                        "--now", "2026-12-18T10:00:00+08:00")
+        self.assertEqual(r.returncode, 0, (r.stdout or "") + (r.stderr or ""))
+        m = self.latest_field_metrics()
+        self.assertEqual(m["retrospective_sessions"], 1)
+        # 总数与分母只看诊断会话：s1 还在办，不进比率分母；事后整理会话两样都不进。
+        self.assertEqual(m["sessions_total"], 1)
+        self.assertEqual(m["tier2_hit"], 0)
+        self.assertIsNone(m["hit_rate"])
 
 
 if __name__ == "__main__":

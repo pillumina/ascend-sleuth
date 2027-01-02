@@ -19,6 +19,9 @@
 `feedback.outcome` 先写 `pending`，人回报后才改 `resolved` / `not_resolved`）。增量口径下
 这些晚到的结论永远不会进聚合，误诊率会恒为 0；全量累计让下一份报告自然覆盖旧结论，
 中心侧只需要"每台部署取最新一份"，不需要在脚本里发明减法。
+
+事后整理会话（`origin: retrospective`）不进任何比率分母，但报告里带 `retrospective_sessions`
+计数：打上这个标记就能退出诊断统计，不显式计数的话，报告里少了会话却看不出少了什么。
 """
 
 from __future__ import annotations
@@ -53,6 +56,7 @@ def empty_metrics() -> dict:
         "sessions_total": 0,
         "sessions_in_progress": 0,
         "sessions_duplicate": 0,
+        "retrospective_sessions": 0,
         "tier2_hit": 0,
         "unreported_hits": 0,
         "pending_hit_sessions": 0,
