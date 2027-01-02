@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import json
 import os
 import shlex
@@ -774,6 +775,184 @@ class WeakBaselineTest(unittest.TestCase):
                 self.assertEqual(ov["grade"], "Failed")
                 self.assertEqual(ov["patched"], patched)
                 self.assertEqual(ov["harm_per_patched"], None if patched == 0 else 0.0)
+
+
+def _add_audit_sample(
+    pack_dir: Path,
+    case_id: str,
+    issue: int,
+    *,
+    tier: str = "standard",
+    kb_overlap: list[str] | None = None,
+    eval_overlap: list[str] | None = None,
+) -> dict[str, Any]:
+    sample_path = pack_dir / "samples" / f"{case_id}.yaml"
+    sample_path.parent.mkdir(parents=True, exist_ok=True)
+    sample_path.write_text(
+        f"id: {case_id}\n"
+        "status: active\n"
+        "object_type: diagnosis\n"
+        "origin: field\n"
+        "purpose: evaluation\n"
+        f"source: https://github.com/vllm-project/vllm-ascend/issues/{issue}\n"
+        "input:\n"
+        "  phenomenon: synthetic overlap audit sample\n"
+        "expected:\n"
+        "  resolution: synthetic resolution\n"
+        "expected_kind: resolution\n"
+        "non_diagnostic: false\n",
+        encoding="utf-8",
+    )
+    return {
+        "id": case_id,
+        "issue_number": issue,
+        "tier": tier,
+        "sample_file": f"samples/{case_id}.yaml",
+        "sample_sha256": hashlib.sha256(sample_path.read_bytes()).hexdigest(),
+        "asof_cutoff_utc": "2025-01-01T00:00:00Z",
+        "fixing_pr_merged_at": "2025-02-01T00:00:00Z",
+        "fixing_pr_refs": [f"vllm-project/vllm-ascend#{issue + 1000}"],
+        "upstream_kb_overlap": list(kb_overlap or []),
+        "upstream_eval_overlap": list(eval_overlap or []),
+    }
+
+
+def _write_audit_pack(pack_dir: Path, entries: list[dict[str, Any]]) -> None:
+    real_manifest = json.loads((PACK_DIR / "manifest.json").read_text(encoding="utf-8"))
+    manifest = {
+        "dataset_name": "synthetic-overlap-audit",
+        "version": "test",
+        "case_count": len(entries),
+        "summary": {},
+        "cases": entries,
+        "tasks": real_manifest["tasks"],
+    }
+    (pack_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def _write_file(root: Path, rel: str, content: str) -> Path:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+class OverlapAuditTest(unittest.TestCase):
+    """Verify the overlap audit only treats a case's subject file as KB/eval coverage."""
+
+    def test_incidental_mentions_are_not_coverage_and_subject_hit_names_the_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pack_dir = tmp / "pack"
+            sleuth_root = tmp / "sleuth"
+            (pack_dir / "samples").mkdir(parents=True)
+            entry = _add_audit_sample(pack_dir, "vllm-ascend-3979", 3979)
+            _write_audit_pack(pack_dir, [entry])
+            incidental = _write_file(
+                sleuth_root,
+                "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-1767.yaml",
+                "# 顺带提到 issue 3979\n"
+                "cases:\n"
+                "- id: VLLM-ASC-1767\n"
+                "  upstream:\n"
+                "  - repo: vllm-project/vllm-ascend\n"
+                "    issue: 1767\n"
+                "    url: https://github.com/vllm-project/vllm-ascend/issues/1767\n"
+                "  references:\n"
+                "  - https://github.com/vllm-project/vllm-ascend/issues/3979\n"
+                "  diagnosis:\n"
+                "  - check: '同签名 issue #3979'\n"
+                "  verification:\n"
+                "    detail: '维护者结论来自 issue #3979'\n"
+                "  validation_record:\n"
+                "    note: '#3979'\n",
+            )
+
+            self.assertEqual(score_objective.audit_dataset(pack_dir, sleuth_root), [])
+
+            subject = _write_file(
+                sleuth_root,
+                "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-3979.yaml",
+                "cases:\n- id: VLLM-ASC-3979\n  upstream:\n  - repo: vllm-project/vllm-ascend\n"
+                "    issue: 3979\n    url: https://github.com/vllm-project/vllm-ascend/issues/3979\n",
+            )
+            errors = score_objective.audit_dataset(pack_dir, sleuth_root)
+            self.assertTrue(errors)
+            joined = "\n".join(errors)
+            self.assertIn(subject.relative_to(sleuth_root).as_posix(), joined)
+            self.assertNotIn(incidental.relative_to(sleuth_root).as_posix(), joined)
+
+    def test_upstream_issue_marks_subject_coverage_for_hard_sample(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pack_dir = tmp / "pack"
+            sleuth_root = tmp / "sleuth"
+            (pack_dir / "samples").mkdir(parents=True)
+            entry = _add_audit_sample(
+                pack_dir, "vllm-ascend-3979", 3979, tier="hard_cross_repo", kb_overlap=[],
+            )
+            _write_audit_pack(pack_dir, [entry])
+            subject = _write_file(
+                sleuth_root,
+                "knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-9999.yaml",
+                "cases:\n- id: VLLM-ASC-9999\n  upstream:\n  - repo: vllm-project/vllm-ascend\n"
+                "    issue: 3979\n",
+            )
+            errors = score_objective.audit_dataset(pack_dir, sleuth_root)
+            self.assertTrue(errors)
+            self.assertIn(subject.relative_to(sleuth_root).as_posix(), "\n".join(errors))
+            self.assertIn("KB overlap mismatch", "\n".join(errors))
+
+    def test_eval_filename_years_are_not_overlap_but_prefixed_names_are(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pack_dir = tmp / "pack"
+            sleuth_root = tmp / "sleuth"
+            (pack_dir / "samples").mkdir(parents=True)
+            entry = _add_audit_sample(pack_dir, "vllm-ascend-2025", 2025)
+            _write_audit_pack(pack_dir, [entry])
+            _write_file(sleuth_root, "eval/samples/2025-review.yaml", "notes only, no issue refs\n")
+            self.assertEqual(score_objective.audit_dataset(pack_dir, sleuth_root), [])
+
+            prefixed = _write_file(sleuth_root, "eval/samples/vllm-ascend-2025.yaml", "notes only\n")
+            errors = score_objective.audit_dataset(pack_dir, sleuth_root)
+            self.assertTrue(errors)
+            self.assertIn(prefixed.relative_to(sleuth_root).as_posix(), "\n".join(errors))
+
+    def test_unparsable_kb_yaml_is_skipped_and_counted(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pack_dir = tmp / "pack"
+            sleuth_root = tmp / "sleuth"
+            (pack_dir / "samples").mkdir(parents=True)
+            entry = _add_audit_sample(pack_dir, "vllm-ascend-1234", 1234)
+            _write_audit_pack(pack_dir, [entry])
+            _write_file(
+                sleuth_root,
+                "knowledge/inference/vllm-ascend/interrupt/broken.yaml",
+                "cases: [unclosed\n",
+            )
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "score_objective.py"),
+                    "check-dataset",
+                    "--pack-dir",
+                    str(pack_dir),
+                    "--sleuth-root",
+                    str(sleuth_root),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertIn("DATASET PASS: 1 native Sample YAMLs verified", proc.stdout)
+            self.assertIn("Skipped 1 unparsable", proc.stdout)
 
 
 if __name__ == "__main__":

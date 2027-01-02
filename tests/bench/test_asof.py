@@ -71,7 +71,7 @@ class AsofTest(unittest.TestCase):
         issues, prs, paths = asof.overlap_strip_set(manifest, "vllm-ascend-8427")
         self.assertIn(8959, prs)  # the case's own fix PR: VLLM-ASC-7871 cites it without citing the issue
         self.assertIn(3979, issues)  # another overlap-declaring evaluation case
-        self.assertIn("knowledge/inference/vllm-ascend/interrupt/VLLM-ASC-1767.yaml", paths)
+        self.assertIn("knowledge/inference/vllm-ascend/precision/VLLM-ASC-7854.yaml", paths)
         with tempfile.TemporaryDirectory() as td:
             dest = Path(td) / "kb"
             stats = asof.stage_sleuth_asof(
@@ -338,6 +338,90 @@ class AsofTest(unittest.TestCase):
         self.assertFalse(asof._references_prefixed("MSLLM-1234", 4321))
         self.assertTrue(asof._references_origin("来源 internal:inc-20270101-a1b2c3d4", "internal:inc-20270101-a1b2c3d4"))
         self.assertFalse(asof._references_origin("来源 internal:inc-20270101-a1b2c3d4", "internal:inc-20270101-a1b2c3d5"))
+
+    def test_cjk_adjacent_issue_and_prefix_references_are_stripped(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            refs = ws / "references" / "errors"
+            refs.mkdir(parents=True)
+            (refs / "issue_suffix.yaml").write_text("note: 见 issues/11459的修复\n", encoding="utf-8")
+            (refs / "vllm_prefix_suffix.yaml").write_text("note: 见 VLLM-ASC-11459的修复\n", encoding="utf-8")
+            (refs / "keep.yaml").write_text("note: 见 issues/11460的修复\n", encoding="utf-8")
+            kb = ws / "knowledge" / "training" / "mindspeed-llm" / "interrupt"
+            kb.mkdir(parents=True)
+            (kb / "MSLLM-1.yaml").write_text("cases:\n- id: MSLLM-1\n  fix: 见 MSLLM-11459的修复\n", encoding="utf-8")
+            (kb / "MSLLM-2.yaml").write_text("cases:\n- id: MSLLM-2\n  fix: 见 MSLLM-11460的修复\n", encoding="utf-8")
+
+            asof.truncate_sleuth_kb_asof(
+                ws, "2026-01-01T00:00:00Z", exclude_issue=11459, by_date=False,
+            )
+            self.assertFalse((refs / "issue_suffix.yaml").exists())
+            self.assertFalse((refs / "vllm_prefix_suffix.yaml").exists())
+            self.assertTrue((refs / "keep.yaml").exists())
+            self.assertFalse((kb / "MSLLM-1.yaml").exists())
+            self.assertTrue((kb / "MSLLM-2.yaml").exists())
+
+    def test_pr_references_respect_repo_prefix_and_file_repo(self):
+        target = "vllm-project/vllm-ascend#1234"
+        for label, pr_target in (("full", target), ("short", "vllm-ascend#1234")):
+            with self.subTest(target=label), tempfile.TemporaryDirectory() as td:
+                ws = Path(td)
+                refs = ws / "references"
+                refs.mkdir()
+                (refs / "unknown_repo.yaml").write_text("fix: #1234 的版本\n", encoding="utf-8")
+                (refs / "other_repo.yaml").write_text("fix: other-repo#1234\n", encoding="utf-8")
+                kb_same = ws / "knowledge" / "inference" / "vllm-ascend" / "interrupt"
+                kb_other = ws / "knowledge" / "training" / "verl" / "interrupt"
+                kb_up = ws / "knowledge" / "common" / "interrupt"
+                for d in (kb_same, kb_other, kb_up):
+                    d.mkdir(parents=True)
+                (kb_same / "bare.yaml").write_text("cases:\n- id: VLLM-ASC-1\n  fix: PR #1234\n", encoding="utf-8")
+                (kb_same / "explicit_short.yaml").write_text(
+                    "cases:\n- id: VLLM-ASC-2\n  fix: vllm-ascend#1234\n", encoding="utf-8",
+                )
+                (kb_same / "explicit_full.yaml").write_text(
+                    "cases:\n- id: VLLM-ASC-3\n  fix: vllm-project/vllm-ascend#1234\n", encoding="utf-8",
+                )
+                (kb_same / "explicit_other.yaml").write_text(
+                    "cases:\n- id: VLLM-ASC-4\n  fix: other-owner/other-repo#1234\n", encoding="utf-8",
+                )
+                (kb_same / "explicit_other_pull.yaml").write_text(
+                    "cases:\n- id: VLLM-ASC-5\n  fix: other-repo/pull/1234\n", encoding="utf-8",
+                )
+                (kb_other / "bare.yaml").write_text(
+                    "cases:\n- id: VERL-1\n  fix: pull/1234\n", encoding="utf-8",
+                )
+                (kb_other / "explicit_same.yaml").write_text(
+                    "cases:\n- id: VERL-2\n  fix: vllm-project/vllm-ascend#1234\n", encoding="utf-8",
+                )
+                (kb_up / "upstream_same.yaml").write_text(
+                    "cases:\n- id: COMMON-1\n  upstream:\n  - repo: vllm-project/vllm-ascend\n  fix: #1234\n",
+                    encoding="utf-8",
+                )
+                (kb_up / "upstream_other.yaml").write_text(
+                    "cases:\n- id: COMMON-2\n  upstream:\n  - repo: verl-project/verl\n  fix: #1234\n",
+                    encoding="utf-8",
+                )
+
+                asof.truncate_sleuth_kb_asof(
+                    ws, "2026-01-01T00:00:00Z",
+                    exclude_prs=(pr_target,), strip_prs=(pr_target,), by_date=False,
+                )
+                # 无法归属的 references/ 裸引用保守命中；显式异仓不剥
+                self.assertFalse((refs / "unknown_repo.yaml").exists())
+                self.assertTrue((refs / "other_repo.yaml").exists())
+                # 同仓裸引用与显式同仓引用剥；显式异仓不剥
+                self.assertFalse((kb_same / "bare.yaml").exists())
+                self.assertFalse((kb_same / "explicit_short.yaml").exists())
+                self.assertFalse((kb_same / "explicit_full.yaml").exists())
+                self.assertTrue((kb_same / "explicit_other.yaml").exists())
+                self.assertTrue((kb_same / "explicit_other_pull.yaml").exists())
+                # 异仓目录裸引用不剥，但显式同仓仍剥
+                self.assertTrue((kb_other / "bare.yaml").exists())
+                self.assertFalse((kb_other / "explicit_same.yaml").exists())
+                # 文件归属按 upstream[].repo 判断
+                self.assertFalse((kb_up / "upstream_same.yaml").exists())
+                self.assertTrue((kb_up / "upstream_other.yaml").exists())
 
 
 if __name__ == "__main__":

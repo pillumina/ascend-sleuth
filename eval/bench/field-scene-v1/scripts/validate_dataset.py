@@ -23,6 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
@@ -73,12 +75,81 @@ def sha256_file(path: Path) -> str:
     return seal.sha256_file(path)
 
 
-def _overlap_issue_numbers(sleuth_root: Path) -> dict[str, set[str]]:
-    """收集主干封存与回归资产里出现过的来源编号，用于零重合检查。
+_KNOWLEDGE_ID_PREFIX_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:VLLM-ASC|vllm-ascend|MSLLM|VERL|COMMON)-(\d+)(?![A-Za-z0-9_])",
+)
+_HW_ID_PREFIX_RE = re.compile(r"^hw-[a-z0-9][a-z0-9-]*$")
 
-    编号统一成字符串：GitHub 号（`issues/1234` / `VLLM-ASC-1234` / `vllm-ascend-1234`）、
-    训练域与通用域的同族号（`MSLLM-1234` / `VERL-1234` / `COMMON-1234`）、硬件域的标识
-    （`hw-xxx`），以及来源指纹本身（`github:owner/repo#123` / `internal:inc-...`）。
+
+def _issue_token(value: Any) -> str | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value)
+    text = str(value).strip()
+    if text.isdigit():
+        return text
+    match = re.search(r"(?:issues|pull|#)(\d+)(?![A-Za-z0-9_])", text)
+    return match.group(1) if match else None
+
+
+def _knowledge_subject_tokens(path: Path) -> tuple[set[str], bool]:
+    """按案例主体字段提取知识库主题号/标识，不扫描正文引用、注释与验证记录。"""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - 单个 YAML 解析失败跳过文件并计数
+        return set(), True
+    tokens: set[str] = set()
+    stem_match = _KNOWLEDGE_ID_PREFIX_RE.search(path.stem)
+    if stem_match:
+        tokens.add(stem_match.group(1))
+    elif _HW_ID_PREFIX_RE.match(path.stem):
+        tokens.add(path.stem)
+    if not isinstance(data, dict):
+        return tokens, False
+    cases = data.get("cases")
+    if isinstance(cases, list):
+        iterable = cases
+    elif "id" in data:
+        iterable = [data]
+    else:
+        iterable = []
+    for case in iterable:
+        if not isinstance(case, dict):
+            continue
+        case_id = case.get("id")
+        if isinstance(case_id, bool):
+            pass
+        elif isinstance(case_id, int):
+            tokens.add(str(case_id))
+        elif isinstance(case_id, str):
+            text = case_id.strip()
+            match = _KNOWLEDGE_ID_PREFIX_RE.search(text)
+            if match:
+                tokens.add(match.group(1))
+            elif text:
+                tokens.add(text)
+        origin_key = case.get("origin_key")
+        if origin_key:
+            tokens.add(str(origin_key))
+        for upstream in case.get("upstream") or []:
+            if not isinstance(upstream, dict):
+                continue
+            for key in ("issue", "pr", "url"):
+                token = _issue_token(upstream.get(key))
+                if token is not None:
+                    tokens.add(token)
+    return tokens, False
+
+
+def _overlap_issue_numbers(
+    sleuth_root: Path,
+) -> tuple[dict[str, dict[str, set[str]]], int]:
+    """收集主干封存与回归资产里的案例主体编号及来源，返回 `来源名 -> 编号 -> 文件路径`。
+
+    `knowledge/` 按 YAML 的案例主体字段（文件名主题号、`cases[].id`、`upstream[].issue/pr/url`）
+    提取，不把 `references:`、诊断步骤或注释里的顺带引用算作覆盖。评测资产仍按带题号语义的
+    前缀模式扫描全文。YAML 解析失败的文件跳过并计数。
     """
     sources: dict[str, list[Path]] = {
         "knowledge": sorted((sleuth_root / "knowledge").rglob("*.yaml")) if (sleuth_root / "knowledge").is_dir() else [],
@@ -94,37 +165,46 @@ def _overlap_issue_numbers(sleuth_root: Path) -> dict[str, set[str]]:
         else [],
     }
     ref_re = re.compile(
-        r"(?:issues|pull)/(?P<num>\d+)\b"
-        r"|VLLM-ASC-(?P<vllm>\d+)\b"
-        r"|vllm-ascend-(?P<slug>\d+)\b"
-        r"|(?:MSLLM|VERL|COMMON)-(?P<domain>\d+)\b"
-        r"|(?P<hw>\bhw-[a-z0-9][a-z0-9-]*)"
+        r"(?:issues|pull)/(?P<num>\d+)(?![A-Za-z0-9_])"
+        r"|(?<![A-Za-z0-9_])VLLM-ASC-(?P<vllm>\d+)(?![A-Za-z0-9_])"
+        r"|(?<![A-Za-z0-9_])vllm-ascend-(?P<slug>\d+)(?![A-Za-z0-9_])"
+        r"|(?<![A-Za-z0-9_])(?:MSLLM|VERL|COMMON)-(?P<domain>\d+)(?![A-Za-z0-9_])"
+        r"|(?<![A-Za-z0-9_])(?P<hw>hw-[a-z0-9][a-z0-9-]*)"
         r"|(?P<origin>(?:github|gitcode):[^#\s]+#\d+|internal:inc-\d{8}-[0-9a-f]{6,12})",
     )
-    out: dict[str, set[str]] = {}
+    out: dict[str, dict[str, set[str]]] = {}
+    skipped_yaml = 0
     for name, files in sources.items():
-        nums: set[str] = set()
+        entries: dict[str, set[str]] = {}
         for p in files:
+            rel = p.relative_to(sleuth_root).as_posix()
+            if name == "knowledge":
+                tokens, failed = _knowledge_subject_tokens(p)
+                if failed:
+                    skipped_yaml += 1
+                for token in tokens:
+                    entries.setdefault(token, set()).add(rel)
+                continue
             text = p.read_text(encoding="utf-8", errors="ignore")
             for m in ref_re.finditer(text):
                 origin = m.group("origin")
                 if origin:
-                    nums.add(origin)
+                    entries.setdefault(origin, set()).add(rel)
                     num = re.search(r"#(\d+)$", origin)
                     if num:
-                        nums.add(num.group(1))
+                        entries.setdefault(num.group(1), set()).add(rel)
                     continue
                 num = m.group("num") or m.group("vllm") or m.group("slug") or m.group("domain")
                 if num:
-                    nums.add(num)
+                    entries.setdefault(num, set()).add(rel)
                 if m.group("hw"):
-                    nums.add(m.group("hw"))
+                    entries.setdefault(m.group("hw"), set()).add(rel)
             if name == "eval_test_stage":
                 # pool 里是裸数字字符串，单独抓出来
                 for m in re.finditer(r'"(\d{3,6})"', text):
-                    nums.add(m.group(1))
-        out[name] = nums
-    return out
+                    entries.setdefault(m.group(1), set()).add(rel)
+        out[name] = entries
+    return out, skipped_yaml
 
 
 def _desensitization_hits(text: str) -> list[str]:
@@ -153,7 +233,12 @@ def _scan_text_files(paths: list[Path]) -> list[str]:
     return errors
 
 
-def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> list[str]:
+def validate_pack(
+    pack_dir: Path = PACK_DIR,
+    sleuth_root: Path = REPO_ROOT,
+    *,
+    stats: dict[str, Any] | None = None,
+) -> list[str]:
     pack_dir = Path(pack_dir)
     errors: list[str] = []
     manifest_path = pack_dir / "manifest.json"
@@ -189,7 +274,9 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
     except Exception as exc:  # noqa: BLE001
         return errors + [f"无法读取 inference-v1 manifest：{exc}"]
 
-    overlap = _overlap_issue_numbers(sleuth_root)
+    overlap, skipped_yaml = _overlap_issue_numbers(sleuth_root)
+    if stats is not None:
+        stats["unparsable_kb_yaml"] = skipped_yaml
     ids_seen: set[str] = set()
     simulated_log_paths_scanned: list[Path] = []
 
@@ -266,11 +353,17 @@ def validate_pack(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
             origin_key = str(infer_entry.get("origin_key") or "")
             if not issue_num and not origin_key:
                 errors.append(f"{eid}: 缺来源指纹（既无 issue_number 也无 origin_key）")
-            for group, nums in overlap.items():
-                if issue_num and issue_num in nums:
-                    errors.append(f"{eid}: 内核 issue #{issue_num} 与 {group} 重合（要求零重合）")
-                if origin_key and origin_key in nums:
-                    errors.append(f"{eid}: 内核来源指纹 {origin_key} 与 {group} 重合（要求零重合）")
+            for group, entries in overlap.items():
+                if issue_num and issue_num in entries:
+                    paths = ", ".join(sorted(entries[issue_num]))
+                    errors.append(
+                        f"{eid}: 内核 issue #{issue_num} 与 {group} 案例主体重合（要求零重合）：{paths}"
+                    )
+                if origin_key and origin_key in entries:
+                    paths = ", ".join(sorted(entries[origin_key]))
+                    errors.append(
+                        f"{eid}: 内核来源指纹 {origin_key} 与 {group} 案例主体重合（要求零重合）：{paths}"
+                    )
             # 剥离清单一致性：复用公共 overlap_strip_set，核对本题与他题的 issue / 修复 PR / 重叠路径 / 来源指纹
             strip_issues, strip_prs, strip_paths = asof.overlap_strip_set(strip_cases, eid)
             strip_origin_keys = asof.overlap_origin_keys(strip_cases, eid)
@@ -533,11 +626,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="field-scene-v1 数据体检（零 API）")
     ap.add_argument("--pack-dir", default=str(PACK_DIR))
     ap.add_argument("--sleuth-root", default=str(REPO_ROOT))
+    ap.add_argument("--check", action="store_true", help="只做校验并返回退出码（默认行为）")
     args = ap.parse_args()
     pack_dir = Path(args.pack_dir).resolve()
     sleuth_root = Path(args.sleuth_root).resolve()
     try:
-        errors = validate_pack(pack_dir, sleuth_root)
+        stats: dict[str, Any] = {}
+        errors = validate_pack(pack_dir, sleuth_root, stats=stats)
     except Exception as exc:  # noqa: BLE001
         print(f"validate_dataset: 读取失败：{exc}", file=sys.stderr)
         return 2
@@ -548,7 +643,7 @@ def main() -> int:
         return 1
     manifest = load_manifest(pack_dir)
     counts = manifest.get("summary", {}).get("by_slice") or {}
-    print(
+    message = (
         "DATASET PASS: "
         f"{len(manifest.get('cases') or [])} dev samples verified "
         f"(log_noise {counts.get('log_noise', 0)}, "
@@ -556,6 +651,9 @@ def main() -> int:
         "0 overlap with knowledge/eval/golden/holdout; 0 time-travel leaks; 0 spoiler terms; "
         "0 desensitization hits)."
     )
+    if stats.get("unparsable_kb_yaml"):
+        message += f" Skipped {stats['unparsable_kb_yaml']} unparsable knowledge YAML file(s)."
+    print(message)
     return 0
 
 
