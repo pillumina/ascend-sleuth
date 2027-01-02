@@ -337,6 +337,25 @@ class DraftTest(unittest.TestCase):
         self.path.with_suffix(".report.md").write_text("当前报告", encoding="utf-8")
         self.assertEqual(auto.scan(self.root), {"items": [], "errors": 0})
 
+    def test_same_second_fact_correction_is_not_treated_as_earlier(self):
+        self._produce_report_and_confirm(case=True)
+        doc = yaml.safe_load(self.path.read_text(encoding="utf-8"))
+        report_ms = 1767225660057
+        doc["trace"] = [e for e in doc["trace"] if e.get("action") != "report"]
+        doc["trace"].append({"action": "report", "ts": report_ms})
+        for at, blocked in (
+            ("2026-01-01T00:01:00+00:00", True),       # 旧秒精度落回同一秒，不能判序
+            ("2026-01-01T00:01:00.057+00:00", True),   # 与报告同一毫秒
+            ("2026-01-01T00:01:00.424+00:00", True),   # 同秒更晚
+            ("2026-01-01T00:01:00.042+00:00", False),  # 同秒更早，明确在报告前
+        ):
+            with self.subTest(at=at, blocked=blocked):
+                doc["revisions"] = [{"at": at, "by": "user", "kind": "fact_corrected"}]
+                self.path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+                result = auto.scan(self.root)
+                self.assertEqual(len(result["items"]), 0 if blocked else 1)
+                self.assertEqual(result["errors"], 0)
+
     def test_zip_restores_confirmed_report_for_receiver(self):
         report = self._produce_report_and_confirm(case=True)
         self.item = auto.scan(self.root)["items"][0]

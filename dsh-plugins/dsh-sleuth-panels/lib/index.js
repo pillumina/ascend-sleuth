@@ -1,6 +1,6 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-host.js  (sha256:5b5222145d4c)
+//   dsh-plugins/ascend-panel/panel-host.js  (sha256:8a23508ffc6d)
 //   dsh-plugins/ev-panel/panel-host.js  (sha256:e332ffe412b8)
 // 校验：`node scripts/build_panel_bundle.js --check`（源文件改了没重跑生成器即红）。
 //
@@ -134,7 +134,7 @@ const PANELS = [
     id: 'ascend-panel',
     build(harness) {
       return (function () {
-// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:5b5222145d4c) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-host.js (sha256:8a23508ffc6d) 原文开始 ----
 return {
   apply(ctx) {
     const fs = ctx.get('fs')
@@ -1467,6 +1467,7 @@ return {
     // 打包使用插件所在的检出，避免读到其他会话的诊断。
     async function traceTask(args, action, drafting = false) {
       const task = drafting ? 'drafting' : 'packing'
+      const taskLabel = drafting ? '沉淀' : '打包'
       const selection = drafting ? ctx.get('agentDefaultModel')?.currentSelection?.() : null
       const model = selection?.provider && selection?.model
         ? { provider: selection.provider, model: selection.model } : null
@@ -1500,7 +1501,7 @@ return {
             ? '当前状态与开启任务时的授权不一致：' + diffs.join('；') + '。' : ''
           return { ok: false,
             error: mismatchNote + '当前生效权限为「' + permission.label + '」（来源：' + permission.sourceLabel
-              + '），需要工作区写权限才能执行' + task + '。请检查 DSH 权限设置或目录写权限。',
+              + '），需要工作区写权限才能执行' + taskLabel + '。请检查 DSH 权限设置或目录写权限。',
             permission: permissionView(permission), mismatch: diffs }
         }
         if (drafting && action !== 'disable' && (!model || model.provider !== args.provider || model.model !== args.model)) {

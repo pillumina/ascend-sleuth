@@ -93,7 +93,8 @@ class Fail(Exception):
 
 
 def now_iso() -> str:
-    return datetime.now().astimezone().replace(microsecond=0).isoformat()
+    # 毫秒精度与后台报告事件的 epoch 毫秒对齐，避免同一秒内的更正/事件先后被截断。
+    return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
 def today_iso() -> str:
@@ -113,6 +114,12 @@ def top_level_spans(text: str) -> dict[str, tuple[int, int]]:
             continue
         key = str(key_node.value)
         start = text.rfind("\n", 0, key_node.start_mark.index) + 1
+        # 别名（*id）在 compose 里会指向锚点节点，位置是定义处而不是别名行；按别名所在
+        # 整行收尾，否则删除/替换该键会把锚点定义留在别的块里或删掉。
+        if value_node.start_mark.index < key_node.end_mark.index:
+            nl = text.find("\n", start)
+            spans[key] = (start, len(text) if nl == -1 else nl + 1)
+            continue
         end = value_node.end_mark.index
         # 块结构的 end_mark 落在**下一行行首**（下一行的键或文件尾），此时不能顺着
         # find("\n") 往后走——那会把下一行的键一起吞掉（实测把 `ending:` 整行吃进
@@ -125,6 +132,29 @@ def top_level_spans(text: str) -> dict[str, tuple[int, int]]:
             end = len(text) if nl == -1 else nl + 1
         spans[key] = (start, end)
     return spans
+
+
+class _NoAliasDumper(yaml.SafeDumper):
+    """把共享引用展开成独立副本，避免写入口做文本替换时留成悬空锚点。"""
+
+    def ignore_aliases(self, data):
+        return True
+
+
+def _has_yaml_anchor_or_alias(text: str) -> bool:
+    try:
+        for event in yaml.parse(text):
+            if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None):
+                return True
+    except yaml.YAMLError:
+        return False
+    return False
+
+
+def _dump_without_aliases(doc: dict) -> str:
+    text = yaml.dump(tc.to_jsonable(doc), Dumper=_NoAliasDumper, allow_unicode=True,
+                     sort_keys=False, default_flow_style=False, width=10 ** 9)
+    return text if text.endswith("\n") else text + "\n"
 
 
 def put_block(text: str, key: str, block: str) -> str:
@@ -985,6 +1015,11 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
         raise Fail("E_STATE_CHANGED", "这单在别处被改过",
                    current={"status": doc.get("status"), "sha256": sha,
                             "at": last.get("at"), "by": last.get("by"), "source": last.get("source")})
+    if _has_yaml_anchor_or_alias(text):
+        # safe_dump 会为共享对象写 &锚点 / *别名；文本定点替换若删/改锚点定义所在块，
+        # 后续 compose 会因悬空别名失败或把文件写坏。先按解析值展开成无别名文本再编辑。
+        text = _dump_without_aliases(doc)
+        doc = load_text(text) or {}
 
     if args.to and args.to not in {x["value"] for x in vocab["statuses"]}:
         raise Fail("E_SCHEMA", "目标状态不在词表里", requirements=[x["value"] for x in vocab["statuses"]])
@@ -1179,6 +1214,12 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
         out_text = new_text
         if not text.endswith("\n") and out_text.endswith("\n"):
             out_text = out_text[:-1]
+        try:
+            preview = load_text(out_text)
+        except Exception as exc:
+            raise Fail("E_IO", "写入后校验失败，已回滚") from exc
+        if not isinstance(preview, dict) or not verify_untouched(before, preview):
+            raise Fail("E_IO", "写入后校验失败，已回滚")
         payload = out_text.replace("\n", newline).encode("utf-8")
         if bom:
             payload = b"\xef\xbb\xbf" + payload
@@ -1187,10 +1228,14 @@ def _apply_locked(root: Path, traces: Path, sid: str, args) -> dict:
             tmp.unlink(missing_ok=True)
             raise Fail("E_IO", "写盘后的内容与内存不一致，已放弃")
         os.replace(tmp, path)
-    after_raw = path.read_bytes()
-    after_body = after_raw[3:] if after_raw.startswith(b"\xef\xbb\xbf") else after_raw
-    after = load_text(after_body.decode("utf-8")) or {}
-    if not verify_untouched(before, after):
+    try:
+        after_raw = path.read_bytes()
+        after_body = after_raw[3:] if after_raw.startswith(b"\xef\xbb\xbf") else after_raw
+        after = load_text(after_body.decode("utf-8")) or {}
+    except Exception as exc:
+        path.write_bytes(raw)
+        raise Fail("E_IO", "写入后校验失败，已回滚") from exc
+    if not isinstance(after, dict) or not verify_untouched(before, after):
         path.write_bytes(raw)
         raise Fail("E_IO", "写入后校验失败，已回滚")
     undo_logged = None

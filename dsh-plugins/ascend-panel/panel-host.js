@@ -1330,6 +1330,7 @@ return {
     // 打包使用插件所在的检出，避免读到其他会话的诊断。
     async function traceTask(args, action, drafting = false) {
       const task = drafting ? 'drafting' : 'packing'
+      const taskLabel = drafting ? '沉淀' : '打包'
       const selection = drafting ? ctx.get('agentDefaultModel')?.currentSelection?.() : null
       const model = selection?.provider && selection?.model
         ? { provider: selection.provider, model: selection.model } : null
@@ -1363,7 +1364,7 @@ return {
             ? '当前状态与开启任务时的授权不一致：' + diffs.join('；') + '。' : ''
           return { ok: false,
             error: mismatchNote + '当前生效权限为「' + permission.label + '」（来源：' + permission.sourceLabel
-              + '），需要工作区写权限才能执行' + task + '。请检查 DSH 权限设置或目录写权限。',
+              + '），需要工作区写权限才能执行' + taskLabel + '。请检查 DSH 权限设置或目录写权限。',
             permission: permissionView(permission), mismatch: diffs }
         }
         if (drafting && action !== 'disable' && (!model || model.provider !== args.provider || model.model !== args.model)) {

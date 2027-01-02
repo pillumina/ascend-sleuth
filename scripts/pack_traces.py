@@ -135,6 +135,33 @@ def _as_int(value):
         return None
 
 
+def _time_window(value):
+    """把时间转成毫秒区间 [起点, 终点]；秒精度旧值覆盖整秒，无法判序时不当作更早。"""
+    ms = state._event_ms(value)
+    if ms is None:
+        return None
+    width = 1
+    if isinstance(value, str):
+        text = value.strip()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            width = 24 * 60 * 60 * 1000
+        else:
+            match = re.search(r"T\d{2}:\d{2}:\d{2}(?:\.(\d+))?", text)
+            if match:
+                digits = len(match.group(1) or "")
+                width = 1000 if digits == 0 else max(1, 10 ** (3 - min(digits, 3)))
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        width = 1 if float(value) >= 1e12 else 1000
+    return ms, ms + width - 1
+
+
+def _could_follow(item, report):
+    """item 是否可能落在 report 之后或同一无法判序的区间内。"""
+    if item is None:
+        return False
+    return bool(report is None or item[1] >= report[0])
+
+
 def _draft_report_usable(doc):
     """同名报告在场时，自动沉淀只在报告之后只有正向确认时放行。
 
@@ -153,18 +180,18 @@ def _draft_report_usable(doc):
         return False
 
     trace = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
-    report_times = [state._event_ms(e.get("ts")) for e in trace if e.get("action") == "report"]
-    report_times = [t for t in report_times if t is not None]
-    report_ms = max(report_times) if report_times else None
+    report_windows = [_time_window(e.get("ts")) for e in trace if e.get("action") == "report"]
+    report_windows = [w for w in report_windows if w is not None]
+    report = max(report_windows, key=lambda w: (w[1], w[0])) if report_windows else None
 
     fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
-    confirmed_ms = state._event_ms(fb.get("confirmed_at"))
+    confirmed = _time_window(fb.get("confirmed_at"))
     report_entries = [r for r in (doc.get("reports") or []) if isinstance(r, dict)]
-    report_entry_times = [state._event_ms(r.get("at")) for r in report_entries]
-    feedback_times = [t for t in [confirmed_ms] + report_entry_times if t is not None]
-    if report_ms is None:
+    report_entry_windows = [_time_window(r.get("at")) for r in report_entries]
+    feedback_windows = [w for w in [confirmed] + report_entry_windows if w is not None]
+    if report is None:
         # 旧单没有可比的 report 事件时间：沿用原保守判据，有回报时间就暂缓。
-        return not feedback_times
+        return not feedback_windows
 
     # 报告之后的事实更正（revisions）。后台报告自身写的修订不算新事实。
     for revision in doc.get("revisions") or []:
@@ -173,8 +200,8 @@ def _draft_report_usable(doc):
         if (str(revision.get("by") or "") == "background_report"
                 or str(revision.get("kind") or "") == "report_revision"):
             continue
-        at = state._event_ms(revision.get("at"))
-        if at is None or at > report_ms:
+        at = _time_window(revision.get("at"))
+        if at is None or _could_follow(at, report):
             return False
 
     # 报告之后的 trace 事件：只允许正向确认的 feedback，其余按实质变化处理。
@@ -182,21 +209,21 @@ def _draft_report_usable(doc):
         action = str(event.get("action") or "")
         if action == "report":
             continue
-        at = state._event_ms(event.get("ts") if event.get("ts") is not None else event.get("at"))
+        at = _time_window(event.get("ts") if event.get("ts") is not None else event.get("at"))
         if at is None:
             return False
-        if at <= report_ms:
+        if not _could_follow(at, report):
             continue
         if action == "feedback" and str(event.get("outcome") or "") == "resolved":
             continue
         return False
 
     # 报告之后的回报：正向现场确认不挡，其余回报或非现场回报暂缓。
-    if confirmed_ms is not None and confirmed_ms > report_ms:
+    if confirmed is not None and _could_follow(confirmed, report):
         if str(fb.get("outcome") or "") != "resolved":
             return False
-    for entry, at in zip(report_entries, report_entry_times):
-        if at is None or at <= report_ms:
+    for entry, at in zip(report_entries, report_entry_windows):
+        if not _could_follow(at, report):
             continue
         if str(entry.get("source") or "") != "field" or str(entry.get("result") or "") != "from_report":
             return False
@@ -205,8 +232,8 @@ def _draft_report_usable(doc):
     for transition in doc.get("transitions") or []:
         if not isinstance(transition, dict):
             continue
-        at = state._event_ms(transition.get("at"))
-        if at is None or at <= report_ms:
+        at = _time_window(transition.get("at"))
+        if not _could_follow(at, report):
             continue
         if str(transition.get("action") or "") != "reopen" and str(transition.get("to") or "") == "resolved":
             continue
