@@ -7,7 +7,8 @@
   · 全角弯引号与术语表禁用词命中
   · 第 40 条管理黑话命中；「对齐」放行；代码块与行内反引号跳过
   · 超长段落预警：600 字边界、表格与代码块不算段落；预警不影响 --strict 退出码
-  · --base 增量筛选
+  · 第 25 条句长：链接路径不计字、表格按列分开算、norms-allow 豁免
+  · --base 增量筛选：按新增或改动的行收窄，纯删除与未动存量行/段落不报
   · 可选文件缺失不崩溃
 """
 
@@ -43,6 +44,17 @@ def _run_main(argv: list[str]) -> tuple[int, str, str]:
     with redirect_stdout(out), redirect_stderr(err):
         code = cwn.main(argv)
     return code, out.getvalue(), err.getvalue()
+
+
+def _paragraph_text(size: int) -> str:
+    """造一个非空白字符数正好是 size 的正文段落。"""
+    parts: list[str] = []
+    total = 0
+    while total < size:
+        take = max(1, min(49, size - total - 1))
+        parts.append("字" * take + "。")
+        total += take + 1
+    return "\n".join(parts) + "\n"
 
 
 class _InDir:
@@ -180,6 +192,11 @@ class ParagraphWarningTest(unittest.TestCase):
         text = "".join(f"- 第 {i} 条：{'字' * 120}\n" for i in range(6))
         self.assertEqual(self._warnings(text), [])
 
+    def test_link_path_is_not_counted_in_paragraph_size(self):
+        link = "[标签](https://example.com/" + "a" * (PARAGRAPH_MAX + 50) + ")"
+        text = "字" * 200 + "。" + link + "\n"
+        self.assertEqual(self._warnings(text), [])
+
     def test_warning_does_not_change_strict_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sample.md"
@@ -294,6 +311,149 @@ class BaseModeTest(unittest.TestCase):
             code, _out, err = _run_main(["--base", "no/such/ref"])
         self.assertEqual(code, 2)
         self.assertTrue(err.strip())
+
+
+class IncrementalLineModeTest(unittest.TestCase):
+    """--base 增量模式：只报新增或改动的行，未动的存量行与段落不报。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name)
+        _git(self.repo, "init")
+        _git(self.repo, "config", "user.email", "t@example.com")
+        _git(self.repo, "config", "user.name", "t")
+
+    def _commit(self, files: dict[str, str]) -> None:
+        for rel, text in files.items():
+            self._write(rel, text)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-m", "commit")
+
+    def _write(self, rel: str, text: str) -> None:
+        path = self.repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_text_lf(path, text)
+
+    def test_changed_lines_reports_only_added_or_modified_lines(self):
+        self._commit({"README.md": "第一行。\n第二行。\n第三行。\n"})
+        self._write("README.md", "第一行。\n第二行改。\n第三行。\n新增行。\n")
+        with _InDir(self.repo):
+            lines = cwn.changed_lines("HEAD")
+        self.assertEqual(lines, {"README.md": {2, 4}})
+
+    def test_changed_lines_omits_pure_deletion(self):
+        self._commit({"README.md": "第一行。\n第二行夹具。\n"})
+        self._write("README.md", "第一行。\n")
+        with _InDir(self.repo):
+            lines = cwn.changed_lines("HEAD")
+        self.assertEqual(lines, {})
+
+    def test_pure_deletion_reports_no_hit(self):
+        self._commit({"README.md": "第一行。\n第二行夹具。\n"})
+        self._write("README.md", "第一行。\n")
+        with _InDir(self.repo):
+            code, out, _err = _run_main(["--base", "HEAD", "--strict"])
+        self.assertEqual(code, 0)
+        self.assertIn("共 0 条命中", out)
+
+    def test_modifying_clean_line_ignores_existing_hit(self):
+        self._commit({"README.md": "第一行。\n第二行夹具。\n第三行干净。\n"})
+        self._write("README.md", "第一行。\n第二行夹具。\n第三行改干净。\n")
+        with _InDir(self.repo):
+            code, out, _err = _run_main(["--base", "HEAD", "--strict"])
+        self.assertEqual(code, 0)
+        self.assertIn("共 0 条命中", out)
+
+    def test_hit_on_modified_line_reports_only_changed_line(self):
+        self._commit({"README.md": "第一行夹具。\n第二行干净。\n"})
+        self._write("README.md", "第一行夹具。\n第二行夹具。\n")
+        with _InDir(self.repo):
+            code, out, _err = _run_main(["--base", "HEAD", "--strict"])
+        self.assertEqual(code, 1)
+        self.assertIn("README.md:2", out)
+        self.assertNotIn("README.md:1", out)
+        self.assertIn("共 1 条命中", out)
+
+    def test_appending_to_paragraph_past_limit_reports_w1(self):
+        self._commit({"README.md": _paragraph_text(cwn.PARAGRAPH_MAX - 80)})
+        self._write("README.md",
+                    _paragraph_text(cwn.PARAGRAPH_MAX - 80) + "字" * 100 + "。\n")
+        with _InDir(self.repo):
+            code, out, _err = _run_main(["--base", "HEAD", "--strict-warnings"])
+        self.assertEqual(code, 1)
+        self.assertIn("W1", out)
+
+    def test_deleting_unrelated_line_ignores_existing_long_paragraph(self):
+        paragraph = _paragraph_text(cwn.PARAGRAPH_MAX + 20)
+        self._commit({"README.md": paragraph + "\n待删除行。\n"})
+        self._write("README.md", paragraph)
+        with _InDir(self.repo):
+            code, out, _err = _run_main(["--base", "HEAD", "--strict-warnings"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("W1", out)
+
+    def test_editing_other_line_ignores_existing_long_paragraph(self):
+        paragraph = _paragraph_text(cwn.PARAGRAPH_MAX + 20)
+        self._commit({"README.md": paragraph + "\n干净段落。\n"})
+        self._write("README.md", paragraph + "\n干净段落改。\n")
+        with _InDir(self.repo):
+            code, out, _err = _run_main(["--base", "HEAD", "--strict-warnings"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("W1", out)
+
+
+class SentenceLengthTest(unittest.TestCase):
+    """第 25 条句长：链接路径不计字、表格按列算、支持 norms-allow 豁免。"""
+
+    def _hits(self, text: str) -> list:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.md"
+            write_text_lf(path, text)
+            with _InDir(tmp):
+                return cwn.check_file(Path("sample.md"))
+
+    def test_markdown_link_path_is_not_counted(self):
+        url = "https://example.com/" + "a" * (cwn.SENTENCE_MAX + 60)
+        hits = self._hits(f"见[这份说明]({url})。\n")
+        self.assertNotIn("25", _rules_of(hits))
+
+    def test_visible_link_text_over_limit_is_reported(self):
+        long_label = "字" * (cwn.SENTENCE_MAX + 1)
+        hits = self._hits(f"[{long_label}](https://example.com/x)。\n")
+        self.assertIn("25", _rules_of(hits))
+        self.assertTrue(any("句长 101 字" in desc for _r, _l, desc, _f in hits))
+
+    def test_long_chinese_sentence_with_long_english_link_is_reported(self):
+        long_label = "字" * (cwn.SENTENCE_MAX + 1)
+        url = "https://example.com/" + "a" * (cwn.SENTENCE_MAX + 40)
+        hits = self._hits(f"[{long_label}]({url})。\n")
+        self.assertIn("25", _rules_of(hits))
+
+    def test_table_cells_are_counted_separately(self):
+        row = "| " + " | ".join(["甲" * 30] * 4) + " |\n"
+        self.assertGreater(len(row), cwn.SENTENCE_MAX)
+        hits = self._hits(row)
+        self.assertNotIn("25", _rules_of(hits))
+
+    def test_separator_cell_is_skipped(self):
+        row = "| " + "甲" * 30 + " | " + "-" * (cwn.SENTENCE_MAX + 1) + " |\n"
+        hits = self._hits(row)
+        self.assertNotIn("25", _rules_of(hits))
+
+    def test_long_sentence_in_one_table_cell_is_reported(self):
+        row = "| " + "甲" * (cwn.SENTENCE_MAX + 1) + " | 短 |\n"
+        hits = self._hits(row)
+        self.assertIn("25", _rules_of(hits))
+        self.assertTrue(any("句长 101 字" in desc for _r, _l, desc, _f in hits))
+
+    def test_norms_allow_exempts_long_sentence(self):
+        long_sentence = "字" * (cwn.SENTENCE_MAX + 1) + "。"
+        self.assertIn("25", _rules_of(self._hits(long_sentence + "\n")))
+        same_line = self._hits(long_sentence + " <!-- norms-allow:25 引用原值 -->\n")
+        self.assertNotIn("25", _rules_of(same_line))
+        prev_line = self._hits("<!-- norms-allow:25 引用原值 -->\n" + long_sentence + "\n")
+        self.assertNotIn("25", _rules_of(prev_line))
 
 
 if __name__ == "__main__":
