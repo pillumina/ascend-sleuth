@@ -12,7 +12,7 @@ from groom_causality import claim_issues, evidence_questions, numbered_sources, 
 from groom_causality import expand_review_refs, review_issues, source_hashes, source_questions, source_texts  # noqa: E402
 from groom_common import json_case  # noqa: E402
 from groom_record import _matches_case, aggregate, apply_evidence_guard, validate_primary  # noqa: E402
-from tests.groom_fixtures import causal_review  # noqa: E402
+from tests.groom_fixtures import causal_review, git  # noqa: E402
 
 
 class EvidenceQuestionsTest(unittest.TestCase):
@@ -487,6 +487,8 @@ class CausalReviewTest(unittest.TestCase):
     def test_trace_accepts_only_user_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            # 临时目录也可在检出内部，不能把测试 trace 解析到外层真实仓库。
+            git(root, "init", "-q", "-b", "main")
             (root / "traces").mkdir()
             path = root / "postmortems" / "inbox" / "sample.case.yaml"
             path.parent.mkdir(parents=True)

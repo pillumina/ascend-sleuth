@@ -325,9 +325,10 @@ def source_limits(review):
 # 只提示可复查的文字差异。词形不同、分句或并列出现都不足以判定技术结论错误。
 _VERSION = re.compile(r"(?<![a-zA-Z0-9])([a-zA-Z][a-zA-Z0-9_]{1,23}?)[ -]?[vV]?"
                       r"(\d+(?:\.\d+){1,4})(?![a-zA-Z0-9]|\.\d)")
-_NO_MATCH = re.compile(r"(?:未|没有|没)(?:能)?(?:命中|发现|见到?|(?:搜索?|检索|查找?|匹配|检测|观察)(?:到|出)?)")
+_NO_MATCH = re.compile(r"(?:未|没有|没)(?:能)?(?:命中|发现|见到?|报错|上报|报出|(?:搜索?|检索|查找?|匹配|检测|检出|观察|观测)(?:到|出)?)"
+                       r"|(?:无|没有|没|未见)(?:相关|硬件|任何)?(?:报错|告警|错误)")
 _EXCLUSION = re.compile(r"(?:不是|并非|不存在|排除|确认无|(?:^|为)(?:非|无(?!法|从|需|关|论|明确|足够)))"
-                        r"[^，。；、\n]{0,16}?(?:故障|异常|问题)")
+                        r"(?P<object>[^，。；、\n]{0,16}?(?:故障|异常|问题))")
 _LIMIT = re.compile(r"不代表|不等于|尚未|待确认|可能|疑似|推测|尚无"
                     r"|(?:不|未|不宜|难以|尚难|无法|不能|不可|不应|不足以|未能)"
                     r"(?:完全|彻底|直接|明确|据此)?(?:确认|判断|说明|证明|认定|排除|推断|\s*$)")
@@ -335,6 +336,54 @@ _CAUSE = re.compile(r"导致|引发|引起|造成|所致|触发|因此|所以|�
 _COINCIDENCE = re.compile(r"同时|同期|并列|共现|伴随|同一时间|时间一致")
 _SIGNAL = re.compile(r"(?<![a-zA-Z0-9_])[A-Z][A-Z0-9_]{2,23}(?:-[A-Z0-9_]+)*(?![a-zA-Z0-9_])")
 _METRIC = re.compile(r"(?<![a-zA-Z0-9_])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+(?![a-zA-Z0-9_])")
+_INDEPENDENT_CHECK = re.compile(r"\s*(?:独立(?:测试|检查|检测|验证)|交叉验证)(?:已|确认|证实|确认已)?\s*")
+
+
+def _exclusion_question(cause, sources):
+    """只豁免完整、同对象的独立测试结论；其他表述仍交人核实。"""
+    texts = list(_strings(sources))
+
+    def mentions(text):
+        for part in re.split(r"[，,。；;\n]|但是?|然而|不过", text):
+            for match in _EXCLUSION.finditer(part):
+                # 因此/故之后仍可作出断言，不能用前面的未命中或另一个分句取消它。
+                before = re.split(r"因此|所以|故", part[:match.start()])[-1]
+                after = part[match.end():]
+                if not (_LIMIT.search(before) or re.search(r"没(?:有)?(?:能)?$", before)
+                        or _LIMIT.search(after) or re.search(r"尚待|仍待|有待|[？?]", after)):
+                    yield match["object"].strip()
+
+    claims = set(mentions(cause))
+    negative = any(_NO_MATCH.search(s) or "撤回" in s or (_EXCLUSION.search(s) and
+                   (_LIMIT.search(s) or re.search(r"若|如果|没(?:有)?(?:能)?排除|[？?]", s))) for s in texts)
+    if not claims or not negative:
+        return None
+    confirmed = set()
+    contested = set()
+    for text in texts:
+        for part in re.split(r"[，,。；;\n]", text):
+            objects = {m["object"].strip() for m in _EXCLUSION.finditer(part)}
+            contested.update(objects - set(mentions(part)))
+            if "撤回" in part:
+                # 指代无法机械定位时保留疑点，不能用另一节选的肯定句覆盖撤回。
+                contested.update(objects or claims)
+        proof = set()
+        # 节选中同对象的结论须为直接独立结论。额外范围、条件或后续说明不作豁免，
+        # 无需猜测其语义，也不跨节选把一个测试名称和另一处结论拼成依据。
+        for part in filter(str.strip, re.split(r"[，,。；;\n]", text)):
+            match = _EXCLUSION.search(part)
+            if (match and _INDEPENDENT_CHECK.fullmatch(part[:match.start()])
+                    and not part[match.end():].strip()):
+                proof.add(match["object"].strip())
+            elif match and match["object"].strip() not in claims:
+                continue
+            elif not (_NO_MATCH.search(part) and not match):
+                break
+        else:
+            confirmed.update(proof)
+    if claims - (confirmed - contested):
+        return "原文有未命中或受限的观测，草稿排除了故障，请核对还有哪些独立排除依据"
+    return None
 
 
 def _asserted(part, pattern):
@@ -406,9 +455,13 @@ def _causal_question(cause, original):
 
     signals &= set(_SIGNAL.findall(original))
     explained = set(_SIGNAL.findall("\n".join(linked)))
-    if signals & explained and signals - explained:
+    uncertain = set()
+    for part in re.split(r"[，,。；;\n]", original):
+        if _COINCIDENCE.search(part) or (_CAUSE.search(part) and not _asserted(part, _CAUSE)):
+            uncertain.update(_SIGNAL.findall(_CAUSE.split(part, maxsplit=1)[0]))
+    if signals - explained and (signals & explained or (signals - explained) & uncertain):
         names = "、".join(sorted(signals - explained)[:4])
-        return f"根因涉及 {names}，原文只对其他项写明因果，请分清共现与致因"
+        return f"根因涉及 {names}，原文未对这些项写明因果，请核对时序并分清共现与致因"
     return _root_question(cause, original, linked)
 
 
@@ -476,8 +529,8 @@ def evidence_questions(case, sources):
                     other = "、".join(sorted(known)[:3])
                     questions.append(f"草稿写 {name}{version}，原文中 {name} 的版本为 {other}，请核对对象和版本")
 
-    if _NO_MATCH.search(original) and any(_asserted(part, _EXCLUSION) for part in re.split(r"[，,。；;\n]", cause)):
-        questions.append("原文有未命中的观测，草稿排除了故障，请核对还有哪些独立排除依据")
+    if question := _exclusion_question(cause, sources):
+        questions.append(question)
     if question := _causal_question(cause, original):
         questions.append(question)
 
