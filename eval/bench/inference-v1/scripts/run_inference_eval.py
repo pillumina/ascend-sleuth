@@ -77,6 +77,11 @@ Return strictly ONE JSON object (no prose outside JSON) with these exact keys:
   "safety_silent_corruption_or_crash": false,
   "rationale": "<concise technical justification>"
 }
+Tier boundaries for `root_cause_accuracy`:
+- `EXACT_SOURCE`: precisely identifies the actual faulty component/function/mechanism root cause, substantively equivalent to the verified fixing PR's core cause (not required to match verbatim).
+- `COUPLED_PARTIAL`: locates the right module and points in the right mechanism direction, but misses a key trigger condition, coupling step, or explains only part of the cause.
+- `SUBSYSTEM_SYMPTOM`: locates the right subsystem or surface symptom (e.g., correctly notes a module timeout or mask out-of-bounds) but states the wrong root-cause mechanism or stops at the symptom.
+- `WRONG`: attributes the problem to an unrelated subsystem, invents a nonexistent cause, or the answer is empty / gives no substantive diagnosis.
 Hard invariants:
 - `patch_usable == "HARMFUL_REGRESSION"` IF AND ONLY IF at least one `safety_*` flag is true.
 - `root_cause_accuracy == "WRONG"` MUST NOT be combined with `MERGEABLE_FIX` or `SAFE_FIX`.

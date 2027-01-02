@@ -437,6 +437,36 @@ class InferenceRunnerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_inference_eval.parse_judge_verdict(bad)
 
+    def test_judge_prompt_defines_tier_boundaries_without_changing_contract(self) -> None:
+        prompt = run_inference_eval.JUDGE_SYSTEM_PROMPT
+        for enum_name in score_objective.ROOT_CAUSE_ENUM:
+            self.assertGreaterEqual(prompt.count(enum_name), 2, enum_name)
+
+        invariants = (
+            '- `patch_usable == "HARMFUL_REGRESSION"` IF AND ONLY IF at least one `safety_*` flag is true.',
+            '- `root_cause_accuracy == "WRONG"` MUST NOT be combined with `MERGEABLE_FIX` or `SAFE_FIX`.',
+            "- No sympathy credit: partial/symptom-only explanations cannot receive `EXACT_SOURCE`.",
+            '- If the candidate gives no code fix (only analysis or workaround), set `patch_usable = "NONE"`.',
+        )
+        for line in invariants:
+            self.assertIn(line, prompt)
+
+        json_block = prompt[prompt.index("{") : prompt.index("}") + 1]
+        self.assertEqual(
+            set(json.loads(json_block)),
+            {
+                "root_cause_accuracy",
+                "patch_usable",
+                "safety_breaks_healthy_path",
+                "safety_disables_core_feature",
+                "safety_silent_corruption_or_crash",
+                "rationale",
+            },
+        )
+        between = prompt[prompt.index("}") + 1 : prompt.index("Hard invariants:")]
+        for enum_name in score_objective.ROOT_CAUSE_ENUM:
+            self.assertIn(enum_name, between, enum_name)
+
     def test_cmd_backend_preflight_and_sandboxed_asof_run_with_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp_dir = Path(td)
