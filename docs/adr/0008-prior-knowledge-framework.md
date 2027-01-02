@@ -19,6 +19,7 @@ Adopted（2026-08-27 合入后随使用修订，见下"修订记录"）
 | 5 | 2026-08-31 | 激活机制简化（基于"PR 合入即生效、不再二次翻牌"的 review）：**to-reference 产出即 `status: active`**，PR review 即审核闸门——approve + 合入即进入诊断上下文，无 draft 中间态（未合入的 PR 分支不 main，天然隔离未审内容，隔离语义从 draft 状态迁移到合入动作）；深审门槛（case-derived methodology ≥3 条 case 引用）前置到产出时，由 PR CI 强制把关（产出时不达标直接红，不以 active 合入未达门槛词条）；遗留 draft（修订 5 前产出）由 groom R1 按需清理；修订 active 内容仍为 kb/high-risk 双签（§1.7 不变） |
 | 6 | 2026-09-09 | tool 层组织规则（基于 msprobe 工具链文档选摘的 review）：新增 §1.9——**tool 的组织单元 = 一个「诊断用途面」**（不是「一个可执行文件」、不是「一个子命令」），是 §1.5「组织单元 = 验证单元」在 tool 层的实例化；判据三问（同源 / 同诊断 / 同输出语义），同用途面子命令嵌套 `content.commands`（追加不新建）；检索键必须前置到 `title`/`summary` 开头（summary 层会截断）；split/merge 由 groom 信号表驱动、只建议不自动（原则十一）；**不引入 `aliases`**（零消费方的死元数据）、**暂不给 `verify_references.py` 加 `commands` 形态校验**（未满足 CI 准入的"复发 ≥2 次"） |
 | 7 | 2026-12-19 | 交互与审核证据校准（基于评审负担与跨文档冲突的 review）：①**确认单统一替代分层 grill**——所有入口先出一张 grill-me 式确认单（问题 + 默认方案 + 依据 + 置信度 + 不回答后果，每轮最多 5 题、同类合并、阻塞项分轮追问到收敛（可降级项不占题）），official-doc 只出冲突、缺边界、形态分歧、未提取来源等决策项，0 题也先给摘要确认；engineer-input / case-derived 的意图、边界、出处、反例、共性、差异、覆盖并进同一张确认单；②**形态推荐**——按内容形态推荐落法（A3-910C 与 A5-950 这类差异拆成按平台范围的两条断言并互链，不建"差异词条"），只用已登记 type 与字段；③**断言级冲突扫描**——拆出主题键 + 适用范围 + 取值，对照 active references 与 skills/ 正文；同范围不同值只拦下冲突断言（不 active、不 pending-review、不自动选边），裁决后重跑；④**置信度只进确认单与 PR 审核简报**（高/中/低三档，不写词条、不改 schema），阻断仅限冲突未裁、适用平台/版本无法确定、口述形态与推荐不符三类；⑤落盘前固定输出产出摘要确认后写文件，PR 模板新增「审核简报」节（作者侧填写，独立预核意见保留），不新增脚本与 CI 门；⑥产出前 agent 主动自查加载可达性（tool 闸门绑定、methodology category）、summary 路由句、易腐事实版本 pin 与入库准入；⑦补源码输入专段（commit pin、源码定位、私有代码只留 `source_ref`）、每条断言 `evidence` 带原文锚点、版本缺陷/已知问题默认落 `software-fact`（有现象→根因→处理时 `fault-pattern`）；⑧**提交 PR 联动**——产出摘要确认同一次交互授权写入与开 PR；自动建或复用 `kb/*` 分支，复用主检出 settings 的 `target.remote` / `target.base` 与 groom 同一套推荐顺序（未配置时选一次并写回，显式指定优先，不默认 `origin`）；只暂存本次文件；自动起草完整 PR body 并经平台助手创建；无权限、无远端适配器时本地保留并给可复制命令；不新增周批 groom 接入步骤。 |
+| 8 | 2027-01-02 | 统一查找索引与本地确定性查询（基于 references 规模越过修订 2 触发线的 review）：①修订 2 留的触发条件（文件数 > 50）已满足——实测 `references/*/*.yaml` 297 个文件、methodology 53 条，故扩展为「全类型统一元数据目录 + 6 类内容路径的精确键索引」`references/_lookup-index.yaml`（`scripts/build_ref_lookup_index.py` 生成，动态扫描目录、类型清单读 `references/_types.yaml`、域清单读 `domains.yaml`）；②生成面治理对齐 ADR-0012——主干 `rebuild_generated.py` 重建、PR 只交源文件、`--check` 进 CI 的 `reference-validation` 且已登记 `generated_plane.py`；③一并交付本地确定性查询 `scripts/ref_query.py`（`lookup` / `show` / `list`，精确键一对多全量返回、错误码规范化与 `_code-gaps.yaml` 跳板、纯标准库 BM25）；④与现有 `_summary-index.yaml`、`_procedure-index*`、`_code-gaps.yaml` 并存不互相破坏，本阶段专供 `ref_query.py` 读取，旧索引退役时机留待后续按实测决定（见 Open Questions Q1）。 |
 
 ## Deciders
 
@@ -124,6 +125,19 @@ reference 是先验知识的**统一载体**，与 case 并列：
 | **关联不合并** | 独立词条**不动态聚类成新文件**——独立性（各自验证/生命周期）是价值，强行合并破坏它。主题聚合由 `tags`（主题标签）+ `related_references`（互链）承担；聚合是**检索层的职责，不是文件层的职责** | `tags` / `related_references` 可选字段；diagnose 检索按标签聚合 |
 
 **不引入图存储（明确否决）**：知识关联（错误码→族、case→reference、同主题互链）都是**轻量单跳、词法可表达**的（字段/标签/ref id），YAML + 词法检索完全承载。图的价值在多跳遍历（A→B→C 传导），而诊断是线性确认 + 辅助定位，不需要多跳。图的形态（语义存储）失去 git 审计链——与 ADR-0002 否决向量检索的同一逻辑。**v2 的 trace 结构挖掘若需图算法，作为离线分析工具的内存数据，永不成为持久存储形态。**
+
+### 1.6.1 统一查找索引与本地确定性查询（修订 8 引入）
+
+修订 2 给先验层的检索留了渐进路径：触发条件是「文件数 >50 或 diagnose trace 显示 reference 检索退化」，触发后生成索引（见 Open Questions Q1）。修订 8 用脚本现算确认第一条已满足：`references/*/*.yaml` 共 297 个文件，其中 methodology 53 条（`scripts/build_ref_lookup_index.py` 的扫描口径，跳过 `_archive/` 与 `_` 开头文件/目录）。因此本阶段把索引扩成全类型统一元数据目录 + 6 类内容路径的精确键索引，落到 `references/_lookup-index.yaml`：
+
+- **`catalog`**：全部词条的元数据目录，无条件投影 `id / type / title / summary / applies_to / status / last_verified / file`，有则带上 `categories`、`related_references` 与其它顶层可选字段；
+- **精确键索引**：`error_codes`（`content.errors[].code`，同时存原始码与规范化查找键）、`env_vars`（`content.variables[].name`）、`commands`（`content.command`、`content.tool_name` 与结构化子命令）、`fault_patterns`（`content.patterns[].pattern`）、`compat`（`content.component` 与 `content.matrix[].version`）；每张表一对多，同一键的多条词条不互相覆盖；
+- **生成器** `scripts/build_ref_lookup_index.py` 动态扫描 `references/*/*.yaml`，类型清单读 `references/_types.yaml`、域清单读 `domains.yaml`，不写死族文件名、域清单或目录表；单个坏文件跳过并在 stderr 告警、结尾报「跳过 N 个文件」，全库读不到才失败；
+- **读侧** `scripts/ref_query.py` 是本地确定性查询命令：`lookup` 组合多个精确键（数字码、`0x` 码与 command-side-effect 可同一次查，错误码按去 `0x`、去前导零、统一大小写的规则匹配，未命中时按 `references/errors/_code-gaps.yaml` 给跳板提示）、`show` 按 id 读全文或指定段、`list` 按 type 列词条；`--q` 走纯标准库 BM25（英文按非字母数字切、中文按 2-gram，标题、精确标识符与平台字段加权，带文档长度归一化），默认输出摘要卡、速览、命中总数与类型分布并支持 `--offset` 翻页；索引缺失返回退出码 2 并提示重建，不静默报 0 命中。
+
+生成面治理对齐 ADR-0012：`references/_lookup-index.yaml` 写入 `scripts/generated_plane.py` 的 `GENERATED_FILES`，由主干 `scripts/rebuild_generated.py` 的 `BUILDERS` 重建、`CHECKS` 校验；PR 只交源文件，`--check` 进 `.github/workflows/kb-checks.yml` 的 `reference-validation` job（该 job 已先跑 `./.github/actions/rebuild-generated`，首次引入不需要在 PR 提交生成物）。生成物不写日期，排序确定，变更随源文件走。
+
+与现有索引并存：`references/_lookup-index.yaml` 与 `references/_summary-index.yaml`、`references/_procedure-index*`、`references/errors/_code-gaps.yaml` 并存，不删除也不改变它们的消费口径；本阶段 `_lookup-index.yaml` 专供 `scripts/ref_query.py` 确定性读取，旧索引是否退役、何时退役留待后续按检索实测决定（见 Open Questions Q1）。诊断步骤 2 的键触发已改为优先调用 `ref_query.py lookup`，背景层仍读 `_summary-index.yaml`。
 
 ### 1.7 reference 修订机制（修订 3 引入）
 
@@ -633,6 +647,8 @@ to-reference skill 设计与 to-postmortem 对称——to-postmortem 产出 case
 | 触发后 | 文件数 >50，**或** diagnose trace 显示 reference 检索耗时上升 / 漏检增多 | 生成 `references/_index.yaml`（新增 `build_references_index.py`，与 `build_index.py` 同构）：每文件一条 `id/type/title/summary/applies_to + file` 定位——阶段 2.5 平台匹配从"扫目录读 summary"变"读一个索引文件"（与 case 层同构，原则二：阶段一固定读索引） |
 
 **index 结构**（触发后）：按 type 分节 + 平台索引 + 主题标签索引——阶段 2.5 按"平台 + 标签"一次过滤。触发条件的判定由 groom 每次运行检查（文件数 / trace 指标），达到即提建议，**不自动生成**（建议与决定分离）。
+
+**修订 8（2027-01-02）**：触发条件已满足（实测 297 个 `references/*/*.yaml` 文件、methodology 53 条），已落地 `references/_lookup-index.yaml` 与 `scripts/ref_query.py`（见 §1.6.1）。现有 `_summary-index.yaml`、`_procedure-index*`、`_code-gaps.yaml` 并存不互相破坏；旧索引何时退役按后续检索实测决定。
 
 ### Q2. methodology 深审的"3 条 case 印证"是否要按 type 细分？
 

@@ -304,6 +304,7 @@ jobs:
       # 错误码缺口索引：故障模式表里出现、而错误表没有行的码——那是"错误表未命中"时的
       # 唯一跳板。漂移会让跳板指向一个不存在的条目，而读侧无从分辨"库里没有"与"跳板坏了"。
       - run: python3 scripts/build_error_gap_index.py --check
+      - run: python3 scripts/build_ref_lookup_index.py --check
 
   metrics-validation:
     needs: changes

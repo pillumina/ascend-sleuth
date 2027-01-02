@@ -14,6 +14,7 @@ GENERATED_FILES = (
     "references/_summary-index.yaml",
     "references/_procedure-index.yaml",
     "references/errors/_code-gaps.yaml",
+    "references/_lookup-index.yaml",
     "triage-tree.yaml",
     "metrics/timeline.yaml",
     "metrics/field.yaml",
