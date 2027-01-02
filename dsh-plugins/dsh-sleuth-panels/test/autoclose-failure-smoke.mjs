@@ -1,10 +1,11 @@
 // 自动收尾读模型：失败项带 status/reason；没有本地草稿的不算待处理；
 // .done 与 cleanup-log 分开统计；sweep-log 没写成功时用插件状态兜底。
+import './trace-pack-smoke.mjs'
 import assert from 'node:assert'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { apply } from '../lib/index.js'
+import { panelRpc } from './panel-rpc.mjs'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'autoclose-failure-'))
 const inbox = path.join(root, 'postmortems', 'inbox')
@@ -22,7 +23,7 @@ fs.writeFileSync(path.join(groom, 'pr-state.json'), JSON.stringify({
   schema: 'groom-pr-state/v1',
   prs: {
     'E2E-FAIL': { state: 'merged', url: 'https://example/pull/1', platform: 'github',
-      repo: 'example/repo', number: 1, merge_commit: 'aaaaaaaaaaaa',
+      repo: 'example/repo', number: 1, merge_commit: 'aaaaaaaaaaaa', submission_id: 'a'.repeat(64),
       checked_at: '2026-11-11T09:00:00+08:00' },
     'E2E-LOCK': { state: 'merged', url: 'https://example/pull/2', platform: 'github',
       repo: 'example/repo', number: 2, checked_at: '2026-11-11T09:00:01+08:00' },
@@ -34,7 +35,10 @@ fs.writeFileSync(path.join(groom, 'pr-state.json'), JSON.stringify({
 }))
 fs.writeFileSync(path.join(groom, 'sweep-log.jsonl'), JSON.stringify({
   at: '2026-11-11T09:00:00+08:00', source: 'plugin', ok: false, merged: 4,
-  results: [{ draft: 'E2E-FAIL', drafts: ['E2E-FAIL'], status: 'failed', reason: 'boom from log' }],
+  results: [
+    { draft: 'E2E-FAIL', submission_id: 'a'.repeat(64), status: 'failed', reason: 'boom from log' },
+    { draft: 'E2E-FAIL', submission_id: 'b'.repeat(64), status: 'closed' },
+  ],
 }) + '\n')
 fs.writeFileSync(path.join(groom, 'autoclose-state.json'), JSON.stringify({
   enabled: true,
@@ -66,71 +70,14 @@ fs.writeFileSync(path.join(groom, 'close-log.jsonl'), JSON.stringify({
   reason: 'manual boom',
 }) + '\n')
 
-const SESSION = { id: 'test', header: { cwd: root } }
-const fsSvc = {
-  resolve(target, opts) {
-    const cwd = (opts && opts.cwd) || root
-    return path.isAbsolute(String(target)) ? String(target) : path.resolve(cwd, String(target))
-  },
-  processPath(p) { return p },
-  async readText(target) { return fs.readFileSync(target, 'utf8') },
-  async listDir(target) {
-    return fs.readdirSync(target, { withFileTypes: true }).map(entry => ({
-      name: entry.name,
-      type: entry.isDirectory() ? 'directory' : 'file',
-      isDirectory: entry.isDirectory(),
-    }))
-  },
-  async writeText(target, text) { fs.writeFileSync(target, text, 'utf8') },
-  async mkdir(target) { fs.mkdirSync(target, { recursive: true }) },
-}
-
-let route = null
-const webCtx = {
-  effect: (fn) => { fn(); return () => {} },
-  get: () => undefined,
-  webServer: { register: (spec) => { route = spec.handler; return () => {} } },
-}
-const ctx = {
-  get(name) {
-    if (name === 'fs') return fsSvc
-    if (name === 'sessions') return { list: () => [SESSION], get: () => SESSION }
-    return undefined
-  },
-  inject(_deps, fn) { fn(webCtx) },
-  effect() { return () => {} },
-  tools: { register() {} },
-}
-apply(ctx)
-
-function rpc(endpoint, payload) {
-  return new Promise((resolve, reject) => {
-    const body = Buffer.from(JSON.stringify({
-      type: 'client-request', rpcId: 'test', method: endpoint, payload,
-    }))
-    const req = {
-      method: 'POST',
-      url: `/ascend-sleuth-panels/${endpoint}`,
-      headers: {},
-      async *[Symbol.asyncIterator]() { yield body },
-    }
-    let out = ''
-    const res = {
-      setHeader() {},
-      writeHead() {},
-      end(chunk) { out += String(chunk || ''); resolve(JSON.parse(out)) },
-    }
-    try { route(req, res) } catch (error) { reject(error) }
-  })
-}
-
+const rpc = panelRpc(root)
 try {
-  const response = await rpc('ascend-autoclose-state', { sessionId: 'test' })
-  const data = (response.result && response.result.value) || (response.result || {})
+  const data = await rpc('ascend-autoclose-state', { sessionId: 'test' })
   const fail = (data.pending || []).find(item => item.draft === 'E2E-FAIL')
   const lock = (data.pending || []).find(item => item.draft === 'E2E-LOCK')
   assert.ok(fail, 'E2E-FAIL 有本地草稿，应保留在待本地处理')
   assert.equal(fail.lastStatus, 'failed')
+  assert.equal(fail.submissionId, 'a'.repeat(64), '同名草稿的另一版结果不能覆盖当前提交')
   assert.equal(fail.lastReason, 'boom from log')
   assert.equal(fail.mergeCommit, 'aaaaaaaaaaaa')
   assert.ok(lock, 'E2E-LOCK 有本地草稿，应保留在待本地处理')
@@ -160,6 +107,11 @@ try {
   assert.equal((data.cleanupEntries || []).length, 2)
   assert.equal((data.manualErrors || [])[0].draft, 'E2E-FAIL')
   assert.equal((data.manualErrors || [])[0].reason, 'manual boom')
+  fs.writeFileSync(path.join(groom, 'autoclose-state.json'), JSON.stringify({ enabled: false }))
+  const restarted = await rpc('ascend-autoclose-state', { sessionId: 'test' })
+  assert.equal(restarted.last, null)
+  assert.equal(restarted.log.length, 1)
+  assert.equal(restarted.log[0].ok, false)
   console.log('dsh-sleuth-panels autoclose-failure-smoke: ok')
 } finally {
   fs.rmSync(root, { recursive: true, force: true })

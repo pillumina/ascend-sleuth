@@ -2,10 +2,12 @@
 // 不依赖 DSH：fake ctx 只提供 get('shell') 与 effect()。
 
 import assert from 'node:assert'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import fs, { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/index.js'
+import { checkPacking } from './packing-cases.mjs'
 
 const calls = []
 const disposers = []
@@ -130,25 +132,75 @@ async function startBlocked(ctx, isBlocked, repo) {
   calls.length = 0
   const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
   const configFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-config.json')
+  const submission = 'a'.repeat(64)
   const plugin = await start(fakeCtx({
     ok: true, merged: 1, checked: 1,
-    results: [{ draft: 'd1', drafts: ['d1'], status: 'ready', merge: 'aaaaaaaaaaaa' }],
+    draft_results: [
+      { draft: 'd1', status: 'ready', submission_id: submission, merge: 'aaaaaaaaaaaa' },
+      { draft: 'd2', status: 'missing-evidence', submission_id: 'b'.repeat(64) },
+    ],
   }), { enabled: true, repo: dir, checkOnStart: false })
   assert.equal(plugin.state.firstRunPending, true)
   assert.equal(plugin.state.firstRunConfirmed, false)
   assert.equal(plugin.state.preview.total, 1)
   assert.equal(plugin.state.preview.ready[0].draft, 'd1')
   assert.ok(!calls[0].command.includes('--apply'), '首次预览不能带 --apply')
-  await writeFile(configFile, JSON.stringify({ confirmFirstRun: true, intervalMinutes: 1440 }))
-  const before = calls.length
+  assert.equal(plugin.state.preview.summary.pending, 1)
+  assert.equal(plugin.state.preview.ready[0].submission_id, submission)
+  await writeFile(configFile, JSON.stringify({ confirmFirstRun: true, confirmSubmissions: ['b'.repeat(64)] }))
   await plugin.configTick()
+  assert.equal(plugin.state.firstRunConfirmed, false)
+  assert.equal(JSON.parse(await readFile(configFile, 'utf8')).confirmFirstRun, undefined, '过期确认不可重放')
+  assert.ok(!calls.some(call => call.command.includes('--apply')), '未就绪的提交不能由过期预览确认')
+  await writeFile(configFile, JSON.stringify({
+    confirmFirstRun: true, confirmSubmissions: [submission], intervalMinutes: 1440,
+  }))
+  const before = calls.length
+  await plugin.loadConfig()
+  await plugin.saveState()
+  cleanupTimers()
+  const restarted = await start(fakeCtx(), { enabled: true, repo: dir, checkOnStart: false })
   assert.equal(calls.length, before + 1)
-  assert.ok(calls[calls.length - 1].command.includes('--apply'), '确认后要带 --apply')
-  assert.equal(plugin.state.firstRunConfirmed, true)
-  assert.equal(plugin.state.firstRunPending, false)
-  assert.equal(plugin.state.preview, null)
+  assert.equal(restarted.state.firstRunConfirmed, true)
+  assert.equal(restarted.state.firstRunPending, false)
+  assert.equal(restarted.state.preview, null)
   const savedConfig = JSON.parse(await readFile(configFile, 'utf8'))
   assert.equal(savedConfig.confirmFirstRun, undefined)
+  assert.equal(savedConfig.confirmSubmissions, undefined)
+  assert.ok(calls.at(-1).command.endsWith('--apply --submission-id ' + submission))
+  await restarted.sweep()
+  assert.ok(calls.at(-1).command.endsWith('--apply'), '定时轮次不受首次确认清单限制')
+  cleanupTimers()
+  calls.length = 0
+}
+
+// 状态写完失败时保留确认配置，下一轮或重启后仍能按原范围收尾。
+{
+  calls.length = 0
+  const dir = await mkdtemp(join(tmpdir(), 'autoclose-'))
+  const configFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-config.json')
+  const stateFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-state.json')
+  const submission = 'c'.repeat(64)
+  const plugin = await start(fakeCtx({
+    ok: true, merged: 1, checked: 1,
+    draft_results: [{ draft: 'd1', status: 'ready', submission_id: submission }],
+  }), { enabled: true, repo: dir, checkOnStart: false })
+  assert.equal(plugin.state.firstRunPending, true)
+  await writeFile(configFile, JSON.stringify({ confirmFirstRun: true, confirmSubmissions: [submission] }))
+  const backup = join(dir, 'autoclose-state.backup.json')
+  await rename(stateFile, backup)
+  await mkdir(stateFile)
+  await plugin.loadConfig()
+  const kept = JSON.parse(await readFile(configFile, 'utf8'))
+  assert.equal(kept.confirmFirstRun, true, '状态写失败时不能删除确认钥匙')
+  assert.deepEqual(kept.confirmSubmissions, [submission])
+  assert.equal(plugin.state.firstRunPending, true)
+  assert.equal(plugin.state.firstSubmissions, null)
+  await rm(stateFile, { recursive: true })
+  await rename(backup, stateFile)
+  await plugin.configTick()
+  assert.equal(plugin.state.firstRunConfirmed, true)
+  assert.ok(calls.at(-1).command.endsWith('--apply --submission-id ' + submission))
   cleanupTimers()
   calls.length = 0
 }
@@ -567,7 +619,7 @@ async function startBlocked(ctx, isBlocked, repo) {
     },
     effect(fn) { disposers.push(fn); return () => {} },
   }
-  const plugin = await start(ctx, { discover: true, checkOnStart: false, runOnStart: true })
+  const plugin = await start(ctx, { enabled: true, discover: true, checkOnStart: false, runOnStart: true })
   assert.equal(plugin.state.repo, dir)
   assert.equal(calls.length, 1, 'runOnStart 应在启动后跑一次')
   assert.equal(calls[0].workdir, dir)
@@ -600,7 +652,7 @@ async function startBlocked(ctx, isBlocked, repo) {
     lastRun: new Date().toISOString(),
   }))
   const { plugin, pendingTimer } = await observeStartup(fakeCtx(), {
-    repo: dir, intervalMinutes: 1, checkOnStart: true,
+    enabled: true, repo: dir, intervalMinutes: 1, checkOnStart: true,
   })
   assert.ok(pendingTimer, '启动后应已排好下次任务')
   assert.equal(plugin.isRunning(), true)
@@ -618,6 +670,129 @@ async function startBlocked(ctx, isBlocked, repo) {
   assert.equal(calls.length, 0, '卸载后不能再触发 sweep')
 }
 
+// 同一轮立即检查与首次确认合并：打包未完成时确认，配置写入正常、延迟或一次失败都只执行一轮确认范围。
+for (const scenario of ['normal', 'slow-config', 'busy-config']) {
+  const dir = await mkdtemp(join(tmpdir(), 'autoclose-race-'))
+  const groom = join(dir, 'postmortems', 'inbox', '.groom')
+  const configFile = join(groom, 'autoclose-config.json')
+  const submission = 'd'.repeat(64)
+  const applies = []
+  let signalStart, release
+  const started = new Promise(resolve => { signalStart = resolve })
+  const waiting = new Promise(resolve => { release = resolve })
+  const ctx = {
+    get(name) {
+      if (name === 'sandboxPolicy') return { resolve: () => ({ mode: 'workspace-write' }) }
+      if (name !== 'shell') return undefined
+      return { async run(spec) {
+        const command = String(spec.command)
+        if (command.includes('import sys, yaml')) {
+          return { exitCode: 0, stdout: { text: '3.12.0' }, stderr: { text: '' } }
+        }
+        if (command.includes('pack_traces.py')) {
+          signalStart()
+          await waiting
+          return { exitCode: 0, stdout: { text: JSON.stringify({ ok: true, total: 0, changed: 0, errors: [] }) } }
+        }
+        if (command.includes('--apply')) applies.push(command.slice(command.indexOf('--apply')))
+        return { exitCode: 0, stdout: { text: JSON.stringify({
+          ok: true, merged: 1, results: [{ draft: 'a', status: 'ready', submission_id: submission }],
+        }) } }
+      } }
+    },
+    effect(fn) { disposers.push(fn); return () => {} },
+  }
+  await mkdir(groom, { recursive: true })
+  await mkdir(join(dir, 'scripts'))
+  await mkdir(join(dir, 'traces'))
+  const plugin = await start(ctx, { repo: dir, python: 'python', enabled: true, checkOnStart: false })
+  try {
+    assert.equal(plugin.state.firstRunPending, true)
+    await writeFile(join(dir, 'scripts', 'pack_traces.py'), '')
+    await writeFile(join(dir, 'traces', 'packing.json'), JSON.stringify({
+      id: '7', repo: dir, enabled: true, action: 'enable', sessionId: null, sandboxMode: 'workspace-write',
+    }))
+    const packing = plugin.packing.tick()
+    await started
+    const pending = plugin.sweep()
+    await writeFile(configFile, JSON.stringify({
+      enabled: true, runNow: true, confirmFirstRun: true, confirmSubmissions: [submission],
+    }))
+    let delayed = false
+    const originalRename = fs.rename
+    fs.rename = async (src, dest) => {
+      if (scenario !== 'normal' && dest === configFile && !delayed) {
+        delayed = true
+        if (scenario === 'busy-config') throw Object.assign(new Error('file busy'), { code: 'EBUSY' })
+        release()
+        await Promise.all([pending, packing])
+      }
+      return originalRename(src, dest)
+    }
+    syncBuiltinESMExports()
+    try {
+      await plugin.configTick()
+    } finally {
+      fs.rename = originalRename
+      syncBuiltinESMExports()
+    }
+    release()
+    await Promise.all([pending, packing])
+    await plugin.configTick()
+    assert.deepEqual(applies, ['--apply --submission-id ' + submission], scenario)
+    assert.equal(plugin.state.firstRunConfirmed, true)
+  } finally {
+    release()
+    cleanupTimers()
+  }
+}
+
+// 恢复调度与首次确认同一轮：配置写入一次失败后，下一次轮询不能补跑不限范围的收尾。
+{
+  calls.length = 0
+  const dir = await mkdtemp(join(tmpdir(), 'autoclose-resume-'))
+  const configFile = join(dir, 'postmortems', 'inbox', '.groom', 'autoclose-config.json')
+  const submission = 'e'.repeat(64)
+  const plugin = await start(fakeCtx({
+    ok: true, merged: 1, checked: 1,
+    draft_results: [{ draft: 'a', status: 'ready', submission_id: submission, merge: 'a'.repeat(12) }],
+  }), { enabled: true, repo: dir, checkOnStart: false })
+  assert.equal(plugin.state.firstRunPending, true)
+  plugin.state.paused = true
+  plugin.state.failures = 3
+  await writeFile(configFile, JSON.stringify({
+    enabled: true, resume: true, confirmFirstRun: true, confirmSubmissions: [submission],
+  }))
+  const originalRename = fs.rename
+  let failed = false
+  fs.rename = async (src, dest) => {
+    if (!failed && dest === configFile) {
+      failed = true
+      throw Object.assign(new Error('file busy'), { code: 'EBUSY' })
+    }
+    return originalRename(src, dest)
+  }
+  syncBuiltinESMExports()
+  calls.length = 0
+  try {
+    await plugin.configTick()
+  } finally {
+    fs.rename = originalRename
+    syncBuiltinESMExports()
+  }
+  await plugin.configTick()
+  const applies = calls.filter(call => String(call.command).includes('--apply'))
+    .map(call => String(call.command).slice(String(call.command).indexOf('--apply')))
+  assert.equal(failed, true)
+  assert.deepEqual(applies, ['--apply --submission-id ' + submission])
+  assert.equal(plugin.state.firstRunConfirmed, true)
+  assert.equal(plugin.state.paused, false)
+  cleanupTimers()
+  calls.length = 0
+}
+
+await checkPacking(start)
+await import('./drafting-smoke.mjs')
 console.log('dsh-sleuth-autoclose host-smoke: ok')
 // 测试创建的 24 小时 timer 在部分分支不会自然到期；断言全过后直接退出。
 process.exit(0)

@@ -1,8 +1,8 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
-//   dsh-plugins/ascend-panel/panel-client.js  (sha256:01e06cb5f1cc)
+//   dsh-plugins/ascend-panel/panel-client.js  (sha256:16138c4d3106)
 //   dsh-plugins/ev-panel/panel-client.js  (sha256:61bb5fb548c5)
-//   dsh-plugins/sleuth-console/console-client.js  (sha256:c97c1635d31c)
+//   dsh-plugins/sleuth-console/console-client.js  (sha256:d871006ac506)
 //   dsh-plugins/sleuth-console/settings-client.js  (sha256:cdcb5dd40750)
 // 校验：`node scripts/build_panel_bundle.js --check`。
 //
@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
       id: 'ascend-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:01e06cb5f1cc) 原文开始 ----
+// ---- dsh-plugins/ascend-panel/panel-client.js (sha256:16138c4d3106) 原文开始 ----
 return {
   apply(ctx) {
     const slots = ctx.get('slots')
@@ -476,7 +476,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 构建时注入的面板包版本（`scripts/build_panel_bundle.js` 把占位符换成 package.json 的 version）。
     // 为什么要有：面板是「装进 profile 的常驻插件 + 浏览器按 rev 缓存」两层，改完看不到新版时
     // 无法区分"装的还是旧包"与"浏览器缓存了旧 bundle"。有这个串，一眼就能判。
-    const PANEL_VERSION = '0.11.34'
+    const PANEL_VERSION = '0.11.53'
 
     function shortUrl(u) {
       const s = String(u).replace(/^https?:\/\//i, '')
@@ -5307,7 +5307,123 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     }
 
 
-    // 自动收尾 tab：只读记录与 sweep-log，展示待收尾项与最近运行。
+    const taskButton = { ...btnGhost, border: '1px solid var(--acc-blue)', color: 'var(--acc-blue)', fontWeight: 600 }
+
+    function TaskSwitch({ label, enabled, disabled, onClick }) {
+      const h = React.createElement
+      return h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+        h('strong', { style: { fontSize: 'var(--t-lg)' } }, label),
+        h('span', { style: { color: T.text2, marginLeft: 'auto', fontSize: 'var(--t-sm)' } }, enabled ? '开' : '关'),
+        h('button', { type: 'button', role: 'switch', 'aria-label': label, 'aria-checked': enabled,
+          disabled, onClick, style: { position: 'relative', flexShrink: 0, width: 44, height: 24,
+            borderRadius: 999, border: 0, padding: 0, cursor: disabled ? 'default' : 'pointer',
+            background: enabled ? 'var(--acc-blue)' : '#8794a6', opacity: disabled ? 0.6 : 1 } },
+        h('span', { style: { position: 'absolute', top: 3, left: enabled ? 23 : 3, width: 18,
+          height: 18, borderRadius: '50%', background: '#fff', transition: 'left .16s ease' } })))
+    }
+
+    function TraceTaskCard({ sessionId, refreshToken, drafting = false }) {
+      const task = drafting ? '沉淀' : '打包'
+      const h = React.createElement
+      const [data, setData] = React.useState(null)
+      const [message, setMessage] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [refresh, setRefresh] = React.useState(0)
+      React.useEffect(() => {
+        let live = true, cancelPoll
+        async function read() {
+          try {
+            const result = drafting ? await host.call('ascend-trace-draft-state', { sessionId })
+              : await host.call('ascend-trace-pack-state', { sessionId })
+            if (!live) return
+            if (!result?.ok) throw new Error(result?.error || '无法读取' + task + '设置')
+            setData(result)
+            if (timer?.timeout && (result.pending || result.enabled)) {
+              cancelPoll = timer.timeout(read, result.pending ? 3000 : 30000)
+            }
+          } catch (e) { if (live) setMessage(e.message) }
+        }
+        setMessage('')
+        read()
+        return () => { live = false; if (cancelPoll) cancelPoll() }
+      }, [sessionId, refresh, refreshToken])
+      async function send(action) {
+        setBusy(true)
+        setMessage('')
+        try {
+          const result = drafting ? await host.call('ascend-trace-draft-config', { sessionId, action, ...data?.model })
+            : await host.call('ascend-trace-pack-config', { sessionId, action })
+          if (action === 'open') {
+            if (!result?.opened) throw new Error(result?.error || '请按下方路径打开文件夹')
+            return
+          }
+          if (!result?.ok) throw new Error(result?.error || '无法保存' + task + '设置')
+          setData(result)
+          setRefresh(n => n + 1)
+        } catch (e) { setMessage(e.message) }
+        finally { setBusy(false) }
+      }
+      const enabled = !!data?.enabled
+      const last = data?.last
+      const pending = data?.pending
+      const muted = { color: T.text2, marginTop: 6, fontSize: 'var(--t-sm)', lineHeight: 1.6 }
+      const time = value => new Date(value).toLocaleString()
+      const permission = data?.permission
+      const permissionNote = permission
+        ? '生效权限：' + String(permission.label || permission.mode || '未知')
+          + ' · 来源：' + String(permission.sourceLabel || permission.source || '未知')
+        : ''
+      const mismatch = Array.isArray(data?.mismatch) ? data.mismatch : []
+      const mismatchNote = mismatch.length
+        ? '当前状态与开启任务时的授权不一致：' + mismatch.join('；')
+          + '。请先关闭自动任务，核对后再重新开启。'
+        : ''
+      if (drafting) return h('div', { style: { minWidth: 0 } },
+        h(TaskSwitch, { label: '自动沉淀', enabled, disabled: busy || (!enabled && !data?.model),
+          onClick: () => send(enabled ? 'disable' : 'enable') }),
+        h('div', { style: muted }, '开启时扫描历史记录，之后每 24 小时检查一次。每轮最多 5 条已解决且未沉淀的诊断。下方模型读取诊断和同名报告，生成本地复盘和案例草稿。'),
+        h('div', { style: muted, overflowWrap: 'anywhere' }, data?.model
+          ? '模型服务 · ' + data.model.provider + ' / ' + data.model.model
+          : data ? '请先设置 DSH 默认模型，再刷新此页。' : '正在读取…'),
+        permissionNote && h('div', { style: muted }, permissionNote),
+        mismatchNote && h('div', { role: 'note', style: { ...muted, color: T.warn } }, mismatchNote),
+        h('div', { style: muted }, '此任务不查重、不提 PR。请在 Copilot 的「沉淀」队列审核。'),
+        h('div', { role: 'status', style: { ...muted, color: !pending && last?.ok === false ? T.error : T.text2 } },
+          data?.running ? last.summary : pending ? '已请求沉淀，等待任务完成。' : last?.ok === false && !last.at ? last.summary : last?.at ? '上次沉淀 ' + time(last.at) + ' · ' + last.summary : '尚未沉淀'),
+        !pending && enabled && last?.paused && h('div', { style: muted }, '连续失败三次，已暂停。点击「立即沉淀」重试。'),
+        !pending && enabled && last?.nextRun && h('div', { style: muted }, '下次沉淀 ' + time(last.nextRun)),
+        h('button', { type: 'button', style: { ...taskButton, marginTop: 12 }, disabled: busy || !data?.model || pending,
+          onClick: () => send('now') }, '立即沉淀'),
+        message && h('div', { role: 'alert', style: { ...muted, color: T.error } }, message))
+      return h('div', { style: { minWidth: 0 } },
+        h(TaskSwitch, { label: '每日自动打包', enabled, disabled: !data || busy,
+          onClick: () => send(enabled ? 'disable' : 'enable') }),
+        h('div', { style: muted }, '有报告或沉淀候选就能打包，无需等待现场反馈。开启后立即生成本机 ZIP，每 24 小时更新一次。'),
+        h('div', { style: muted }, '相同附件只存一份，按各诊断的清单查找。优先用脱敏副本，没有副本时直接附原件。分享前请检查。'),
+        h('div', { style: { ...muted, overflowWrap: 'anywhere', fontFamily: 'var(--font-mono)' } },
+          data?.path || 'traces.zip'),
+        permissionNote && h('div', { style: muted }, permissionNote),
+        mismatchNote && h('div', { role: 'note', style: { ...muted, color: T.warn } }, mismatchNote),
+        data && !data.exists && last?.ok && !pending && h('div', { style: muted }, '当前目录没有 ZIP。可等待新诊断，或重新打包全部。'),
+        h('div', { role: 'status', style: { ...muted, color: !pending && last?.ok === false ? T.error : T.text2 } },
+          pending ? '等待打包。若正在收尾，将在收尾结束后打包。'
+            : last?.ok === false && !last.at ? last.summary : last?.at ? '上次打包 ' + time(last.at) + ' · ' + last.summary : data ? '尚未打包' : '正在读取…'),
+        !pending && enabled && last?.paused && h('div', { style: muted }, '连续失败三次，已暂停。点击「立即打包」重试。'),
+        !pending && enabled && last?.nextRun && h('div', { style: muted }, '下次打包 ' + time(last.nextRun)),
+        h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 } },
+          h('button', { type: 'button', style: taskButton, disabled: !data || busy || pending,
+            onClick: () => send('now') }, pending ? '已请求打包' : '立即打包'),
+          h('button', { type: 'button', style: btnGhost, disabled: busy || !data?.exists,
+            onClick: () => send('open') }, '打开文件夹')),
+        h('details', { style: muted },
+          h('summary', { style: { cursor: 'pointer' } }, '重新打包全部…'),
+          h('p', null, '移走 ZIP 后，下次只打包新增或有变化的诊断。重新生成会收集本机全部符合条件的诊断，包括已定位、通过其他方法解决、已有草稿或已入库的诊断。跳过空白记录，原始诊断不变。'),
+          h('button', { type: 'button', style: btnGhost, disabled: !data || busy || pending,
+            onClick: () => send('all') }, '重新生成 ZIP')),
+        message && h('div', { role: 'alert', style: { ...muted, color: T.error } }, message))
+    }
+
+    // 三个任务独立授权，分别读取运行结果。
     // 定时器与开关在独立插件 dsh-sleuth-autoclose 里，这里不改它的状态。
     function AutoCloseView(props) {
       const sessionId = props && props.sessionId
@@ -5355,7 +5471,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const base = { fontFamily: 'var(--font-sans)', fontSize: 'var(--t-base)', color: T.text }
       if (state.loading) {
         return React.createElement('div', { className: 'sleu', style: { ...base, padding: 20 } },
-          React.createElement('div', { style: { fontSize: 'var(--t-2xl)', fontWeight: 700, marginBottom: 12 } }, '自动收尾'),
+          React.createElement('div', { style: { fontSize: 'var(--t-2xl)', fontWeight: 700, marginBottom: 12 } }, '自动沉淀'),
           [0, 1, 2].map(i => React.createElement('div', { key: i, className: 'sleu-skel', style: { height: 40, marginBottom: 8 } })))
       }
       const data = state.data || {}
@@ -5368,7 +5484,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const last = data.last || null
       const note = data.error ? data.error : null
       const plugin = data.plugin || null
-      const cfg = config || data.config || { enabled: true, intervalMinutes: 1440 }
+      const cfg = config || data.config || { enabled: false, intervalMinutes: 1440 }
       const counts = data.counts && typeof data.counts === 'object' ? data.counts : {}
       const mergedCount = Number.isFinite(Number(counts.merged)) ? Number(counts.merged) : merged.length
       const pendingCount = Number.isFinite(Number(counts.pending)) ? Number(counts.pending) : pending.length
@@ -5383,6 +5499,35 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         && plugin.firstRunConfirmed !== true)
       const preview = plugin && plugin.preview && typeof plugin.preview === 'object'
         ? plugin.preview : null
+      const resultRows = entry => {
+        if (!entry || typeof entry !== 'object') return []
+        if (Array.isArray(entry.draft_results)) return entry.draft_results.filter(Boolean)
+        return Array.isArray(entry.results) ? entry.results.filter(Boolean) : []
+      }
+      const resultSummary = entry => {
+        const computed = { completed: 0, ready: 0, pending: 0, failed: 0 }
+        for (const item of resultRows(entry)) {
+          const status = String(item && item.status || '')
+          if (status === 'closed' || status === 'already-done') computed.completed += 1
+          else if (status === 'ready') computed.ready += 1
+          else if (['failed', 'error', 'cleanup-failed', 'identity-mismatch', 'head-mismatch',
+            'submission-mismatch', 'ambiguous-target'].includes(status)) computed.failed += 1
+          else computed.pending += 1
+        }
+        const supplied = entry && entry.summary && typeof entry.summary === 'object' ? entry.summary : {}
+        const out = {}
+        for (const key of Object.keys(computed)) {
+          const value = Number(supplied[key])
+          out[key] = Number.isFinite(value) && value >= 0 ? value : computed[key]
+        }
+        return out
+      }
+      const summaryText = summary => '已完成 ' + summary.completed + ' · 待执行 ' + summary.ready
+        + ' · 待核对 ' + summary.pending + ' · 失败 ' + summary.failed
+      const lastSummary = resultSummary(last)
+      const previewSummary = resultSummary(preview)
+      const previewPending = preview && Array.isArray(preview.results)
+        ? preview.results.filter(item => item && item.status !== 'ready') : []
       // 与上方 select 的选项文案对齐：整小时显示小时，其余显示分钟。
       const intervalText = minutes => {
         const value = Number(minutes)
@@ -5416,10 +5561,16 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         : [[currentMinutes, intervalText(currentMinutes) + '（当前）'], ...intervalOptions]
       // 待本地处理项的状态文案：失败原因由 host 从 sweep-log 或插件 lastFailure 带过来。
       const FAILURE_LABELS = {
+        closed: '已收尾',
+        'already-done': '已完成',
+        ready: '待执行',
         failed: '收尾失败',
         error: '收尾失败',
         'cleanup-failed': '清理未完成',
         'missing-evidence': '缺合入信息',
+        'waiting-review': '待核对',
+        'closed-unmerged': 'PR 关闭未合入',
+        'status-unknown': '平台状态未知',
         'git-suspected': '疑似合入，平台未确认',
         'identity-mismatch': '身份不一致',
         'skipped-not-merged': '同 PR 有未合入结论',
@@ -5427,6 +5578,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
         'no-python': '未找到 Python',
         'shell-error': '运行失败',
       }
+      const statusLabel = status => FAILURE_LABELS[String(status || '')] || String(status || '未知状态')
       const statusText = item => {
         const status = String(item.lastStatus || '')
         const reason = String(item.lastReason || '').trim()
@@ -5439,9 +5591,14 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       }
       const closeCommand = item => {
         const repo = (plugin && plugin.repo) || '<主检出>'
+        if (/^[a-f0-9]{64}$/.test(item.submissionId || '')) {
+          return 'python scripts/groom_sweep.py --repo "' + repo + '" --fetch --submission-id '
+            + item.submissionId + ' --apply'
+        }
         const merge = item.mergeCommit || '<合入提交>'
         return 'python scripts/groom_close_after_merge.py --repo "' + repo + '" --merge '
-          + merge + ' --draft-key ' + item.draft + ' --apply'
+          + merge + ' --pr-head <PR 最新提交号> --draft-key ' + item.draft
+          + (item.url ? ' --pr-url "' + String(item.url).replace(/"/g, '\\"') + '"' : '') + ' --apply'
       }
       const copyText = (text, key) => {
         try {
@@ -5452,96 +5609,34 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           }
         } catch (e) { /* 剪贴板不可用：不报错 */ }
       }
-      const saveConfig = patch => {
+      async function saveConfig(patch, message = '已保存', failure = '保存失败') {
         if (saving) return
         setSaving(true)
         setConfigError('')
         setConfigNote('')
-        host.call('ascend-autoclose-config', {
-          sessionId: sessionId || null, action: 'save', ...patch,
-        })
-          .then(r => {
-            setSaving(false)
-            if (r && r.ok) {
-              setConfig({ enabled: r.enabled, intervalMinutes: r.intervalMinutes })
-              setConfigNote('已保存，最多 30 秒生效')
-              setRefreshToken(token => token + 1)
-            } else {
-              setConfigError((r && r.error) || '保存失败')
-            }
+        try {
+          const result = await host.call('ascend-autoclose-config', {
+            sessionId: sessionId || null, action: 'save', ...patch,
           })
-          .catch(() => {
-            setSaving(false)
-            setConfigError('保存失败')
-          })
+          if (!result?.ok) return setConfigError(result?.error || failure)
+          setConfig({ enabled: result.enabled, intervalMinutes: result.intervalMinutes })
+          setConfigNote(message)
+          setRefreshToken(token => token + 1)
+        } catch {
+          setConfigError(failure)
+        } finally { setSaving(false) }
       }
-      const resumePlugin = () => {
-        if (saving) return
-        setSaving(true)
-        setConfigError('')
-        setConfigNote('')
-        host.call('ascend-autoclose-config', {
-          sessionId: sessionId || null, action: 'save', resume: true,
-        })
-          .then(r => {
-            setSaving(false)
-            if (r && r.ok) {
-              setConfigNote('已请求恢复，最多 30 秒生效')
-              setRefreshToken(token => token + 1)
-            } else {
-              setConfigError((r && r.error) || '恢复失败')
-            }
-          })
-          .catch(() => {
-            setSaving(false)
-            setConfigError('恢复失败')
-          })
-      }
-      const runNowPlugin = () => {
-        if (saving) return
-        setSaving(true)
-        setConfigError('')
-        setConfigNote('')
-        host.call('ascend-autoclose-config', {
-          sessionId: sessionId || null, action: 'save', runNow: true,
-        })
-          .then(r => {
-            setSaving(false)
-            if (r && r.ok) {
-              setConfigNote(plugin && plugin.paused
-                ? '已请求立即运行；暂停状态下只跑这一轮，恢复调度请用「恢复调度」'
-                : '已请求立即运行，最多 30 秒生效')
-              setRefreshToken(token => token + 1)
-            } else {
-              setConfigError((r && r.error) || '运行请求失败')
-            }
-          })
-          .catch(() => {
-            setSaving(false)
-            setConfigError('运行请求失败')
-          })
-      }
-      const confirmFirstRun = () => {
-        if (saving) return
-        setSaving(true)
-        setConfigError('')
-        setConfigNote('')
-        host.call('ascend-autoclose-config', {
-          sessionId: sessionId || null, action: 'save', confirmFirstRun: true,
-        })
-          .then(r => {
-            setSaving(false)
-            if (r && r.ok) {
-              setConfigNote('已确认，最多 30 秒开始执行')
-              setRefreshToken(token => token + 1)
-            } else {
-              setConfigError((r && r.error) || '确认失败')
-            }
-          })
-          .catch(() => {
-            setSaving(false)
-            setConfigError('确认失败')
-          })
+      const resumePlugin = () => saveConfig({ resume: true }, '已请求恢复，最多 30 秒生效', '恢复失败')
+      const confirmFirstRun = () => saveConfig({
+        confirmFirstRun: true,
+        submissions: (preview?.ready || []).map(item => item.submission_id).filter(Boolean),
+      }, '已确认，最多 30 秒开始执行', '确认失败')
+      const checkPrProps = {
+        type: 'button', disabled: saving || !cfg.enabled,
+        onClick: () => saveConfig({ runNow: true }, plugin?.paused
+          ? '本次检查后仍会暂停。要恢复定时检查，请点「恢复调度」。'
+          : '已请求立即运行，最多 30 秒生效', '运行请求失败'),
+        title: cfg.enabled ? '首次检查只预览。已确认自动收尾时，检查后会执行收尾。' : '请先开启自动收尾',
       }
       const hint = { color: T.text2, fontSize: 'var(--t-tiny)', lineHeight: 1.6 }
       const card = { marginTop: 14, padding: '16px 18px', border: '1px solid ' + T.border,
@@ -5557,18 +5652,19 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       const rowStyle = { padding: '10px 0', borderTop: '1px solid var(--hair)' }
       const linkStyle = { color: 'var(--acc-blue)', textDecoration: 'underline', wordBreak: 'break-all' }
       const historyEntry = (entry, index) => {
-        const results = Array.isArray(entry && entry.results) ? entry.results : []
+        const results = resultRows(entry)
         return React.createElement('div', { key: 'history-' + index,
           style: { padding: '6px 0', borderTop: '1px solid var(--hair)', fontSize: 'var(--t-sm)', color: T.text2 } },
           React.createElement('div', { style: { color: T.text } },
             formatTime(entry && entry.at) + ' · ' + sourceLabel(entry && entry.source)
             + ' · ' + (entry && entry.ok ? '成功' : '失败')
             + (entry && entry.merged !== undefined ? ' · 合入 ' + entry.merged : '')),
+          React.createElement('div', null, summaryText(resultSummary(entry))),
           results.slice(0, 5).map((result, index) => {
             const drafts = Array.isArray(result && result.drafts) && result.drafts.length
               ? result.drafts : [result && result.draft]
             return React.createElement('div', { key: String(index) },
-              drafts.filter(Boolean).join('、') + ' · ' + String(result && result.status || '')
+              drafts.filter(Boolean).join('、') + ' · ' + statusLabel(result && result.status)
               + (result && result.reason ? '：' + String(result.reason).slice(0, 160) : ''))
           }),
           entry && entry.note ? React.createElement('div', null, String(entry.note)) : null)
@@ -5576,32 +5672,20 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       return React.createElement('div', { className: 'sleu',
         style: { ...base, padding: '24px 20px 40px', maxWidth: 1180, margin: '0 auto' } },
         React.createElement('div', { style: { display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' } },
-          React.createElement('span', { style: { fontSize: 'var(--t-2xl)', fontWeight: 700 } }, '自动收尾'),
+          React.createElement('span', { style: { fontSize: 'var(--t-2xl)', fontWeight: 700 } }, '自动沉淀'),
           React.createElement('span', { style: { color: T.text2, fontSize: 'var(--t-sm)' } },
-            '定时检查合入，确认后才出队草稿'),
+            '三项任务可单独开启，每 30 秒检查一次设置。'),
           React.createElement('button', { type: 'button', onClick: () => setRefreshToken(token => token + 1),
             disabled: refreshing, style: { ...btnGhost, marginLeft: 'auto',
               border: '2px solid var(--acc-blue)', color: 'var(--acc-blue)',
               fontWeight: 600, background: T.bg2 } },
-          refreshing ? '刷新中…' : '刷新'),
-          React.createElement('button', { type: 'button', onClick: runNowPlugin, disabled: saving,
-            style: { ...btnGhost, border: '1px solid var(--acc-blue)',
-              color: 'var(--acc-blue)', fontWeight: 600 } }, '立即运行一次')),
-        React.createElement('div', { style: { marginTop: 12, padding: '12px 14px', border: '1px solid ' + T.border,
-          borderRadius: 'var(--r-sm)', background: T.bg2, fontSize: 'var(--t-sm)', lineHeight: 1.6, color: T.text2 } },
-          '插件按下面的间隔检查已合入的 PR；合入和本地评估核对通过后，把草稿移入已收尾区，并删除评估与快照。',
-          '这个页面只读运行结果；自动收尾开关和收尾间隔改的是插件配置，最多 30 秒生效。'),
-        React.createElement('details', { style: { marginTop: 8, fontSize: 'var(--t-sm)', color: T.text2 } },
-          React.createElement('summary', { style: { cursor: 'pointer' } }, '技术说明'),
-          React.createElement('div', { style: { marginTop: 4, lineHeight: 1.6 } },
-            '内部流程：groom_sweep 检查 PR 记录（.groom/pr-state.json）；收尾后草稿进入 postmortems/inbox/.done；',
-            'cleanup 删除评估与快照，运行记录写 .groom/sweep-log.jsonl 与 cleanup-log.jsonl。')),
+          refreshing ? '刷新中…' : '刷新')),
         note ? React.createElement('div', { style: { marginTop: 10, padding: '10px 12px',
           border: '1px solid ' + T.error, borderRadius: 'var(--r-sm)', color: T.error, fontSize: 'var(--t-sm)' } },
           note + '（点右上角「刷新」重试）') : null,
         firstRunPending ? React.createElement('div', { style: { ...card, marginTop: 12,
           borderColor: 'var(--acc-blue)' } },
-          React.createElement('div', { style: { fontSize: 'var(--t-lg)', fontWeight: 700 } }, '首次运行尚未执行'),
+          React.createElement('div', { style: { fontSize: 'var(--t-lg)', fontWeight: 700 } }, '首次收尾尚未执行'),
           React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-sm)', color: T.text2, lineHeight: 1.6 } },
             '插件已经做过预览：将处理 ' + formatCount(preview && preview.total) + ' 项。',
             '确认后才会把草稿移入已收尾区、删除评估与快照；不确认就只保留预览。'),
@@ -5611,45 +5695,50 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                 + (preview.ready.length > 5 ? ' 等' : ''))
             : React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', color: T.text2 } },
                 '这次预览没有待处理项，确认后只启用自动收尾。'),
+          preview ? React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-sm)', color: T.text2 } },
+            '预览统计：' + summaryText(previewSummary)) : null,
+          previewPending.length ? React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-sm)', color: T.text2, lineHeight: 1.6 } },
+            '暂不能执行：' + previewPending.slice(0, 5).map(item =>
+              String(item.draft || '（未知草稿）') + '（' + statusLabel(item.status)
+              + (item.reason ? '：' + String(item.reason).slice(0, 120) : '') + '）').join('；')
+            + (previewPending.length > 5 ? '；其余 ' + (previewPending.length - 5) + ' 项' : '')) : null,
           React.createElement('div', { style: { marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
-            React.createElement('button', { type: 'button', disabled: saving, onClick: confirmFirstRun,
+            React.createElement('button', { type: 'button', disabled: saving || !cfg.enabled, onClick: confirmFirstRun,
               style: { ...btnGhost, border: '1px solid var(--acc-blue)', color: 'var(--acc-blue)', fontWeight: 600 } },
             '确认并执行'),
             React.createElement('span', { style: { fontSize: 'var(--t-sm)', color: T.text2 } },
-              '确认后最多 30 秒开始；不会先删除再给你看。'))) : null,
+              preview?.ready?.some(item => item.submission_id)
+                ? '首次只处理预览中有提交记录的草稿。之后按设定间隔检查新合入的 PR。'
+                : '本次只启用定时检查，下次检查时才会处理符合条件的草稿。'))) : null,
         React.createElement('div', { style: card },
-          React.createElement('div', { style: { fontSize: 'var(--t-lg)', fontWeight: 700 } }, '自动收尾'),
-          React.createElement('div', { style: { marginTop: 2, fontSize: 'var(--t-sm)', color: T.text2 } },
-            '自动收尾与收尾间隔改的是插件配置；1 分钟用于测试，其余按小时。关闭只停下一轮，不撤销已完成的删除。'),
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' } },
-            React.createElement('span', { style: { color: T.text2 } }, '自动收尾'),
-            React.createElement('button', {
-              type: 'button',
-              role: 'switch',
-              'aria-checked': cfg.enabled,
-              disabled: saving,
-              onClick: () => saveConfig({ enabled: !cfg.enabled }),
-              style: { position: 'relative', width: 44, height: 24, borderRadius: 999,
-                       border: 0, padding: 0, cursor: saving ? 'default' : 'pointer',
-                       background: cfg.enabled
-                         ? 'var(--acc-blue)' : 'var(--dsw-alias-bg-layer-2)',
-                       transition: 'background .16s ease', opacity: saving ? 0.6 : 1 },
-            }, React.createElement('span', { style: {
-              position: 'absolute', top: 3, left: cfg.enabled ? 23 : 3,
-              width: 18, height: 18, borderRadius: '50%', background: '#fff',
-              boxShadow: '0 1px 2px rgba(0,0,0,.25)', transition: 'left .16s ease',
-            } })),
-            React.createElement('span', { style: { color: T.text2 } }, cfg.enabled ? '开' : '关'),
-            React.createElement('span', { style: { color: T.text2 } }, '收尾间隔'),
-            React.createElement('select', {
-              value: String(currentMinutes),
-              disabled: saving,
-              onChange: event => saveConfig({ intervalMinutes: Number(event.target.value) }),
-              style: { ...btnGhost, padding: '4px 8px' },
-            }, intervalMenu.map(([value, label]) => React.createElement('option', { key: value, value }, label))),
-            saving ? React.createElement('span', { style: { color: T.text2 } }, '保存中…')
-              : (configNote ? React.createElement('span', { style: { color: T.text2 } }, configNote) : null),
-            configError ? React.createElement('span', { style: { color: T.error } }, configError) : null)),
+          React.createElement('div', { style: { display: 'grid', gap: 24, gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,302px),1fr))' } },
+            React.createElement(TraceTaskCard, { sessionId, refreshToken, drafting: true }),
+            React.createElement(TraceTaskCard, { sessionId, refreshToken }),
+            React.createElement('div', { style: { minWidth: 0 } },
+              React.createElement(TaskSwitch, { label: '自动收尾', enabled: cfg.enabled, disabled: saving,
+                onClick: () => saveConfig({ enabled: !cfg.enabled }) }),
+              React.createElement('div', { style: { ...hint, fontSize: 'var(--t-sm)', marginTop: 6 } },
+                '定时检查 PR 是否合入。首次运行先预览，确认后才归档核对通过的草稿，并删除相应评估和快照。'),
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, flexWrap: 'wrap' } },
+                React.createElement('span', { style: { color: T.text2 } }, '收尾间隔'),
+                React.createElement('select', {
+                  'aria-label': '收尾间隔', value: String(currentMinutes), disabled: saving,
+                  onChange: event => saveConfig({ intervalMinutes: Number(event.target.value) }),
+                  style: { ...btnGhost, padding: '4px 8px' },
+                }, intervalMenu.map(([value, label]) => React.createElement('option', { key: value, value }, label))),
+                React.createElement('button', { ...checkPrProps, style: taskButton }, '立即检查 PR')),
+              React.createElement('div', { style: { ...hint, marginTop: 8 } },
+                cfg.enabled ? '1 分钟仅供测试。关闭后停止下次检查，已删除的文件不会恢复。'
+                  : '只需打包时可保持关闭。'),
+              saving ? React.createElement('div', { style: hint }, '保存中…')
+                : (configNote ? React.createElement('div', { style: hint }, configNote) : null),
+              configError ? React.createElement('div', { style: { color: T.error } }, configError) : null,
+              React.createElement('details', { style: { marginTop: 8, fontSize: 'var(--t-sm)', color: T.text2 } },
+                React.createElement('summary', { style: { cursor: 'pointer' } }, '收尾记录位置'),
+                React.createElement('div', { style: { marginTop: 4, lineHeight: 1.6 } },
+                  'groom_sweep 检查 .groom/pr-state.json 中的 PR。归档草稿在 postmortems/inbox/.done，',
+                  '收尾和清理记录在 .groom/sweep-log.jsonl 和 .groom/cleanup-log.jsonl。'))))),
+        React.createElement('div', { style: { marginTop: 22, fontSize: 'var(--t-lg)', fontWeight: 700 } }, '收尾记录'),
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))',
           gap: 12, marginTop: 14 } },
           React.createElement('div', { style: statCard },
@@ -5708,12 +5797,12 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
                   React.createElement('div', { style: { marginTop: 2, fontSize: 'var(--t-sm)', color: T.text2 } },
                     (/^https?:\/\//i.test(String(item.url || ''))
                       ? React.createElement('a', { href: item.url, target: '_blank', rel: 'noreferrer', style: linkStyle }, item.url)
-                      : (item.url || '（缺 PR 链接）')) + statusText(item)),
+                      : (item.url || '（缺 PR 链接）')), statusText(item)),
                   React.createElement('div', { style: { marginTop: 4, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
                     React.createElement('button', { type: 'button', style: { ...btnGhost, fontSize: 'var(--t-tiny)' },
                       onClick: () => copyText(closeCommand(item), item.draft) }, '复制收尾指令'),
-                    React.createElement('button', { type: 'button', disabled: saving,
-                      style: { ...btnGhost, fontSize: 'var(--t-tiny)' }, onClick: runNowPlugin }, '重试'),
+                    React.createElement('button', { ...checkPrProps,
+                      style: { ...btnGhost, fontSize: 'var(--t-tiny)' } }, '重试'),
                     copied === item.draft ? React.createElement('span', { style: { fontSize: 'var(--t-tiny)', color: T.text2 } }, '已复制') : null))),
                 pendingCount > pending.length
                   ? React.createElement('div', { style: { marginTop: 6, fontSize: 'var(--t-sm)', color: T.text2 } },
@@ -5725,7 +5814,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
             note ? note
               : last ? '最近运行：' + sourceLabel(last.source) + ' · ' + (last.ok ? '成功' : '失败')
                 + ' · ' + formatTime(last.at)
-                : '还没有运行记录。'),
+                : plugin ? '重启后尚未运行' : '还没有运行记录。'),
           plugin
             ? React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)', color: T.text2, lineHeight: 1.6 } },
                 '当前检出：' + (plugin.repo || '未解析') + '（' + sourceLabel(plugin.repoSource) + '）'
@@ -5740,13 +5829,16 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
           plugin && plugin.lastSummary ? React.createElement('div', { style: { marginTop: 4, fontSize: 'var(--t-sm)',
             color: plugin.lastOk === false ? T.error : T.text2, lineHeight: 1.6 } },
             '最近一次结果：' + plugin.lastSummary) : null,
+          last && (last.summary || resultRows(last).length) ? React.createElement('div', {
+            style: { marginTop: 4, fontSize: 'var(--t-sm)', color: last.ok ? T.text2 : T.error, lineHeight: 1.6 } },
+            '本轮统计：' + summaryText(lastSummary)) : null,
           data.failures ? React.createElement('div', { style: { marginTop: 8, fontSize: 'var(--t-sm)', color: T.warn || '#b45309' } },
             '连续失败 ' + data.failures + '/3 次' + (plugin && plugin.paused ? '，自动任务已暂停' : '')) : null,
           plugin && plugin.paused ? React.createElement('div', { style: { marginTop: 8 } },
-            React.createElement('button', { type: 'button', disabled: saving, onClick: resumePlugin,
+            React.createElement('button', { type: 'button', disabled: saving || !cfg.enabled, onClick: resumePlugin,
               style: { ...btnGhost, borderColor: 'var(--acc-blue)' } }, '恢复调度'),
             React.createElement('span', { style: { marginLeft: 8, fontSize: 'var(--t-sm)', color: T.text2 } },
-              '恢复后最多 30 秒重新开始调度，并跑一轮；「立即运行一次」只跑这一轮，不改暂停状态。')) : null,
+              '恢复后会检查一次 PR 并继续定时运行。「立即检查 PR」只执行一次，仍保持暂停。')) : null,
           manualErrors.length ? React.createElement('div', { style: { marginTop: 8, fontSize: 'var(--t-sm)', color: T.warn || '#b45309' } },
             '最近手动收尾失败：' + manualErrors.slice(-1).map(item =>
               (item.draft || '（未知草稿）') + '：' + (item.reason || item.status)).join('')) : null,
@@ -5765,7 +5857,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
     // 动态热加载路径没有整页容器（SLEUTH_VIEWS 不存在），退回原来的 conversation.view tab。
     if (typeof SLEUTH_VIEWS !== 'undefined' && SLEUTH_VIEWS !== null) {
       SLEUTH_VIEWS.metrics = (props) => React.createElement(MetricsView, props)
-      // 整页的第四个 tab：自动收尾（指标 / 自演进 / 知识库之后）。
+      // 整页的第四个 tab：自动沉淀（指标 / 自演进 / 知识库之后）。
       SLEUTH_VIEWS.autoclose = (props) => React.createElement(AutoCloseView, props)
     } else {
       slots.inject('conversation.view', () => slots.register(
@@ -7123,7 +7215,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       id: 'sleuth-console',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/sleuth-console/console-client.js (sha256:c97c1635d31c) 原文开始 ----
+// ---- dsh-plugins/sleuth-console/console-client.js (sha256:d871006ac506) 原文开始 ----
 // sleuth-console/console-client.js —— 常驻包里的整页「Ascend Sleuth」（client-only）
 //
 // 为什么单有这一页：指标与自演进读的是**全库**（`metrics/`、`proposals/`、`knowledge/`），
@@ -7153,7 +7245,7 @@ return {
       { id: 'knowledge', label: '知识库' },
       { id: 'metrics', label: '指标' },
       { id: 'evolve', label: '自演进' },
-      { id: 'autoclose', label: '自动收尾' },
+      { id: 'autoclose', label: '自动沉淀' },
     ]
 
     const styleHost = typeof styles !== 'undefined' && styles !== null ? styles : ctx.get('styles')
@@ -9313,7 +9405,7 @@ return {
           React.createElement('div', { className: 'sleu-console-head' },
             React.createElement('div', null,
               React.createElement('div', { className: 'sleu-console-title' }, PANEL_LABEL),
-              React.createElement('div', { className: 'sleu-console-sub' }, '知识库同步 · 全库读数与判据判决 · 自演进 · 自动收尾'),
+              React.createElement('div', { className: 'sleu-console-sub' }, '知识库同步 · 全库读数与判据判决 · 自演进 · 自动沉淀'),
             ),
           ),
           React.createElement('div', { className: 'sleu-console-tabs', role: 'tablist' },

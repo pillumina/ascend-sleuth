@@ -85,8 +85,8 @@ jobs:
   #   · panel-checks 还经 metrics_health.py --check → verify_references.py 读到 references/（删掉
   #     references/env-vars 时 metrics_health rc 1→2，会翻 panel_render_check.js 的 status===1 断言），
   #     但门组不含 references——这一层由 reference-validation 兜住（同一输入它必红），无静默放行。
-  #   · plugin-smoke-windows 只跑 trace-offload 的 host-smoke 与 acceptance-experiment 两条确定性
-  #     Node 套件（Linux 侧 panel-checks 也跑同一对）。它不跑 unit-tests-windows 的 Python 单测：
+  #   · plugin-smoke-windows 跑 trace-offload、自动沉淀、自动收尾与诊断打包的确定性 Node 套件
+  #     （Linux 侧 panel-checks 也跑这些测试）。它不跑 unit-tests-windows 的 Python 单测：
   #     那个 job 只在 code 面触发且按 4 片轮转，改 dsh-plugins 的 PR 不会跑到它。real-case-experiment
   #     要本机真实会话日志与 zstd，不进 CI。其余插件的 Node 测试不在 Windows 上跑。
   changes:
@@ -807,7 +807,7 @@ jobs:
           node-version: "20"
       # Windows 上 setup-python 提供 python.exe，不写 python3；SLEUTH_TEST_PYTHON 交给 resolvePython()。
       - run: python -m pip install pyyaml
-      - name: 在 Windows 上跑 trace-offload 的两条 Node 冒烟
+      - name: 在 Windows 上跑插件 Node 冒烟
         shell: bash
         env:
           SLEUTH_TEST_PYTHON: python
@@ -815,6 +815,10 @@ jobs:
           set -eu
           node dsh-plugins/dsh-sleuth-trace-offload/test/host-smoke.mjs
           node dsh-plugins/dsh-sleuth-trace-offload/test/acceptance-experiment.mjs
+          node dsh-plugins/dsh-sleuth-autoclose/test/host-smoke.mjs
+          node dsh-plugins/dsh-sleuth-autoclose/test/drafting-smoke.mjs
+          node dsh-plugins/dsh-sleuth-panels/test/autoclose-failure-smoke.mjs
+          node dsh-plugins/dsh-sleuth-panels/test/trace-pack-smoke.mjs
 
   skill-self-contained:
     needs: changes

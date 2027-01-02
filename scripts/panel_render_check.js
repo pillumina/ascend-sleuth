@@ -178,20 +178,21 @@ async function renderAsync(clientSrc, slotProps, hostImpl, { settle = 8, views, 
   // 浮层的 `open` 被指标视图读成展开开关，「收起态不摊开动作正文」无理由变红）。
   // 附加席位的"渲染不抛"由 `check_panel_bundle.js` 逐个注册渲染来守。
   const rendered = registrations.filter(r => r.opts && r.opts.name === 'conversation.view')
-  let out = []
+  let tree = []
   for (let round = 0; round < settle; round++) {
     effectQueue = []
     hookIdx = 0
-    out = []
     const queue = rendered.length ? rendered : registrations
-    queue.forEach(r => flatten(r.comp(slotProps), out))
+    tree = queue.map(r => r.comp(slotProps))
     const effects = effectQueue.slice()
     if (!effects.length) break
     effects.forEach(fn => fn())
     await new Promise(res => setImmediate(res))
     await new Promise(res => setImmediate(res))
   }
-  return { text: out.join('\n'), regs: registrations }
+  const out = []
+  flatten(tree, out)
+  return { text: out.join('\n'), regs: registrations, tree }
 }
 
 // 交互式渲染：renderAsync 只渲首屏，点了某个按钮之后才展开的分支它到不了。这里把
@@ -873,6 +874,16 @@ async function main() {
   const ascSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-client.js'), 'utf8')
   const ascHost = (method) => {
     if (method === 'ascend-traces-list') return { ok: true, sessions: [] }
+    if (method === 'ascend-trace-draft-state') return {
+      ok: true, enabled: false, last: {}, model: { provider: 'mock', model: 'demo' },
+      permission: { mode: 'workspace-write', source: 'deployment', label: '工作区写', sourceLabel: '部署默认' },
+      mismatch: [],
+    }
+    if (method === 'ascend-trace-pack-state') return {
+      ok: true, enabled: false, last: {}, path: 'traces/exports/traces.zip',
+      permission: { mode: 'workspace-write', source: 'deployment', label: '工作区写', sourceLabel: '部署默认' },
+      mismatch: [],
+    }
     if (method === 'ascend-autoclose-state') return { ok: true, merged: [], last: null, failures: 0, log: [] }
     if (method === 'ascend-metrics-load') return { ok: true, periods }
     if (method === 'ascend-kb-health') return { ok: true, cases: { total: 52, lowConfidence: 12, byCategory: { interrupt: 30, performance: 10, precision: 12 }, byNamespace: { 'inference/vllm-ascend': { total: 46 } } }, references: { total: 95, draftCount: 0, staleCount: 2, byType: { tool: 20, fact: 30 } } }
@@ -4087,7 +4098,7 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
     }
     const ctx = { get: (n) => n === 'fs' ? undefined : n === 'shell' ? shell : n === 'sessions' ? { get: () => ({ header: { cwd: '/repo' } }), list: () => [{ header: { cwd: '/repo' } }] } : undefined }
     const harness = { handle: (name, fn) => { regs[name] = fn; return () => {} }, defineTool: (o) => o, registerTool: () => () => {} }
-    new Function('harness', 'console', hostSrc)(harness, { error: () => {}, log: () => {} }).apply(ctx)
+    new Function('harness', 'console', 'process', hostSrc)(harness, { error: () => {}, log: () => {} }, { platform: 'linux' }).apply(ctx)
     const U = 'https://github.com/vllm-project/vllm-ascend/issues/4914'
     // isTab: 每种方言试一次后成功即返回，所以只跑第一条
     seen.length = 0
@@ -4575,19 +4586,14 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
   }
 
   // —— 打开文件必须跨 shell 方言（DSH 在 Windows 上把 ctx.shell 接到 PowerShell，不是 bash）——
-  // 实测踩过：`(open X || xdg-open X) >/dev/null 2>&1 &` 在 PowerShell 5.1 是语法错误，
-  // 被后台重定向吞掉 → 用户点「打开报告」完全没反应。判据：不出现 bash-only 的 `||` 链、
-  // 有 PowerShell/macOS/Linux/Windows 四条尝试、成功与失败都有反馈。
+  // Windows 的受限 PowerShell 即使返回 0 也可能没有窗口。桌面请求另有宿主测试。
   {
     const hostSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/ascend-panel/panel-host.js'), 'utf8')
-    // 判据看**代码**：注释里为说明"旧实现错在哪"会引用 bash-only 写法，那不算违规。
-    const hostCode = hostSrc.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
-    expect('host 不用 bash-only 的 `||` 打开链（PowerShell 下是语法错误）',
-      !/xdg-open[^\n]*\|\|/.test(hostCode) && !/\(open [^\n]*\|\|/.test(hostCode))
-    expect('host 打开尝试跨方言（Start-Process / open / xdg-open / explorer）',
-      /Start-Process -FilePath/.test(hostSrc) && /'open ' \+ q/.test(hostSrc)
-      && /'xdg-open ' \+ q/.test(hostSrc) && /explorer\.exe ' \+ q/.test(hostSrc))
-    expect('host 打开结果按 exit code 判定并回报 via', /via: a\.via/.test(hostSrc) && /okCodes/.test(hostSrc))
+    const opener = hostSrc.slice(hostSrc.indexOf('async function openEvidence'), hostSrc.indexOf('async function updateSedimented'))
+    expect('Windows 由桌面宿主或 Explorer 打开，不启动受限 PowerShell',
+      opener.includes('desktop.open(') && opener.includes('explorer.exe') && !opener.includes('Start-Process'))
+    expect('保留 macOS 和 Linux 的打开方式与失败反馈',
+      opener.includes("['open', 'xdg-open']") && opener.includes('r.exitCode === 0') && opener.includes('请手动打开'))
     expect('client 打开成功有反馈（措辞只说"已交给浏览器"）', /'已交给浏览器'/.test(ascSrc))
     expect('client 打开失败显原因', /打开失败（无返回）/.test(ascSrc))
   }
@@ -4802,19 +4808,21 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
       expect('ev-panel：代码里无「fs 缺失就整插件 return」', !/if \(fs === undefined\) return/.test(codeOf(evSrc)))
     }
 
-    // ② ascend-panel：fs 缺失时仍注册全部 RPC；依赖 fs 的八个给明确错误，不依赖的四个不受影响
+    // ② ascend-panel：fs 缺失时仍注册全部 RPC；依赖 fs 的给明确错误，其余不受影响
     {
       const ascHostSrc = loadHost('dsh-plugins/ascend-panel/panel-host.js')
       const d = driveHost(ascHostSrc, NO_SVC)
       const needFsRpcs = ['ascend-traces-list', 'ascend-traces-detail', 'ascend-update-sedimented',
         'ascend-trace-transition',
+        'ascend-autoclose-state', 'ascend-autoclose-config', 'ascend-trace-pack-state', 'ascend-trace-pack-config',
+        'ascend-trace-draft-state', 'ascend-trace-draft-config',
         'ascend-metrics-load', 'ascend-read-report', 'ascend-kb-health', 'ascend-process-health', 'ascend-session-marks',
         'ascend-kb-entries-list', 'ascend-kb-entry-detail', 'ascend-kb-recent-cases',
         'ascend-ref-list', 'ascend-ref-detail']
       const noFsRpcs = ['ascend-open-evidence', 'ascend-metrics-verdict', 'ascend-export-trace',
         'ascend-rebuild-local']
-      expect('ascend-panel：fs 缺失时仍注册全部 20 个 RPC（含状态转移与侧栏待回报标记）',
-        Object.keys(d.regs).length === 20, Object.keys(d.regs).join(','))
+      expect('ascend-panel：fs 缺失时仍注册全部 RPC（含自动收尾和诊断打包）',
+        Object.keys(d.regs).length === needFsRpcs.length + noFsRpcs.length, Object.keys(d.regs).join(','))
       expect('ascend-panel：返回可用的 disposer', typeof d.disposer === 'function')
       expect('ascend-panel：导出交接包的 RPC 已注册（fs 缺失不影响它）', !!d.regs['ascend-export-trace'])
       for (const rpc of needFsRpcs) {
@@ -4829,7 +4837,7 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
           !(r && r.ok === false && /需要 fs 服务/.test(r.error)), String(r && r.error).slice(0, 110))
       }
       const guarded = (ascHostSrc.match(/if \(!fs\) return needFs\(\)/g) || []).length
-      expect('ascend-panel：恰好 16 个 handler 带 fs 守卫（放错位置即被这条抓住）', guarded === 16, 'guarded=' + guarded)
+      expect('ascend-panel：fs 检查数量与依赖它的接口数一致', guarded === needFsRpcs.length, 'guarded=' + guarded)
       // 状态写入口的两条硬要求：没有内容指纹就拒绝（否则 CAS 退化成按状态比较），
       // 写子进程必须显式 workspace-write + 主检出 root（否则沙箱把写拒成一句 EPERM）。
       expect('状态写入口：缺内容指纹时 host 直接拒绝', /缺内容指纹/.test(ascHostSrc) && /--expect-sha256/.test(ascHostSrc))
@@ -5144,19 +5152,20 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
   {
     const consoleSrc = fs.readFileSync(path.join(repo, 'dsh-plugins/sleuth-console/console-client.js'), 'utf8')
     const views = {}
-    const pageHost = (method) => {
+    const saves = []
+    const pageHost = (method, args) => {
       if (method === 'ev-board-load') return { ok: true, data: board }
       if (method === 'ev-health-load') return { ok: true, data: health }
-      if (method === 'ascend-metrics-load') return { ok: true, periods: periods }
-      if (method === 'ascend-traces-list') return { ok: true, sessions: [] }
-      if (method === 'ascend-autoclose-state') return { ok: true, merged: [], last: null, failures: 0, log: [] }
-      if (method === 'ascend-kb-health') {
-        return { ok: true, cases: { total: 1, lowConfidence: 0, byCategory: {}, byNamespace: {} }, references: { total: 0, draftCount: 0, staleCount: 0, byType: {} } }
+      if (method === 'ascend-autoclose-config') { saves.push(args); return { ok: true, enabled: true } }
+      if (method === 'ascend-trace-pack-state') return {
+        ...ascHost(method),
+        mismatch: ['权限档位：授权时 工作区写（workspace-write），当前 只读（read-only，部署默认）'],
       }
-      if (method === 'ascend-process-health') {
-        return { ok: true, total: 1, submitted: 0, promoted: 0, inProgress: 0, resumed: 0, refSessions: 0 }
+      if (method === 'ascend-autoclose-state') return {
+        ok: true, config: { enabled: true }, lastCleanup: { deleted: { snapshots: ['old.json'] } },
+        plugin: { firstRunPending: true, preview: { ready: [{ submission_id: 'A' }, { draft: '未登记' }] } },
       }
-      return { ok: false, error: 'n/a ' + method }
+      return ascHost(method)
     }
     // 复现常驻包的装载顺序：两个面板先 apply 把视图写进登记表（这一步不渲染，也不要求注册 slot）。
     await renderAsync(evSrc, { sessionId: 'sess-1' }, pageHost, { views, requireSlots: false })
@@ -5179,18 +5188,33 @@ print(json.dumps([{'role': s(t.get('role')), 'step': s(t.get('step')), 'action':
     // «cls:…»，tab 按钮的下一行就是标签文字。
     const tabLabels = (page.text.match(/«cls:sleu-console-tab»\n([^\n]+)/g) || [])
       .map(s => s.split('\n')[1].trim())
-    expect('子页顺序 知识库 / 指标 / 自演进 / 自动收尾',
-      tabLabels.join(' / ') === '知识库 / 指标 / 自演进 / 自动收尾', tabLabels.join(' / ') || '没取到 tab')
+    expect('子页顺序 知识库 / 指标 / 自演进 / 自动沉淀',
+      tabLabels.join(' / ') === '知识库 / 指标 / 自演进 / 自动沉淀', tabLabels.join(' / ') || '没取到 tab')
     expect('默认落在第一个 tab「知识库」子页（渲染出知识库首屏）',
       page.text.includes('同步源'), page.text.slice(0, 160))
     const evo = await renderAsync(consoleSrc, { sessionId: 'sess-1', view: 'evolve' }, pageHost, { views })
     expect('切到「自演进」子页渲染看板', evo.text.includes('自演进 · 体检'), evo.text.slice(0, 160))
     const ac = await renderAsync(consoleSrc, { sessionId: 'sess-1', view: 'autoclose' }, pageHost, { views })
-    expect('切到「自动收尾」子页', ac.text.includes('自动收尾'), ac.text.slice(0, 160))
+    expect('沉淀、打包和收尾共用子页，手动操作各自独立',
+      ac.text.includes('立即沉淀') && ac.text.includes('不查重、不提 PR') && ac.text.includes('收尾间隔') && ac.text.includes('立即检查 PR')
+      && ac.text.includes('每日自动打包') && ac.text.includes('立即打包') && ac.text.includes('打开文件夹')
+      && ac.text.includes('traces/exports/traces.zip') && ac.text.includes('重新生成 ZIP'), ac.text.slice(0, 420))
+    expect('打包无需现场反馈，自动沉淀仍限已解决且未沉淀的诊断',
+      ac.text.includes('有报告或沉淀候选就能打包，无需等待现场反馈') && ac.text.includes('已解决且未沉淀')
+      && ac.text.includes('没有副本时直接附原件') && !ac.text.includes('已解决且通过回报核对'))
+    expect('自动沉淀与打包卡展示生效档位、来源与授权不一致',
+      ac.text.includes('生效权限：工作区写 · 来源：部署默认')
+      && ac.text.includes('当前状态与开启任务时的授权不一致')
+      && ac.text.includes('授权时 工作区写') && ac.text.includes('当前 只读'), ac.text.slice(0, 600))
     expect('自动收尾失败项有状态文案', /FAILURE_LABELS/.test(ascSrc) && /statusText\(item\)/.test(ascSrc))
-    expect('自动收尾有首跑确认/立即运行/删除清单/数据来源',
-      /confirmFirstRun/.test(ascSrc) && /runNowPlugin/.test(ascSrc)
-      && /lastCleanup/.test(ascSrc) && /数据来源/.test(ascSrc))
+    const buttons = []
+    collectHandlers(ac.tree, buttons)
+    await buttons.find(b => b.text.includes('立即检查 PR'))?.fn()
+    await buttons.find(b => b.text.includes('确认并执行'))?.fn()
+    expect('立即检查只请求运行，首次确认只提交已登记的预览项',
+      saves.length === 2 && saves[0].runNow && !saves[0].confirmFirstRun &&
+      saves[1].confirmFirstRun && saves[1].submissions.join() === 'A')
+    expect('收尾记录显示删除清单和数据来源', ac.text.includes('old.json') && ac.text.includes('数据来源'))
 
     // 缺视图的那一页要显式点名：默认子页由整页自己登记，拿它验不出「没接上」。
     const empty = await renderAsync(consoleSrc, { sessionId: 'sess-1', view: 'metrics' }, pageHost, { views: {} })

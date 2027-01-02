@@ -164,6 +164,48 @@ class WriterTest(_TraceCase):
         tt.apply_transition(ROOT, self.traces, "s1", args(to="resolved"))
         self.assertEqual(self.load()["ending"]["kind"], "root_cause")
 
+    def test_now_iso_keeps_millisecond_precision(self):
+        self.assertRegex(tt.now_iso(),
+                         r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$")
+
+    def test_reopen_handles_anchored_ending_in_both_orders(self):
+        for shared_first in (True, False):
+            with self.subTest(shared_first=shared_first):
+                ending = {"kind": "root_cause", "handed_to": "", "duplicate_of": "", "note": ""}
+                transition = {"action": "note-transition", "at": "2026-12-01T00:00:00+08:00",
+                              "to": "resolved", "ending": ending}
+                base = {"session_id": "s1", "status": "resolved", "summary": "已定位",
+                        "severity": "service-affecting", "fix_emitted": True,
+                        "transitions": [transition], "ending": ending, "trace": []}
+                if shared_first:
+                    base = {"session_id": "s1", "status": "resolved", "ending": ending,
+                            "transitions": [transition], "summary": "已定位",
+                            "severity": "service-affecting", "fix_emitted": True, "trace": []}
+                path = self.traces / "s1.yaml"
+                raw = yaml.safe_dump(base, allow_unicode=True, sort_keys=False)
+                self.assertIn("&id", raw)
+                path.write_text(raw, encoding="utf-8")
+                result = tt.apply_transition(ROOT, self.traces, "s1",
+                                             args(reopen=True, note="new problem"))
+                self.assertEqual(result["to"], "in_progress")
+                doc = self.load()
+                self.assertEqual(doc["status"], "in_progress")
+                self.assertNotIn("ending", doc)
+                self.assertEqual(doc["transitions"][-1]["action"], "reopen")
+                self.assertEqual(doc["transitions"][0]["ending"]["kind"], "root_cause")
+                self.assertNotIn("&id", path.read_text(encoding="utf-8"))
+
+    def test_invalid_generated_text_leaves_original_untouched(self):
+        path = self.make()
+        original = path.read_bytes()
+        with mock.patch.object(tt, "put_block", return_value="status: [broken"):
+            with self.assertRaises(tt.Fail) as ctx:
+                tt.apply_transition(ROOT, self.traces, "s1",
+                                    args(field="report", report_source="field",
+                                         report_result="from_report"))
+        self.assertEqual(ctx.exception.code, "E_IO")
+        self.assertEqual(path.read_bytes(), original)
+
     def test_workaround_requires_note(self):
         self.make()
         with self.assertRaises(tt.Fail) as ctx:
@@ -267,7 +309,7 @@ class WriterTest(_TraceCase):
         self.assertEqual(ctx.exception.code, "E_STATE_CHANGED")
 
     def test_lock_unavailable_fails_without_writing(self):
-        # log_lock 的契约是 yield True/False。False = 本平台没有可用的互斥原语；
+        # log_lock 返回 False 也可能是当前用户打不开已有锁文件。
         # 此时写状态会丢事件。写入口必须拒绝，而不是在无锁状态下写。
         path = self.make()
         before = path.read_bytes()
@@ -276,11 +318,13 @@ class WriterTest(_TraceCase):
         def unavailable(_path):
             yield False
 
-        with mock.patch.object(tt, "log_lock", unavailable):
+        with mock.patch.object(tt, "log_lock", unavailable), \
+                mock.patch.object(tt, "log_lock_error", return_value="Access denied"):
             with self.assertRaises(tt.Fail) as ctx:
                 tt.apply_transition(ROOT, self.traces, "s1", args(to="resolved"))
         self.assertEqual(ctx.exception.code, "E_IO")
         self.assertIn("写锁不可用", ctx.exception.message)
+        self.assertIn("Access denied", ctx.exception.message)
         self.assertEqual(path.read_bytes(), before)
 
     def test_permission_error_message_carries_path_and_system_reason(self):
@@ -1077,6 +1121,27 @@ trace:
         self.assertEqual([e.get("action") for e in doc["trace"]], ["triage", "hit", "feedback"])
         ev = doc["trace"][-1]
         self.assertEqual((ev["case"], ev["outcome"], ev["source"]), ("VLLM-ASC-1", "resolved", "panel"))
+
+    def test_report_event_appends_to_indentless_trace(self):
+        path = self.traces / "s1.yaml"
+        doc = {
+            "session_id": "s1", "status": "in_progress", "summary": "训练挂起",
+            "severity": "service-affecting", "fix_emitted": True,
+            "active_case": "VLLM-ASC-1", "updated_at": "2026-10-30T09:00:00+08:00",
+            "trace": [{"role": "agent", "step": 2, "action": "hit", "case": "VLLM-ASC-1"}],
+        }
+        text = yaml.safe_dump(doc, allow_unicode=True, sort_keys=False)
+        self.assertIn("\ntrace:\n- ", text)
+        path.write_text(text, encoding="utf-8")
+        tt.apply_transition(ROOT, self.traces, "s1",
+                            args(field="report", report_source="field", report_result="from_report",
+                                 by="user", source="panel"))
+        parsed = self.load()
+        self.assertEqual([e.get("action") for e in parsed["trace"]], ["hit", "feedback"])
+        self.assertEqual(parsed["feedback"]["outcome"], "resolved")
+        lines = path.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(any(line.startswith('- {"action": "feedback"') for line in lines),
+                        lines)
 
     def test_retract_appends_pending_withdrawal_event(self):
         path = self.write_body()

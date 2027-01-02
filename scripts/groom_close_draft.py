@@ -83,13 +83,8 @@ def _head_text(path: Path | None) -> str:
     return "\n".join(lines[:HEADER_LINES])
 
 
-def source_session_of(draft):
-    """解析草稿的来源诊断 session。
-
-    返回 (session_id, 原因, 是否歧义)。两个来源：草稿头注释（`traces/<id>.yaml` 或
-    `source_session:`）与 case 本体的 `source_session` 字段。出现多个不同值时返回歧义，
-    调用方必须拦下这份草稿（不写状态、不出队），交人修草稿头注释。
-    """
+def source_sessions(draft):
+    """按出现顺序列出草稿头注释和各条案例中的来源诊断。"""
     found: list[str] = []
     for text in (_head_text(draft.postmortem_path), _head_text(draft.case_path)):
         found += TRACE_REF_RE.findall(text)
@@ -102,10 +97,12 @@ def source_session_of(draft):
         sid = str(case.get("source_session") or "").strip()
         if sid:
             found.append(sid)
-    uniq = []
-    for sid in found:
-        if sid and sid not in uniq:
-            uniq.append(sid)
+    return list(dict.fromkeys(found))
+
+
+def source_session_of(draft):
+    """返回 (session_id, 原因, 是否歧义)。多个来源时禁止回写状态或出队。"""
+    uniq = source_sessions(draft)
     if not uniq:
         return None, "无来源 trace（外部来源）", False
     if len(uniq) > 1:
