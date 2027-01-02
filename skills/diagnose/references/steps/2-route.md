@@ -48,19 +48,17 @@
 这是分层的直接好处——原先同一个宽词在训推两种负载类型各写一遍（全库实测 57 条），
 分支顺序一决定，训练分支就会把推理侧的 case 先接住（全库 72 条），现在这种碰撞结构上不存在。
 
-**triage 决策必记 trace**（`workload_type` 与 `workload_type_source` 是分层后新增的两个字段，**每次都要写**）：
-```yaml
-- {step: 2, action: triage, workload_type: training, workload_type_source: framework,
-   branch: interrupt, category: interrupt, routed: [training/mindspeed-llm/, common/]}
+**triage 决策必记 trace**（`workload_type` 与 `workload_type_source` 是分层后新增的两个字段，**每次都要写**），用写账 CLI，枚举不对当场报：
+```bash
+python3 scripts/trace_event.py append <sid> --action triage --output '<判断为哪一负载类型、哪一性质>' \
+  --reason '<负载类型怎么定的、性质正则命中在哪>' \
+  --fields-json '{"routed": ["training/mindspeed-llm/", "common/"], "workload_type": "training",
+                 "workload_type_source": "framework", "branch": "interrupt", "category": "interrupt"}'
 ```
 - `workload_type`：`training` / `inference`，或 `unknown`（他没答、材料也没写——那就不猜）
-- `workload_type_source`：`evidence`（材料里读到的）｜`user`（问他、他答的）｜`framework`（框架名反查到的命名空间只在一侧）｜`unknown`（只有 `workload_type: unknown` 时才用它——四档词表与判定见 `../diagnosis-trace.md`）
-  `framework` 这一档要求框架名**只在一侧**有 case：两侧都命中（`cann` 这类基础组件名）或都没命中（库外框架名）
-  时它给不出唯一答案，这一档不成立——负载类型改由材料（`evidence`）或问话（`user`）定。
-- `branch` 现在是**性质**名（`interrupt` / `precision` / `performance`），不再带 `training_` / `inference_` 前缀
-  ——负载类型已经在 `workload_type` 里，分支名再带一次就是两处记同一件事。分层前写下的历史 trace 保持原样，不改写。
-- `routed` 记的仍是 namespace 列表（**带负载类型前缀**，如 `["inference/vllm-ascend/", "common/"]`）——
-  路由准确率的分母取它，所以负载类型在 `routed` 里必须看得到。
+- `workload_type_source` 四档：`evidence`（材料里读到的）｜`user`（问他、他答的）｜`framework`（框架名反查到的命名空间只在一侧）｜`unknown`。每档的判定与例子见步骤 1 的「负载类型」一段；`framework` 要求框架名**只在一侧**有 case，两侧都命中（`cann` 这类基础组件名）或都没命中时它不成立。
+- `branch` 是**性质**名（`interrupt` / `precision` / `performance`），不带 `training_` / `inference_` 前缀——负载类型已经在 `workload_type` 里。分层前写下的历史 trace 保持原样，不改写。
+- `routed` 记 namespace 列表（**带负载类型前缀**，如 `["inference/vllm-ascend/", "common/"]`），没命中任何分支写 `[]`、不省略——路由准确率的分母取它，负载类型在 `routed` 里必须看得到。
 
 路由规则：
 - 负载类型已定 → 取该负载类型三个性质分支；框架检测到 → `search_namespaces` 里那一格按框架名**反查**（步骤 1 的 `route_check.py --framework` 给出的命名空间，判据是 case 自己声明的 `compat.framework`），再 `common/`
@@ -94,4 +92,12 @@
 
 **为什么必须有负记录**：这个触发点的价值一半在"查到了什么"，另一半在"**没有可查的键**"。证据里没有可检索键（报错是框架自定义断言文本、Python traceback、业务日志）时记 `outcome: skipped` 并写明理由——不记的话，"库不覆盖这个键"与"根本没查"在数据上完全同形。背景层没有"没有可查的键"这种豁免：平台 / 组件词几乎总有，所以它记 `miss`（查了没有）而不是 `skipped`，只在证据里连平台都判不出时才 `skipped`。
 
-trace 记两条（同一时点、同一 `step`，`purpose` 不同）：`{step: 2, action: reference_lookup, purpose: signature, outcome: hit|miss|skipped, ref_id, platform, output, reason}` 与 `{step: 2, action: reference_lookup, purpose: background, outcome: hit|miss|skipped, ref_id, platform, output, reason}`（`outcome` 三态词表见 `../diagnosis-trace.md`）。**每次诊断都留**（含 `skipped`）——它们是"这一单有没有可查的键""背景层有没有可用的词条"的数据源。
+trace 记两条（同一时点、同一 `step`，`purpose` 不同），`outcome` 三态 `hit|miss|skipped`：
+```bash
+python3 scripts/trace_event.py append <sid> --action reference_lookup --output '<用了哪个事实 / 为何没查>' \
+  --reason '<按什么键查、为何无关；skipped 写为什么没查>' \
+  --fields-json '{"purpose": "signature", "outcome": "hit", "ref_id": "<族表或词条 id，没有写 null>", "platform": "A3-910C"}'
+python3 scripts/trace_event.py append <sid> --action reference_lookup --output '<背景层用到哪行>' \
+  --fields-json '{"purpose": "background", "outcome": "miss", "ref_id": null, "reason": "按平台+组件词取 5 行，无相关词条"}'
+```
+**每次诊断都留**（含 `skipped`）——它们是"这一单有没有可查的键""背景层有没有可用的词条"的数据源。

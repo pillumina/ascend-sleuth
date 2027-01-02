@@ -19,7 +19,14 @@
 3. 按该行的 `file` 打开词条，读 **`content.flow[]` 全文**（step / action / check / when_to_use）——**摘要行不算加载**：实测只读摘要与不读等效，流程的反直觉判据会被摘要截断（例：摘要写"同步比例 > 0.2 则存在慢卡"，漏掉"慢卡 = WTR 最小的卡"）；
 4. 按流程执行：用每步的 `check` 当判定标准（阈值、分流条件），**跳步要说明理由**；
 5. 某步所需数据不在手上（流程要看"逐卡计算耗时"而导出里没有）→ 如实记 `gap`，**不臆断分支结论**；
-6. 记 trace：`{action: reference_lookup, ref_id, purpose: procedure, outcome: hit|miss}` + `{action: procedure_follow, ref_id, steps_executed, branch_taken, gap}`（字段见 `../diagnosis-trace.md`）。选择器里没有本 category 的流程 → `outcome: miss` 并写明"流程层无此类流程"，**不静默跳过**。
+6. 记 trace 两条（字段见 `python3 scripts/trace_event.py schema procedure_follow`）：
+   ```bash
+   python3 scripts/trace_event.py append <sid> --action reference_lookup --output '<取了哪条流程>' \
+     --fields-json '{"purpose": "procedure", "ref_id": "<流程词条 id>", "outcome": "hit"}'
+   python3 scripts/trace_event.py append <sid> --action procedure_follow --output '<按流程走到哪一步>' \
+     --fields-json '{"ref_id": "<流程词条 id>", "steps_executed": [1, 2, 3], "branch_taken": "慢卡", "gap": null, "conflict": null}'
+   ```
+   选择器里没有本 category 的流程 → `outcome: miss` 并写明"流程层无此类流程"，**不静默跳过**。
 
 > **流程是参考，不是结论**：流程给的是"这类问题怎么查"，不是"这次就是这个"。**它与现场证据冲突时以证据为准**（记 `conflict` 字段），分支结论仍需数据支撑才进结论；且流程走通并解决了问题**不免除 case 沉淀**（方法解决一次不等于这次事故不值得成为 case）。
 
@@ -60,7 +67,7 @@
 5. **静态存在 ≠ 运行时走到**：代码里有这段修复，不等于现场走到了它——实际生效的实现由注册点 / 工厂 / 选择器 / 配置开关决定。修复位于多个实现之一时，先确认现场配置走的是含修复的那条（查注册点、选择器、开关条件），否则只报"代码已含、运行时未证"。
 6. **结论分档 + 给替代动作**：已含（特征行在且运行时路径能到）／未含（特征行缺，指出是未合入还是 backport 不全）／无法判定（拿不到源码）。**别只留一个"升级"建议**——同时给不升级时的规避方案。
 
-trace 记 `{action: run_check, check: upstream_fix_landing, verdict: present|absent|unknown, evidence: <特征行 + 文件:行>}`——结论分档靠它可回看。
+trace 记一条 `run_check`：`--fields-json '{"check": "upstream_fix_landing", "verdict": "present|absent|unknown", "evidence": "<特征行 + 文件:行>"}'`——结论分档靠它可回看。
 
 **vllm-kb（可选）：工具在就用，不在就走原路径**
 
@@ -71,7 +78,7 @@ trace 记 `{action: run_check, check: upstream_fix_landing, verdict: present|abs
 - 按缺口取能力——源码定位 / 修复链 / 手册原文 / 截图转文字四种；能力名与用途登记在工具词条的 `content.capability`（枚举在 `references/_types.yaml` 的 `external_capabilities`）。
 - 参数写法、失败分支，以及「哪些结果不能当结论」的判定，在 `../collect-gates.yaml` 的 `external-evidence` 闸门与对应工具词条里，本文不重复。
 
-trace 记 `{action: external_lookup, capability: <能力名>, outcome: hit|miss|skipped, reason}`；能力名取工具词条的 `content.capability`，不要写服务名与端点地址。
+trace 记一条 `external_lookup`：`python3 scripts/trace_event.py append <sid> --action external_lookup --output '<用了哪条证据>' --fields-json '{"capability": "<能力名>", "outcome": "hit"}'`；`skipped` 的 `reason` 取 `probe-failed` / `not-configured` / `not-applicable` / `not-needed`。能力名取工具词条的 `content.capability`（不在词表里当场报错），不要写服务名与端点地址。
 
 **跨机时间线：先核时钟，再排先后**
 
@@ -82,13 +89,13 @@ trace 记 `{action: external_lookup, capability: <能力名>, outcome: hit|miss|
 3. 明显漂移（数十秒以上）、或同一对事件在各机的先后**相反** → 把"谁先"的结论降级为不确定，报告里写明时钟存疑，不要靠"多数节点都这样"倒推；
 4. 时间戳整体差**整数小时** → 多半是单机时区配置（与漂移不同，先按配置错处理）。
 
-trace 记 `{action: run_check, check: cross_host_clock, verdict: aligned|drifted|unknown, evidence: <基准事件 + 时间差>}`；现场根本没给多机日志时记 `unknown` 并写明缺什么——"没核"与"核过、对齐"不能同形。
+trace 记一条 `run_check`：`--fields-json '{"check": "cross_host_clock", "verdict": "aligned|drifted|unknown", "evidence": "<基准事件 + 时间差>"}'`；现场根本没给多机日志时记 `unknown` 并写明缺什么——"没核"与"核过、对齐"不能同形。
 
 **证据里有设备面线索时，先给一句采集面**：软件候选全未命中，且证据里出现掉卡、降频、重启、ECC、链路或供电这类设备面词时，收尾前给一句采集建议。
 
 按 `../collect-gates.yaml` 给采集面：`interrupt-deep-debug-gap` 闸门的 `gap` 分支绑了 `npu-smi` 工具词条；需要设备日志或内核日志时，按同表的 `interrupt-evidence-gap` 闸门补。
 
-记一条 `reference_lookup`：`purpose: collect`、`ref_id` 写给出采集面的词条 id、`outcome` 按步骤 3 的同一套写 `hit`（给了采集指引）或 `miss`（对方已有设备面数据，不需要采集面），`reason` 写「步骤 5 设备面线索」。
+记一条 `reference_lookup`：`--fields-json '{"purpose": "collect", "ref_id": "<采集面词条 id>", "outcome": "hit"}'`（给了采集指引记 `hit`，对方已有设备面数据记 `miss`），`--reason` 写「步骤 5 设备面线索」。
 
 这里不读硬件表：设备面证据拿回来命中条目签名，才按 `2-route.md` 的改判规则转硬件域。
 
@@ -97,7 +104,7 @@ Tier 3 关键词检索（骨架阶段真正能用的兜底）：
 rg -l '<症状关键词>' postmortems/    # top-3，读片段；含 inbox/ 未审草稿（标注未经人审）
 ```
 
-trace 记 `{action: tier3, keyword: <kw>, files_read: [...]}`——Tier 3 挽救率（docs/guide/metrics.md）靠这条统计。
+trace 记一条 `tier3`：`python3 scripts/trace_event.py append <sid> --action tier3 --output '<读到什么>' --fields-json '{"keyword": "<kw>", "files_read": ["postmortems/<文件>.md"]}'`——Tier 3 挽救率（docs/guide/metrics.md）靠这条统计。
 
 都没有 → 诚实说「知识库没覆盖，需手动排查；定位完用 `/to-postmortem` 沉淀」。人 + agent 联合分析。
 

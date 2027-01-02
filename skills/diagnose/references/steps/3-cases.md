@@ -47,16 +47,22 @@
 
 **探询锚点**：问句要落到这个具体缺口上（「这条 case 要确认 X，你手上有 dump 吗？」），不是开放式的「你有没有数据」——后者逼工程师先猜类别再猜产物，答错了还得第二轮。**边界（别混淆）**：锚点是"这次缺的这个值叫什么"，**不是把问句形态改成体检式的清单**；闸门表里 `question` 的措辞照旧，只是补上这次要确认的字段名或产物名。
 
-三条纪律（只问一次 / 区分改谁 / 命令以客户环境为准 + 先排除采集副作用）见 `../reference-gaps.md` 的「三条纪律」。**采集面被消费时记 trace**：`{action: reference_lookup, ref_id, purpose: collect, outcome: hit|miss}`——采集面此前无 purpose 可记，等于零观测。精度 / 性能单无论如何留一条：给了采集指引记 `hit`，探询后对方已有数据（不需要采集面）记 `miss`。interrupt 单不记（本触发点不在该路径上）。
+三条纪律（只问一次 / 区分改谁 / 命令以客户环境为准 + 先排除采集副作用）见 `../reference-gaps.md` 的「三条纪律」。**采集面被消费时记 trace**：`reference_lookup` 带 `purpose: collect`——采集面此前无 purpose 可记，等于零观测。精度 / 性能单无论如何留一条：给了采集指引记 `outcome: hit`，探询后对方已有数据（不需要采集面）记 `miss`。interrupt 单不记（本触发点不在该路径上）。
 
-trace 记：
-```yaml
-- {step: 3, action: reference_lookup, ref_id: msprobe-data-dump, purpose: collect, outcome: hit}
-- {step: 2, action: reference_lookup, purpose: signature, outcome: hit, ref_id: runtime-resource-fault-patterns, platform: A3-910C}
-- {step: 2, action: reference_lookup, purpose: signature, outcome: skipped, ref_id: null, reason: "报错是框架自定义断言文本，无错误码 / event_id / env 名可作检索键"}
-- {step: 2, action: load_index, namespaces: [...], n_cases: 34}
-- {step: 3, action: quickly_check, case: MSLLM-EP-HANG-001, primary: pass}
-- {step: 3, action: load_full, candidates: [...], order: by_index_score}
-- {step: 3, action: reference_lookup, purpose: background, outcome: hit, ref_id: aclnn-two-phase-contract, platform: A3-910C}
-- {step: 3, action: reference_lookup, purpose: background, outcome: miss, ref_id: null, reason: "背景层按平台+组件词取 5 行，无与本签名相关的词条"}
+本步的事件都用 `python3 scripts/trace_event.py append <sid> --action <动作> --output '<结论>' --fields-json '{…}'` 写（字段与取值见 `python3 scripts/trace_event.py schema <动作>`）：
+
+```bash
+python3 scripts/trace_event.py append <sid> --action load_index --output '读了 inference/vllm-ascend 的 interrupt 视图，34 条' \
+  --fields-json '{"namespaces": ["inference/vllm-ascend/"], "n_cases": 34, "considered_candidates": ["MSLLM-EP-HANG-001", "MSLLM-EP-HANG-007"]}'
+python3 scripts/trace_event.py append <sid> --action quickly_check --output 'MSLLM-EP-HANG-001 primary 通过' \
+  --fields-json '{"case": "MSLLM-EP-HANG-001", "primary": "pass"}'
+python3 scripts/trace_event.py append <sid> --action quickly_check --output 'MSLLM-EP-HANG-007 只靠 fallback 宽匹配，低置信' \
+  --reason 'primary 未命中（无该 case 的特定码）' \
+  --fields-json '{"case": "MSLLM-EP-HANG-007", "primary": "fail", "fallback": "pass", "marked": "low_confidence"}'
+python3 scripts/trace_event.py append <sid> --action load_full --output '载入 2 条全文，按置信排序' \
+  --fields-json '{"candidates": ["MSLLM-EP-HANG-001", "MSLLM-EP-HANG-007"], "order": "by_confidence_score", "considered_candidates": ["MSLLM-EP-HANG-001", "MSLLM-EP-HANG-007"]}'
+python3 scripts/trace_event.py append <sid> --action reference_lookup --output '给了 msprobe dump 采集指引' \
+  --fields-json '{"purpose": "collect", "ref_id": "msprobe-data-dump", "outcome": "hit"}'
+python3 scripts/trace_event.py append <sid> --action reference_lookup --output '修复依据读了 npu-smi 工具词条' \
+  --fields-json '{"purpose": "fix", "ref_id": "npu-smi-info", "outcome": "hit"}'
 ```

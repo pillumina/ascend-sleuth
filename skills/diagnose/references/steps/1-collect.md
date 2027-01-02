@@ -77,7 +77,7 @@
      对得上就用，来源记 `framework`（这就是"负载类型"的第三档来源：框架名只在一侧有 case 时，
      那一侧就是负载类型；两侧都命中或都没命中时这一档不成立，负载类型改由材料或问话定）
   ④ 他一时不答 → **负载类型未知不是阻塞项**：训练与推理都查（`common/` 训练与推理都查照旧），
-     在 trace 里写 `workload_type: unknown`、`workload_type_source: unknown`，照常往下走
+     `triage` 事件写 `workload_type: unknown`、`workload_type_source: unknown`，照常往下走
   ⑤ 中途证据与他的说法相反 → **以证据为准**，并回一句让他能改向
      （例：「你说训练，日志里是 `vllm serve`——我按推理走；如果确实是训练请纠我」），
      来源记 `证据`，别把矛盾咽掉
@@ -103,10 +103,16 @@
 **这张表同时是 trace 的 user 事件 `evidence` 的骨架**：提取值与缺口（`missing`）都落进去，
 续接的人不必重问一遍已经给过的信息。
 
-**现场事实同时是一条时间线**：材料里的现象、变更（谁改了什么）、规避与恢复，按发生顺序记进 trace 的
+**现场事实同时是一条时间线**：材料里的现象、变更（谁改了什么）、规避与恢复，按发生顺序写进
 `incident_timeline`——一条一个事实，`at` 照材料精度（只有日期就写日期，没有时点写 `null`）；
 平台 / 框架 / 版本 / 部署形态一行记 `incident_env`。上游事件（issue / PR / 维护者答复）不进这段，
-进 `upstream_timeline`。字段与粒度见 `../diagnosis-trace.md` 的「现场侧时间线」一节。
+进 `upstream_timeline`。三段都走内容写入口，字段表见仓库根 `diagnosis_state.yaml.example`：
+
+```bash
+python3 scripts/trace_transition.py <sid> --field content --content-file /tmp/content.json --by agent --json
+# /tmp/content.json：{"set": {"incident_env": "…", "incident_timeline": [{"id": "inc-1", "at": null, "what": "…", "source": "log", "step": 1}]},
+#                  "kind": "fact_corrected", "reason": "用户更正起服务时间"}
+```
 
 **日志裁剪（硬要求）**：诊断 session 的 context 八成是日志/profiler，不是 KB。一份 128 卡全量 profiler 灌进来直接滑出 smart zone（~120K token 推理最锐利），推理质量暴跌。裁剪规则：
 - 只贴**失败 rank**的日志（`rank_selector` 指定的：coordinator / all_failed / by_topology）

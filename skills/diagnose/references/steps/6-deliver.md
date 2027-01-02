@@ -13,13 +13,13 @@
 - **有新结果就修订原报告**。每次修订更新基本信息的"最后更新"、在第 10 节追加一行修订记录，旧结论被推翻时**降级标注而不是删掉**（读者要看到判断怎么变的）。触发点与各改哪节见 `../report-template.md` 第 2 节；本步骤最常见的两处是 **用户回报 fix 结果**（改 1/6/7/8 节）与 **resume 续接**（改 7/3 节）。
 - **改当前值走 content 写入口，并同步报告**：`summary` 与 `incident_env` / `incident_timeline` / `failure_process` / `upstream_timeline` 用 `python3 scripts/trace_transition.py <sid> --field content --content-file <json> --by agent --json` 写；写入口按 id 比对自动落一条 `revisions`（`before` / `after` / `reason` / `hashes`），手改 YAML 会被修订一致性检查报错。报告对应小节与第 10 节同一次改完，两侧不能一边新一边旧。
 - **顶层写 `severity` 与 `fix_emitted`（收尾时各写一次）**：`severity` 取 `benign` / `service-affecting` / `data-loss-risk`（命中单取命中 case 的 `severity`；未命中按根因判——会丢数据的一律 `data-loss-risk`）；`fix_emitted` 写 `true` / `false`，表示本次是否给出了可执行的修复或规避方案（等上游修复、只定位到根因写 `false`）。两个字段是面板列表唯一能表达"这单该不该先停""有没有可执行修复"的地方；不写，列表上这类单与 benign 的单长得一样，读的人只能点开才发现要停训练。
-- **写 `sediment_candidates`**（顶层字段，与报告第 8 节同源，**全路**产出）：把"这单能沉淀什么"结构化——报告给人读，trace 给机器与 resume 读；trace 记一条 `{action: report, report_file, sediment_candidates: N}` 事件。
+- **写 `sediment_candidates`**（顶层字段，与报告第 8 节同源，**全路**产出）：把"这单能沉淀什么"结构化——报告给人读，trace 给机器与 resume 读。每条候选用 `python3 scripts/trace_event.py set <sid> --add-candidate-json '{"kind": "case|reference|triage", "summary": "…", "evidence": "…", "suggested_skill": "to-postmortem|to-reference|knowledge-groom", "status": "proposed|drafted"}'` 追加；报告产出后记 `append <sid> --action report --output '<产出报告>' --fields-json '{"report_file": "<session_id>.report.md", "sediment_candidates": <条数>}'`（联动写顶层 `report_file`，修订报告再记一条）。
 - **Tier-2 命中**：常规 postmortem 草稿
 - **Tier-2 未命中但最终解决**：postmortem 含一段 agent 起草的候选 case（初始分数由 `verification` × `investigation_quality` 决定的冷启动先验给出，通常偏低），交 groom 验证。人的角色从「结构化」上移到「验证草案」。
 - **结果反馈**。给出可执行的建议时，告诉工程师试完怎么反馈。不要在他还没操作时追问结果。
   1. **立刻写**：`feedback: {case: <真实 case id 或占位串 pending-investigation>, outcome: pending}` + `feedback_pending_since: <当天日期>`（顶层字段，定义见 `diagnosis_state.yaml.example` 与 `trace-status.yaml`；**不再写 `feedback_pending`**，那是面板口头沿用的旧说法，脚本读不到）。面板靠日期区分等待时间。
   2. **对话里给出反馈方式**。把验证和要看的现象连起来，保留三种可复制的答复。例如「用同一批输入再跑一次，看原来的报错还会不会出现。试完后回 `解决`、`没解决` 或 `部分解决` 就行。」没有提供修复方案时只说下一步需要什么材料。
-  3. **有人回来回报时才记**：trace 记 `{action: feedback, case, outcome: resolved|not_resolved|partial}` 并清 `pending`；读了设备面条目的单在同一条事件里带 `entries: [{id, outcome}]`（`not_applied` 表示动作没执行），顶层 `feedback` 写同名 `entries`；计数由知识整理收尾的结算步骤（`scripts/settle_trace_feedback.py`）落进条目使用记录，**不写回 case 文件**。not_resolved / partial 自动进入误诊归因（见文末）。
+  3. **有人回来回报时才记**：`python3 scripts/trace_transition.py <sid> --field report --report-source field --report-result from_report|other_way|partial|none --report-note '<现场原话摘要>' --by agent`，写入口自己追加 `feedback` 事件、清 `pending` 并写 `confirmed_at`（`from_report` / `other_way` → `resolved`，`partial` → `partial`，`none` → `not_resolved`）。读了设备面条目的单先把 `feedback.entries: [{id, outcome}]`（`not_applied` 表示动作没执行）写进顶层 `feedback`，写入口会把它带进同一条事件；计数由知识整理收尾的结算步骤（`scripts/settle_trace_feedback.py`）落进条目使用记录，**不写回 case 文件**。not_resolved / partial 自动进入误诊归因（见文末）。
 - `/resume-diagnosis` 只问正在续接的那次诊断。其他待反馈的问题在面板查看，`/diagnose` 开始新诊断时不追问。
 - **`case` 按是否命中填两种之一**：命中 → **真实 case id**（回报后结算到它头上）；未命中但给了建议 → 占位串 `pending-investigation`，表示"**没有 case 可结算**"——后续追问这类单时问的是"上次要求的材料拿到了吗"，不是"那个 case 的 fix 生效了吗"。只当线索的 `mismatch` / `unknown` case 不算命中，同样填 `pending-investigation`，不把这次解决记到它头上。反馈捕获是学习环的吞吐上限，靠文件标记而非记性。
 - **沉淀已含在本步骤**：命中=常规 postmortem、未命中=含候选 case 的 postmortem，已生成。只有非 /diagnose 定位的（Kimi/手工、或没配 session-end hook 导致没生成）才需 `/to-postmortem` 手动沉淀。
@@ -32,7 +32,7 @@
 >
 > **风险优先**。`data-loss-risk` 时先说「先停训练、保留现场、通知 owner」，不给修复或规避命令。`service-affecting` 要把重启、服务中断等副作用写在操作前。
 
-**行文**：对话输出是给人读的，按 `docs/spec/writing-norms.md` 写（可选论证层，不影响本 skill 执行）；本面的定制条款见该文件 §3 的「诊断对话输出」一行。写 trace 的字段时另见 `../diagnosis-trace.md` 的「行文要求」。
+**行文**：对话输出是给人读的，按 `docs/spec/writing-norms.md` 写（可选论证层，不影响本 skill 执行）；本面的定制条款见该文件 §3 的「诊断对话输出」一行。写 trace 的字段（`--output` / `--reason` / `--summary`）时另见 `../diagnosis-trace.md` 的「行文要求」。
 
 **必需信息**（顺序即优先级；可合并，不删安全要求）：
 

@@ -145,6 +145,7 @@ conclusion:
 | 条目活动与周期源 | `metrics/entry-activity.d/deploy-<部署>.yaml`、`metrics/timeline.d/<期号>.yaml` | 是 | 汇总与快照脚本 |
 | 指标生成物 | `metrics/entry-activity/<部署>.yaml`、`metrics/timeline.yaml`、`metrics/field.yaml` | 是（不手改） | 主干 job 或本地重建 |
 | 会话、任务、自评与实验 | `proposals/{sessions,tasks,reviews,experiments}/` | 否 | 会话脚本或人工 |
+| 诊断 trace | `traces/<session_id>.yaml`（同一克隆的主检出，所有 worktree 共写） | 否 | `trace_begin.py` 建 header、`trace_event.py` 追加事件与运行期字段、`trace_transition.py` 管状态轴与内容轴 |
 
 写入遵守三条纪律：
 
@@ -169,6 +170,27 @@ conclusion:
 内容技能（`issue-ingest`、`to-postmortem`、`to-reference`、`knowledge-groom`）在收尾检查前记一条执行记录，`evolve-check` 自身也记一条（含无信号情形，以区分「跑过无信号」与「未运行」）；`diagnose` 已有更全的 trace，不重复记录。
 
 记录包含调用信息、产出与状态流转、关键决策依据及成本（无记账环境标 `source: estimate`），仅记录流程与产物 id，不涉及个人。文件在主检出 `metrics/skill-exec-log.yaml`，由 `scripts/log_skill_exec.py` 写、`scripts/verify_exec_log.py` 验、`scripts/tail_exec_log.py` 读（缺失或空表正常退化退出 0）。周期快照通过 `tail_exec_log.py --summary` 将 `content_flow_runs`、`evolve_check_runs`、`evolve_check_no_signal` 聚合写入当期 `timeline.d/`。
+
+### 3.8 诊断 trace 的派生字段与评估记录
+
+诊断 trace 是 `diagnose` 的过程记录，也是误诊归因与回放的数据源；agent 侧的写法见 `skills/diagnose/references/diagnosis-trace.md`，本节只给维护者要知道的字段口径。顶层字段清单以 `diagnosis_state.yaml.example` 为准，`scripts/verify_trace_status.py --all` 按它判未登记字段。
+
+**建单时写定的派生字段**（`trace_begin.py` 填，之后不改）：
+
+- `origin`：`diagnose`（实时 `/diagnose`）或 `retrospective`（事后按多轮对话整理）。缺省与词表外的值按 `diagnose` 处理，不放宽实时单的收尾门禁；`retrospective` 单不进诊断过程指标，收尾只查 `stop_reason`，不要求过程事件，也不为过校验补写没发生过的 `triage` / `hit` / `miss`。
+- `harness_session`：harness 侧会话号（DSH 的 `$DSH_SESSION_ID`），与诊断自起的 `session_id` 是两套号。面板按它把 trace 挂到会话行，收尾按它去会话日志取逐次工具调用与 token；取不到留空，不猜，猜的号会把账单挂到别的会话。漏写用 `scripts/link_harness_sessions.py` 补。
+- `kb_rev` 与 `kb_rev_dirty`：建单时检出的 HEAD 短 sha，即这一单实际读的那份 `knowledge/` 的版本坐标；工作区有未提交的已跟踪改动时 `kb_rev_dirty: true`，sha 单独指认不了脏工作区里的规则。拿不到 git 写 `unknown`。跨机接手用它比对知识库版本，事后归因用它回答「当时库里有什么」。
+- `kb_remote` / `kb_remote_rev` / `kb_behind` / `kb_sync` / `kb_sync_reason` / `kb_merge`：建单时同步一次知识库的结果（fetch 成功与否、合没合、差多少）。它们记同步动作，不替代 `kb_rev`。
+
+**零执行评估所需的三项记录**：换一种探索策略在这段历史上重放时，要靠这三项还原当时的决策点。都可选，旧 trace 没写按「未记录」统计，不回填。
+
+- 顶层 `stop_reason`：这一单为什么停，取值在 `trace-status.yaml` 的 `stop_reasons`；进终态时缺它会被收尾门禁拒绝。
+- 事件的 `parallel_group`：同一次并行展开的几个动作共用一个短名，串行展开不写。
+- 事件的 `considered_candidates`：筛选时看过的候选全集，含没取全文的；`candidates` 只写实际取全文的，必须是前者的子集。
+
+三项的字段违规由 `scripts/trace_metrics.py` 报出（停止原因不在词表、并发标记不是非空字符串、候选全集不是 id 列表、取全文候选不在全集里），先给总处数再列前 5 条。两个事件级字段在 `trace_event.py append` 写入时按同一口径校验。
+
+**成本窗口的关联键**：事件级 `ts`（epoch 毫秒）与顶层 `ended_at` 不把耗时或 token 写进轨迹（那条已否决，见 [ADR-0011](../adr/0011-diagnosis-observability-data-plane.md)），只做关联键。收尾脚本按相邻两个带 `ts` 的步边界，把会话账单里的工具调用与 token 折进诊断步，每一步至少一个事件带 `ts` 才切得出窗口；单次总耗时按 `created_at` → `ended_at` 切，缺 `ended_at` 时退到 `updated_at` 并标 `window_truncated`。`trace_event.py append` 自动填 `ts`；`ended_at` 仍由收尾时手写或 `set --set-json` 给。
 
 ## 4 边界与失败模式
 
@@ -211,6 +233,7 @@ conclusion:
 |---|---|
 | 卡 schema、水位与实测 | `scripts/verify_proposals.py`、`examples/sample-idea.yaml`、`scripts/ev_proposal.py`、`scripts/ev_measure.py`、`scripts/ev_board_data.py` |
 | 执行日志与共享路径 | `scripts/log_skill_exec.py`、`scripts/verify_exec_log.py`、`scripts/tail_exec_log.py`、`scripts/exec_log_path.py`、`scripts/shared_dir.py` |
+| 诊断 trace 写入口与校验 | `scripts/trace_begin.py`、`scripts/trace_event.py`（`schema` 子命令给字段与枚举）、`scripts/trace_transition.py`、`scripts/verify_trace_status.py` |
 | 指标与条目快照 | `scripts/metrics_snapshot.py`、`scripts/build_timeline.py`、`scripts/verify_metrics.py`、`scripts/trace_entry_activity.py`、`scripts/build_entry_activity.py`、`scripts/verify_entry_activity.py`、`scripts/settle_trace_feedback.py`、`scripts/settle_s2_feedback.py` |
 | 样本、执行与结论 | `scripts/evolve.py`、`scripts/evolve/`、`.s2-replay/evolve/`、`sleuth.config.yaml`（`evolution.policy`）、[evaluation.md](evaluation.md) |
 | 总表入口 | [status.md](status.md) |

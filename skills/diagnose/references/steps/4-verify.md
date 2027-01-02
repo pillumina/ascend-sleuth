@@ -25,7 +25,7 @@
 - **快路**：给定位线索与一条能执行的核验命令，说明要按现场版本源码核验才能定论、需要就转全路；快路不翻源码。
 - **全路**：进入步骤 5，按线索的位置核验现场运行版本的源码（开源仓检出**现场运行版本**对应的 tag）。确认故障路径还在或修复缺失，fix 按源码证据给，理由不引这条 case 的 fix 字段；核不成立就继续验证其他候选或步骤 5 的其他分支；拿不到现场版本源码，停在定位线索与核验命令，结论标待核验。
 
-**记 `cases_used`（本单用过哪些 case）**：本单最终用过的 case 都记进顶层 `cases_used`，每条 `{id, compat_state, used_fields}`：`used_fields` 写实际引用的字段名（如 `source_ref`、`quickly_check`），不能为空；只被 `quickly_check` 筛掉、没采用的候选不记。只当线索的 case 也不写 `active_case`，反馈按未命中填 `pending-investigation`。在报告第 3 节（证据链）写 `case_fix_suppressed: <case-id>`（说明这条 case 的 fix 因版本门控被压住、未引用），不写进给工程师的修复正文；trace 里由 `cases_used` 条目的 `compat_state` 体现，不另设字段。
+**记 `cases_used`（本单用过哪些 case）**：本单最终用过的 case 都记进顶层 `cases_used`——`python3 scripts/trace_event.py set <sid> --cases-used '<id>:<compat_state>:<字段+字段>,…'`（如 `VLLM-ASC-12957:mismatch:symptoms+quickly_check`）；`used_fields` 写实际引用的字段名，不能为空；只被 `quickly_check` 筛掉、没采用的候选不记。`hit` 事件自动把命中的 case 并进去。只当线索的 case 不写 `active_case`，反馈按未命中填 `pending-investigation`。被排除的候选用 `set <sid> --exclude-case <id>` 记进 `excluded_cases`（只存 id，排除理由写在 `quickly_check` / `run_check` 事件的 `reason`）。在报告第 3 节（证据链）写 `case_fix_suppressed: <case-id>`（说明这条 case 的 fix 因版本门控被压住、未引用），不写进给工程师的修复正文；trace 里由 `cases_used` 条目的 `compat_state` 体现，不另设字段。
 
 **severity 闸门**（命中后）：按 SKILL 的「severity 闸门」一节判，命中 `data-loss-risk` 不给 fix。
 
@@ -39,9 +39,9 @@
 
 **版本不同不算矛盾**：`compat` 判 `mismatch` / `unknown` 时只把 case 降为线索（见上面的版本门控），候选照常保留、不排除；只有矩阵明确写「不兼容」才进上面第一条。
 
-trace 记 `{step: 4, action: run_check, check: prior_constraint, verdict: consistent|contradicted|unknown, ref_id, candidate}`。这次诊断没有可对照的事实就不做这一步，也不记空的 `unknown`。快路同样做：有可对照事实施行，没有就跳过。
+trace 记一条 `run_check`：`python3 scripts/trace_event.py append <sid> --action run_check --output '<结论>' --fields-json '{"check": "prior_constraint", "verdict": "consistent|contradicted|unknown", "ref_id": "<事实词条 id>", "candidate": "<被否决的候选 id>"}'`。这次诊断没有可对照的事实就不做这一步，也不记空的 `unknown`。快路同样做：有可对照事实施行，没有就跳过。
 
-**`hit` 事件记 `ref_ids`**：把支撑这条 fix 的 `fix` / `background` 词条 id 写进 hit 事件的 `ref_ids`（没有就写空列表）。误诊归因按它落到具体词条；不写，这条 fix 的依据就断了线，先验层的问题也记不成 `fix_basis`。
+**`hit` 事件记 `ref_ids`**：`python3 scripts/trace_event.py append <sid> --action hit --output '<结论>' --fields-json '{"case": "<CASE-ID>", "ref_ids": ["<支撑 fix 的 fix / background 词条 id>"], "used_fields": ["diagnosis", "root_cause", "fix"]}'`（`ref_ids` 没有就写空列表）。误诊归因按它落到具体词条；不写，这条 fix 的依据就断了线，先验层的问题也记不成 `fix_basis`。
 
 **命中后读跨面条目（`related_entries`）**：确认命中后，若该 case 带 `related_entries`，按列表读 `knowledge/hardware/` 的条目本体。
 
@@ -57,16 +57,16 @@ trace 记 `{step: 4, action: run_check, check: prior_constraint, verdict: consis
 - 条目 `verified: false` 时只当线索：结论写 `provisional`、先给 `confirm_with` 的确认命令，确认后再谈动作。
 - 条目 `platforms` 与现场不匹配时动作照给，标注「该条目未在你的平台验证」，不排除。
 
-记一条 `reference_lookup`：`purpose: cross_domain`、`ref_id` 是条目 id、`outcome` 取 `hit`（读到并用了）或 `miss`（条目读不到，`reason` 写原因）。
+记一条 `reference_lookup`：`--fields-json '{"purpose": "cross_domain", "ref_id": "<条目 id>", "outcome": "hit"}'`（读到并用了；条目读不到记 `miss` 并写 `reason`）。
 
-收尾时按硬件域那套写 `conclusion` / `basis` / `missing`，证据支持根因在设备面时另写 `root_cause_domain: hardware` 与 `root_cause_layer`。
+收尾时把 `conclusion`（`confirmed` / `provisional` / `stop-only`）/ `basis` / `missing` 写在 `hit` 事件的 `--fields-json` 里；证据支持根因在设备面时另跑 `trace_event.py set <sid> --set-json '{"root_cause_domain": "hardware", "root_cause_layer": "board"}'`。
 
 验证中拿到设备面决定性证据（`npu-smi` 健康 / ECC / 板卡、BMC 或 OS 设备日志、链路与供电计数器）时，按 `2-route.md` 的改判规则转硬件域。
 
-**出现新检索键时补查一次背景**：验证中看到步骤 2 时还不存在的检索键（新组件名 / 新版本 / 新平台词），且这个词在这一次诊断此前的查询里没用过 → 补查一次背景层，记一条 `reference_lookup`，`purpose: background`，`reason: "new-evidence: <新词>"`。这一次诊断最多补查一次；同一个词不重复查。
+**出现新检索键时补查一次背景**：验证中看到步骤 2 时还不存在的检索键（新组件名 / 新版本 / 新平台词），且这个词在这一次诊断此前的查询里没用过 → 补查一次背景层，`append --action reference_lookup --fields-json '{"purpose": "background", …, "reason": "new-evidence: <新词>"}'`。这一次诊断最多补查一次；同一个词不重复查。
 
 **命中时的输出**：按 `6-deliver.md` 的「命中时的输出格式」给结果，别只甩 fix。
 
 命中 → 步骤 6（产出）。没有命中时：全路进入步骤 5（有 `mismatch` / `unknown` 线索就按线索核验现场版本源码）；快路按上面的线索规则收尾。
 
-**读日志验证时顺手写故障过程**：材料里有日志、且能读出状态转折（从什么状态转到什么、哪一行开始、重复多久）→ 按 `../diagnosis-trace.md` 的「顶层 `failure_process`」写进 trace；只贴一行原文不够。没有日志材料就不写。
+**读日志验证时顺手写故障过程**：材料里有日志、且能读出状态转折（从什么状态转到什么、哪一行开始、重复多久）→ 把 `failure_process`（`axis` / `window` / `clock_note` / `nodes`，`nodes` 最多 8 条，字段表见 `diagnosis_state.yaml.example`）经 `python3 scripts/trace_transition.py <sid> --field content --content-file <json>` 写进 trace；只贴一行原文不够。没有日志材料就不写。
