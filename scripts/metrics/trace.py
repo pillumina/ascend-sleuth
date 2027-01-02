@@ -35,7 +35,12 @@ def read_trace_file(path: Path):
 
 
 def ns_map_from_index(root: Path) -> dict:
-    """case id → (namespace, category, score)。优先读生成索引；索引缺失则现扫 knowledge/。"""
+    """case id → (namespace, category, score)。优先读生成索引；索引缺失则现扫 knowledge/。
+
+    score 只取自生成索引（CI 由主干重建）：索引缺失的回退扫描不再现算分数——那是顶层
+    `score_entries` 的活，指标包反向 import 顶层脚本会把两层粘死。索引缺失时 score 记
+    None，置信度分布如实降级，不假装有数。
+    """
     m = {}
     idx = root / "knowledge" / "_index.yaml"
     if idx.exists():
@@ -46,17 +51,11 @@ def ns_map_from_index(root: Path) -> dict:
                     m[c.get("id")] = (ns, cat, (c.get("confidence") or {}).get("score"))
         return m
     kdir = root / "knowledge"
-    try:
-        import score_entries
-        scores = score_entries.compute(root)["cases"]
-    except Exception:
-        scores = {}
     for f in kdir.rglob("*.yaml"):
         if f.name.startswith("_") or f.parent.name == "_archive":
             continue
         doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
         ns = str(f.parent.relative_to(kdir))
         for c in doc.get("cases", []):
-            cid = c.get("id")
-            m[cid] = (ns, c.get("category"), (scores.get(cid) or {}).get("score"))
+            m[c.get("id")] = (ns, c.get("category"), None)
     return m

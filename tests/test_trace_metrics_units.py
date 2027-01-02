@@ -1,7 +1,7 @@
 """trace_metrics 拆分后的函数级回归测试。
 
 `main` 里原先是一整段读、算、渲染混在一起的代码。拆成 `_load_inputs` /
-`_compute_metrics` / `_render_*` 之后，这里直接调用这些函数，把口径钉在值上：
+`compute_metrics` / `_render_*` 之后，这里直接调用这些函数，把口径钉在值上：
 命中率、路由准确率、reference 三态、停止原因、字段违规、切片是否进快照。
 
 为什么单开一个文件：`test_trace_metrics.py` 走子进程黑盒断言（入口行为），
@@ -161,7 +161,7 @@ class _Computed(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.m, cls.detail = TM._compute_metrics(STATES, BY_CASE)
+        cls.m, cls.detail = TM.compute_metrics(STATES, BY_CASE)
         cls.kb = TM._compute_kb_baseline(cls.detail["kb_groups"],
                                          cls.detail["kb_merge_ff"],
                                          cls.detail["kb_merge_total"])
@@ -174,7 +174,7 @@ class ComputeMetricsTest(_Computed):
 
     def test_empty_states_are_all_zero_or_none(self):
         """没有 session：计数为 0、比例字段为 None，不产出假读数。"""
-        m, _detail = TM._compute_metrics([], {})
+        m, _detail = TM.compute_metrics([], {})
         self.assertEqual(m["sessions_total"], 0)
         self.assertEqual(m["tier2_hit"], 0)
         for key in ("routed_accuracy", "misdiagnosis_rate", "by_category_hit",
@@ -205,7 +205,7 @@ class ComputeMetricsTest(_Computed):
                 {"action": "load_full", "candidates": "X"},
             ],
         }
-        m, detail = TM._compute_metrics([state], {})
+        m, detail = TM.compute_metrics([state], {})
         self.assertEqual(m["trace_record_violations_total"], 6)
         self.assertEqual(m["trace_record_violations"][:2], [
             "b1: stop_reason 应为字符串（['abandoned']）",
@@ -238,7 +238,7 @@ class FeedbackCaptureScopeTest(unittest.TestCase):
                        {"action": "hit", "case": "CASE-B"},
                        {"action": "feedback", "case": "CASE-B", "outcome": "partial"}]},
         ]
-        m, _detail = TM._compute_metrics(states, BY_CASE)
+        m, _detail = TM.compute_metrics(states, BY_CASE)
         self.assertEqual(m["tier2_hit"], 1)
         self.assertEqual(m["feedback_capture"], {"resolved": 0, "not_resolved": 0, "partial": 1})
         self.assertEqual(m["misdiagnosis_rate"], {"ok": 1, "total": 1})
@@ -262,7 +262,7 @@ class EligibleSessionScopeTest(unittest.TestCase):
              "trace": [{"action": "triage", "routed": ["inference/vllm-ascend"], "category": "interrupt"},
                        {"action": "hit", "case": "CASE-A"}]},
         ]
-        m, _detail = TM._compute_metrics(states, BY_CASE)
+        m, _detail = TM.compute_metrics(states, BY_CASE)
         self.assertEqual(m["sessions_total"], 3)
         self.assertEqual(m["sessions_in_progress"], 1)
         self.assertEqual(m["sessions_duplicate"], 1)
@@ -279,14 +279,14 @@ class EligibleSessionScopeTest(unittest.TestCase):
             {"action": "feedback", "case": "CASE-A", "outcome": "resolved"},
             {"action": "feedback", "case": "CASE-B", "outcome": "not_resolved"},
         ]
-        m, _detail = TM._compute_metrics(
+        m, _detail = TM.compute_metrics(
             [{"session_id": "s1", "status": "resolved", "trace": base}], BY_CASE)
         self.assertEqual(m["feedback_capture"], {"resolved": 1, "not_resolved": 0, "partial": 0})
         self.assertEqual(m["misdiagnosis_rate"], {"ok": 0, "total": 1})
         self.assertEqual(m["resolution_rate"], {"ok": 1, "total": 1})
         retracted = base + [{"action": "feedback", "case": "CASE-A", "outcome": "pending",
                              "source": "panel-retract"}]
-        m2, _detail = TM._compute_metrics(
+        m2, _detail = TM.compute_metrics(
             [{"session_id": "s1", "status": "resolved", "updated_at": "2026-12-01T10:00:00+08:00",
               "trace": retracted}], BY_CASE)
         self.assertEqual(m2["feedback_capture"], {"resolved": 0, "not_resolved": 0, "partial": 0})
@@ -327,7 +327,7 @@ class SliceComputeTest(_Computed):
                  "verdict": "case_error", "component": "reference:ref-r"},
             ],
         }]
-        m, detail = TM._compute_metrics(states, {})
+        m, detail = TM.compute_metrics(states, {})
         self.assertEqual(m["attribution_ratio"], {"case_error": 1, "execution_error": 1})
         self.assertEqual(detail["fix_basis_attribs"], 1)
 
@@ -366,7 +366,7 @@ class SliceComputeTest(_Computed):
 
     def test_source_usage_of_empty_detail_has_no_slices(self):
         """没有 source_analysis 事件：事件数为 0，其余字段为 None（不编造空表）。"""
-        su = TM._compute_source_usage(TM._compute_metrics([], {})[1])
+        su = TM._compute_source_usage(TM.compute_metrics([], {})[1])
         self.assertEqual(su["events"], 0)
         for key in ("repos", "refs", "fetch_exits", "verify", "unrecorded",
                     "fail_by_repo", "violations"):
@@ -448,7 +448,7 @@ class ExternalFrameworkCheckTest(unittest.TestCase):
                 "trace": [{"role": "agent", "action": "external_lookup",
                            "capability": capability, "outcome": outcome, "reason": "x"}],
             }]
-            _m, detail = TM._compute_metrics(states, {})
+            _m, detail = TM.compute_metrics(states, {})
             return detail
 
     def test_matching_framework_passes(self):
@@ -483,7 +483,7 @@ class ExternalFrameworkCheckTest(unittest.TestCase):
                        "capability": "versioned-code", "outcome": "hit"}],
         }]
         with mock.patch.object(MC, "KNOWN_FRAMEWORKS", self.KNOWN):
-            m, _detail = TM._compute_metrics(states, {})
+            m, _detail = TM.compute_metrics(states, {})
         self.assertEqual(m["external_record_violations_total"], 1)
         self.assertEqual(len(m["external_record_violations"]), 1)
 
@@ -585,7 +585,7 @@ class CrossDomainMetricsTest(unittest.TestCase):
             # 非法取值记违规，不静默落到 0/0
             {"session_id": "e", "root_cause_domain": "gpu", "trace": []},
         ]
-        m, detail = TM._compute_metrics(states, {})
+        m, detail = TM.compute_metrics(states, {})
         # 读了条目的单只进左边；根因跨面但没有读到条目的单进右边
         self.assertEqual(m["cross_domain_sessions"], 1)
         self.assertEqual(m["cross_domain_unlinked"], 2)
@@ -611,7 +611,7 @@ class CrossDomainLookupTest(unittest.TestCase):
                  "outcome": "hit", "purpose": "cross_domain"},
             ],
         }
-        m, detail = TM._compute_metrics([state], {})
+        m, detail = TM.compute_metrics([state], {})
         self.assertEqual(m["reference"], {"hits": 1, "refs": 1})
         self.assertEqual(m["reference_detail"], {"REF-NORMAL": {"hits": 1, "resolved": 1}})
         self.assertEqual(m["reference_purposes"], {"fix": 1})
@@ -625,7 +625,7 @@ class CrossDomainLookupTest(unittest.TestCase):
             {"action": "reference_lookup", "ref_id": "hw-b",
              "purpose": "Cross_Domain", "outcome": "hit"},
         ]}
-        m, detail = TM._compute_metrics([state], {})
+        m, detail = TM.compute_metrics([state], {})
         # outcome 写错的 cross_domain 仍然跳过；purpose 写错的不是 cross_domain，按普通引用计入
         self.assertEqual(m["reference"], {"hits": 1, "refs": 1})
         self.assertTrue(any("used" in b for b in detail["outcome_bad"]))
