@@ -12,7 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    causal_review, commit_all, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    causal_review, commit_all, copy_inline_prompt, git, init_repo, inline_result, make_index,
+    run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 from groom_common import VALID_AXES, assessment_path, sanitize_key, work_order_id  # noqa: E402
 from groom_candidates import DETAIL_REFS, INLINE_INPUT, LINE_REFS, candidate_inputs, result_header  # noqa: E402
@@ -346,6 +347,26 @@ class RecommendationTest(unittest.TestCase):
         return {"candidate_case": cid, "classification": kind, "confidence": confidence,
                 "rationale": reason, "evidence": axes}
 
+    def test_brief_new_pattern_requires_two_differences(self):
+        for root, mech in (("different", "different"), ("same", "same"), ("unknown", "unknown"),
+                           ("same", "different"), ("different", "unknown"), ("different", None)):
+            axes = {"mechanism": mech} if mech else {}
+            item = self.comparison("A", "new_pattern", "比较两项", root_cause=root, **axes)
+            result = self.assess([item])
+            separate = root == mech == "different"
+            self.assertEqual(result["proposed_novelty"], "new_pattern")
+            self.assertEqual(result["review_required"], not separate)
+            self.assertEqual(result["ambiguous"], not separate)
+            if not separate:
+                self.assertTrue(result["uncertainties"])
+
+    def test_partial_comparison_cannot_rule_out_a_shared_cause(self):
+        for extras in ({"trigger": "same"}, {"fix": "different", "trigger": "different", "symptoms": "same"}):
+            item = self.comparison("A", "new_pattern", "机制不同", root_cause="same", mechanism="different", **extras)
+            result = self.assess([item])
+            self.assertTrue(result["review_required"])
+            self.assertTrue(result["ambiguous"])
+
     def test_unrelated_weak_candidate_does_not_change_recommendation(self):
         weak = self.comparison("OOM", "ambiguous", "缺缓存配置，根因不同", "low",
                                root_cause="different", mechanism="unknown")
@@ -523,6 +544,22 @@ class _RecordBase(unittest.TestCase):
         self.gate = ("scripts/verify_case_draft.py", "--gate", str(self.draft))
         self.approve = ("scripts/groom_decide.py", "--draft-key", self.key, "--decision", "new_pattern")
         self.marker = ("scripts/groom_record.py", "--pr-marker", "--draft-key", self.key)
+
+    def prepare_repo(self):
+        # 需要修改知识文件或独立派发时，连同 Git 历史一起复制。
+        shutil.copytree(self.template, self.repo)
+        return self.repo
+
+    def prepare_orders(self, drafts, *flags):
+        if "--inline" in flags:
+            self.prompt = copy_inline_prompt(self.repo)
+        paths = [arg for draft in drafts for arg in ("--draft", str(draft))]
+        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
+                   "--out", str(self.work), *paths, *flags)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        if "--inline" in flags:
+            self.assertIn("message.txt", p.stdout)
+        return json.loads(self.work.read_bytes())["orders"]
 
     # ---------------------------------------------------------------- helpers
     def result(self, overrides=None, all_high=True):
@@ -733,18 +770,8 @@ class RecordTest(_RecordBase):
         super().setUpClass()
         git(cls.template, "repack", "-adq")
 
-    def prepare_repo(self):
-        # 这组测试会修改并提交知识文件，连同 Git 历史一起复制。
-        shutil.copytree(self.template, self.repo)
-        return self.repo
-
     def prepare(self, *flags):
-        p = run_py(self.repo, "scripts/groom_candidates.py", "--snapshot", str(self.meta),
-                   "--draft", str(self.draft), "--out", str(self.work), *flags)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        if "--inline" in flags:
-            self.assertIn("message.txt", p.stdout)
-        self.order = json.loads(self.work.read_text(encoding="utf-8"))["orders"][0]
+        self.order, = self.prepare_orders([self.draft], *flags)
         self.inputs = self.work.parent / "agents" / self.order["work_order_id"]
         return self.order
 
@@ -761,9 +788,6 @@ class RecordTest(_RecordBase):
         return self.record(result)
 
     def test_numbered_evidence_is_rebuilt_from_bound_originals(self):
-        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
-        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
         source = self.draft.with_name("draft-a.md")
         source.write_text("HCCL timeout\n端口掉线\n恢复端口后复测通过", encoding="utf-8")
         order = self.prepare("--inline")
@@ -793,13 +817,10 @@ class RecordTest(_RecordBase):
         self.assertEqual(self.run_record().returncode, 2)
 
     def test_split_followup_binds_both_raw_turns_and_keeps_causal_block(self):
-        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
-        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
         order = self.prepare("--inline")
         ident = order["work_order_id"]
-        item = {"candidate_no": 2, "classification": "new_pattern", "confidence": "high",
-                "evidence": {"root_cause": "different", "mechanism": "different"}, "rationale": "机制不同"}
+        result = inline_result(order)
+        item = result["comparisons"].pop()
         first = write_json(self.base / "first.json", {"work_order_id": ident, "need_details": [1],
                                                        "comparisons": [item]})
         reply = run_py(self.repo, "scripts/groom_record.py", "--prepare-followup", str(first),
@@ -810,10 +831,8 @@ class RecordTest(_RecordBase):
         self.assertIn(detail["detail_ref"], reply.stdout.splitlines()[-1])
         saved = self.results / "requests" / ident / "first.json"
         self.assertEqual(saved.read_bytes(), first.read_bytes())
-        review = causal_review(order)
-        review["coverage"]["omissions"] = ["缺少分支条件"]
-        result = {"schema": INLINE_INPUT, "work_order_id": ident, "causal_review": review, "comparisons": [
-            dict(item, candidate_no=1, detail_ref=detail["detail_ref"])]}
+        result["causal_review"]["coverage"]["omissions"] = ["缺少分支条件"]
+        result["comparisons"][0]["detail_ref"] = detail["detail_ref"]
         path = self.write_result(result)
         doc = self.record(result)
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
@@ -826,16 +845,10 @@ class RecordTest(_RecordBase):
         self.assertEqual(self.run_record().returncode, 2)
 
     def test_followup_keeps_exclusions_separate_from_unverified_claims(self):
-        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
-        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
         order = self.prepare("--inline")
-        items = [{"candidate_no": n, "classification": "new_pattern", "confidence": "high",
-                  "evidence": {"root_cause": "different", "mechanism": "different"},
-                  "rationale": "根因和机制均不同"} for n in (1, 2)]
+        result = inline_result(order)
+        items = result["comparisons"]
         items[1]["detail_ref"] = json.loads((self.inputs / "2.json").read_bytes())["detail_ref"]
-        result = {"schema": INLINE_INPUT, "work_order_id": order["work_order_id"],
-                  "causal_review": causal_review(order), "comparisons": items}
         self.assertTrue(self.record(result)["promotion_gate"]["allowed"])
         items[0].update(evidence=dict.fromkeys(VALID_AXES, "different"), rationale="修复也不同")
         path = self.write_result(result)
@@ -850,9 +863,6 @@ class RecordTest(_RecordBase):
             self.assertEqual(path.read_bytes(), original)
 
     def test_early_inline_decision_reports_the_missing_detail_then_accepts_one_reply(self):
-        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
-        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
         order = self.prepare("--inline")
         messages = (self.inputs / "message.txt").read_text(encoding="utf-8")
         packet = json.loads((self.inputs / "input.json").read_bytes())
@@ -866,15 +876,12 @@ class RecordTest(_RecordBase):
         self.assertNotIn(detail["detail_ref"], str(packet))
         self.assertNotIn("fix", packet["candidates"][idx - 1])
         self.assertEqual(detail["candidate"]["fix"], "restore link")
-        items = [{"candidate_no": n, "classification": "new_pattern", "confidence": "high",
-                  "evidence": {"root_cause": "different", "mechanism": "different"},
-                  "rationale": "根因和机制均不同"} for n in (1, 2)]
+        result = inline_result(order)
+        items = result["comparisons"]
         target = items[idx - 1]
         target.update(classification="variant", confidence="medium", rationale="相同机制，触发条件不同",
                       evidence=dict.fromkeys(VALID_AXES, "unknown"))
         target["evidence"].update(root_cause="same", mechanism="same", trigger="different")
-        result = {"schema": INLINE_INPUT, "work_order_id": order["work_order_id"],
-                  "causal_review": causal_review(order), "comparisons": items}
         self.write_result(result)
         p = self.run_record("--json")
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
@@ -894,9 +901,6 @@ class RecordTest(_RecordBase):
         self.assertEqual(self.load_sidecar()["promotion_gate"]["blocked_reason"], "binding-mismatch")
 
     def test_inline_message_and_raw_result_preserve_evidence_and_review_summary(self):
-        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
-        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
         source = self.draft.with_name("draft-a.md")
         source.write_text("原始记录" * 900 + "链路恢复后复测通过", encoding="utf-8")
         order = self.prepare("--inline")
@@ -918,13 +922,9 @@ class RecordTest(_RecordBase):
         self.assertNotEqual(work_order_id({**order, "inline_prompt_sha256": "other"}), ident)
         self.assertEqual(data["sources"][source.name], {"1": source.read_text(encoding="utf-8")})
         self.assertEqual(data["work_order_id"], ident)
-        self.assertEqual([c["id"] for c in data["candidates"].values()], [c["id"] for c in order["candidates"]])
-        result = {"schema": INLINE_INPUT, "work_order_id": ident,
-                  "causal_review": causal_review(order, source.name, "链路恢复后复测通过"),
-                  "comparisons": [{"candidate_no": int(n), "classification": "new_pattern", "confidence": "high",
-                                   "rationale": "根因与机制均不同",
-                                   "evidence": {"root_cause": "different", "mechanism": "different"}}
-                                  for n in data["candidates"]]}
+        self.assertEqual([(n, c["id"]) for n, c in data["candidates"].items()],
+                         [(str(n), c["id"]) for n, c in enumerate(order["candidates"], 1)])
+        result = inline_result(order, source.name, "链路恢复后复测通过")
         review = result["causal_review"]
         del review["case_quote"]
         review["case_ref"] = "diagnosis.1.check"
@@ -936,7 +936,7 @@ class RecordTest(_RecordBase):
         path = self.write_result(result)
         raw = path.read_bytes()
         # 更新技能后仍能核验此前派发的消息，校验时不依赖当前提示词。
-        (self.repo / rel).write_text("updated", encoding="utf-8")
+        self.prompt.write_text("updated", encoding="utf-8")
         p = self.run_record()
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("因果 0 引文 0", p.stdout)
@@ -1108,9 +1108,6 @@ class RecordTest(_RecordBase):
         self.assertNotIn(limit, p.stdout)
 
     def test_source_check_moves_supported_result_to_human_and_never_clears_a_gap(self):
-        rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
-        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(__file__).resolve().parents[1] / rel, self.repo / rel)
         self.draft = write_draft(self.repo, key=self.key, cid="DRAFT-A", title="HCCL timeout",
                                  root_cause="不是硬件故障", fix="恢复链路", symptoms=("通信超时",))
         source = self.draft.with_name(self.key + ".md")
@@ -1120,11 +1117,8 @@ class RecordTest(_RecordBase):
         data = json.loads(message.split("\nBEGIN_INPUT\n")[1].removesuffix("\nEND_INPUT\n"))
         self.assertIn("独立排除依据", data["evidence_questions"][0])
         self.assertNotEqual(order["work_order_id"], work_order_id(dict(order, evidence_questions=[])))
-        result = self.result()
-        for item in result["comparisons"]:
-            del item["evidence"]["fix"]
-        review = causal_review(order, source.name, "恢复链路后通信正常")
-        result["causal_review"] = review
+        result = inline_result(order, source.name, "恢复链路后通信正常")
+        review = result["causal_review"]
         review["evidence_questions"] = []  # 模型不能取消脚本从本地原文找出的疑点。
         doc = self.record(result)
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")

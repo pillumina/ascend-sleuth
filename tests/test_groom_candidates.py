@@ -1,7 +1,6 @@
 """Groom 候选检索：只在快照内查、候选有界、弱证据不排除、无候选不编造。"""
 
 import json
-import shutil
 import sys
 import tempfile
 import unittest
@@ -10,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from tests.groom_fixtures import (  # noqa: E402
-    git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
+    copy_inline_prompt, git, init_repo, make_index, run_py, snapshot_meta, write_case, write_draft, write_json,
 )
 
 
@@ -253,9 +252,7 @@ class CandidateTest(unittest.TestCase):
 
     def test_inline_skips_only_unreviewable_inputs_before_retrieval(self):
         import yaml
-        prompt = Path("skills/knowledge-groom/references/subagent-prompts.md")
-        (self.repo / prompt).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(__file__).resolve().parents[1] / prompt, self.repo / prompt)
+        copy_inline_prompt(self.repo)
         extra = []
         for key in ("pointer", "bad-regex", "bad-yaml", "missing-entry"):
             draft = write_draft(self.repo, key=key, cid=key)

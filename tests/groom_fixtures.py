@@ -54,6 +54,25 @@ def causal_review(order, source="verification.detail", quote=None):
     }
 
 
+def copy_inline_prompt(repo):
+    rel = Path("skills/knowledge-groom/references/subagent-prompts.md")
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    return Path(shutil.copyfile(ROOT / rel, repo / rel))
+
+
+def inline_result(order, source="verification.detail", quote=None):
+    """模拟首轮给出有据结论，按根因和机制排除全部候选。"""
+    return {
+        "schema": "groom-inline/v1", "work_order_id": order["work_order_id"],
+        "causal_review": causal_review(order, source, quote),
+        "comparisons": [
+            {"candidate_no": n, "classification": "new_pattern", "confidence": "high",
+             "evidence": {"root_cause": "different", "mechanism": "different"}, "rationale": "根因和机制均不同"}
+            for n in range(1, len(order["candidates"]) + 1)
+        ],
+    }
+
+
 def env():
     e = dict(os.environ)
     e["PYTHONUTF8"] = "1"

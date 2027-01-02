@@ -145,6 +145,12 @@ class CausalReviewTest(unittest.TestCase):
         self.review["fix_effect"]["quote"] = "链路恢复后通信正常"
         self.texts = {"incident.md": "超时前观测到同一端口掉线，链路恢复后通信正常"}
 
+    def quote_errors(self, review):
+        # 引文格式错时，不能凭这一点判定草稿有因果缺口。
+        errors = []
+        self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+        return errors
+
     def test_evidence_numbers_never_join_excerpts_or_override_bad_input(self):
         sources = {"map:port": ["超时\n掉线", "复测"], "trace:1": ["恢复"]}
         self.assertEqual(numbered_sources(sources)["trace:1"], {4: "恢复"})
@@ -202,8 +208,7 @@ class CausalReviewTest(unittest.TestCase):
             self.assertFalse(review_issues(self.review, self.case, self.texts))
         for ref in ([], 1, [True], [0], [-1], [1.0], [4], [2, 1], [1, 1], [1, 3], ["1"]):
             symptom["claim_ref"] = ref
-            mismatches = []
-            self.assertFalse(review_issues(self.review, self.case, self.texts, quote_issues=mismatches))
+            mismatches = self.quote_errors(self.review)
             self.assertEqual(len(mismatches), 1, ref)
         symptom.update(claim_ref=[1], claim="另一说法")
         self.assertTrue(review_issues(self.review, self.case, self.texts))
@@ -219,8 +224,7 @@ class CausalReviewTest(unittest.TestCase):
             with self.subTest(ref=ref):
                 link["claim_ref"] = ref
                 review = expand_review_refs(self.review, self.case)
-                errors = []
-                self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+                errors = self.quote_errors(review)
                 if type(ref) is int and ref in (1, 2):
                     self.assertEqual(errors, [])
                     self.assertEqual(review["links"][0]["claim_ref"], [ref])
@@ -242,8 +246,7 @@ class CausalReviewTest(unittest.TestCase):
                     '["1"]', "[[1]]", "[1,]", "[1] [2]", "1", '"[1]"', "[1e900]", "["*650+"1"+"]"*650):
             link["claim_ref"] = ref
             review = expand_review_refs(self.review, self.case)
-            errors = []
-            self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+            errors = self.quote_errors(review)
             self.assertEqual(bool(errors), ref not in ("[1,2,3]", "[4]", " [1, 2] "), ref)
             self.assertEqual(link["claim_ref"], ref)
             if errors and ref not in ("[1,3]", "[4,5]", "[0]"):
@@ -269,8 +272,7 @@ class CausalReviewTest(unittest.TestCase):
         self.assertTrue(review_issues(both, self.case, self.texts))
         link["claim_ref"] = [2, 3]
         review = expand_review_refs(self.review, self.case)
-        errors = []
-        self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+        errors = self.quote_errors(review)
         self.assertEqual(len(errors), 1)
         self.assertIn("根因", errors[0])
 
@@ -287,8 +289,7 @@ class CausalReviewTest(unittest.TestCase):
             self.case["symptoms"] = ["超时", last]
             review = expand_review_refs(self.review, self.case)
             self.assertEqual(review["links"][0]["claim_ref"], [1, 2])
-            errors = []
-            self.assertFalse(review_issues(review, self.case, self.texts, quote_issues=errors))
+            errors = self.quote_errors(review)
             self.assertEqual(bool(errors), last != "重试仍失败")
 
     def test_legacy_claim_allows_whitespace_but_not_lost_negation_or_other_sources(self):
@@ -301,8 +302,7 @@ class CausalReviewTest(unittest.TestCase):
             link["claim"] = claim
             self.assertTrue(review_issues(self.review, self.case, self.texts), claim)
         link.update(claim="通信超时", quote="同一端口  掉线")
-        mismatches = []
-        self.assertFalse(review_issues(self.review, self.case, self.texts, quote_issues=mismatches))
+        mismatches = self.quote_errors(self.review)
         self.assertIn("来源引文", mismatches[0])
 
     def test_claim_refs_do_not_allow_repeating_a_multiline_claim_as_reason(self):
@@ -318,24 +318,6 @@ class CausalReviewTest(unittest.TestCase):
             self.review["links"][0]["claim"] = claim
             issues = review_issues(self.review, self.case, self.texts)
             self.assertEqual(bool(issues), claim not in ("a b", "middle", "c d"), claim)
-
-    def test_brief_new_pattern_requires_two_differences(self):
-        order = {"candidates": [{"id": "A"}]}
-        for root, mech in (("different", "different"), ("same", "same"), ("unknown", "unknown"),
-                           ("same", "different"), ("different", "unknown"), ("different", None)):
-            evidence = {"root_cause": root}
-            if mech:
-                evidence["mechanism"] = mech
-            doc = {"comparisons": [{"candidate_case": "A", "classification": "new_pattern",
-                                    "confidence": "high", "rationale": "比较两项", "evidence": evidence}]}
-            self.assertFalse(validate_primary(order, doc))
-            a = aggregate(order, doc, [], {"authoritative": True})
-            separate = root == mech == "different"
-            self.assertEqual(a["review_required"], not separate)
-            self.assertEqual(a["proposed_novelty"], "new_pattern")
-            self.assertEqual(a["ambiguous"], not separate)
-            if not separate:
-                self.assertTrue(a["uncertainties"])
 
     def test_repeating_timeout_as_cause_is_not_evidence(self):
         self.case.update(root_cause="磁盘已满", fix="清理磁盘",
@@ -397,17 +379,6 @@ class CausalReviewTest(unittest.TestCase):
             self.assertTrue(preflight(self.case, texts))
             review = causal_review({"draft": self.case}, name, quote)
             self.assertTrue(review_issues(review, self.case, texts))
-
-    def test_partial_comparison_cannot_rule_out_a_shared_cause(self):
-        for extras in ({"trigger": "same"}, {"fix": "different", "trigger": "different", "symptoms": "same"}):
-            doc = {"comparisons": [{"candidate_case": "A", "classification": "new_pattern",
-                                    "confidence": "high", "rationale": "机制不同",
-                                    "evidence": {"root_cause": "same", "mechanism": "different", **extras}}]}
-            order = {"candidates": [{"id": "A"}]}
-            self.assertEqual(validate_primary(order, doc), [])
-            a = aggregate(order, doc, [], {"authoritative": True})
-            self.assertTrue(a["review_required"])
-            self.assertTrue(a["ambiguous"])
 
     def test_pointer_does_not_hide_detail_or_count_as_evidence(self):
         detail = causal_review({"draft": self.case})
