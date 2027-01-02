@@ -133,7 +133,7 @@ traces 是各检出各一份的运行时件：在 worktree 里跑知识整理收
 人工看（`score_entries.py --json` 的 `raw_posterior`），是否达到门槛看 `feedback_sufficient`，
 反馈条数看 `feedback_count`。人工覆盖 `score_override` 优先于这条门槛。
 
-已知限制与边界：算分不感知 `kb_rev`（旧知识版本下的误诊靠 12 周衰减自然退去，等出现“修完仍被旧误诊压分”的真实案例再做版本感知加权）；条目退化保持人工决定（系统只出坏结局与低置信候选清单，不做自动降级）；先验词条不做数值置信度或排序分数，退化由坏结局清单、使用计数与 90 天过期检查驱动。
+已知限制与边界：算分不感知 `kb_rev`（旧知识版本下的误诊靠 12 周衰减自然退去，等出现"修完仍被旧误诊压分"的真实案例再做版本感知加权）；条目退化保持人工决定（系统只出坏结局与低置信候选清单，不做自动降级）；先验词条不做数值置信度或排序分数，退化由坏结局清单、使用计数与 90 天过期检查驱动。
 
 案例文件里因此不再有 `confidence` 块：计数搬进记录（历史累计值由 `scripts/migrate_confidence_baseline.py` 搬成 `kind: baseline` 行），分数搬进索引。
 一个量在两处表达时，对不上没有判据说该信哪一处（口径与取舍见 [diagnosis-observability.md](../mechanism/diagnosis-observability.md) 3.4）。
@@ -243,7 +243,7 @@ grep -n "白名单" scripts/verify_metrics.py   # live 指标字段白名单与�
 
 ### 季度回顾（固定动作）
 
-诊断侧趋势读 `metrics/field.yaml`（`weeks` 是按周累计的各部署读数）与 `metrics/field.d/` 历史报告：核对命中单占比 / 命中后解决率 / 误诊率 / 路由准确率 / 反馈债，校准 [roadmap](../plan/roadmap.md) 闸门数值，确认学习闭环在数据上成立。结构侧趋势读 `metrics/timeline.yaml` 的 live/结构快照。趋势直接从 YAML 读取，不需人眼 diff。
+诊断侧趋势读 `metrics/field.yaml`（`weeks` 是按周累计的各部署读数）与 `metrics/field.d/` 历史报告。核对命中单占比 / 命中后解决率 / 误诊率 / 路由准确率 / 反馈债，校准 [roadmap](../plan/roadmap.md) 的闸门数值，确认学习闭环在数据上成立。结构侧趋势读 `metrics/timeline.yaml` 的 live/结构快照。趋势直接从 YAML 读取，不需人眼 diff。
 
 回顾前先跑一次体检：`python3 scripts/metrics_health.py` —— 它把"哪些指标超期没更新、
 哪些闸门越界没人处理、哪些指标本期不可解读"直接列出来，避免回顾时对着过期快照讨论趋势。
