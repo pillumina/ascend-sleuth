@@ -945,15 +945,18 @@ class CompareCliTest(unittest.TestCase):
     def test_run_task_sleuth_root_passed_only_to_supported_packs(self) -> None:
         """`--sleuth-root` 只传给 runner 接受它的三套包；expert-qa-v1 不传，没给时谁都不传。"""
         supported = ("inference-v1", "pr-lookup-v1", "field-scene-v1")
+        sleuth_root = "/tmp/kb-source"
+        # argparse 的 type=Path 在 Windows 上把 / 渲染成反斜杠，期望值也要经 str(Path(...))。
+        expected_pair = ["--sleuth-root", str(Path(sleuth_root))]
         for kind, task_id, pack_dir in PACKS:
             task = _task_for(kind)
             arm = "bare" if kind == "expert-qa-v1" else "full"
-            argv = ["run", "--task", task_id, "--arm", arm, "--backend", "cmd", "--sleuth-root", "/tmp/kb-source"]
+            argv = ["run", "--task", task_id, "--arm", arm, "--backend", "cmd", "--sleuth-root", sleuth_root]
             args_with = run_task.build_parser().parse_args(argv)
             dispatch = run_task._build_dispatch_argv(args_with, pack_dir, task, arm)
             if kind in supported:
                 start = dispatch.index("--sleuth-root")
-                self.assertEqual(dispatch[start : start + 2], ["--sleuth-root", "/tmp/kb-source"], kind)
+                self.assertEqual(dispatch[start : start + 2], expected_pair, kind)
             else:
                 self.assertNotIn("--sleuth-root", dispatch, kind)
             args_no = run_task.build_parser().parse_args(argv[:-2])
