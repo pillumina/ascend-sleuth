@@ -154,6 +154,13 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 
 # 两侧 runner_commit 不同时默认以退出码 2 退出；确认只改了运行器、题面、评委与剥离规则未变再加 --allow-different-runner，结果标 cross_runner
 python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> --candidate <候选运行目录> --allow-different-runner
+
+# 评分器修过之后，对已有运行目录只重算 evidence / compliance / usage 三个不调模型的维度，结果写到全新目录（源目录一个字节不动）
+python3 scripts/eval_bench/run_task.py rescore <源运行目录> --out-dir <全新目录> [--task <任务 id>] [--pack-dir <包目录>]
+
+# 一份套件 YAML 按顺序跑若干次 run、逐对 compare 并出分维度分桶报表；先 --dry-run 零费用校验，字段见 eval/suites/README.md
+python3 scripts/eval_bench/run_task.py suite eval/suites/inference-mini-compare.yaml --dry-run
+python3 scripts/eval_bench/run_task.py suite eval/suites/inference-mini-compare.yaml
 ```
 
 三个新参数与被测对象时间预算：
@@ -161,6 +168,10 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 - `--reasoning-effort <档位>`、`--max-tokens <上限>`：只传给 inference-v1，不设默认值。`openai-api` 后端给了才在请求体里加 `thinking: {type: enabled, clear_thinking: false}` + `reasoning_effort` 与 `max_tokens`；`cmd` 后端导出为 `EVAL_REASONING_EFFORT` / `EVAL_MAX_TOKENS`，隔离启动器把它们写进 dsh 覆盖文件（`agent-default-model` 的 `reasoningEffort`、模型条目的 `maxTokens`）。两个值都记进 `run_meta.reasoning_effort` / `run_meta.max_tokens`，不给记 `null`。
 - `--timeout-s`：运行器等待桥的硬超时。桥内的被测对象超时（`EVAL_TIMEOUT_S`）比它早一段（最多 30 秒、不少于 10%，如 600 秒时为 570 秒），这段时间留给桥回写 trace 与会话号。被测对象超时的题记 `valid` + `budget_exhausted`（计入分母，保留会话用量）；运行器硬超时才是 `measurement_failed`。
 - 答卷来源：被测对象的 stdout 为空或只有空白时，桥回收 trace 头登记的诊断报告当答卷并拷回本题目录 `diagnose_report.md`，stdout 非空时照旧用 stdout；partial 与逐题记录的 `answer_source` 记 `stdout` / `diagnose_report` / `none`，只作记录，不进比较键、不改测量判定。
+
+`rescore` 不调任何被测模型或评委模型：读回源运行目录的逐题原生结果，只重新执行任务声明里 `evidence`、`compliance`、`usage` 三个评分器（`usage` 产出的维度名是 `efficiency`），正确性判定从源目录的 `dimension_scores.jsonl` 逐题原样承接。新目录 `run_meta.json` 保留源运行的 `kb_digest`、`strip_set_sha256`、`case_ids_sha256`，`runner_commit` 取当前检出，另写 `rescored_from`、`rescored_at`、`recomputed_dimensions`、`preserved_dimensions` 与逐题的 `sandbox_present`；某题沙箱原件目录已被清理时照常重评，但在 stderr 与汇总文件的 `rescore.warnings` 里告警，防止把缺失原件导致的 `unverifiable_citation` 误读成证据纪律变化。`--out-dir` 与源目录相同、在源目录内部、或已存在且非空都以退出码 2 拒绝。重评目录与源目录是同一组别，`compare` 按既有规则拒绝对照；要看新旧评分的差别有两条路：对照组两侧都重评后 `compare <bare 重评目录> <full 重评目录>`，或只重评一侧、与另一组别的源目录 `compare --allow-different-runner`（重评目录的 `runner_commit` 已是当前检出）。完整契约见 `scripts/eval_bench/rescore.py` 的模块 docstring。
+
+`suite` 把「跑哪几组、怎么筛题、谁和谁对照、预算多少」写进一份 YAML（`eval/suites/*.yaml`）：`runs[]` 的键与 `run` 子命令的参数同名，`compare_pairs` 自动调 `compare`，`budget` 设每次运行最多跑几题与测量失败率熔断。`--dry-run` 零费用校验套件结构、任务存在性、筛选结果数量与配对的对照键（同任务、不同组别、同模型标识、同评委、同题集），打印将要执行的命令行；正式跑完读各运行目录的 `dimension_scores.jsonl`，按切片字段分桶、各维度分列写 `suite_report.json`，每个比例带分子与分母，分母小于 10 标小样本，不合成总分。切片字段只投影四套包逐题清单里原生已有的键，自由文本的归一化与 `unmapped_values` 清单在 `scripts/eval_bench/slicing.py`。字段、退出码与报表口径见 [eval/suites/README.md](../suites/README.md)。
 
 ### 5.5 扩展指引
 

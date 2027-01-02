@@ -136,6 +136,7 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 | 2 | 参数错误、筛选为空、输出目录已有记录、评分输入不是 outcomes 格式、`compare` 两侧评分版本不同、`network_policy` 或预算参数不合矩阵、`compare` 两侧 `runner_commit` 不同而未加 `--allow-different-runner` |
 | 124 | 被测对象时间预算耗尽：桥回传了已有 trace 与会话号并记 `budget_exhausted`，该题 `measurement=valid` + `budget_exhausted`（计入分母）；没有回传时是运行器硬超时，记 `measurement_failed`。这是桥与被测对象的退出码，不是 `run_*.py` 的 |
 | 125 | 接入桥自身失败（缺环境变量、非 macOS 没有 `sandbox-exec`、运行前断网金丝雀拿不到 `EPERM`、拿不到会话号），该题记 `measurement_failed` |
+| 3 | 只在 `run_task.py suite` 出现：某次运行的逐题测量失败率超过套件 `budget.abort_on_measurement_failed_rate`，后续运行与对照不再执行；已完成的运行仍进 `suite_report.json` |
 
 ## 6 与 `scripts/agent_adapter.py` 的关系
 
@@ -177,6 +178,8 @@ inference-v1 另有 `outcomes.json`（评分器输入，带 `score_version`）�
 - 证据纪律（`evidence-v1`）区分「引错」与「没法核」：被引文件不在沙箱里（`NOFILE`）记无法核验，标 `unverifiable_citation`，不记无效，也不进通过率分母；全部引用都无法核验时该维度记未记录。
 - 加一个维度只改三处：新建 `scripts/eval_bench/scorers/<维度名>.py`、新建 `tests/bench/test_scorer_<维度名>.py`（至少一个合成坏样本必须报错的测试）、在任务声明 `scorers` 列表加一行；不碰任何 `run_*.py`。
 - `run_task.py run` 原样传递评委参数（`--judge`、`--judge-model`（可重复）、`--judge-base`、`--judge-key`）给支持的包（inference-v1、expert-qa-v1）。inference-v1 无评委运行不生成 `outcomes.json`，`compare` 回退读 `results.jsonl` 与 `dimension_scores.jsonl`；`judge_models: []` 是结构性不适用，可被 compare 接受。
+- `run_task.py rescore <源目录> --out-dir <新目录>` 走同一套执行模型，但只重新调用 `evidence`、`compliance`、`usage` 三个不调模型的评分器；正确性记录从源目录的 `dimension_scores.jsonl` 逐字节承接，源目录不动，新目录的 `run_meta.json` 带 `rescored_from` 等溯源字段（完整契约见 `scripts/eval_bench/rescore.py` 模块 docstring，与 `compare` 的衔接见 README 5.4）。
+- `run_task.py suite <套件.yaml>` 按套件 YAML 顺序调 `run`、再调 `compare`，最后读各运行目录的 `dimension_scores.jsonl`，用 `run_task._aggregate_dimensions` 按切片字段分桶聚合，写 `suite_report.json`：各维度分列、每个比例带分子与分母、分母小于 10 标小样本，不合成总分。切片字段只投影四套包逐题清单里原生已有的键（`scripts/eval_bench/slicing.py`），不补造。`--dry-run` 只做校验与打印命令行，不起任何子进程。
 
 ## 9 语义泄漏抽查
 
