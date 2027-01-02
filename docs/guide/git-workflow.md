@@ -198,7 +198,7 @@ python3 scripts/verify_pr_body.py --strict-style --title '<PR 标题>' < 正文.
 
 `.github/workflows/kb-checks.yml` 是全仓校验事实源；本地起手检查至少跑 `python3 scripts/rebuild_generated.py --check`，完整端到端演练跑 `python3 scripts/rehearse_evolve_loop.py`（不含 `pr-template`）。修改 CI 时需同时照顾两层过滤：
 
-- **粗网（workflow 级 `paths:` 与事件）**：`push` 仅在 `main` 触发，`pull_request` 命中目录 glob（`scripts/**`、`knowledge/**`、`.github/workflows/**` 等）以及根级配置与文档（如 `README.md`、`CLAUDE.md`、`domains.yaml`、`sleuth.config.yaml`、`.gitattributes`、`triage-tree.yaml`、`trace-status.yaml` 等，完整清单见 `.github/workflows/kb-checks.yml`）时触发。粗网宁宽勿漏，防止新增脚本静默跳过 CI。
+- **粗网（workflow 级 `paths:` 与事件）**：`push` 仅在 `main` 触发，`pull_request` 命中目录 glob（`scripts/**`、`knowledge/**`、`dsh-plugins/**`、`eval/**`、`tests/**`、`proposals/**`、`docs/spec/**`、`docs/mechanism/**`、`.github/workflows/**` 等）以及根级配置与文档（如 `README.md`、`CLAUDE.md`、`AGENTS.md`、`domains.yaml`、`sleuth.config.yaml`、`.gitattributes`、`triage-tree.yaml`、`triage-tree*`、`trace-status.yaml`、`.gitignore` 等，完整清单见 `.github/workflows/kb-checks.yml`；本文件 `docs/guide/git-workflow.md` 也随 `docs/**` 触发）时触发。粗网宁宽勿漏，防止新增脚本静默跳过 CI。
 - **细网（`changes` job 的分组输出）**：产出 11 个分组布尔量（`docs`、`knowledge`、`postmortems`、`references`、`metrics`、`proposals`、`eval`、`bench`、`skills`、`code`、`panels`）、全量标记 `all` 与变更文件列表 `code_files`。各 job 按实际读取目录声明 `if:` 条件；无法比对 diff 时一律退化为全量 `true`，绝不静默当成零改动。
 - **脚本改动与单工作流设计**：校验类 job（如 `index-freshness`、`case-structure`、`reference-validation`、`metrics-validation`、`proposal-audit`、`docs-index`、`holdout-integrity`、`eval-scorecard` 等）均包含 `code` 条件，避免改坏验证脚本却无人复验。全仓维持单 workflow + job 级 `if:`，确保被跳过的 job 上报 `skipped` 而非缺失；后续在 ruleset 中配置必需检查时，必须把 `changes` 本身列入 required check，防止 `changes` 失败导致下游全部 `skipped` 被误判放行。
 
