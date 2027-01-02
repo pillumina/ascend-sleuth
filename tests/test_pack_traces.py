@@ -315,6 +315,43 @@ class TracePackTest(unittest.TestCase):
         self.assertEqual((result["removed"], result["changed"]), (1, 0))
         self.assertEqual(self.contents()["evidence/two/copy.zip"], b"same")
 
+    def test_incremental_pack_repairs_actual_report_members(self):
+        self.shared_logs()
+        self.trace("two", evidence={"file": "attachment.report.md"})
+        self.material("redacted/two/attachment.report.md", "脱敏附件")
+        report = self.material("one.report.md", "当前报告")
+        self.collect()
+        expected = self.contents()
+        index = self.index.read_bytes()
+        for body in (None, b"different report", b""):
+            with self.subTest(body=body):
+                # 只改包内报告，保留指纹、证据清单、其余成员与格式注释。
+                with zipfile.ZipFile(self.zip, "w", zipfile.ZIP_DEFLATED) as archive:
+                    archive.comment = auto.SIGNATURE
+                    for name, raw in expected.items():
+                        if name != report.name:
+                            archive.writestr(name, raw)
+                        elif body is not None:
+                            archive.writestr(name, body)
+                result = self.collect()
+                self.assertEqual((result["total"], result["changed"]), (2, 1))
+                self.assertEqual(self.contents(), expected)
+                self.assertEqual(self.index.read_bytes(), index)
+                with mock.patch.object(auto, "publish", side_effect=AssertionError("无改动不重写")):
+                    self.assertEqual(self.collect()["changed"], 0)
+
+        # 包内多出本轮不应附带的同名报告也要移除。
+        with zipfile.ZipFile(self.zip, "a") as archive:
+            archive.writestr("two.report.md", b"old report")
+        self.assertEqual(self.collect()["changed"], 1)
+        self.assertEqual(self.contents(), expected)
+        # 来源报告更新与包内报告修复属于同一份诊断，只计一次。
+        report.write_text("新增结论", encoding="utf-8")
+        self.assertEqual(self.collect()["changed"], 1)
+        self.assertEqual(self.contents()[report.name], report.read_bytes())
+        with mock.patch.object(auto, "publish", side_effect=AssertionError("无改动不重写")):
+            self.assertEqual(self.collect()["changed"], 0)
+
     def test_deduplicate_selected_files_only_and_keep_redaction(self):
         self.shared_logs()
         result = self.collect(full=True)

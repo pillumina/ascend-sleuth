@@ -141,6 +141,13 @@ def read_trace(path, *, exporting=False, logs=(), moved=None):
     if report.is_symlink() or (report.exists() and not report.is_file()):
         raise ValueError
     body = _read_file(report) if report.is_file() else None
+    if not exporting and body is not None:
+        # 旧单未必声明 report_file，以实际同名报告参与现有的过期判断。
+        # 暂缓整单，扫描与保存共用此入口，不能把旧结论交给模型或写成草稿。
+        derived = state.derive(dict(doc, report_file=report.name), set())
+        if (derived["reportStale"] or derived["reportStatus"] == "running"
+                or derived["reportMode"] == "off" or doc.get("report_mode") is False):
+            return None
     if exporting and not packable(doc, body or b""):
         return None
     # 只转交诊断和报告。接收端没有发送端 inbox 的待审草稿，不能沿用 submitted。
@@ -183,7 +190,7 @@ def read_trace(path, *, exporting=False, logs=(), moved=None):
 
 
 def archive_manifests(path):
-    """校验旧包，返回每份诊断的实际清单与包格式。v1 只有诊断编号，没有清单。"""
+    """校验旧包，返回实际清单、包格式与同名报告摘要。v1 没有清单。"""
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         ids = {n[:-5] for n in names if "/" not in n and n.endswith(".yaml")}
@@ -211,12 +218,15 @@ def archive_manifests(path):
         if not names <= allowed:
             raise ValueError(f"{path.name} 格式不符，请移走原文件后重试")
         # 读完每个成员会校验 ZIP 的 CRC，同时核对证据摘要，不再额外解压一遍大文件。
+        reports = {}
         for name in names:
             with archive.open(name) as stream:
                 actual = hash_stream(stream)
             if digests.get(name) and digests[name] != actual:
                 raise ValueError("ZIP 证据内容与清单不符，请移走原文件后重试")
-        return manifests, comment
+            if "/" not in name and name.endswith(".report.md"):
+                reports[name] = actual
+        return manifests, comment, reports
 
 
 def plan_evidence(manifests):
@@ -293,7 +303,7 @@ def _index_text(members, seen):
 def collect(traces, path, full, check, logs):
     index = path.with_name(".packed.json")
     before = path.stat() if path.exists() else None
-    previous, previous_version = archive_manifests(path) if before else ({}, None)
+    previous, previous_version, previous_reports = archive_manifests(path) if before else ({}, None, {})
     current = set(previous)
     index_members, seen, legacy_index = ({}, {}, False) if logs else _load_index(index)
     # 包已移走时，索引里记录的「当前成员」先失效；历史指纹继续用于只打包新增或变化项。
@@ -343,7 +353,6 @@ def collect(traces, path, full, check, logs):
         if full or sid in current or seen.get(sid) != fp or sid in stale_members:
             selected[sid] = fp
             files.update(pair)
-    changed = sum(seen.get(k) != v for k, v in selected.items())
     removed = current - selected.keys()
     # 同一诊断只保留最新版本。移走诊断或不再有材料时，从当前包移除。
     if len({name.casefold() for name in files}) != len(files):
@@ -355,8 +364,14 @@ def collect(traces, path, full, check, logs):
     # 旧包可能没有去重，或上次已替换 ZIP 却未写成索引。跳过前还要核对包里的实际清单。
     # 旧格式的导出清理规则变化时，按格式版本触发一次重建，不依赖指纹变化。
     archive_upgrade = before is not None and previous_version != SIGNATURE
+    # 指纹保存在清单中，不能证明 ZIP 里的报告仍完整；直接比对本轮实际应附的报告。
+    reports = {name: hashlib.sha256(body).hexdigest() for name, body in files.items()
+               if "/" not in name and name.endswith(".report.md")}
+    repaired = {name.removesuffix(".report.md") for name in previous_reports.keys() | reports.keys()
+                if previous_reports.get(name) != reports.get(name)}
+    changed = sum(seen.get(sid) != fp or sid in repaired for sid, fp in selected.items())
     published = False
-    if changed or previous != manifests or (full and files) or (archive_upgrade and files):
+    if changed or previous != manifests or previous_reports != reports or (full and files) or (archive_upgrade and files):
         for sid, doc in manifests.items():
             files[sid + ".evidence.json"] = manifest_bytes(doc)
         publish(path, before, files, targets, check)
