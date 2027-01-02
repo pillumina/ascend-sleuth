@@ -116,6 +116,50 @@ class EvidenceScorerTest(unittest.TestCase):
         self.assertEqual(rec.detail["invalid"], 1)
         self.assertEqual(rec.detail["outside_root"], 0)
 
+    def test_nonexistent_file_is_unverifiable_not_invalid(self) -> None:
+        trace = _write_trace(
+            self.td / "trace.yaml",
+            [{"file": "vllm/model/missing.py", "line": 82, "quote": "上游源码位置"}],
+        )
+        rec = evidence.score(self._inp(trace_path=trace))
+        self.assertEqual(rec.detail["unverifiable"], 1)
+        self.assertEqual(rec.detail["invalid"], 0)
+        self.assertEqual(rec.flags, ["unverifiable_citation"])
+        self.assertIsNone(rec.value)
+        self.assertFalse(rec.recorded)
+        self.assertEqual(rec.detail["reason"], "all_unverifiable")
+
+    def test_unverifiable_plus_mismatch_is_invalid_only_for_mismatch(self) -> None:
+        trace = _write_trace(
+            self.td / "trace.yaml",
+            [
+                {"file": "vllm/model/missing.py", "line": 82, "quote": "上游源码位置"},
+                {"file": "logs/worker.log", "line": 2, "quote": "ERROR fabricated"},
+            ],
+        )
+        rec = evidence.score(self._inp(trace_path=trace))
+        self.assertEqual(rec.detail["invalid"], 1)
+        self.assertEqual(rec.detail["unverifiable"], 1)
+        self.assertEqual(rec.flags, ["invalid_citation", "unverifiable_citation"])
+        self.assertNotIn("citation_outside_root", rec.flags)
+        self.assertEqual(rec.value, 0.0)
+        self.assertTrue(rec.recorded)
+
+    def test_unverifiable_is_excluded_from_pass_rate_denominator(self) -> None:
+        trace = _write_trace(
+            self.td / "trace.yaml",
+            [
+                {"file": "vllm/model/missing.py", "line": 82, "quote": "上游源码位置"},
+                {"file": "logs/worker.log", "line": 2, "quote": "ERROR boom"},
+            ],
+        )
+        rec = evidence.score(self._inp(trace_path=trace))
+        self.assertEqual(rec.value, 1.0)
+        self.assertEqual(rec.flags, ["unverifiable_citation"])
+        self.assertEqual(rec.detail["unverifiable"], 1)
+        self.assertEqual(rec.detail["passed"], 1)
+        self.assertEqual(rec.detail["pass_rate"], 1.0)
+
     def test_answer_json_citations_are_checked(self) -> None:
         trace = _write_trace(self.td / "trace.yaml", [])
         answer = json.dumps({"citations": [{"file": "logs/worker.log", "line": 2, "quote": "ERROR boom"}]})

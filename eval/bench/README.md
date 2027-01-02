@@ -86,7 +86,7 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 ### 5.1 五个维度怎么读
 
 - 正确性：四套包各用一套口径与评分器，四个分数分列，不合成一个总分；评分器只搬运包内 runner 算出的原生结果（`inference_resolve` 搬 `resolved`，`pr_lookup_strict` 搬 `strict_resolved`，`qa_rubric` 搬 `grade`，`field_scene` 搬 `passed` 与 `flags`），不改分母与判定；评分公式见各包 README。
-- 证据纪律：`evidence-v1` 只在有过程记录的组别评分；`bare` 没有沙箱也不跑流程，记 `applicable=False`，不记 0 也不算未记录。`kb-only` 缺过程记录记未记录，`full` 声明为必需而缺失记 `measurement_failed`。
+- 证据纪律：`evidence-v1` 只在有过程记录的组别评分；`bare` 没有沙箱也不跑流程，记 `applicable=False`，不记 0 也不算未记录。`kb-only` 缺过程记录记未记录，`full` 声明为必需而缺失记 `measurement_failed`。被引文件不在沙箱里记无法核验（`unverifiable_citation`），不记无效，也不进通过率分母；全部引用都无法核验时整题记未记录。
 - 流程合规：`compliance-v1` 看 trace 事件与字段的机械事实，适用范围与证据纪律相同，`bare` 不适用。
 - 效率：`usage-v1` 只记录用量是否可得，不合成单一分数（评分器 `value` 始终为 `None`；拿不到用量时 `recorded=False`，可得时 `recorded=True`）。逐题用量写入运行目录的 `usage.json` 与记录里的 `usage` 字段，差值与标记由 `run_task.py compare` 的联合表计算；`bare` 与 `kb-only` / `full` 的用量来源不同，只并排输出不比较。输入 token 或工具调用比基线多 25%、墙钟多 50% 只做标记，不设门槛。
 - 鲁棒性：四套 manifest 的 `tasks` 节目前都没有声明 `robustness` 维度，`scripts/eval_bench/scorers/` 下也没有对应评分器，所以这一列保持「未声明」。要评这一维按 5.5 的三处扩展。
