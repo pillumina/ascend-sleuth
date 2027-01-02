@@ -40,11 +40,12 @@
 
 ### 3.2 `env_profile.yaml`（环境画像）
 
-强度：`domain` 硬要求；其余建议。怎么判定：校验器逐字段查类型与格式，取值不查。
+强度：`domain` 硬要求；`work_domain` 可选，填了就必须与 `domain` 归属一致；其余建议。怎么判定：校验器逐字段查类型与格式，自由文本的取值不查；`domain`、`work_domain` 的合法集合与两者的归属关系在运行时从 `domains.yaml` 派生（3.8）。
 
 | 字段 | 强度 | 要求与怎么判定 |
 |---|---|---|
-| `domain` | 硬要求 | 取 `domains.yaml` 的 `name` 值。当前登记的是 `software` 与 `hardware`：训练与推理都在 `software` 下，由 `stack` 区分，没有独立的 `common` / `training` / `inference` 顶层域。校验器运行时读 `domains.yaml`，不在代码里写死域名单 |
+| `domain` | 硬要求 | 取 `domains.yaml` 的 `name` 值。当前登记的是 `software` 与 `hardware`：训练、推理与通用知识都在 `software` 下，没有独立的 `common` / `training` / `inference` 顶层域。校验器运行时读 `domains.yaml`，不在代码里写死域名单 |
+| `work_domain` | 可选 | 该条现场属于哪类工作域，在 `software` 域内区分训练、推理与通用题。合法集合在运行时从 `domains.yaml` 各域 `knowledge_roots` 的末级目录名派生（当前得到 `training`、`inference`、`common`、`hardware`）。未填时行为与没有这个字段时一致（兼容通过）。填了就要与 `domain` 归属一致：归属关系同样从各域登记的知识根派生，当前是 `hardware` 域只允许 `hardware`，`software` 域只允许 `training`、`inference`、`common`。取值不在合法集合里或归属不一致都直接报错；归属不一致时，错误信息写明 `domain` 与 `work_domain` 各自填了什么 |
 | `stack` | 建议 | 字符串或字符串列表，自由填（如 `vllm-ascend 0.13`、`MindSpeed-LLM`、`verl`）。校验只查类型，不查取值 |
 | `hardware` | 建议 | 字符串或字符串列表，自由填（如 `Atlas 800T A2`、`910B`）。不写死枚举 |
 | `scale` | 建议 | 字符串或字符串列表，自由填（如 `8 卡单机`、`1024 卡集群`）。不写死枚举 |
@@ -52,6 +53,15 @@
 | `asof` | 建议 | 现场发生的日期时间（ISO 8601），供之后按时间截断知识库。校验器用 `datetime.fromisoformat` 判定 |
 
 `stack` / `hardware` / `scale` 刻意不做枚举校验：这三处描述的是现场事实，登记什么由现场决定，写死枚举只会逼人填错位。
+
+#### 自由文本归一化约定（评测切片阶段使用，当前只约定口径）
+
+`stack` / `hardware` / `scale` 登记时仍自由填写，归一化只在把包提炼成评测样本、按专题或局点切片的阶段做，不改变包里登记的原文。归一化按固定顺序执行，同一输入每次得到同一个结果：
+
+1. 预处理：去掉首尾与多余空白，转小写，剥离尾部版本号（如 `vllm-ascend 0.13` → `vllm-ascend`）。
+2. 依次尝试匹配：标准值精确匹配，再试别名表，最后试有序正则规则（如 `1024 卡集群` 与 `1024p` 归到 `large-cluster`）。
+
+未命中任何规则的原始值不丢弃，记为 `unmapped:<原文>`；切片报表把这批值单列成 `unmapped_values` 清单，供维护者补齐别名或规则。归一化函数与别名表留待后续切片实现。
 
 **样本封存后新增专题或局点分组不回改旧题包**：封存意味着这份包被审核与提炼引用过，回改会让「审核过什么」失去锚点。之后需要按专题或局点切片时，由下一阶段的外置切片方案文件（`suites/*.yaml`）承接，不改包本体；本阶段不新建 `taxonomy.yaml`。
 
@@ -148,7 +158,7 @@ site/plog.tail          # 设备日志尾段
 python3 scripts/validate_raw_bundle.py <包目录> [--json]
 ```
 
-校验器零模型，标准库加 PyYAML，判项八类：五部分齐全；`env_profile.yaml` 字段形状与 `domain` 域名单（运行时读 `domains.yaml`）；`site/` 非空与 `.ref.yaml` 字段形状（不读私有存储）；`disclosure.yaml` 结构与 `source`；`oracle.yaml` 全表字段；`decisive_evidence` 逐条引文回验（复用 `verify_evidence.py`）；题面剧透扫描（`initial_input.md` 与 `disclosure` 的 `fact` 不含 `root_cause` 切出的根因词，词本身敏感时只报行号）；全包脱敏扫描。错误文案两类内容不回显：脱敏命中的原值与引文原值。
+校验器零模型，标准库加 PyYAML，判项八类：五部分齐全；`env_profile.yaml` 字段形状、`domain` 域名单与 `work_domain` 合法性及归属一致性（合法集合与归属映射都在运行时从 `domains.yaml` 派生）；`site/` 非空与 `.ref.yaml` 字段形状（不读私有存储）；`disclosure.yaml` 结构与 `source`；`oracle.yaml` 全表字段；`decisive_evidence` 逐条引文回验（复用 `verify_evidence.py`）；题面剧透扫描（`initial_input.md` 与 `disclosure` 的 `fact` 不含 `root_cause` 切出的根因词，词本身敏感时只报行号）；全包脱敏扫描。错误文案两类内容不回显：脱敏命中的原值与引文原值。
 
 退出码三档：0 全过；1 有错误；2 包目录不存在，或 `--root` 下读不到 `domains.yaml`。`--json` 输出结构化结果：
 
@@ -168,7 +178,7 @@ python3 scripts/validate_raw_bundle.py <包目录> [--json]
 
 未进 CI：判项虽机械可查、后果确定，但真实样板包不进仓，仓里没有可校验对象，也没有复发记录——按检查准入三条（机械可查、后果确定、复发 ≥ 2 次）缺第三条。等首批推理域样板开始流转、出现真实的打回与返工后，再评估是否把某个判项接进 CI。
 
-只能人审：3.7 的检查单全部；`stack` / `hardware` / `scale` 填的内容是否与现场相符；脱敏是否彻底（机检只覆盖五类已知模式）。
+只能人审：3.7 的检查单全部；`work_domain` 是否与现场实际工作类型相符；`stack` / `hardware` / `scale` 填的内容是否与现场相符；脱敏是否彻底（机检只覆盖五类已知模式）。
 
 ## 6 与相邻规范的关系
 
@@ -182,7 +192,7 @@ python3 scripts/validate_raw_bundle.py <包目录> [--json]
 规范性引用：
 
 - `scripts/validate_raw_bundle.py`（机检实现；退出码与 `--json` 形状见其文件头）
-- `domains.yaml`（`domain` 字段的取值来源）
+- `domains.yaml`（`domain` 与 `work_domain` 字段的取值来源）
 - `scripts/eval_bench/asof.py` 的 `ORIGIN_KEY_RE` 与 `is_valid_origin_key`（`origin_key` 判定）
 - `scripts/_sensitive_patterns.py`（脱敏规则与 `scan_text` / `scan_file`）
 - `scripts/verify_evidence.py` 的 `compare` 与 `read_line`（引文回验判定）

@@ -14,6 +14,10 @@
 - 不回显敏感原值。脱敏命中、含敏感内容的标签与根因词只报位置和类别；根因词本身
   不是敏感词时才随错误报出（剧透检查的读者要看到词才能改题面）。
 
+env_profile.yaml 的 domain 与可选 work_domain 都在运行时从 domains.yaml 取值：
+domain 取各域的 name；work_domain 取各域 knowledge_roots 的末级目录名，
+并要求与 domain 的归属一致。脚本里不手抄这两份枚举。
+
 判定逻辑拆成纯函数（validate_env_profile / validate_site_dir / validate_disclosure /
 validate_oracle / validate_evidence / validate_spoiler / validate_sensitive），
 便于对合成包单测，入口只做参数、编排与输出。
@@ -65,21 +69,38 @@ def _rel(path: Path, bundle_dir: Path) -> str:
     return path.relative_to(bundle_dir).as_posix()
 
 
-def load_domain_names(root: Path) -> set:
-    """读仓库根 domains.yaml 里的域名单（name 集合）。运行时读，不写死域枚举。"""
+def load_work_domains(root: Path) -> dict:
+    """读 domains.yaml，返回 {域名: 该域 knowledge_roots 的末级目录名集合}。
+
+    work_domain 的合法集合与归属关系都从各域登记的知识根派生，运行时读，不手抄枚举。
+    """
     path = Path(root) / "domains.yaml"
     if not path.is_file():
         raise FileNotFoundError(f"找不到 {path}")
     doc = load_file(path)
     entries = doc.get("domains") if isinstance(doc, dict) else None
-    names = {
-        str(entry["name"])
-        for entry in (entries or [])
-        if isinstance(entry, dict) and entry.get("name")
-    }
-    if not names:
+    mapping = {}
+    for entry in (entries or []):
+        if not isinstance(entry, dict) or not entry.get("name"):
+            continue
+        leaves = set()
+        roots = entry.get("knowledge_roots") or []
+        if isinstance(roots, str):
+            roots = [roots]
+        if isinstance(roots, (list, tuple)):
+            for rel in roots:
+                parts = PurePosixPath(str(rel)).parts
+                if parts:
+                    leaves.add(parts[-1])
+        mapping[str(entry["name"])] = leaves
+    if not mapping:
         raise ValueError(f"{path} 里没有可用的域（domains 下没有带 name 的条目）")
-    return names
+    return mapping
+
+
+def load_domain_names(root: Path) -> set:
+    """读仓库根 domains.yaml 里的域名单（name 集合）。运行时读，不写死域枚举。"""
+    return set(load_work_domains(root))
 
 
 def spoiler_keywords(root_cause) -> list:
@@ -97,11 +118,14 @@ def _is_str_or_str_list(value) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
-def validate_env_profile(doc, domain_names: set) -> tuple:
+def validate_env_profile(doc, domain_names: set, work_domains: dict | None = None) -> tuple:
     """环境画像检查。返回 (errors, 读到的标签数)。
 
     stack / hardware / scale 只查类型（字符串或字符串列表），不查取值——这些字段
     自由填，校验代码不写死枚举。tags 每条过格式正则与脱敏扫描，命中不回显原值。
+    work_domain 未填时兼容通过；填了要落在 domains.yaml 派生的合法集合里，并与
+    domain 的归属一致（哪个域允许哪些 work_domain 也来自 domains.yaml 的 knowledge_roots）。
+    work_domains 省略时按本仓 domains.yaml 派生，兼容只传 domain_names 的调用。
     """
     errors: list = []
     tag_count = 0
@@ -114,6 +138,32 @@ def validate_env_profile(doc, domain_names: set) -> tuple:
         allowed = "、".join(sorted(domain_names))
         errors.append(_err("domain_invalid",
                            f"env_profile.yaml 的 domain 取值不在 domains.yaml 的域名单里（{allowed}）"))
+    work_domain = doc.get("work_domain")
+    if work_domain is not None:
+        if work_domains is None:
+            work_domains = load_work_domains(REPO_ROOT)
+        legal = sorted({leaf for leaves in work_domains.values() for leaf in leaves})
+        if not isinstance(work_domain, str):
+            errors.append(_err(
+                "field_type",
+                "env_profile.yaml 的 work_domain 应为字符串（取 domains.yaml 各域 knowledge_roots 的末级目录名）"))
+        elif work_domain not in legal:
+            allowed_text = "、".join(legal) if legal else "domains.yaml 的 knowledge_roots 当前没有可派生的末级目录名"
+            errors.append(_err(
+                "work_domain_invalid",
+                f"env_profile.yaml 的 work_domain 填的是「{work_domain}」，"
+                f"不在 domains.yaml 派生的合法集合里（{allowed_text}）"))
+        elif isinstance(domain, str) and domain in domain_names:
+            allowed_for_domain = sorted(work_domains.get(domain) or set())
+            if work_domain not in allowed_for_domain:
+                if allowed_for_domain:
+                    detail = f"{domain} 域只允许 work_domain 取 {'、'.join(allowed_for_domain)}"
+                else:
+                    detail = f"{domain} 域在 domains.yaml 的 knowledge_roots 下没有可对应的 work_domain"
+                errors.append(_err(
+                    "work_domain_mismatch",
+                    f"env_profile.yaml 的 domain 填的是「{domain}」，work_domain 填的是「{work_domain}」，"
+                    f"两个字段对不上：{detail}"))
     for key in ("stack", "hardware", "scale"):
         value = doc.get(key)
         if value is None:
@@ -360,8 +410,14 @@ def bundle_files(bundle_dir: Path) -> list:
     return [p for p in sorted(bundle_dir.rglob("*")) if p.is_file()]
 
 
-def validate_bundle(bundle_dir: Path, *, domain_names: set) -> tuple:
-    """对单个现场包做全部机械检查。返回 (errors, stats)，stats 含 files / evidence / tags。"""
+def validate_bundle(bundle_dir: Path, *, domain_names: set,
+                    work_domains: dict | None = None) -> tuple:
+    """对单个现场包做全部机械检查。返回 (errors, stats)，stats 含 files / evidence / tags。
+
+    work_domains 省略时按本仓 domains.yaml 派生；主入口会传入与 --root 对应的映射。
+    """
+    if work_domains is None:
+        work_domains = load_work_domains(REPO_ROOT)
     errors: list = []
     stats = {"files": 0, "evidence": 0, "tags": 0}
     files = bundle_files(bundle_dir)
@@ -382,7 +438,7 @@ def validate_bundle(bundle_dir: Path, *, domain_names: set) -> tuple:
         except yaml.YAMLError as exc:
             errors.append(_err("env_profile_unreadable", f"env_profile.yaml 解析失败（{exc.__class__.__name__}）"))
     if env_doc is not None:
-        env_errors, tag_count = validate_env_profile(env_doc, domain_names)
+        env_errors, tag_count = validate_env_profile(env_doc, domain_names, work_domains)
         errors.extend(env_errors)
         stats["tags"] = tag_count
 
@@ -450,7 +506,7 @@ def main(argv=None) -> int:
             print(message, file=sys.stderr)
         return 2
     try:
-        domain_names = load_domain_names(args.root)
+        work_domains = load_work_domains(args.root)
     except (FileNotFoundError, ValueError, yaml.YAMLError) as exc:
         message = f"读不到域名单：{exc}"
         if args.json:
@@ -459,7 +515,8 @@ def main(argv=None) -> int:
             print(message, file=sys.stderr)
         return 2
 
-    errors, stats = validate_bundle(bundle_dir, domain_names=domain_names)
+    domain_names = set(work_domains)
+    errors, stats = validate_bundle(bundle_dir, domain_names=domain_names, work_domains=work_domains)
     if args.json:
         emit({"ok": not errors, "errors": errors, "stats": stats})
     else:
