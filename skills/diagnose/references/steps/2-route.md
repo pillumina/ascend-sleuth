@@ -73,13 +73,13 @@ python3 scripts/trace_event.py append <sid> --action triage --output '<判断为
 
 **先验查询（本步骤收尾，先于候选加载）**：两半——**键触发**（把证据里能当检索键的东西当场查掉：错误码 `E1xxxx` / `EIxxxx` / `507xxx` / `0x……`、可 grep 的故障签名（`fault kernel_name=`、`event_id`）、具体环境变量名、要核对的版本组合）与**背景层**（平台 / 软件 / 工具事实）。两半都在**候选加载之前**做，两半都留 trace：
 
-- 错误码 → 读 `ascend-error-code-structure` 的 `module_files` 前缀映射定位族文件（`references/errors/<族>.yaml`），族内 grep code 读 meaning / solution（**按码 grep，不整读全族**：最大一族已到 8000+ token，现算见 `python3 scripts/index_read_cost.py` 的先验层一节）。**族文件里查不到这个码时不要就此收场**——`references/errors/_code-gaps.yaml` 是"错误表缺行但库里有事实"的索引：按 code 查一行，`seen_in` 直接指出该码在哪个故障模式词条里有症状→根因→修法（实测有十余个码属于这种：官方表没有行，隔壁表有答案）。也没有 → 才是真的没有，把码写进 `_code-gaps.yaml` 的 `no_home` 段（覆盖缺口要记录，下次遇到能省一次全库翻找）；
+- 错误码 → `python3 scripts/ref_query.py lookup --code <码>` 直接查，按命中的词条 id 读 meaning / solution（**按码查，不整读全族**：最大一族已到 8000+ token，现算见 `python3 scripts/index_read_cost.py` 的先验层一节）。数字码、`0x` 码与 `command-side-effect` 可同一次查：`python3 scripts/ref_query.py lookup --code <码> --cmd <命令>`。**错误表里查不到这个码时不要就此收场**——命令未命中会自动给出 `references/errors/_code-gaps.yaml` 的跳板（`seen_in` 指向的故障模式词条 id）。该文件是"错误表缺行但库里有事实"的索引：按 code 查一行，`seen_in` 直接指出该码在哪个故障模式词条里有症状→根因→修法（实测有十余个码属于这种：官方表没有行，隔壁表有答案）。也没有 → 才是真的没有，把码写进 `_code-gaps.yaml` 的 `no_home` 段（覆盖缺口要记录，下次遇到能省一次全库翻找）；
   **设备面来源的码不进这个兜底**：npu-smi 的 `Error Code`、iBMC 的 `ALM-0x…` 这类码按域查 `knowledge/hardware/`
   的设备面条目（判域签名写在条目 `signature` 里），既不查错误表也不写 `no_home`——
   `_code-gaps.yaml` 的口径不收十六进制设备码（写死在生成器 `scripts/build_error_gap_index.py` 里），
   手工写进去的行会被下次重建冲掉；
-- 故障签名 → 按域定位 `references/fault-patterns/<域>.yaml`，域内 grep symptoms 读 cause / fix；
-- 环境变量 → `references/env-vars/<表>.yaml` 内 grep name；
+- 故障签名 → `python3 scripts/ref_query.py lookup --q '<签名原文>'` 查词条，读 cause / fix；需要看全量方法论标题时用 `python3 scripts/ref_query.py list --type methodology`；
+- 环境变量 → `python3 scripts/ref_query.py lookup --env <变量名>` 查词条；
 - 版本组合 → `references/compat-matrices/` 按传导链分层，按要核对的层直接读该层文件：framework 层 `references/compat-matrices/vllm-ascend-torch-npu.yaml` / `references/compat-matrices/verl-npu.yaml`、adapter 层 `references/compat-matrices/torch-npu-cann.yaml`、base 层 `references/compat-matrices/cann-hdk.yaml`（CANN↔驱动/固件，如 `cann: 9.0.1` 一行直接给配套 `hdk` 列表）——**先落本库矩阵，再考虑联网查证**（厂商文档站多为 JS 渲染，正文表格常取不到）；
 - **背景层（同一次收尾里取，与上面四类并列）** → `references/_summary-index.yaml`（生成索引，背景类 + `active`，**一行一条**）：先按 `applies_to.platforms` 匹配客户平台（含 `cross` 或未填 platforms 视为跨平台），该行 `applies_to.categories` 有值时再按本轮 category 收窄，**再用本次症状里的组件 / 工具 / 平台 / 版本词收窄**，取最相关的 **≤5 行**；行内 `summary` 即背景提示（不读全文），确需细节再按 `id` 读单文件。
   - **一行一条怎么用**：三个条件落在同一行上，一次 `grep -E` 就能带上平台与类别（`grep -E 'platforms: \[[^]]*(A3-910C|cross)' references/_summary-index.yaml | grep -iE 'categories: \[[^]]*interrupt|<组件/工具词>'`）。**别把"筛完还剩几条"当成索引坏了**：绝大多数词条的 `platforms` 含 `cross`（跨平台事实本就该跨平台），前两刀切完剩的仍是两位数行数（现算见 `python3 scripts/index_read_cost.py` 的检索残量一行），真正定案的是第三刀（组件 / 工具词）——它才是本步的判断所在。
