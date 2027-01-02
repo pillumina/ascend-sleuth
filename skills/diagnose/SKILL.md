@@ -57,7 +57,7 @@ description: >
 > - **不在这里追旧单的反馈**：`feedback.outcome: pending` 是上一单的事，与本次问题无关——它挂在续接启动与面板待办上（规则见 `references/steps/6-deliver.md` 步骤 6）。开屏先审旧单是审讯，不是诊断。
 > - 状态词表见仓库根 `trace-status.yaml`。
 
-1. **收集症状 + 确认框架 + 落负载类型**：从材料里提取覆盖表的十行与环境变量，提取不到的行留空；缺口一次问全、逐值标来源；同时把现场事实按发生顺序写进 `incident_timeline`、环境一行写 `incident_env`。
+1. **收集症状 + 确认框架 + 落负载类型**：从材料里提取覆盖表的十行与环境变量，提取不到的行留空；缺口一次问全、逐值标来源；同时把现场事实按发生顺序写进 `incident_timeline`、环境一行写 `incident_env`（走 `trace_transition.py --field content`）。
    **完成判据**：覆盖表每行有值或列为待问项；现场时间线已写进 trace。
    → **必读** `references/steps/1-collect.md`
 2. **判域 → 分类 → `triage-tree.yaml`（Tier 1）**：先按 `domains.yaml` 判硬件还是软件；命中硬件域读 `domains.yaml` 的 pack 下 `flow.md`，跳过下面的负载类型与性质；软件域先落负载类型、再在负载类型内判性质；`triage` 事件必写 `workload_type` / `workload_type_source` / `routed`（未命中写 `routed: []`，不省略）；本步收尾做键触发与背景层两半查询。步骤 3、4、5 拿到设备面决定性证据时可改判（`domain_source: corrected`，规则在步骤 2 那份文件）。
@@ -114,23 +114,23 @@ description: >
 >
 > 做关键判断或收到反馈时调用 `trace_note`（字段见工具描述）。后台从会话日志确定性生成 trace，全路收尾后生成报告。允许只读 `traces/*.yaml` 与 `traces/*.report.md`（用于开屏相似单检测和 `/resume-diagnosis`），证据文件可写 `traces/evidence/`，诊断期交互照常执行。新 DSH 会话续接旧单时，第一条 `trace_note` 带 `action: "resume"`、`resume_from: "<旧 trace 的 session_id 或文件名>"`、`step: 旧 current_step+1`、`scope: "full"`；插件会把续接事件写回旧 trace，并让后台修订原报告。
 
-trace 是完整交互轨迹（trajectory）＋误诊归因的唯一依据：不写 trace 就无法分 **case 错**（改库）与 **执行错**（改 skill），硬改可能弄坏本来正确的 case。字段全集、词表与行文要求见 `references/diagnosis-trace.md`；本节只放每步都要守的规则。
+trace 是完整交互轨迹（trajectory）＋误诊归因的唯一依据：不写 trace 就无法分 **case 错**（改库）与 **执行错**（改 skill），硬改可能弄坏本来正确的 case。三个写账入口的分工、五条常用命令与行文要求见 `references/diagnosis-trace.md`；每个动作的必填 / 选填与枚举跑 `python3 scripts/trace_event.py schema [<动作>]` 看。本节只放每步都要守的规则。
 
-- **建单用脚本起 header，别照模板手打**：`python3 scripts/trace_begin.py --slug <日期>-<issue 号>-<短名> --framework <…> --platform <…> --category <…>`；派生字段由机器填，同时建 `traces/evidence/<slug>/`。**没有这个脚本的旧克隆**（内网没 sync）才照 `diagnosis_state.yaml.example` 手写，且必须自己写 `harness_session`。`external_evidence`（on|off）仍由你按工具有没有写。
+- **建单用脚本起 header，别照模板手打**：`python3 scripts/trace_begin.py --slug <日期>-<issue 号>-<短名> --framework <…> --platform <…> --category <…>`；派生字段由机器填，同时建 `traces/evidence/<slug>/`。**没有这个脚本的旧克隆**（内网没 sync）才照 `diagnosis_state.yaml.example` 手写，且必须自己写 `harness_session`。`external_evidence`（on|off）按主组 `vllm_kb_*` 工具有没有，用 `python3 scripts/trace_event.py set <sid> --external-evidence on|off` 写。
 - **先解析 trace 目录（一次，之后全程用它）**：`python3 scripts/shared_dir.py traces` 打印的绝对路径就是本次要读写的 `traces/`——它锚在**主检出**，从 worktree 干活也不会写进一个主检出看不到的地方。**本 skill 里所有 `traces/…` 的读写（含最前面的相似检测）都以这个路径为准**。
-- **随手写三样，否则读数恒空**：每条 agent 事件带 `ts`（epoch 毫秒，**每一步至少第一条**），步骤 6 写顶层 `ended_at`，建 session 时写顶层 `harness_session`（DSH 里是 `$DSH_SESSION_ID`）。没有 `ts` 就切不出每步窗口与成本；单次耗时用 `created_at` → `ended_at`，缺 `ended_at` 就退到 `updated_at` 并在面板标明。
+- **三样缺了读数就空**：事件级 `ts` 由 `trace_event.py append` 自动填（每一步至少一条事件经它写），步骤 6 写顶层 `ended_at`（`trace_event.py set <sid> --set-json '{"ended_at": "<ISO 时间>"}'`），`harness_session` 由 `trace_begin.py` 建单时写（DSH 里是 `$DSH_SESSION_ID`）。没有 `ts` 就切不出每步窗口与成本；单次耗时用 `created_at` → `ended_at`，缺 `ended_at` 就退到 `updated_at` 并在面板标明。
 - **非 DSH 的 agent 补三个值**：Claude Code / Codex 等没有 DSH 会话库的 agent 建单时显式传 `--harness-session`、`--model`、`--tokens-start`，收尾用 `python3 scripts/trace_usage.py --trace <trace> --tokens <本次总数>` 写顶层 `tokens`；不传就按历史单的回退规则，读数为空（不影响命中与工具计数）。模型名由 `trace_begin.py` 从 `harness_session` 对应的 DSH 会话记录写进顶层 `model`；取不到就留空，不猜。
 - **收尾核对顶层 `harness_session`**：跑 `ascend_trace_status` 时，本单那一行带 `⚠缺会话号` 就是漏了——当场补 `python3 scripts/link_harness_sessions.py --trace <本单文件名> --session-id "$DSH_SESSION_ID" --apply`。要的是 `$DSH_SESSION_ID`，不是本单的 `session_id`；更早的历史漏写单用不带 `--session-id` 的跑法（脚本去会话日志里认名字）。
-- **每条 agent 事件必带 `output`**（哪怕一句）：核验了谁 / 用什么判据 / 结果 pass|fail|conflict。只写 `reason` 的人读视图是空白。
+- **每条 agent 事件必带 `output`**（哪怕一句）：核验了谁 / 用什么判据 / 结果 pass|fail|conflict。只写 `reason` 的人读视图是空白；`append` 缺 `--output` 直接拒。
 - **`hit` 的 `case` 只写真 case id**：未命中、上游定案、跨队案例这类说明写进 `output`，不要写成 `case: "上游案在：#19191（…）"`——面板与条目使用记录都会把它当成 case id。
-- **顶层 `cases_used` 记本单用过的 case**：`{id, compat_state, used_fields}`，含只当线索的 `mismatch` / `unknown` case；只过 `quickly_check` 被筛掉的不记。口径见 `references/diagnosis-trace.md` 的「顶层 `cases_used`」。
-- **agent 事件**：`{role: agent, step, action, output, reason, ...}`，`action` 词表见 `references/diagnosis-trace.md`；`triage` 必带 `routed`；`report` 记 `report_file`（全路必写，快路不产报告也不写）；`reference_lookup` 必带 `purpose` 与 `outcome` 三态；`source_analysis` 必记 `tool_calls`，另记 `repo` / `ref` / `fetch_exit` / `verify`；`parallel_group` 记同批并发，`load_full` / `load_index` 记 `considered_candidates`。
+- **顶层 `cases_used` 记本单用过的 case**：`python3 scripts/trace_event.py set <sid> --cases-used '<id>:<match|mismatch|unknown>:<字段+字段>,…'`，含只当线索的 `mismatch` / `unknown` case；只过 `quickly_check` 被筛掉的不记。`hit` 事件自动把命中的 case 以 `match` 并进去。
+- **agent 事件用 `trace_event.py append`**：`python3 scripts/trace_event.py append <sid> --action <动作> --output '<结论>' --reason '<依据>' --fields-json '{…}'`，动作专属字段走 `--fields-json`（或 `--fields-file`），枚举与必填当场校验、写错不落盘。`step` 取 `--step` 或顶层 `current_step`（每步用 `set --set-json '{"current_step": N}'` 刷一次）。`triage` 必带 `routed`；`report` 记 `report_file`（全路必写，快路不产报告也不写）；`reference_lookup` 必带 `purpose` 与 `outcome` 三态；`source_analysis` 必记 `tool_calls`，另记 `repo` / `ref` / `fetch_exit` / `verify`；`parallel_group` 记同批并发，`load_full` / `load_index` 记 `considered_candidates`。
 - **user 事件**：`{role: user, step, content, evidence}`——`content` 摘要（短）+ `evidence` 完整证据（`inline` 原文 / `files` 相对路径 / `sources` URL / `missing` 缺口）。
-- **`last_action`（每次提问后更新）**：以提问结束的一轮，顶层 `last_action` 写一句话，说明在等哪份材料、哪个决定或哪条命令输出；下一轮拿到回答后改写或清空。`evidence.missing` 只记那一轮缺的材料，历史事件不改写。面板与续接按 `last_action` 判断「等什么」，不按事件顺序推断。
+- **`last_action`（每次提问后更新）**：以提问结束的一轮，`python3 scripts/trace_event.py set <sid> --last-action '<在等哪份材料 / 哪个决定 / 哪条命令输出>'`；下一轮拿到回答后改写或清空（`--last-action ''`）。`evidence.missing` 只记那一轮缺的材料，历史事件不改写。面板与续接按 `last_action` 判断「等什么」，不按事件顺序推断。
 - **证据落盘铁律（必走，无例外）**：短原文 → `inline` 存完整原文；长命令/配置/日志块/附件 → **先写 `traces/evidence/<session_id>/<名>.txt`** 完整原文、`evidence.files` 用相对路径引用、`inline` 只留一行"完整原文见 evidence.files" + 关键指纹。**禁止**只写摘要、或把原文压成指纹塞 `inline`。
 - **写前自检**：问"用户贴的原文现在在哪？"——答不出"已存在文件"的相对路径或完整 `inline` → 证据未落，先落盘再写 trace。
 - **原件引文要核（有原件时）**：工程师交来**原件**时，引用原文另落 `evidence.quotes: [{file, line, quote}]`，写报告前跑 `python3 scripts/verify_evidence.py <trace> --root <原件根>`；核不过的引文不能支撑结论——对应结论**降级为推测**或回步骤 4 重新取证。对话里粘贴的片段不填 `quotes`，写一句"无原件可核"。
-- **时间戳**：建 session 写顶层 `created_at`；**每次写 trace 刷新顶层 `updated_at`**（含 resume 续接）。
+- **时间戳**：`created_at` 由 `trace_begin.py` 写；每次 `trace_event.py append` / `set` 与 `trace_transition.py` 写入都自动刷新顶层 `updated_at`（含 resume 续接），手写 `user` 事件时自己刷。
 - **停止原因（收尾写一次）**：顶层 `stop_reason` 记这一单为什么停（`resolved_confirmed` / `halted_ask_user` / `budget_exhausted` / `escalated_tier3` / `abandoned` / `unknown`）。漏写按未记录统计。
 - **`kb_rev`（建 session 时写定，之后不改）**：`python3 scripts/kb_rev.py` 的末行 = 检出 HEAD 短 sha；拿不到 git 就写 `unknown`。跨机接手与事后误诊归因都要它。
 - **trace 边界（只记诊断轨迹 + 误诊归因，别混自演进）**：诊断中途的流程改进 / 设计讨论走 `traces/evidence/<session_id>/<session_id>_evnote.md`；`attribution` 执行错归因**仅限"确实影响本次结论"**。别把改进讨论写成 trace 的 user/agent 事件。
