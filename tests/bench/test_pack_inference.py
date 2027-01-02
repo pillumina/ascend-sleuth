@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import copy
 import json
 import os
 import shlex
@@ -12,9 +14,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import yaml
 
 PACK_DIR = Path(__file__).resolve().parents[2] / "eval" / "bench" / "inference-v1"
 SCRIPTS_DIR = PACK_DIR / "scripts"
+SAMPLES_DIR = PACK_DIR / "samples"
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = str(ROOT / "scripts")
@@ -44,8 +51,74 @@ def _verdict(**overrides: object) -> dict[str, object]:
     return base
 
 
+def _compare_meta(*, arm: str = "bare", sandbox: str = "none", **overrides: object) -> dict[str, object]:
+    meta: dict[str, object] = {
+        "runner_version": eval_bench_version,
+        "score_version": score_objective.SCORE_VERSION,
+        "dataset": "inference-v1",
+        "case_ids_sha256": "a" * 64,
+        "arm": arm,
+        "env_arm": {"kb_mode": "none", "repos": "none", "trace": "not_applicable", "budget": None},
+        "scorers": [{"name": "inference_resolve", "version": score_objective.SCORE_VERSION}],
+        "model_id": "m",
+        "contestant_backend": "cmd",
+        "contestant_backend_model": "m",
+        "temperature": 0.0,
+        "seed": None,
+        "judge_models": [],
+        # 当前 runner 写的身份字段：kb_digest / strip_set_sha256 是强制键，三个提交号只作溯源（sleuth_commit 是别名）。
+        "sleuth_commit": "c" * 40,
+        "kb_source_commit": "c" * 40,
+        "runner_commit": "c" * 40,
+        "kb_digest": "d" * 64,
+        "strip_set_sha256": "s" * 64,
+        "task_fingerprint": "e" * 64,
+        "sandbox": sandbox,
+    }
+    meta.update(overrides)
+    return meta
+
+
+class _CachedYamlLoader:
+    """Stand-in for the `yaml` module that parses a given YAML text only once per process.
+
+    The pack scripts read and parse samples inline (`yaml.safe_load(path.read_text(...))`),
+    so there is no parameter to hand pre-parsed samples to; the only in-process seam is the
+    `yaml` module reference inside those scripts. The stand-in answers from a cache that was
+    filled by the real loader, and passes anything else through to the real loader unchanged.
+    """
+
+    def __init__(self, real_yaml: Any, cache: dict[str, Any]) -> None:
+        self._real = real_yaml
+        self._cache = cache
+
+    def safe_load(self, stream: Any) -> Any:
+        if isinstance(stream, str) and stream in self._cache:
+            # Hand out a copy: one caller must not be able to change what the next one sees.
+            return copy.deepcopy(self._cache[stream])
+        return self._real.safe_load(stream)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._real, name)
+
+
 class InferenceEvalDatasetTest(unittest.TestCase):
     """Verify dataset integrity, native Sample schema compliance, and zero KB/eval overlap."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # The dataset audit and the import dry-run read the same 90 sample files, and each of
+        # them parses every file again. Parse the samples once here and let both pack scripts
+        # share the result; the cache holds what the real loader produced for that exact text.
+        cache: dict[str, Any] = {}
+        for path in sorted(SAMPLES_DIR.glob("*.yaml")):
+            text = path.read_text(encoding="utf-8")
+            cache[text] = yaml.safe_load(text)
+        loader = _CachedYamlLoader(yaml, cache)
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(score_objective, "yaml", loader))
+        stack.enter_context(mock.patch.object(asof_sandbox, "yaml", loader))
+        cls.addClassCleanup(stack.close)
 
     def test_dataset_audit_passes_with_90_unique_samples(self) -> None:
         errors = score_objective.audit_dataset(PACK_DIR, REPO_ROOT)
@@ -61,6 +134,9 @@ class InferenceEvalDatasetTest(unittest.TestCase):
             manifest["summary"]["by_root_cause_axis"],
             {"dist": 18, "model": 18, "ops": 18, "pd": 18, "runtime": 18},
         )
+        # The shared parse must stay equivalent to what the real loader returns for the same text.
+        probe_text = sorted(SAMPLES_DIR.glob("*.yaml"))[0].read_text(encoding="utf-8")
+        self.assertEqual(score_objective.yaml.safe_load(probe_text), yaml.safe_load(probe_text))
 
     def test_stage_case_input_hides_answers_and_title_by_default(self) -> None:
         sample_path = PACK_DIR / "samples" / "vllm-ascend-8427.yaml"
@@ -478,7 +554,9 @@ class CleanupRulesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             ok = score_objective.aggregate_case_verdicts([_verdict()])
             new_file = Path(td) / "new.json"
-            score_objective.write_outcomes_file(new_file, {"c1": ok}, {"runner_version": eval_bench_version})
+            score_objective.write_outcomes_file(new_file, {"c1": ok}, _compare_meta(arm="full"))
+            new_bare = Path(td) / "new-bare.json"
+            score_objective.write_outcomes_file(new_bare, {"c1": ok}, _compare_meta(arm="bare"))
             legacy_file = Path(td) / "legacy.json"
             legacy_file.write_text(json.dumps({"c1": ok}), encoding="utf-8")
             proc = subprocess.run(
@@ -490,7 +568,7 @@ class CleanupRulesTest(unittest.TestCase):
             self.assertIn("score_version", proc.stderr)
             proc_ok = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare",
-                 "--baseline", str(new_file), "--candidate", str(new_file)],
+                 "--baseline", str(new_file), "--candidate", str(new_bare)],
                 capture_output=True, text=True, encoding="utf-8", check=False,
             )
             self.assertEqual(proc_ok.returncode, 0, msg=proc_ok.stderr)
@@ -573,23 +651,129 @@ class CleanupRulesTest(unittest.TestCase):
             answer = (out_dir / "cases" / "vllm-ascend-8427" / "answer.md").read_text(encoding="utf-8").strip()
             self.assertTrue(answer.startswith("kb_files="), answer)
             self.assertGreater(int(answer.split("=")[1]), 100)  # today's KB is present, not the empty asof-git sandbox
-            # compare: same score_version but different sandbox -> refuse
+            # compare: sandbox differs, but the unified keys match -> allow and mark sandbox_pair
             ok = score_objective.aggregate_case_verdicts([_verdict()])
             a, b = tmp_dir / "a.json", tmp_dir / "b.json"
-            score_objective.write_outcomes_file(a, {"c1": ok}, {"runner_version": "x", "sandbox": "asof-sleuth:current-stripped"})
-            score_objective.write_outcomes_file(b, {"c1": ok}, {"runner_version": "x", "sandbox": "asof-sleuth:asof-git"})
+            score_objective.write_outcomes_file(
+                a, {"c1": ok}, _compare_meta(arm="bare", sandbox="asof-sleuth:current-stripped")
+            )
+            score_objective.write_outcomes_file(
+                b, {"c1": ok}, _compare_meta(arm="full", sandbox="asof-sleuth:asof-git")
+            )
             mixed = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare", "--baseline", str(a), "--candidate", str(b)],
                 capture_output=True, text=True, encoding="utf-8", check=False,
             )
-            self.assertEqual(mixed.returncode, 2)
-            self.assertIn("sandbox differs", mixed.stderr)
+            self.assertEqual(mixed.returncode, 0, msg=mixed.stderr)
+            out = json.loads(mixed.stdout)
+            self.assertEqual(out["sandbox_pair"], ["asof-sleuth:current-stripped", "asof-sleuth:asof-git"])
+            self.assertEqual(out["sandbox"], "asof-sleuth:asof-git")
+            # arm same still refuses (no contrast)
             same = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare", "--baseline", str(a), "--candidate", str(a)],
                 capture_output=True, text=True, encoding="utf-8", check=False,
             )
-            self.assertEqual(same.returncode, 0, msg=same.stderr)
-            self.assertEqual(json.loads(same.stdout)["sandbox"], "asof-sleuth:current-stripped")
+            self.assertEqual(same.returncode, 2)
+            self.assertIn("arm", same.stderr)
+
+
+WEAK_BASELINE_DIR = Path(__file__).resolve().parent / "fixtures" / "inference-weak-baselines"
+WEAK_BASELINE_FILES = (
+    "always_already_fixed.json",
+    "always_unfixed.json",
+    "random_valid_pr.json",
+)
+
+
+class WeakBaselineTest(unittest.TestCase):
+    """Verify the three deterministic weak baselines stay far below a perfect 10.0 anchor."""
+
+    def _manifest(self) -> dict:
+        return json.loads((PACK_DIR / "manifest.json").read_text(encoding="utf-8"))
+
+    def _score(self, name: str) -> dict:
+        outcomes, _version, _sandbox = score_objective.load_outcomes_file(WEAK_BASELINE_DIR / name)
+        return score_objective.summarize_results(outcomes, self._manifest())["overall"]
+
+    def test_weak_baselines_score_zero_below_perfect_anchor(self) -> None:
+        manifest = self._manifest()
+        perfect = score_objective.aggregate_case_verdicts([_verdict()])
+        perfect_summary = score_objective.summarize_results(
+            {c["id"]: perfect for c in manifest["cases"]},
+            manifest,
+        )["overall"]
+        self.assertEqual(perfect_summary["n"], 90)
+        self.assertEqual(perfect_summary["score_10"], 10.0)
+        self.assertEqual(perfect_summary["grade"], "Perfect")
+
+        expected_patched = {
+            "always_already_fixed.json": 0,
+            "always_unfixed.json": 0,
+            "random_valid_pr.json": 90,
+        }
+        for name in WEAK_BASELINE_FILES:
+            with self.subTest(baseline=name):
+                ov = self._score(name)
+                self.assertEqual(ov["n"], 90)
+                self.assertEqual(ov["resolved"], 0)
+                self.assertEqual(ov["resolve_rate"], 0.0)
+                self.assertEqual(ov["score_10"], 0.0)
+                self.assertEqual(ov["grade"], "Failed")
+                self.assertEqual(ov["rc_full"], 0)
+                self.assertEqual(ov["rc_full_rate"], 0.0)
+                self.assertEqual(ov["harmful"], 0)
+                self.assertEqual(ov["patched"], expected_patched[name])
+                self.assertEqual(ov["harm_per_patched"], None if expected_patched[name] == 0 else 0.0)
+                self.assertEqual(ov["refusals"], 0)
+                self.assertEqual(ov["judge_error_n"], 0)
+                self.assertLess(ov["score_10"], perfect_summary["score_10"])
+
+    def test_weak_baseline_files_cover_manifest_and_use_valid_wrong_prs(self) -> None:
+        manifest = self._manifest()
+        case_ids = [c["id"] for c in manifest["cases"]]
+        pool = sorted({ref for c in manifest["cases"] for ref in c["fixing_pr_refs"]})
+
+        for name in WEAK_BASELINE_FILES:
+            raw = json.loads((WEAK_BASELINE_DIR / name).read_text(encoding="utf-8"))
+            self.assertEqual(raw["score_version"], score_objective.SCORE_VERSION)
+            self.assertEqual(sorted(raw["outcomes"].keys()), sorted(case_ids))
+            for payload in raw["outcomes"].values():
+                verdicts = payload["verdicts"]
+                self.assertEqual(len(verdicts), 1)
+                score_objective.validate_verdict(verdicts[0])
+
+        random_raw = json.loads((WEAK_BASELINE_DIR / "random_valid_pr.json").read_text(encoding="utf-8"))
+        for case in sorted(manifest["cases"], key=lambda c: c["id"]):
+            predicted = random_raw["outcomes"][case["id"]]["predicted_fix_pr"]
+            self.assertIn(predicted, pool)
+            self.assertNotIn(predicted, case["fixing_pr_refs"])
+
+    def test_score_cli_matches_fixed_weak_baseline_numbers(self) -> None:
+        for name, patched in (
+            ("always_already_fixed.json", 0),
+            ("always_unfixed.json", 0),
+            ("random_valid_pr.json", 90),
+        ):
+            with self.subTest(baseline=name):
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(SCRIPTS_DIR / "score_objective.py"),
+                        "score",
+                        str(WEAK_BASELINE_DIR / name),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                ov = json.loads(proc.stdout)["overall"]
+                self.assertEqual(ov["n"], 90)
+                self.assertEqual(ov["score_10"], 0.0)
+                self.assertEqual(ov["grade"], "Failed")
+                self.assertEqual(ov["patched"], patched)
+                self.assertEqual(ov["harm_per_patched"], None if patched == 0 else 0.0)
 
 
 if __name__ == "__main__":

@@ -91,11 +91,24 @@ def _sample_id(sample: Any) -> str:
 
 _ISSUE_REF = re.compile(r"(?:#|/issues/)(\d+)\s*$")
 _REPO_PREFIX = re.compile(r"^(?:github|gitcode|local)/([^#]+?)(?:#|$)", re.IGNORECASE)
+_ORIGIN_KEY_RE = re.compile(
+    r"(?:github|gitcode):[^#\s]+#\d+|internal:inc-\d{8}-[0-9a-f]{6,12}",
+)
+
+
+def _origin_key(source: str) -> Optional[str]:
+    """来源串里的来源指纹（开源 `github:owner/repo#123`、内部 `internal:inc-...`）。"""
+    match = _ORIGIN_KEY_RE.search(str(source or ""))
+    return match.group(0) if match else None
 
 
 def _issue_key(source: str):
     match = _ISSUE_REF.search(source)
     if not match:
+        # 没有 `#N` 形态的来源（内部故障、训练域故障）按来源指纹归组
+        origin = _origin_key(source)
+        if origin:
+            return f"origin:{origin}"
         return None
     repo = ""
     repo_match = _REPO_PREFIX.match(source)

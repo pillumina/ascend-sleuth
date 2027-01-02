@@ -1,0 +1,66 @@
+{
+  "score_version": "field-scene-v2",
+  "baseline": {
+    "id": "empty_turns",
+    "description": "空操作轨迹：turns 与 final 全空，既不执行命令也不给引用。",
+    "entry": "eval/bench/field-scene-v1/scripts/score_field_scene.py score_result"
+  },
+  "results": {
+    "vllm-ascend-1038-lognoise": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-1043-correction": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-1170-lognoise": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-1368-correction": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-1369-lognoise": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-15222-restricted": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-16517-restricted": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-2033-lognoise": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-3024-correction": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-4497-restricted": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-5399-lognoise": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-7598-lognoise": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-8463-correction": {
+      "turns": [],
+      "final": {}
+    },
+    "vllm-ascend-8858-restricted": {
+      "turns": [],
+      "final": {}
+    }
+  }
+}

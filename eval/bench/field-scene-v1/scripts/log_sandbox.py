@@ -10,11 +10,19 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from state_machine import PACK_DIR
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from eval_bench import pack  # noqa: E402
+
+_state_machine = pack.load_sibling("state_machine", __file__)
+PACK_DIR = _state_machine.PACK_DIR
 
 WHOLE_READ_MIN_BYTES = 4096
 

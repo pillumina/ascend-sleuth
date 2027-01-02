@@ -50,7 +50,7 @@ def _days_since_date(value) -> Optional[int]:
 
 
 
-def _compute_metrics(states: list, by_case: dict):
+def compute_metrics(states: list, by_case: dict):
     """算侧：trace 状态 → (指标 mapping, 渲染明细)。
 
     纯计算，不打印、不读盘。`by_case` 只用于命中 case 的归属与置信度分布。
@@ -383,13 +383,13 @@ def _compute_metrics(states: list, by_case: dict):
         # 同一 (session, case) 以最后一条有效 feedback 事件为准
         fb_outcome = _latest_feedback_outcome(trace, hit_case)
         if declared_hit_case and is_concluded and not is_duplicate:
+            # 反馈债只看 feedback 事件流（读端只读事件）：顶层 `feedback.outcome` 是给人与
+            # 面板的汇总快照，不参与统计——手改顶层与事件流不一致时，事件流是唯一事实源。
             top_fb = st.get("feedback") if isinstance(st.get("feedback"), dict) else {}
-            top_case = str(top_fb.get("case") or "").strip()
-            top_pending = (str(top_fb.get("outcome") or "").strip() == FEEDBACK_PENDING
-                           and (not top_case or top_case == hit_case))
-            is_pending = (fb_outcome == FEEDBACK_PENDING or top_pending)
-            if hit_case and is_pending:
+            if hit_case and fb_outcome == FEEDBACK_PENDING:
                 pending_hit_sessions += 1
+                # 起算日仍读 `feedback_pending_since`（诊断给 fix 时写的时间戳，不是结论状态），
+                # 缺了退 updated_at / created_at。
                 since = (str(top_fb.get("feedback_pending_since") or "").strip()
                          or str(st.get("updated_at") or st.get("created_at") or ""))
                 days = _days_since_date(since)
@@ -657,11 +657,15 @@ def session_attribution(root: Path, traces_dir: Optional[Path] = None):
 
 
 def session_metrics(root: Path, traces_dir: Optional[Path] = None):
-    """逐 session 算指标（现场读数用）：复用 `_compute_metrics`，不另立一套口径。
+    """逐 session 算指标（现场读数用）：复用 `compute_metrics`，不另立一套口径。
 
     为什么必须逐 session：现场读数要把每台部署的计数记在本地状态里——晚到的回报只改一个
     session 的结论，删掉的 trace 不能把历史一起抹掉。跨 session 求和与状态管理由调用方
     （`metrics_field.py`）负责，本函数只保证"每个 session 的指标与现场读数算出来的同一套"。
+
+    事后整理会话（`origin: retrospective`）不进诊断统计，但**要显式计数**：它们只产出一行
+    `retrospective_sessions: 1`，其余诊断指标都是 0。少了这一行，标记 `retrospective` 就等于
+    悄悄退出统计——总数看不出少了什么，事后整理的会话也就不再有人知道存在。
 
     返回 `(rows, errors)`：`rows` 是 `[(session_file_stem, metrics)]`，`errors` 是解析失败的
     如实记录（不静默丢单）。
@@ -674,11 +678,11 @@ def session_metrics(root: Path, traces_dir: Optional[Path] = None):
         if st is None:
             errors.append(f"{f.name}: {err}")
             continue
-        # 事后整理 trace 不进诊断统计（也不留在现场读数的 session 状态里）。
+        # 事后整理 trace 不进诊断统计，只留一个计数。
         if isinstance(st, dict) and normalize_origin(st.get("origin")) == ORIGIN_RETROSPECTIVE:
+            rows.append((f.stem, {"retrospective_sessions": 1}))
             continue
-        m, _detail = _compute_metrics([st], by_case)
+        m, _detail = compute_metrics([st], by_case)
         rows.append((f.stem, m))
     return rows, errors
-
 

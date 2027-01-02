@@ -1,0 +1,730 @@
+{
+  "score_version": "pr-lookup-score-v1",
+  "baseline": {
+    "id": "cycle_real_prs",
+    "description": "每题恒答 ALREADY_FIXED，并按序循环给出包内真实修复 PR（跳过本题自己的修复 PR）；不给 Tag 与配置臂判定。",
+    "entry": "eval/bench/pr-lookup-v1/scripts/score_objective.py evaluate_predictions(split='all')"
+  },
+  "predictions": [
+    {
+      "case_id": "dev_t1_01",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "Ascend/torchair",
+          "pr": 4127
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_02",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "cann/opbase",
+          "pr": 658
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_03",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "cann/ops-transformer",
+          "pr": 9069
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_04",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "kvcache-ai/Mooncake",
+          "pr": 1624
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_05",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm",
+          "pr": 43447
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_06",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm",
+          "pr": 59759
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_07",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 391
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t1_08",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 475
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t2_01",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 555
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t2_02",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 1416
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t2_03",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 2183
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t2_04",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 3719
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t3_01",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 4014
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t3_02",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 4245
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t3_03",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 7148
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t3_04",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 7235
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t4_01",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 7364
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t4_02",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 7573
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t4_03",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 8004
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "dev_t4_04",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 8531
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_01",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 8647
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_02",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 8764
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_03",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 9104
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_04",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 11389
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_05",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 11459
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_06",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 12097
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_07",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 12783
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_08",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 14030
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_09",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 14342
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_10",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 15591
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_11",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 15688
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_12",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 16728
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_13",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 16970
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_14",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 17961
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_15",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 18476
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t1_16",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 18521
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_01",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 18612
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_02",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 19098
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_03",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 19165
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_04",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 19213
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_05",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 19578
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_06",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 19871
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_07",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 19877
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t2_08",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 20830
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_01",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 20914
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_02",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 21057
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_03",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 21399
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_04",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 23030
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_05",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 23137
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_06",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 23193
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_07",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 23440
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t3_08",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 23459
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_01",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 23529
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_02",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 23875
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_03",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 23881
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_04",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 24002
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_05",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 24207
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_06",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 24239
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_07",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 24297
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    },
+    {
+      "case_id": "ood_t4_08",
+      "predicted_status": "ALREADY_FIXED",
+      "predicted_fixes": [
+        {
+          "repo": "vllm-project/vllm-ascend",
+          "pr": 24578
+        }
+      ],
+      "predicted_tag_verdicts": {},
+      "predicted_arm_verdicts": {}
+    }
+  ]
+}

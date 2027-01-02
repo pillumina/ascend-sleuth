@@ -26,6 +26,7 @@ from pathlib import Path
 
 import yaml
 from _cli import main_entry
+from _yaml import load_file  # 解析后端单一事实源（快路径见 _yaml.py）
 
 SRC_DIR_REL = Path("metrics") / "timeline.d"
 OUT_REL = Path("metrics") / "timeline.yaml"
@@ -42,7 +43,7 @@ HEADER = (
 
 
 def load_yaml(path: Path):
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return load_file(path)
 
 
 # git 冲突标记：源文件里出现它，几乎只有一个原因——**两个人写了同一个期号**（期号即文件名，
@@ -102,16 +103,13 @@ def collect_sources(root: Path):
     return periods, errors
 
 
-#: 指标强度档的合法取值（取自设计文档 3.6 的最后一问：「这个数怎么来的」）。
-STRENGTH_VALUES = ("确定性", "代理", "自报", "人工")
-
-
 def metric_strength(root: Path):
     """读 `metrics/gates.yaml` 的 `metric_strength` 段——强度的**唯一来源**。
 
     为什么要把它带进生成物而不是让面板自己去读 gates.yaml：面板只读 `metrics/timeline.yaml`
     这一份读侧契约，多开一个读点就多一处会漂移的口径。这份数据不随期变，所以放在生成物的
-    顶层一次（不是每期重复一遍）。
+    顶层一次（不是每期重复一遍）。强度档取值的合法性由 `verify_metrics.py` 对着
+    `metrics/schema.py` 的 `STRENGTH_VALUES` 校验，这里只搬运不重复定义。
     """
     p = root / "metrics" / "gates.yaml"
     if not p.exists():

@@ -163,7 +163,7 @@ class TestObjectiveScoring(unittest.TestCase):
 
             loaded_b = scorer.load_predictions(p_base)
             loaded_c = scorer.load_predictions(p_cand)
-            cmp_dev = scorer.compare_runs(DATASET_ROOT, loaded_b, loaded_c, split="dev")
+            cmp_dev = scorer.compare_predictions(DATASET_ROOT, loaded_b, loaded_c, split="dev")
             self.assertEqual(cmp_dev["n"], 20)
             self.assertEqual(cmp_dev["mcnemar"]["gained_count"], 5)
             self.assertEqual(cmp_dev["mcnemar"]["regressed_count"], 0)
@@ -416,6 +416,13 @@ class TestCleanupRules(unittest.TestCase):
             rec_bad = json.loads((out_bad / "raw_runs.jsonl").read_text(encoding="utf-8").splitlines()[0])
             self.assertTrue(rec_bad["error"].startswith("sandbox setup failed"))
             self.assertIn("Time-travel leak", rec_bad["error"])
+            # P4 口径变更：沙箱准备失败是测量失败，不进分母。
+            self.assertEqual(rec_bad["measurement"], "measurement_failed")
+            self.assertEqual(rec_bad["flags"], [])
+            bad_summary = json.loads((out_bad / "score_summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(bad_summary["overall"]["n"], 0)
+            self.assertEqual(bad_summary["overall"]["measurement_failed_n"], 1)
+            self.assertIsNone(bad_summary["overall"]["strict_resolve_rate"])
 
 
 if __name__ == "__main__":

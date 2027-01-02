@@ -24,6 +24,7 @@ from pathlib import Path
 import yaml
 
 from _stdio import write_text_lf
+from _yaml import load_file  # 解析后端单一事实源（快路径见 _yaml.py）
 from _cli import main_entry
 
 # methodology **不在背景类**（EV-2026-038）：流程类要的不是"读一行背景"而是
@@ -112,7 +113,7 @@ def collect(refs_dir: Path):
         if p.name.startswith("_"):
             continue
         try:
-            d = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            d = load_file(p) or {}
         except Exception:
             continue
         if d.get("type") not in BG_TYPES:

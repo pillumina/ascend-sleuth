@@ -3004,5 +3004,63 @@
       "upstream_kb_overlap": [],
       "upstream_eval_overlap": []
     }
+  ],
+  "tasks": [
+    {
+      "id": "inference-sleuth-vs-bare",
+      "dataset": "inference-v1",
+      "subset": "mini-dev",
+      "env": {
+        "bare": {
+          "kb_mode": "none",
+          "repos": "none",
+          "trace": "not_applicable",
+          "budget": null
+        },
+        "kb-only": {
+          "kb_mode": "current-stripped",
+          "repos": "none",
+          "trace": "optional",
+          "budget": {
+            "turns": 30
+          }
+        },
+        "full": {
+          "kb_mode": "current-stripped",
+          "repos": "none",
+          "trace": "required",
+          "budget": {
+            "turns": 30
+          }
+        }
+      },
+      "arms": [
+        "bare",
+        "kb-only",
+        "full"
+      ],
+      "scorers": [
+        {
+          "dimension": "correctness",
+          "name": "inference_resolve",
+          "version": "inference-score-v2"
+        },
+        {
+          "dimension": "evidence",
+          "name": "evidence",
+          "version": "evidence-v1"
+        },
+        {
+          "dimension": "compliance",
+          "name": "compliance",
+          "version": "compliance-v1"
+        },
+        {
+          "dimension": "efficiency",
+          "name": "usage",
+          "version": "usage-v1"
+        }
+      ]
+    }
   ]
 }

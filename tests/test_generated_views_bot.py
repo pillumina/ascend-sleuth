@@ -155,21 +155,25 @@ class GeneratedViewsBotTest(unittest.TestCase):
         顺序倒过来时索引拿上一版记录算分，随后记录被更新，紧跟的 --check 用新记录重算就对不上。
         2026-12-08 合入带 self_resolved/misdiagnosed 的 MR 时主干写回 job 就挂在这里。
         断言钉的是「分数变了」而不是具体数值：先重建一次拿基线，加记录后再重建一次。
+
+        记录写够 3 条有效反馈：排序分有最小有效反馈条数（3 条），1 条不动排序分，这条用例
+        就测不到"记录改了分"。快照按 (deployment, week, kind, id) 聚合，同一个案例同一周的
+        3 次解决就是一行 `resolved: 3`，不是三行。
         """
         self.rebuild()
         before = index_score(self.repo, "COMMON-HCCL-ADDR-ALIGN")
 
         self.branch("kb/record")
-        p = self.repo / "metrics" / "entry-activity.d" / "2026-W48.yaml"
-        # 本机运行行不进 PR，干净检出里没有这一周的文件：没有就新建，有就接着追加。
+        # 使用记录是按部署全量覆盖的快照 deploy-<部署>.yaml：干净检出里只有历史搬运行，
+        # 没有这台部署的快照——这里新建一份，带一条 resolved。
+        p = self.repo / "metrics" / "entry-activity.d" / "deploy-ascend-sleuth.yaml"
         p.write_text(
-            (p.read_text(encoding="utf-8") if p.exists() else "")
-            + "- {run: 2026-11-26-1200, deployment: ascend-sleuth, checkout: deadbee1, "
-            "kb_rev: deadbee1, sessions: 1, kind: case, id: COMMON-HCCL-ADDR-ALIGN, "
-            "selected: 1, loaded: 1, resolved: 1, misdiagnosed: 0, self_resolved: 0, excluded: 0}\n",
+            "- {run: snapshot, deployment: ascend-sleuth, week: 2026-W48, "
+            "sessions: 3, kind: case, id: COMMON-HCCL-ADDR-ALIGN, "
+            "selected: 3, loaded: 3, resolved: 3, misdiagnosed: 0, self_resolved: 0, excluded: 0}\n",
             encoding="utf-8",
         )
-        self.commit("record: one resolved run for COMMON-HCCL-ADDR-ALIGN")
+        self.commit("record: three resolved runs for COMMON-HCCL-ADDR-ALIGN")
 
         sh(self.repo, "git", "checkout", "-q", "main")
         p = sh(self.repo, "git", "merge", "--no-ff", "-m", "merge kb/record", "kb/record")

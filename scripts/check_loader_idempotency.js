@@ -74,12 +74,18 @@ function rpcNames(code, pattern) {
   while ((m = re.exec(code)) !== null) if (out.indexOf(m[1]) < 0) out.push(m[1])
   return out
 }
-function rpcMismatch(hostCode, clientCode) {
+// 第三参 extraCallerTexts 是仓库级扫描的扩展：ev-panel host 的部分 handler 由
+// 其他插件的 client 调用（ascend-* 在 dsh-sleuth-panels/lib/client.js 与
+// sleuth-console/console-client.js），这些调用方不在"面板一对"里，判定 unused
+// 时把它们并入调用方扫描面；missing 仍只看面板自己的 client，与 loader 运行时
+// 守卫（每次只加载一对）同口径。不传时行为与 loader 的 assertRpcPair 完全一致。
+function rpcMismatch(hostCode, clientCode, extraCallerTexts) {
   const called = rpcNames(clientCode, "host\\.call\\(\\s*'([^']+)'")
   const handled = rpcNames(hostCode, "harness\\.handle\\(\\s*'([^']+)'")
+  const callers = [clientCode].concat(extraCallerTexts || [])
   return {
     missing: called.filter(n => hostCode.indexOf("'" + n + "'") < 0),
-    unused: handled.filter(n => clientCode.indexOf("'" + n + "'") < 0),
+    unused: handled.filter(n => callers.every(t => t.indexOf("'" + n + "'") < 0)),
   }
 }
 
@@ -89,9 +95,40 @@ console.log('\n[成对 RPC 守卫]')
   const clientPath = path.join(repo, 'dsh-plugins/ev-panel/panel-client.js')
   const host = fs.readFileSync(hostPath, 'utf8')
   const client = fs.readFileSync(clientPath, 'utf8')
-  const ok = rpcMismatch(host, client)
+  // 调用方扫描面：dsh-plugins 树下所有真在 host.call 的 JS 文本（跨插件消费方
+  // 也在其中）。host 副本只有 harness.handle、不含 host.call，天然不进扫描面。
+  function listCallerFiles(dir) {
+    const out = []
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.name === 'node_modules') continue
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) out.push(...listCallerFiles(p))
+      else if (/\.(js|mjs|cjs)$/.test(e.name)) out.push(p)
+    }
+    return out
+  }
+  const callerTexts = listCallerFiles(path.join(repo, 'dsh-plugins'))
+    .map(p => fs.readFileSync(p, 'utf8'))
+    .filter(t => t.indexOf('host.call(') >= 0)
+  const ok = rpcMismatch(host, client, callerTexts)
   expect('真实面板两半一致（不误报）', ok.missing.length === 0 && ok.unused.length === 0,
     JSON.stringify(ok))
+  // 跨插件调用方的规则覆盖（合成小样本）：不传调用方时仍是"面板一对"口径
+  {
+    const h = "harness.handle('ascend-x', 0)\nharness.handle('ascend-y', 0)"
+    const own = "host.call('ascend-x', 0)"
+    const cross = "host.call('ascend-y', 0)"
+    const pairOnly = rpcMismatch(h, own)
+    expect('面板一对口径下，只被跨插件调用的 handler 报 unused（旧误报形态）',
+      pairOnly.unused.indexOf('ascend-y') >= 0 && pairOnly.missing.length === 0,
+      JSON.stringify(pairOnly))
+    const withCross = rpcMismatch(h, own, [cross])
+    expect('调用方扫描面扩到跨插件后不再误报',
+      withCross.unused.length === 0 && withCross.missing.length === 0,
+      JSON.stringify(withCross))
+    expect('守卫未被放松：真无调用方的 handler 仍报 unused',
+      rpcMismatch(h, own, ['与 RPC 无关的文本']).unused.indexOf('ascend-y') >= 0)
+  }
   // 用"去掉 detail handler 的 host"模拟半新半旧（这正是曾导致展开报错的场景）
   const stale = host.replace(/\s*const detailDisposer = harness\.handle\('ev-idea-detail'[\s\S]*?\n    \}\)\n/, '\n')
   const bad = rpcMismatch(stale, client)

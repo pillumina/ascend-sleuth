@@ -30,7 +30,10 @@ PROVENANCE_CONFIDENCE = ("issue-verified", "maintainer-reviewed", "agent-reviewe
 PROVENANCE_EXTRACTIONS = ("auto", "manual")
 _PROVENANCE_KEYS = {"trigger", "trace_ref", "report_ref", "captured_at",
                     "kb_rev", "sanitized", "redactions", "confidence",
-                    "extraction"}
+                    "extraction", "scan"}
+# ``provenance.scan`` 的键：一次扫描的记录——哪一版规则扫的（rule_version）
+# 与命中数（hits）。其余键报未知。
+_SCAN_KEYS = {"rule_version", "hits"}
 DECISIONS = ("accept", "insufficient", "reject", "unknown")
 PROTOCOL_VERSION = "evolve-v1"
 
@@ -276,6 +279,22 @@ def _provenance_errors(value: Any) -> List[str]:
     extraction = value.get("extraction")
     if extraction not in PROVENANCE_EXTRACTIONS:
         errs.append(f"provenance.extraction must be one of {list(PROVENANCE_EXTRACTIONS)}")
+    scan = value.get("scan")
+    if scan is not None:
+        message = _optional_dict("provenance.scan", scan)
+        if message:
+            errs.append(message)
+        else:
+            unknown_scan = [key for key in scan if key not in _SCAN_KEYS]
+            if unknown_scan:
+                errs.append(
+                    f"unknown provenance.scan field(s): {', '.join(sorted(unknown_scan))}")
+            version = scan.get("rule_version")
+            if not isinstance(version, str) or not version.strip():
+                errs.append("provenance.scan.rule_version must be a non-empty string")
+            hits = scan.get("hits")
+            if not isinstance(hits, int) or isinstance(hits, bool) or hits < 0:
+                errs.append("provenance.scan.hits must be a non-negative integer")
     return errs
 
 

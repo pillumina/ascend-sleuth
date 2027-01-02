@@ -26,6 +26,15 @@
 `score_override`（案例的可选字段，`{score, reason, by}`）优先于算分：罕见的人工干预走显式字段，
 `reason` 必填（没有理由的覆盖在半年后无法判断该不该撤）。
 
+**小样本保护**：有效反馈不到 `MIN_FEEDBACK_FOR_RANKING = 3` 条时，排序用的 `score` 停在冷启动先验
+`p0`——一条负反馈不该把一条被反复命中的案例从排序前列压到末尾，同理一条正反馈也不该把一条只被
+选中过一次的案例抬到前列。同样的数据算出的原始后验分照常输出（`raw_posterior`，4 位小数），并标
+`feedback_sufficient: false`，人工审阅仍看得见早期信号，只是它不进排序。
+
+样本量按**未衰减的原始计数**判：`n = resolved + misdiagnosed + self_resolved`（含搬运行的累计值）。
+不用衰减后的加权值：衰减锚点取全库最新一次运行所在的周，拿衰减值判样本量，别处的活跃会把已经
+达标的条目重新打回「样本不足」。
+
 **输入是生成物不是源**：记录读 `metrics/entry-activity/<部署>.yaml`（读端只读生成物，与面板同一条）。
 索引是全仓共享的生成物、会在 CI 重建并与提交的那份逐字节比，所以这里读**仓里全部部署**的记录
 生成物并按 id 求和——按本机部署取值会让同一份索引在不同检出算出不同分数，门恒红。
@@ -54,6 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from metrics import entries as ea  # noqa: E402
 from _cli import main_entry  # noqa: E402
+from _yaml import load_file  # noqa: E402  （解析后端单一事实源，快路径见 _yaml.py）
 
 #: 冷启动先验表（groom 的 `verification \ confidence(调查质量)` 那张表，执行值不另存一处）。
 PRIORS = {
@@ -75,6 +85,9 @@ PRIOR_STRENGTH = 4.0
 SELF_WEIGHT = 0.5
 #: 计数权重减半所需的周数（与 groom 的「近 12 周未解决」同一窗口）。
 HALF_LIFE_WEEKS = 12.0
+#: 排序所需的最少有效反馈条数（`resolved` + `misdiagnosed` + `self_resolved`，未衰减的原始计数）。
+#: 低于这条线的条目排序分停在冷启动先验，原始后验分另出 `raw_posterior` 供人工看。
+MIN_FEEDBACK_FOR_RANKING = 3
 
 
 def _week_index(week: str):
@@ -109,7 +122,7 @@ def load_records(root: Path):
         return merged, anchor, deps
     for f in sorted(d.glob("*.yaml")):
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = load_file(f) or {}
         except yaml.YAMLError:
             continue
         deps.append(((doc.get("covered") or {}).get("deployment") or f.stem))
@@ -142,7 +155,7 @@ def case_meta(root: Path):
         if f.name.startswith("_") or "_archive" in f.parts:
             continue
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = load_file(f) or {}
         except yaml.YAMLError:
             continue
         for c in (doc.get("cases") or []):
@@ -162,7 +175,16 @@ def case_meta(root: Path):
 
 
 def compute(root: Path):
-    """全库算分 → {cases: {id: {...}}, meta: {...}}。"""
+    """全库算分 → {cases: {id: {...}}, meta: {...}}。
+
+    每个条目给出三个数：`score`（排序用的分）、`raw_posterior`（同一批数据算出的原始后验分）、
+    `feedback_count`（有效反馈条数，**未衰减的原始计数**：`resolved + misdiagnosed +
+    self_resolved`，含搬运行的累计值）。
+
+    `feedback_count` 低于 `MIN_FEEDBACK_FOR_RANKING` 时，`score` 取冷启动先验 `p0`，
+    `feedback_sufficient` 记 false，`raw_posterior` 仍给原值；达到门槛后 `score` 取后验分，
+    `feedback_sufficient` 记 true。`score_override` 优先于这两条规则。
+    """
     records, anchor, deps = load_records(root)
     meta, odd_q, odd_v = case_meta(root)
     cases = {}
@@ -172,24 +194,39 @@ def compute(root: Path):
         p0 = _prior(src, m["quality"])
         rec = records.get(cid) or {}
         resolved = mis = self_n = 0.0
+        # 样本量用未衰减的原始计数：衰减锚点是全库最新一次运行所在的周，
+        # 拿衰减值判样本量，别处的活跃会把已达标的条目重新打回「样本不足」。
+        feedback_count = 0
         for wk, wc in (rec.get("by_week") or {}).items():
             w = _decay(wk, anchor) if anchor else 1.0
             resolved += w * wc.get("resolved", 0)
             mis += w * wc.get("misdiagnosed", 0)
             self_n += w * wc.get("self_resolved", 0)
+            feedback_count += (int(wc.get("resolved", 0) or 0)
+                               + int(wc.get("misdiagnosed", 0) or 0)
+                               + int(wc.get("self_resolved", 0) or 0))
         # 搬运行没有运行周，不参与衰减（生命周期累计值按原样进入后验）。
         resolved += rec.get("baseline_resolved", 0)
         mis += rec.get("baseline_misdiagnosed", 0)
         self_n += rec.get("baseline_self_resolved", 0)
+        feedback_count += (int(rec.get("baseline_resolved", 0) or 0)
+                           + int(rec.get("baseline_misdiagnosed", 0) or 0)
+                           + int(rec.get("baseline_self_resolved", 0) or 0))
 
+        # 原始后验分：没有门槛时的取值。有记录就算，没有记录就是先验本身。
+        if resolved or mis or self_n:
+            a = p0 * PRIOR_STRENGTH + resolved + SELF_WEIGHT * self_n
+            b = (1 - p0) * PRIOR_STRENGTH + mis
+            posterior = a / (a + b)
+        else:
+            posterior = p0
+        sufficient = feedback_count >= MIN_FEEDBACK_FOR_RANKING
         ov = m["score_override"]
         if isinstance(ov, dict) and ov.get("score") is not None:
             score = float(ov["score"])
             source = "override"
-        elif resolved or mis or self_n:
-            a = p0 * PRIOR_STRENGTH + resolved + SELF_WEIGHT * self_n
-            b = (1 - p0) * PRIOR_STRENGTH + mis
-            score = a / (a + b)
+        elif sufficient:
+            score = posterior
             source = "records"
         else:
             score = p0
@@ -198,6 +235,9 @@ def compute(root: Path):
             "score": round(score, 4),
             "source": source,
             "prior": p0,
+            "feedback_count": feedback_count,
+            "feedback_sufficient": sufficient,
+            "raw_posterior": round(posterior, 4),
             "verification_source": src or DEFAULT_VERIFICATION,
             "investigation_quality": m["quality"] if m["quality"] in QUALITIES else DEFAULT_QUALITY,
             "resolved": round(resolved, 3),
@@ -219,11 +259,16 @@ def compute(root: Path):
             "prior_strength": PRIOR_STRENGTH,
             "self_weight": SELF_WEIGHT,
             "half_life_weeks": HALF_LIFE_WEEKS,
+            "min_feedback_for_ranking": MIN_FEEDBACK_FOR_RANKING,
             "unrecognized_quality": odd_q,
             "unrecognized_verification": odd_v,
             "with_records": sum(1 for c in cases.values() if c["source"] == "records"),
             "prior_only": sum(1 for c in cases.values() if c["source"] == "prior"),
             "overridden": sum(1 for c in cases.values() if c["source"] == "override"),
+            # 有反馈但条数不够门槛的条目：排序分停在先验，原始后验分仍可查。
+            "insufficient_feedback": sum(
+                1 for c in cases.values()
+                if c["feedback_count"] and not c["feedback_sufficient"]),
         },
     }
 
@@ -238,7 +283,7 @@ def check_overrides(root: Path):
         if f.name.startswith("_") or "_archive" in f.parts:
             continue
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = load_file(f) or {}
         except yaml.YAMLError:
             continue
         for c in (doc.get("cases") or []):
@@ -297,7 +342,10 @@ def main() -> int:
           f"分数来源 {m['score_source']}（有记录 {m['with_records']} / 退回先验 {m['prior_only']}"
           f" / 人工覆盖 {m['overridden']}）")
     print(f"参数：先验等效观测 {m['prior_strength']}、自证权重 {m['self_weight']}、"
-          f"衰减半衰期 {m['half_life_weeks']} 周")
+          f"衰减半衰期 {m['half_life_weeks']} 周、排序所需有效反馈 {m['min_feedback_for_ranking']} 条")
+    if m["insufficient_feedback"]:
+        print(f"有效反馈不足 {m['min_feedback_for_ranking']} 条的条目 {m['insufficient_feedback']} 条："
+              f"排序分停在先验，原始后验分见 --json 的 raw_posterior")
     if m["unrecognized_quality"]:
         print("调查质量档表外的条目（按 low 处理，请改成 high/medium/low）：")
         for x in m["unrecognized_quality"]:

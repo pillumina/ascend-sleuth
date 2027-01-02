@@ -1,10 +1,10 @@
-"""trace_entry_activity 的口径回归：轨迹 → 触达计数，会话日志 → 工具分布与账单。
+"""trace_entry_activity 的口径回归：轨迹 → 触达计数，会话日志 → 工具分布与账单，快照 → 全量覆盖。
 
 三件事值得单测，因为它们的失效都不报错：
   ① **触达口径**：被选中（进候选集）、被加载（读了正文）、被排除是三种不同的触达，
      混成一个数就看不出「检索到了但每次都排除」这条信号；
-  ② **增量**：轨迹是追加型的，同一会话跑第二次只能写新增的那部分——按「处理过一次就跳过」
-     会让后来补上的事件永远进不了记录，按累计值直接写会重复计数；
+  ② **无游标全量重算**：快照每次从本地全部 trace 重算、整体覆盖——同一份 trace 跑两次逐字节
+     一致，轨迹追加事件后重跑直接体现为新的全量值，不按「处理过一次就跳过」也不写增量；
   ③ **先验 id 归一**：schema 要求写词条 id，历史 trace 里有写文件路径的；不归一就会
      在记录里生出一条 id 是路径的假条目（面板上按 id 点不进任何词条）。
 """
@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from metrics import entries as ea  # noqa: E402
+from metrics.activity import build_snapshot, compute_snapshot  # noqa: E402
 import trace_entry_activity as tea  # noqa: E402
 
 TRACE = {
@@ -87,7 +88,6 @@ class Fixture(unittest.TestCase):
         (self.sessions / "ws" / "demo-sid" / "session.jsonl.zstd").write_text(
             SESSION_LOG, encoding="utf-8")
         self.local = self.root / "metrics" / "entry-activity.local"
-        self.state = self.root / ".settle-state.json"
         os.environ["ASCEND_SLEUTH_DEPLOYMENT"] = "test-dep"
         self.addCleanup(lambda: os.environ.pop("ASCEND_SLEUTH_DEPLOYMENT", None))
         self.write_lib()
@@ -109,20 +109,31 @@ class Fixture(unittest.TestCase):
         (self.traces / f"{d['session_id']}.yaml").write_text(
             yaml.safe_dump(d, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
-    def run_summarize(self, apply=False, run="2026-10-16-1400", sessions_root=None,
-                      use_log=True):
+    def run_code(self, **kw):
         import contextlib
         import io
         buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = tea.build_records(self.root, self.traces,
-                                     sessions_root or self.sessions, None, apply, run,
-                                     self.state, use_log=use_log, local_dir=self.local)
-        self.assertEqual(code, 0)
-        return buf.getvalue()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = build_snapshot(self.root, self.traces, kw.pop("sessions_root", self.sessions),
+                                  local_dir=self.local, **kw)
+        return code, buf.getvalue()
+
+    def run_summarize(self, apply=False, sessions_root=None, use_log=True, local_only=False,
+                      session_ids=None):
+        code, out = self.run_code(apply=apply, sessions_root=sessions_root or self.sessions,
+                                  use_log=use_log, local_only=local_only, session_ids=session_ids)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def snap(self, use_log=True, session_ids=None):
+        return compute_snapshot(self.root, self.traces, self.sessions, use_log=use_log,
+                                local_dir=self.local, session_ids=session_ids)
 
     def rows(self):
         return ea.read_source(self.root)[0]
+
+    def snapshot_text(self):
+        return ea.snapshot_file(self.root, "test-dep").read_text(encoding="utf-8")
 
 
 class FactsTest(Fixture):
@@ -158,7 +169,7 @@ class FactsTest(Fixture):
     def test_one_event_counting_both_candidate_fields_counts_once(self):
         """同一事件同时写 `candidates` 与 `considered_candidates` 时按集合算（后者是超集）。"""
         facts = tea.trace_facts({"trace": [{"role": "agent", "action": "load_full",
-                                           "candidates": ["C"], "considered_candidates": ["C", "D"]}]})
+                                            "candidates": ["C"], "considered_candidates": ["C", "D"]}]})
         self.assertEqual(facts["cases"]["C"]["selected"], 1)
         self.assertEqual(facts["cases"]["C"]["loaded"], 1)
         self.assertEqual(facts["cases"]["D"]["selected"], 1)
@@ -182,7 +193,7 @@ class FactsTest(Fixture):
     def test_cross_domain_lookup_is_not_counted_as_reference(self):
         """跨面读取读的是知识层条目：不建 ref 行，也不进 ref_ids。
 
-        进了 ref_ids 会被 normalize 报成「归不到任何词条 id」，让周批多出无意义的告警。
+        进了 ref_ids 会被 normalize 报成「归不到任何词条 id」，让例行整理多出无意义的告警。
         """
         facts = tea.trace_facts({"trace": [
             {"role": "agent", "action": "reference_lookup", "ref_id": "ref-normal",
@@ -226,14 +237,14 @@ class SessionLogTest(Fixture):
         self.assertEqual(by["grep"]["error"], "TimeoutError")
         self.assertEqual(log["tools"]["grep"]["timeouts"], 1, "错误名带 timeout 的另计超时")
 
-    def test_tool_errors_are_counted_once_across_runs(self):
-        """会话日志增长后第二轮只写新增的调用与错误（按差写，不按整份快照写）。"""
+    def test_tool_totals_follow_the_log_without_doubling(self):
+        """会话日志增长后重跑：快照是全量值（调用 2、错误 1），不是把两轮相加。"""
         self.write_trace()
-        self.run_summarize(apply=True, run="2026-10-17-0900")
+        self.run_summarize(apply=True)
         first = [r for r in self.rows() if r["kind"] == "tool" and r["id"] == "grep"][0]
         self.assertEqual((first["calls"], first["errors"]), (1, 1))
         # 追加一次无错误的调用：日志变了，错误数没变
-        log = self.root / "sessions" / "ws" / "demo-sid" / "session.jsonl.zstd"
+        log = self.sessions / "ws" / "demo-sid" / "session.jsonl.zstd"
         log.write_text(SESSION_LOG + "\n" + "\n".join([
             json.dumps({"type": "tool/call", "time": 5000,
                         "data": {"turn": 1, "step": 3, "callId": "c4", "name": "grep",
@@ -243,12 +254,11 @@ class SessionLogTest(Fixture):
                                              "content": [{"type": "tool-result",
                                                           "content": [{"type": "text", "text": "ok"}]}]}}}),
         ]), encoding="utf-8")
-        self.run_summarize(apply=True, run="2026-10-17-0910")
+        self.run_summarize(apply=True)
         rows = [r for r in self.rows() if r["kind"] == "tool" and r["id"] == "grep"]
-        self.assertEqual(len(rows), 2, "两轮各一行")
-        self.assertEqual(sum(r["calls"] for r in rows), 2)
-        self.assertEqual(sum(r["errors"] for r in rows), 1, "错误只记一次")
-        self.assertEqual(sum(r["timeouts"] for r in rows), 1)
+        self.assertEqual(len(rows), 1, "一个 (week, tool) 只有一行")
+        self.assertEqual((rows[0]["calls"], rows[0]["errors"], rows[0]["timeouts"]), (2, 1, 1),
+                         "全量值：两次调用、一次错误、一次超时")
 
     def test_args_summary_keeps_only_the_identifying_bit(self):
         log, _ = tea.read_session_log(
@@ -492,41 +502,22 @@ class WindowCostTest(Fixture):
         self.assertEqual(doc["cost"]["tokens"]["out"], 20, "本会话累计仍原样保留")
 
     def test_local_only_writes_detail_without_rows_or_cursor(self):
-        """面板自动重建走这一档：只写 gitignored 的本机明细，不写源行、不动游标。
-
-        为什么单钉：游标更新没有锁、且按「上次游标之后」计增量；面板若走 --apply 自动重建，
-        会把用户聊天里的工具调用记进诊断指标，并与其他 session 抢游标。
-        """
+        """面板自动重建走这一档：只写 gitignored 的本机明细，不写快照、不动游标。"""
         self.write_trace()
-        import contextlib
-        import io
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = tea.build_records(self.root, self.traces, self.sessions, None, True,
-                                   "2026-10-16-1500", self.state, use_log=True,
-                                   local_dir=self.local, local_only=True)
-        self.assertEqual(rc, 0)
-        self.assertIn("只写本机明细", buf.getvalue())
+        out = self.run_summarize(apply=True, local_only=True)
+        self.assertIn("只写本机明细", out)
         doc = ea.read_local_record(self.local, TRACE["session_id"])
         self.assertIsNotNone(doc, "本机明细要写出来")
         self.assertIn("window", doc["cost"])
-        self.assertEqual(self.rows(), [], "不得写 metrics/entry-activity.d/ 的增量行")
-        self.assertFalse(self.state.exists(), "不得落下共享游标")
+        self.assertFalse(ea.snapshot_file(self.root, "test-dep").exists(), "不得写 deploy-<部署>.yaml")
+        self.assertFalse((self.root / ".settle-state.json").exists(), "无游标可动")
 
     def test_local_only_reports_even_when_no_new_rows(self):
         """第二轮没有新行时也要打印「只写本机明细」，不能打印成「不写任何行」——明细确实写了。"""
         self.write_trace()
-        self.run_summarize(apply=True)          # 第一轮把增量行与游标写掉
-        import contextlib
-        import io
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = tea.build_records(self.root, self.traces, self.sessions, None, True,
-                                   "2026-10-17-0900", self.state, use_log=True,
-                                   local_dir=self.local, local_only=True)
-        self.assertEqual(rc, 0)
-        self.assertIn("只写本机明细", buf.getvalue())
-        self.assertNotIn("不写任何行", buf.getvalue())
+        self.run_summarize(apply=True)
+        out = self.run_summarize(apply=True, local_only=True)
+        self.assertIn("只写本机明细", out)
 
     def test_detail_record_counts_calls_inside_the_window(self):
         """窗口内的调用与用量进 cost.window；与 cost.tokens（本会话累计）分开写。"""
@@ -544,46 +535,49 @@ class WindowCostTest(Fixture):
 
 
 class NoDegradationTest(Fixture):
-    """会话日志没了的那一轮，不得把已有的好明细覆盖成空。"""
+    """会话日志没了的那一轮，不得把已有的好明细覆盖成空，也不得把快照里的工具分布抹掉。"""
 
     def test_existing_detail_is_kept_when_session_log_disappears(self):
         self.write_trace()
-        self.run_summarize(apply=True)          # 第一轮：日志在，明细里成本齐全
+        self.run_summarize(apply=True, local_only=True)   # 第一轮：日志在，明细里成本齐全
         good = ea.read_local_record(self.local, TRACE["session_id"])
         self.assertTrue(good["cost"]["tokens"], "前置：第一轮明细里有四类 token")
         # 模拟面板子进程拿不到 DSH_HOME：日志目录找不到
         shutil.rmtree(self.sessions / "ws" / "demo-sid")
-        import contextlib
-        import io
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            rc = tea.build_records(self.root, self.traces, self.sessions, None, True,
-                                   "2026-10-16-1600", self.state, use_log=True,
-                                   local_dir=self.local, local_only=True)
+        rc, out = self.run_code(apply=True, use_log=True, local_only=True)
         self.assertEqual(rc, 2, "没找到日志时要非零退出，面板据此报失败")
         after = ea.read_local_record(self.local, TRACE["session_id"])
         self.assertEqual(after["cost"]["tokens"], good["cost"]["tokens"], "旧明细不被空记录覆盖")
-        self.assertIn("保留已有明细", buf.getvalue())
+        self.assertIn("保留原明细", out)
+
+    def test_apply_refuses_to_wipe_tools_when_logs_disappear(self):
+        """--apply 遇到同样的降级：快照不写（否则工具分布整段消失），已有快照保持原样。"""
+        self.write_trace()
+        self.run_summarize(apply=True)
+        before = self.snapshot_text()
+        self.assertIn("kind: tool", before)
+        shutil.rmtree(self.sessions / "ws" / "demo-sid")
+        rc, out = self.run_code(apply=True, use_log=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("快照未写入", out)
+        self.assertEqual(self.snapshot_text(), before)
 
     def test_offline_mode_is_not_treated_as_degraded(self):
         """`--no-session-log` 是文档化的离线模式：不读日志不是"日志缺席"，不该拦。"""
         self.write_trace()
-        self.run_summarize(apply=True)
+        self.run_summarize(apply=True, local_only=True)
         good = ea.read_local_record(self.local, TRACE["session_id"])
-        import contextlib
-        import io
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            rc = tea.build_records(self.root, self.traces, self.sessions, None, True,
-                                   "2026-10-16-1700", self.state, use_log=False,
-                                   local_dir=self.local, local_only=True)
+        rc, out = self.run_code(apply=True, use_log=False, local_only=True)
         self.assertEqual(rc, 0, "离线模式不该按失败退出")
         after = ea.read_local_record(self.local, TRACE["session_id"])
         self.assertIsNone(after["cost"]["tokens"], "离线那一轮本来就该写空的成本字段")
-        self.assertNotIn("保留已有明细", buf.getvalue())
+        self.assertNotIn("保留原明细", out)
+        self.assertEqual(good["cost"]["tokens"]["out"], 20)
 
 
-class DeltaTest(Fixture):
+class SnapshotTest(Fixture):
+    """无游标全量快照：同一份输入两次写出逐字节一致；轨迹变了直接体现为新的全量值。"""
+
     def test_first_run_writes_rows_for_every_touched_entry(self):
         self.write_trace()
         self.run_summarize(apply=True)
@@ -591,38 +585,59 @@ class DeltaTest(Fixture):
         self.assertIn(("case", "CASE-HIT"), kinds)
         self.assertIn(("ref", "ref-one"), kinds)
         self.assertIn(("tool", "read"), kinds)
+        self.assertTrue(ea.snapshot_file(self.root, "test-dep").exists())
+        self.assertTrue(all(r["_snapshot"] for r in self.rows()))
 
-    def test_second_run_without_changes_writes_nothing(self):
+    def test_case_row_merges_touch_and_feedback_into_one_row(self):
+        """同一个 case 在同一周只有一行：触达与现场回报六个计数写全。"""
+        self.write_trace()
+        row = [r for r in self.snap().rows if r["kind"] == "case" and r["id"] == "CASE-A"][0]
+        # CASE-A 只被 feedback 事件点名（顶层 feedback 不是事件），没有触达；它是本会话沉淀的
+        # 案例，所以结论落 self_resolved（自证），不计 resolved
+        self.assertEqual((row["selected"], row["loaded"], row["resolved"], row["self_resolved"]),
+                         (0, 0, 0, 1))
+        row = [r for r in self.snap().rows if r["kind"] == "case" and r["id"] == "CASE-HIT"][0]
+        self.assertEqual((row["selected"], row["loaded"], row["resolved"]), (3, 2, 0))
+        self.assertEqual(len([r for r in self.snap().rows if r["kind"] == "case" and r["id"] == "CASE-HIT"]), 1)
+
+    def test_second_run_is_byte_identical(self):
+        self.write_trace()
+        first = self.snap().text
+        second = self.snap().text
+        self.assertEqual(first, second)
+        self.run_summarize(apply=True)
+        on_disk = self.snapshot_text()
+        self.run_summarize(apply=True)
+        self.assertEqual(self.snapshot_text(), on_disk, "重跑不改一个字节")
+
+    def test_appended_events_show_up_as_new_totals(self):
+        """轨迹追加事件后重跑：快照直接是新全量值，不是增量、也不是累计相加。"""
         self.write_trace()
         self.run_summarize(apply=True)
-        before = len(self.rows())
-        out = self.run_summarize(apply=True, run="2026-10-16-1500")
-        self.assertEqual(len(self.rows()), before, "没有新事实时不写行")
-        self.assertIn("没有新的条目使用增量", out)
-
-    def test_newly_appended_events_are_folded_incrementally(self):
-        """轨迹追加事件后重跑：只写新增的那部分（不按累计值重写）。"""
-        self.write_trace()
-        self.run_summarize(apply=True)
+        hit_before = [r for r in self.rows() if r["kind"] == "case" and r["id"] == "CASE-HIT"][0]["selected"]
         doc = dict(TRACE)
         doc["trace"] = TRACE["trace"] + [
             {"role": "agent", "step": 5, "action": "hit", "case": "CASE-NEW"}]
         self.write_lib(cases=("CASE-A", "CASE-B", "CASE-HIT", "CASE-EX", "CASE-NEW"))
         self.write_trace(doc)
-        self.run_summarize(apply=True, run="2026-10-16-1500")
-        rows = [r for r in self.rows() if r["id"] == "CASE-NEW"]
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["selected"], 1)
+        self.run_summarize(apply=True)
+        rows = self.rows()
+        new = [r for r in rows if r["id"] == "CASE-NEW"]
+        self.assertEqual(len(new), 1)
+        self.assertEqual(new[0]["selected"], 1)
+        hit_after = [r for r in rows if r["kind"] == "case" and r["id"] == "CASE-HIT"][0]["selected"]
+        self.assertEqual(hit_after, hit_before, "没变的事实不翻倍")
 
     def test_rows_follow_trace_created_week_not_run_week(self):
-        """选中/加载行按 trace 的 created_at 所在周落文件；运行周只作缺失时的回退。"""
+        """选中/加载行按 trace 的 created_at 所在周落；缺 created_at 才退当前周。"""
         doc = dict(TRACE, session_id="2026-10-09-12000-demo",
                    created_at="2026-10-09T12:00:00+08:00")
         self.write_trace(doc)
-        self.run_summarize(apply=True)          # run 在 2026-W42
+        self.run_summarize(apply=True)
         rows = [r for r in self.rows() if r["kind"] == "case"]
         self.assertTrue(rows)
         self.assertTrue(all(r["_week"] == "2026-W41" for r in rows), rows)
+        self.assertTrue(all(r["week"] == "2026-W41" for r in rows))
 
     def test_local_detail_is_written_with_tool_calls(self):
         self.write_trace()
@@ -642,17 +657,25 @@ class DeltaTest(Fixture):
         doc = ea.read_local_record(self.local, TRACE["session_id"])
         self.assertIsNone(doc["cost"]["tokens"])
 
-    def test_tool_snapshot_survives_a_run_without_logs(self):
-        """日志读不到的一轮不清零工具快照，否则下一轮可读时会把整段调用重算一次。"""
+    def test_session_filter_is_only_for_dry_run_or_local_only(self):
+        """--session 配 --apply 会写出一份残缺快照：拒绝。dry-run 与 --local-only 照常。"""
         self.write_trace()
-        self.run_summarize(apply=True)
-        first = [r for r in self.rows() if r["kind"] == "tool"]
-        self.assertEqual(len(first), 2, "read 与 grep 各一行")
-        # 这一轮不读日志（模拟 node 不可用）：不得把工具快照清零
-        self.run_summarize(apply=True, run="2026-10-16-1500", use_log=False)
-        self.run_summarize(apply=True, run="2026-10-16-1600")
-        again = [r for r in self.rows() if r["kind"] == "tool"]
-        self.assertEqual(len(again), 2, "日志恢复可读后不得把已经记过的调用重算一遍")
+        rc, out = self.run_code(apply=True, session_ids=[TRACE["session_id"]])
+        self.assertEqual(rc, 2)
+        self.assertIn("--session", out)
+        self.assertFalse(ea.snapshot_file(self.root, "test-dep").exists())
+        code, out = self.run_code(apply=False, session_ids=[TRACE["session_id"]])
+        self.assertEqual(code, 0)
+        self.run_summarize(apply=True, local_only=True, session_ids=[TRACE["session_id"]])
+        rc, _ = self.run_code(apply=True, session_ids=["nope"])
+        self.assertEqual(rc, 2, "显式指定却对不上：参数错，非零")
+
+    def test_empty_snapshot_is_refused_on_apply(self):
+        self.assertFalse(ea.snapshot_file(self.root, "test-dep").exists())
+        rc, out = self.run_code(apply=True)
+        self.assertEqual(rc, 2)
+        self.assertIn("不写空快照", out)
+        self.assertFalse(ea.snapshot_file(self.root, "test-dep").exists())
 
 
 class RefNormalisationTest(Fixture):
@@ -694,6 +717,16 @@ class IndexReadAccountTest(Fixture):
         self.assertIsNotNone(acc["reference_layer"])
         self.assertIsNotNone(acc["candidates_full"])
         self.assertIsNone(acc["fallback_view"], "没读兜底视图就是 None，不是 0")
+
+
+class LegacyNamesReExportedTest(unittest.TestCase):
+    """旧调用方（link_harness_sessions、evolve/knowledge_usage）按本模块名取函数：名字不能丢。"""
+
+    def test_names_exist(self):
+        for name in ("HARNESS_LOG_PATTERNS", "app_harness_roots", "find_session_log", "harness_homes",
+                     "read_log_text", "read_session_log", "window_cost", "trace_facts", "case_index",
+                     "ref_index"):
+            self.assertTrue(hasattr(tea, name), name)
 
 
 if __name__ == "__main__":

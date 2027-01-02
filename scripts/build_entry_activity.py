@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """build_entry_activity.py —— 条目使用记录：源 → 生成物（`--check` 与源比对）。
 
-源是 `metrics/entry-activity.d/<周>.yaml`（一周一个文件、一行一条记录、一次运行追加若干行），
+源是 `metrics/entry-activity.d/deploy-<部署>.yaml`（一台部署一个**快照**，每次运行从本地全部 trace
+重算后整体覆盖，行里自带 `week`）加历史周文件 `<周>.yaml`（只读兼容，只收 `kind: baseline` 搬运行）；
 生成物是 `metrics/entry-activity/<部署>.yaml`（一个部署一份、按 id 汇总）。
 
 为什么要有生成物而不是让读端直接读源：读端只有一个入口，面板与知识整理不必知道源分了几个文件、
 按什么顺序追加、某一行的键是不是缺了；源可以换形状而读端不改（这一次就把条目使用记录从期文件里的
-一个段换成了独立的追加文件族）。这套写法仓库里已有先例：`metrics/timeline.d/*` 合成 `timeline.yaml`，
-`knowledge/*.yaml` 合成 `_index.yaml`。
+一个段换成了独立的文件族，又从追加周文件换成覆盖式快照，读端两次都没动）。这套写法仓库里已有先例：
+`metrics/timeline.d/*` 合成 `timeline.yaml`，`knowledge/*.yaml` 合成 `_index.yaml`。
 
 **一个部署一份、互不覆盖**：记录行带 `deployment`，汇总按它分组。两台部署的计数不会被加成一条排行
 （跨部署合并没有意义：候选集与知识库版本都不同）。部署名由 `entry_activity.deployment()` 取，
@@ -65,7 +66,10 @@ def main() -> int:
     args = ap.parse_args()
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[1]
-    rows, problems = ea.read_source(root)
+    notes = []
+    rows, problems = ea.read_source(root, notes)
+    for n in notes:
+        print(f"  · {n}")
     if problems:
         print("源文件有问题（先修源再重建生成物）：")
         for p in problems:

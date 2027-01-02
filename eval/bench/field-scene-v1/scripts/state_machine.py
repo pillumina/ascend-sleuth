@@ -7,9 +7,9 @@
   - 机械拦截超长命令与只读环境下的重启/改配置/插桩命令；
   - 提供合规 mock 结果生成函数，供零 API 预检与测试使用。
 
-复用（直接 import，不复制代码）：
+复用（公共基元，不复制代码）：
   - `scripts/verify_evidence.py`：读取原件行与逐字比对；
-  - `eval/bench/inference-v1/scripts/asof_sandbox.py`：题面截断（剥离 expected/proposed）。
+  - `scripts/eval_bench/asof.py`：题面截断（剥离 expected/proposed）。
 """
 
 from __future__ import annotations
@@ -23,13 +23,12 @@ PACK_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = PACK_DIR.parents[2]
 
 _SCRIPTS_DIR = REPO_ROOT / "scripts"
-_INFER_SCRIPTS_DIR = REPO_ROOT / "eval" / "bench" / "inference-v1" / "scripts"
-for _p in (str(_SCRIPTS_DIR), str(_INFER_SCRIPTS_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
 
-import asof_sandbox  # noqa: E402
-import verify_evidence  # noqa: E402
+from eval_bench import asof, pack  # noqa: E402
+
+verify_evidence = pack.load(_SCRIPTS_DIR / "verify_evidence.py")
 
 TEMPLATE_COMMAND_TOO_LONG = "现场限制：输入只能手敲，单条命令不得超过 {limit} 个字符，请缩短后重试。"
 TEMPLATE_READ_ONLY = "现场限制：当前为只读环境，不允许重启、修改配置或插桩，请改用只读查看命令。"
@@ -80,9 +79,9 @@ def load_sample(path: Path) -> dict[str, Any]:
 
 
 def stage_problem(sample_path: Path, out_dir: Path) -> Path:
-    """调用 inference-v1 的题面截断函数生成盲化首轮题面（不输出标题与答案）。"""
+    """调用公共 as-of 基元的题面截断函数生成盲化首轮题面（不输出标题与答案）。"""
     # opaque_id=False：field-scene 的题号与 simulated-logs/ 目录名本身带公开的 issue 号，别名在这里没有意义。
-    return asof_sandbox.stage_case_input(Path(sample_path), Path(out_dir), include_title=False, opaque_id=False)
+    return asof.stage_case_input(Path(sample_path), Path(out_dir), include_title=False, opaque_id=False)
 
 
 def command_limit(sample: dict[str, Any]) -> int | None:

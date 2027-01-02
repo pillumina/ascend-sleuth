@@ -1,7 +1,7 @@
 /* eslint-disable */
 // 生成物 —— 勿手改。由 `node scripts/build_panel_bundle.js` 从下列源文件拼出：
 //   dsh-plugins/ascend-panel/panel-client.js  (sha256:cc66fb746e04)
-//   dsh-plugins/ev-panel/panel-client.js  (sha256:e5adac1e7d22)
+//   dsh-plugins/ev-panel/panel-client.js  (sha256:61bb5fb548c5)
 //   dsh-plugins/sleuth-console/console-client.js  (sha256:d871006ac506)
 //   dsh-plugins/sleuth-console/settings-client.js  (sha256:cdcb5dd40750)
 // 校验：`node scripts/build_panel_bundle.js --check`。
@@ -5884,7 +5884,7 @@ body[data-ds-dark-theme] .sleu{--c-blue:#7db3fc;--c-green:#5cd68f;--c-purple:#b3
       id: 'ev-panel',
       build(host, styles) {
         return (function () {
-// ---- dsh-plugins/ev-panel/panel-client.js (sha256:e5adac1e7d22) 原文开始 ----
+// ---- dsh-plugins/ev-panel/panel-client.js (sha256:61bb5fb548c5) 原文开始 ----
 // ev-panel client —— 自演进看板（conversation.view 第三个 tab「自演进」）
 // 数据经 host.call('ev-board-load') 从 scripts/ev_board_data.py 汇总；
 // 单卡全文经 host.call('ev-idea-detail') 点开时才拉（列表页只带摘要）。
@@ -6688,7 +6688,7 @@ body[data-ds-dark-theme] .ev-btn.on{background:var(--br);border-color:var(--br);
       const live = all.filter(p => p.kind === 'live')
       const rows = (live.length ? live : all).slice(-8)
       if (!rows.length) return React.createElement(Section, { title: '指标趋势' },
-        React.createElement(EmptyBox, { text: 'timeline 无数据（跑一次周批生成快照：python3 scripts/metrics_snapshot.py）' }))
+        React.createElement(EmptyBox, { text: 'timeline 无数据（还没有快照：跑 python3 scripts/metrics_snapshot.py 生成一期）' }))
 
       // 一行一期，逐指标给出「读数（含分母）+ 相对上期的变化量」。
       // 恒定与样本不足用注记明说，不靠图上的高度差暗示趋势（原则十）。

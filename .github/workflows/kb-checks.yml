@@ -15,9 +15,9 @@ name: kb-checks
 on:
   push:
     branches: [main]
-    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
+    paths: ["knowledge/**", "postmortems/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", "CONTRIBUTING.md", "CODEOWNERS.example", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
   pull_request:
-    paths: ["knowledge/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
+    paths: ["knowledge/**", "postmortems/**", "domains.yaml", "references/**", "skills/**", "metrics/**", "proposals/**", "eval/**", "tests/**", "docs/**", "README.md", ".gitattributes", "triage-tree.yaml", "source-catalog.d/**", "triage-tree.d/**", "dsh-plugins/**", "scripts/**", "trace-status.yaml", "sleuth.config.yaml", "config/**", ".github/workflows/**", "CLAUDE.md", "CONTEXT.md", "AGENTS.md", "CONTRIBUTING.md", "CODEOWNERS.example", ".github/PULL_REQUEST_TEMPLATE/**", ".github/actions/**"]
 
 jobs:
   # ── 细网：这次改了哪一面 ──────────────────────────────────────────────────────
@@ -29,14 +29,19 @@ jobs:
   # 触发"取，不按"断言强不强"取，宁可多跑：
   #   index-freshness      ← knowledge（triage-tree* 归在 knowledge 组里）、code
   #   case-structure       ← knowledge、references（verify_case_draft 建 references 索引校验 ref_knowledge）、code
+  #   sensitive-scan        ← knowledge、postmortems、eval、code（客户数据面脱敏扫描；
+  #                         扫描面六处：knowledge、postmortems、eval/samples、eval/issue-replay、
+  #                         eval/golden、eval/ask，见 scripts/sanitize_scan.py 的 DEFAULT_PATHS）
   #   reference-validation ← references、knowledge（解析全部 case 算派生计数）、skills（*-gates.yaml 绑定）、code
   #   metrics-validation   ← metrics、code
   #   proposal-audit       ← proposals、code
   #   docs-index           ← docs（含 README；skill 名单取自 docs/_manifest.yaml，不扫 skills/）、code
-  #   code-glossary        ← docs、code、proposals、skills、panels（人读面增量代号扫描）
+  #   code-glossary        ← docs、code、proposals、skills、panels、eval（人读面增量扫描两道：
+  #                         代号 + 行文；eval 面只为行文扫描的评测入口文档，代号扫描不读 eval）
   #   workflow-paths       ← code（改 scripts/ 时复验粗细网一致性）、all（改 workflow 自身时全量复验）
   #   holdout-integrity    ← eval、code
   #   eval-scorecard       ← eval、knowledge（case↔夹具的负载类型覆盖算在 case 上）、code
+  #   bench-checks         ← eval/bench、scripts/eval_bench、tests/bench（四套校验 + 零 API 预检 + bench 全量单测）
   #   unit-tests           ← scripts、tests、source-catalog.d（跑哪些测试按改动选，见强度让步）
   #   test-portability     ← tests、dsh-plugins/**/test（被扫对象）、scripts（检查器自身）
   #   unit-tests-windows   ← scripts、tests、source-catalog.d（与 unit-tests 同一份选择，分 4 片）
@@ -89,10 +94,12 @@ jobs:
     outputs:
       docs: ${{ steps.diff.outputs.docs }}
       knowledge: ${{ steps.diff.outputs.knowledge }}
+      postmortems: ${{ steps.diff.outputs.postmortems }}
       references: ${{ steps.diff.outputs.references }}
       metrics: ${{ steps.diff.outputs.metrics }}
       proposals: ${{ steps.diff.outputs.proposals }}
       eval: ${{ steps.diff.outputs.eval }}
+      bench: ${{ steps.diff.outputs.bench }}
       skills: ${{ steps.diff.outputs.skills }}
       code: ${{ steps.diff.outputs.code }}
       panels: ${{ steps.diff.outputs.panels }}
@@ -152,12 +159,14 @@ jobs:
             if [ "$all" = true ] || printf '%s\n' "$changed" | grep -qE "$pat"; then v=true; fi
             echo "$name=$v" >> "$OUT"
           }
-          emit docs       '^docs/|^README\.md$|^CLAUDE\.md$|^CONTEXT\.md$|^AGENTS\.md$'
+          emit docs       '^docs/|^README\.md$|^CLAUDE\.md$|^CONTEXT\.md$|^AGENTS\.md$|^CONTRIBUTING\.md$|^CODEOWNERS\.example$'
           emit knowledge  '^knowledge/|^domains\.yaml$|^triage-tree\.yaml$|^triage-tree\.d/|^\.gitattributes$'
+          emit postmortems '^postmortems/'
           emit references '^references/'
           emit metrics    '^metrics/'
           emit proposals  '^proposals/'
           emit eval       '^eval/'
+          emit bench      '^eval/bench/|^scripts/eval_bench/|^tests/bench/'
           emit skills     '^skills/'
           emit code       '^scripts/|^tests/|^source-catalog\.d/|^config/|^sleuth\.config\.yaml$'
           emit panels     '^dsh-plugins/|^trace-status\.yaml$|^\.github/PULL_REQUEST_TEMPLATE/'
@@ -243,6 +252,33 @@ jobs:
       # （不带 reason 的覆盖在半年后无法判断该不该撤）。它不进 `verify_case_draft`：
       # 那个脚本判的是「必需字段与枚举」，这一条判的是「可选字段填了就得填对」。
       - run: python3 scripts/score_entries.py --check-overrides
+
+  # 脱敏扫描：客户数据面（knowledge / postmortems / eval/samples）的确定性扫描。
+  # 为什么单列一个 job：脱敏这条线与 case 结构那条线互不相干——一条判内容形状，
+  # 一条判有没有把客户数据带进来。混进 case-structure 会让「case 写法不对」与
+  # 「材料里混进私网地址」两种失败混在同一个 job 里，前者要回知识库改内容，
+  # 后者要回到材料源头重新脱敏，回退路径不同，分开才看得出该找谁。
+  # 报告只给类别与位置（`类别 文件:行号`），不给命中的原值：报告与工单要贴到
+  # 公开渠道，原值贴出去等于二次泄露。定位靠行号回原文，够用。
+  # 准入判据（CLAUDE.md 的 check-admission criterion）：①机械可判——正则与网段
+  # 判定，没有主观判断；②后果确定——命中即红；③复发——已复发：硬件域一条示例
+  # 日志带着真私网地址进了仓库（knowledge/hardware/link/hw-link-cqe-error.yaml），
+  # 人工声明「已脱敏」没拦住它。
+  sensitive-scan:
+    needs: changes
+    if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.postmortems == 'true' || needs.changes.outputs.eval == 'true' || needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      # 扫的是客户数据面六处：knowledge 的 case、postmortems 的复盘、eval/samples 的
+      # 评测样本，加三个历史目录 eval/issue-replay（回放日志与拉起命令行）、
+      # eval/golden（夹具输入）、eval/ask（提示词样例）——同是给模型的输入文本，
+      # 历史遗留的现场值也归这道门扫。命中即红（默认 `--fail-on-hit`）。
+      - run: python3 scripts/sanitize_scan.py
 
   reference-validation:
     needs: changes
@@ -335,7 +371,8 @@ jobs:
     if: >-
       needs.changes.outputs.docs == 'true' || needs.changes.outputs.code == 'true' ||
       needs.changes.outputs.proposals == 'true' || needs.changes.outputs.skills == 'true' ||
-      needs.changes.outputs.panels == 'true' || needs.changes.outputs.all == 'true'
+      needs.changes.outputs.panels == 'true' || needs.changes.outputs.eval == 'true' ||
+      needs.changes.outputs.all == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -347,8 +384,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pyyaml
-      # 增量模式：只判相对基线新增的行，命中即红。存量欠账不因此变红——
-      # 那要靠逐条清理，不是靠门禁逼人改历史（改历史就是篡改审计链）。
+      # 增量模式：命中即红。存量欠账不因此变红——那要靠逐条清理，
+      # 不是靠门禁逼人改历史（改历史就是篡改审计链）。
+      # 两步基线同口径：PR 用 base.sha（diff 就是 GitHub 校验过的合并预演相对基线，
+      # 主干前进不会把别人的改动算进本 PR），push 用 event.before（只看本次推送）。
       #
       # 扫的是**人读面**：docs / skills / 方案文档 / 面板文案 / PR 模板 / 根文档。
       # 不扫 references/、knowledge/、eval/——那是词条、case 与评估夹具的数据面，
@@ -360,6 +399,17 @@ jobs:
           set -eu
           python3 scripts/render_review_summary.py --scan-changed docs/ skills/ \
             proposals/ dsh-plugins/ .github/PULL_REQUEST_TEMPLATE/ README.md CONTEXT.md CLAUDE.md AGENTS.md \
+            --base "${{ github.event.pull_request.base.sha || github.event.before }}"
+      # 行文机械条目（writing-norms §1 句长 / 空格 / 标点、terminology §3.1 禁用词）：
+      # 按**文件**收窄——改到的文件里有存量命中也会红（上面按行判新增，此处按文件，
+      # 口径差异来自脚本自身，见 terminology §5「加 --base 时按文件收窄」）。扫描面与代号扫描不同宽：
+      # 不含 proposals/、dsh-plugins/，另含 CONTRIBUTING.md、CODEOWNERS.example 与
+      # eval 评测入口文档（eval/bench/README 等；eval/golden、eval/bench/*/cases
+      # 等封存面在脚本内排除）——为此本 job 的 if 加了 eval 面。
+      - name: 行文规范扫描（增量：writing-norms §1）
+        run: |
+          set -eu
+          python3 scripts/check_writing_norms.py --strict \
             --base "${{ github.event.pull_request.base.sha || github.event.before }}"
 
   proposal-audit:
@@ -485,6 +535,41 @@ jobs:
       # 性质的正则零命中（靠流程写明的语义兜底），改坏词表它们照样通过；哪几条真钉着词表，
       # 用 `python3 scripts/eval_workload_type_coverage.py --nature-evidence` 现算现看（不进 CI 结论）。
       - run: python3 scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference
+
+  # 能力评测集（eval/bench/）的离线校验与预检：四套数据校验、四套零 API 预检、bench 全量单测。
+  # 为什么单列 job：这四套校验此前不在任何 CI job 里（ADR 0016 背景），而 unit-tests 的测试选择
+  # 只认 scripts/ 与 tests/ 开头，改 eval/bench/ 包内脚本不会选中 tests/bench 的测试；manifest.json
+  # 改动也没有守卫。bench 面用独立 emit（粗网仍由 eval/**、scripts/**、tests/** 覆盖）只拉这一个
+  # job，不扩大其他 PR 的测试选取。全部命令零 API 调用、不联网、只用 Python 与 PyYAML。
+  bench-checks:
+    needs: changes
+    if: needs.changes.outputs.bench == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      # 四套数据集校验：契约、OOD SHA-256 封存与跨集零重叠（与 eval/bench/README.md 命令一致）。
+      - name: 校验四套数据集
+        run: |
+          set -eu
+          python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
+          python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
+          python3 eval/bench/expert-qa-v1/scripts/validate_dataset.py
+          python3 eval/bench/field-scene-v1/scripts/validate_dataset.py
+      # 四套零 API 开销预检：各包 runner 与评分器接线、任务声明核对。
+      - name: 零 API 开销预检
+        run: |
+          set -eu
+          python3 eval/bench/inference-v1/scripts/run_inference_eval.py --mini-dev --backend cmd --preflight-only
+          python3 eval/bench/expert-qa-v1/scripts/run_qa_eval.py --split mini-dev --backend cmd --preflight-only
+          python3 eval/bench/pr-lookup-v1/scripts/run_pr_lookup_eval.py --split mini-dev --backend cmd --preflight-only
+          python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backend mock --preflight-only
+      # bench 全量单元测试：含 field-scene 的 34 项（fixtures 已固定 UTF-8）。
+      - name: bench 全量单元测试
+        run: python3 -m unittest discover -s tests/bench -p 'test*.py' -v
 
   # 口径脚本的单元测试：既有 12 个 --check 卡口验的是「仓库自洽」（索引新鲜、schema 合法、
   # id 唯一、生成物一致），不验「算得对」——build_index / trace_metrics / settle_trace_feedback /
@@ -694,6 +779,15 @@ jobs:
       # fixtures 的源（trace-samples/）与生成物（JSON）必须一致：重跑生成器后不得留下 diff。
       - run: python3 dsh-plugins/dsh-sleuth-canvas/fixtures/build-fixtures.py
       - run: git diff --exit-code -- dsh-plugins/dsh-sleuth-canvas/fixtures
+      # rsi-observatory 插件两半的单测：host 半用 stub shell 与 fixtures 测路由注册、RPC 信封、
+      # 参数校验与结果复用窗口；client 半用 vm + mock React 测模块形态、注册面与渲染文本。
+      # 都不依赖 DSH、不跑真 Python，fixtures 即全部输入。
+      - run: node dsh-plugins/dsh-rsi-observatory/test/host.test.mjs
+      - run: node dsh-plugins/dsh-rsi-observatory/test/client.test.mjs
+      # loader 幂等检查：panel_from_file「重复调用=重载」的匹配规则、loader 源文件实现标记
+      # 与 ev-panel 两半的成对 RPC 一致性；unused 的调用方扫描面已扩到 dsh-plugins 树下所有
+      # host.call 文件，跨插件消费方（dsh-sleuth-panels、sleuth-console）调用的 ascend-* handler 不再误报。
+      - run: node scripts/check_loader_idempotency.js
 
   # Windows 默认管道编码是 cp936，而 Node 按 UTF-8 解码 Python 的输出；只有真正在 Windows 上跑
   # 才会暴露「两个进程对同一段字节的编码假设不同」。只改插件的 PR 不会触发 unit-tests-windows

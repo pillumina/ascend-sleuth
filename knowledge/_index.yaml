@@ -10,7 +10,7 @@
 # 一致性门是**覆盖检查**（每条 case 的索引行都在、且与 case 内容对得上），不是逐字节相同——
 # 逐字节的门会把「两边各加一条、顺序与重新生成不同」的、内容正确的文件判红。要归一化就重跑一次生成器。
 # `--canonical` 是那个「重跑后应当逐字节相同」的自检，供收尾/排查用，不作门。
-# 分数的来源（score_entries.py：记录计数 + 冷启动先验 + 可选 score_override）：部分条目有记录、部分退回冷启动先验（体检器会报出这一项）
+# 分数的来源（score_entries.py：记录计数 + 冷启动先验 + 可选 score_override）：本次没有条目达到 3 条有效反馈，全部分数都是冷启动先验值（体检器会报出这一项）
 namespaces:
   common:
     interrupt:
@@ -1302,7 +1302,7 @@ namespaces:
       tok: []
       platforms: []
       file: knowledge/hardware/link/hw-link-cqe-error.yaml
-      hash: 5ef78232bf6e
+      hash: 5db726c217b0
     - id: hw-link-expand-retimer-temp
       title: 扩展板 retimer 温度读取失败（ALM-0x5D00001D）
       category: link
@@ -2986,7 +2986,7 @@ namespaces:
       - multi-node
       compat: '? (hdk:<25.5.1); vllm-ascend 0.22.1rc1 – 0.23.0rc1 (cann:>=8.5.1)'
       confidence:
-        score: 0.3778
+        score: 0.3
       symptoms:
       - 4×A2（Atlas A2 aarch64，8×64GB/节点）+ DeepSeek-V4-Pro-w4a8（MTP，384 专家，num_experts_per_tok=6）dp4/tp8
         + --enable-expert-parall…
@@ -3619,7 +3619,7 @@ namespaces:
       - kv-pool
       compat: vllm-ascend 0.23.0
       confidence:
-        score: 0.72
+        score: 0.65
       symptoms:
       - PD 分离（1P1D/多机，P 节点内存池化 AscendStoreConnector + load_async=true）多轮对话压测，约 8 分钟后全量请求 prefill hang
         不恢复，P/D 全部卡死
@@ -5221,7 +5221,7 @@ namespaces:
       - spec-decode
       compat: vllm-ascend <=0.23.0
       confidence:
-        score: 0.8
+        score: 0.75
       symptoms:
       - GLM-5.2 DSpark 投机解码（bf16, NeoX, head_dim=rotary_dim=192）在线 accept_len 从 ~5.6 崩到 ~3.0
       sig:

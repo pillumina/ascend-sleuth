@@ -51,6 +51,7 @@ from _cli import main_entry
 
 try:
     import yaml
+    from _yaml import load_file  # 解析后端单一事实源（快路径见 _yaml.py）
 except ImportError:
     sys.exit("需要 PyYAML：pip install pyyaml")
 
@@ -550,7 +551,7 @@ def library_id_problems(root: Path):
     for path, rel in iter_case_files(root, include_archive=True):
         display = Path("knowledge") / rel
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            doc = load_file(path) or {}
         except yaml.YAMLError as e:
             problems.append(f"{display}: 解析失败（{e}）")
             continue
@@ -572,7 +573,7 @@ def library_id_problems(root: Path):
         if f.name.startswith("_"):
             continue
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            doc = load_file(f) or {}
         except yaml.YAMLError:
             continue
         if not (isinstance(doc, dict) and doc.get("id")):
@@ -618,11 +619,17 @@ CATEGORIES = ("interrupt", "precision", "performance")
 #: （条数会漂移、并在并发合并时撞行），要看数字现算 `python3 scripts/score_entries.py`。
 #: 为什么必须披露：记录缺失时分数退回冷启动先验，读的人若不知道，会把「先验分」当成
 #: 「按现场表现算出来的分」——那是两种不同强度的证据（体检器 `metrics_health.py` 同时报出这一项）。
+#: 小样本保护也要披露：有效反馈不足 `MIN_FEEDBACK_FOR_RANKING` 条的条目，排序分同样停在先验
+#: （原始后验分在 `score_entries.py --json` 的 `raw_posterior` 里）。门槛值取自算分脚本，
+#: 不在这里另写一份——改门槛时头注跟着改。
 SCORE_SOURCE_NOTE = {
-    "records": "有记录的条目按记录计数算（其余条目退回冷启动先验）",
-    "prior": "本次没有任何使用记录，全部分数都是冷启动先验值（体检器会报出这一项）",
-    "records+prior": "部分条目有记录、部分退回冷启动先验（体检器会报出这一项）",
-    "mixed": "记录、先验与人工覆盖三种来源并存（体检器会报出这一项）",
+    "records": f"达到 {score_entries.MIN_FEEDBACK_FOR_RANKING} 条有效反馈的条目按记录计数算，"
+               f"其余条目停在冷启动先验",
+    "prior": f"本次没有条目达到 {score_entries.MIN_FEEDBACK_FOR_RANKING} 条有效反馈，"
+             f"全部分数都是冷启动先验值（体检器会报出这一项）",
+    "records+prior": f"部分条目达到 {score_entries.MIN_FEEDBACK_FOR_RANKING} 条有效反馈并按记录计数算，"
+                      f"其余条目停在冷启动先验（体检器会报出这一项）",
+    "mixed": f"记录、先验与人工覆盖三种来源并存（体检器会报出这一项）",
 }
 
 
@@ -662,7 +669,7 @@ def dir_category_problems(root: Path):
         if not want:
             continue
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            doc = load_file(path) or {}
         except Exception as e:
             problems.append(f"{path.name}: YAML 读不动（{type(e).__name__}: {str(e)[:60]}）")
             continue
@@ -679,7 +686,7 @@ def dir_category_problems(root: Path):
 
 def _rows_of(path: Path):
     """一个索引文件里的 {case id: 索引行}（总表与分片同构）。读不动就抛——调用侧给可执行的话。"""
-    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    doc = load_file(path) or {}
     rows = {}
     for cells in (doc.get("namespaces") or {}).values():
         for cases in cells.values():

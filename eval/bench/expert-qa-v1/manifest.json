@@ -76,5 +76,35 @@
         "ood/rubrics.json": "6013a22bdc3defd71eabb58f45e15da610cdf173c55cf05c59f8d3fe9fbefb1e"
       }
     }
-  }
+  },
+  "tasks": [
+    {
+      "id": "expert-qa-bare",
+      "dataset": "expert-qa-v1",
+      "subset": "mini-dev",
+      "arms": [
+        "bare"
+      ],
+      "env": {
+        "bare": {
+          "kb_mode": "none",
+          "repos": "none",
+          "trace": "not_applicable",
+          "budget": null
+        }
+      },
+      "scorers": [
+        {
+          "dimension": "correctness",
+          "name": "qa_rubric",
+          "version": "qa-rubric-v1"
+        },
+        {
+          "dimension": "efficiency",
+          "name": "usage",
+          "version": "usage-v1"
+        }
+      ]
+    }
+  ]
 }

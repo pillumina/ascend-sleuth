@@ -7,19 +7,29 @@
 
 记录分两层（`docs/mechanism/diagnosis-observability.md` 第 2 节的表）：
 
-  源        `metrics/entry-activity.d/<周>.yaml`     一周一个文件，一次运行追加若干行，一行一条
+  源（快照）`metrics/entry-activity.d/deploy-<部署>.yaml`   一台部署一个文件，每次运行从本地全部
+                                                                trace 重算后**整体覆盖**（见下）
+  源（历史）`metrics/entry-activity.d/<周>.yaml`             只读兼容：只收早期搬运的 `kind: baseline` 行
   生成物    `metrics/entry-activity/<部署>.yaml`     由 build_entry_activity.py 重建，读端只读它
 
-**一行一条**是硬约束，不是排版偏好：源文件配了 `merge=union`（`.gitattributes`），而 union 是
+**一行一条**是硬约束，不是排版偏好：历史周文件配了 `merge=union`（`.gitattributes`），而 union 是
 **行级**文本合并——嵌套结构里两人各插一段会拼出非法 YAML。所以每条记录压成一个 flow mapping
-写在一行里；`purpose` 这类小映射也在行内展开，不做块状缩进。
+写在一行里；`purpose` 这类小映射也在行内展开，不做块状缩进。快照文件沿用同一行格式，读端不必
+分两套解析。
 
-行的唯一键是 `(deployment, run, week, kind, id)`：`run` 是一次**脚本运行**的时间戳
-（`YYYY-MM-DD-HHMM`；搬运行是 `baseline-<日期>`），`week` 是这一行归属的 ISO 周（反馈行取事件时间
-`at` / `confirmed_at`，选中与加载行取 trace 的 `created_at`，缺失才退回运行周），`kind` 取
-`case` / `ref` / `tool` / `baseline`，`id` 是条目 id 或工具名。同一次知识整理里汇总与结算各印
-自己的 `run`（各自是一次运行），因此同一个 case 在同一轮整理里可能有两行、字段互补；聚合按 id
-求和，不按行取最后一条。
+**快照是无游标的全量重算**：每次运行把本地全部 trace 的有效最新事件状态重算一遍，整体覆盖本部署
+的快照文件。同一份 trace 跑两次，输出逐字节一致；删掉任何本地临时状态再跑，计数零翻倍；结论跨周
+改判或撤销时，旧周直接归零、新周计数生效，不写 `-1` 冲销行。快照行因此没有"这一次运行"的时间戳：
+`run` 固定写 `snapshot`，`week` 写在行里（周文件名不再承担归周）。详见 `docs/adr/0013` 的 2027-01 修订。
+
+历史周文件里的 `kind: case` / `ref` / `tool` 行是旧增量机制的产物，快照已把它们全部重算进去了，
+读端**只从周文件取 baseline 行**，其余行跳过并给一行迁移提示（不删用户本地文件）。
+
+行的唯一键：快照行是 `(deployment, week, kind, id)`；历史周文件行是 `(deployment, run, week, kind, id)`。
+历史行的 `run` 是一次**脚本运行**的时间戳（`YYYY-MM-DD-HHMM`；搬运行是 `baseline-<日期>`），`week`
+由文件名给出（反馈行取事件时间 `at` / `confirmed_at`，选中与加载行取 trace 的 `created_at`，缺失才
+退回运行周），`kind` 取 `case` / `ref` / `tool` / `baseline`，`id` 是条目 id 或工具名。聚合按 id 求和，
+不按行取最后一条。
 
 计数键**全部写出（含 0）**：行是自包含的，缺键与 0 两种写法的读端要各判一次，而判错的那一次
 是静默的（少写一个键会被读成"这轮没查过"而不是"这轮查了 0 次"）。唯一的例外是 `purpose`：
@@ -36,6 +46,7 @@ from pathlib import Path
 import yaml
 
 from _stdio import write_text_lf
+from _yaml import load_file, load_text  # 解析后端单一事实源（快路径见 _yaml.py）
 from exec_log_path import log_lock, main_checkout, resolve_rel
 
 # ---------------------------------------------------------------- 目录与文件名
@@ -53,23 +64,42 @@ USER_CONFIG_FILE = "deployment-id"
 RUN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}$")
 BASELINE_RUN_RE = re.compile(r"^baseline-\d{4}-\d{2}-\d{2}$")
 WEEK_FILE_RE = re.compile(r"^(\d{4}-W\d{2})\.yaml$")
+WEEK_RE = re.compile(r"^\d{4}-W\d{2}$")
+#: 快照文件 `deploy-<部署>.yaml`；文件名里的部署名必须与行里的 `deployment` 一致（校验脚本判）。
+SNAPSHOT_FILE_RE = re.compile(r"^deploy-(.+)\.yaml$")
+#: 快照行的 `run`：固定值，不记墙钟——同一份 trace 重跑要逐字节一致，改判体现在计数本身。
+SNAPSHOT_RUN = "snapshot"
 # 部署标识同时用作文件名前缀（metrics/field.d/<部署>-<时间>.yaml），所以只允许文件名安全字符。
 DEPLOYMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 HEADER = (
-    "# 条目使用记录的源：一周一个文件，一次运行追加若干行，一行一条自包含记录。\n"
+    "# 条目使用记录的历史周文件：只读兼容。本文件族自 2027-01 起只收早期搬运的 `kind: baseline` 行，\n"
+    "# 读端不再从这里取 `case` / `ref` / `tool` 行——那些已由快照 `deploy-<部署>.yaml` 从 trace 全量重算。\n"
     "#\n"
-    "# 谁写：scripts/trace_entry_activity.py（汇总：被选中/被加载/被排除、先验三态与消费点、工具分布）\n"
-    "#       scripts/settle_trace_feedback.py（结算：现场确认解决/自证解决/误诊）\n"
-    "#       scripts/migrate_confidence_baseline.py（搬运：案例文件里原有的累计值，kind: baseline）\n"
+    "# 谁写：scripts/migrate_confidence_baseline.py（搬运：案例文件里原有的累计值，kind: baseline）\n"
     "# 谁读：scripts/build_entry_activity.py 聚合成 metrics/entry-activity/<部署>.yaml，读端只读生成物。\n"
     "#\n"
-    "# 聚合行（kind: case / ref / tool）随知识整理 PR 提交，供中心算分（不含 session id 与客户原文）；\n"
+    "# 聚合行随知识整理 PR 提交，供中心算分（不含 session id 与客户原文）；\n"
     "# 逐会话明细在 metrics/entry-activity.local/（gitignored），不进 PR。\n"
     "# 现场比率走另一条通道（scripts/metrics_field.py → metrics/field.d/）。\n"
     "#\n"
     "# 不要改已经写下的行：追加是唯一写动作。同一周多人各写各的行，配 merge=union（行级合并）两侧都留住。\n"
     "# 行的唯一键是 (deployment, run, week, kind, id)；与上一行逐字节相同只算一次，内容不同判重复。\n"
+)
+
+SNAPSHOT_HEADER = (
+    "# 条目使用记录的快照：一台部署一个文件，每次运行从本地全部 trace 重算后**整体覆盖**。\n"
+    "#\n"
+    "# 谁写：scripts/trace_entry_activity.py --apply（兼容入口 scripts/settle_trace_feedback.py --apply 写同一份）\n"
+    "#       —— 触达（被选中/被加载/被排除）、先验三态与消费点、工具分布、现场回报（解决/误诊/自证）\n"
+    "#          都在这一份里，一次算齐，所以同一个 case 在同一周只有一行。\n"
+    "# 谁读：scripts/build_entry_activity.py 聚合成 metrics/entry-activity/<部署>.yaml，读端只读生成物。\n"
+    "#\n"
+    "# 无游标：行里不记运行时间戳（run 固定写 snapshot），week 写在行里。同一份 trace 跑两次逐字节一致；\n"
+    "# 结论改判或撤销时旧周归零、新周生效，不写 -1 冲销行。文件里出现同键两行多半是合并拼出来的：\n"
+    "# 重跑 python3 scripts/trace_entry_activity.py --apply 覆盖即可。\n"
+    "#\n"
+    "# 随知识整理 PR 提交，供中心算分（不含 session id 与客户原文）；逐会话明细在 metrics/entry-activity.local/。\n"
 )
 
 GENERATED_HEADER = (
@@ -87,7 +117,8 @@ GENERATED_HEADER = (
 KINDS = ("case", "ref", "tool", "baseline")
 
 #: 每种 kind 的计数键（**全部写出，缺省即 0 是禁止的**——见模块头注）。
-#: case 行允许为负的计数键：翻转或撤销会写冲销行。
+#: case 行允许为负的计数键：**只有历史周文件里的增量行**会因翻转或撤销写 `-1` 冲销行；
+#: 快照行永远是非负的全量值（校验脚本对快照行另判负数）。
 SIGNED_CASE_KEYS = ("resolved", "misdiagnosed", "self_resolved")
 COUNT_KEYS = {
     "case": ("selected", "loaded", "resolved", "misdiagnosed", "self_resolved", "excluded"),
@@ -132,11 +163,13 @@ def iso_week(d: date) -> str:
 
 
 def week_of_run(run: str):
-    """`run` → 它**按自身时间戳**落在哪个 ISO 周；搬运行与无法解析的值返回 None。
+    """`run` → 它**按自身时间戳**落在哪个 ISO 周；搬运行、快照行与无法解析的值返回 None。
 
-    注意：归周以**文件名**为准（校验脚本按文件名归周并报出不一致的 run），本函数只用来判
-    「run 与它所在的周文件是否一致」。
+    注意：归周以**文件名**（周文件）或行里的 `week`（快照）为准，本函数只用来判
+    「历史周文件里 run 与它所在的周文件是否一致」。
     """
+    if run == SNAPSHOT_RUN:
+        return None
     if BASELINE_RUN_RE.match(run or ""):
         try:
             return iso_week(datetime.strptime(run[len("baseline-"):], "%Y-%m-%d").date())
@@ -327,6 +360,17 @@ def source_file(root: Path, week: str) -> Path:
     return source_dir(root) / f"{week}.yaml"
 
 
+def snapshot_file(root: Path, dep: str) -> Path:
+    """本部署的快照文件 `deploy-<部署>.yaml`。"""
+    return source_dir(root) / f"deploy-{dep}.yaml"
+
+
+def snapshot_deployment_of(filename: str):
+    """`deploy-<部署>.yaml` → 部署名；不是快照文件名返回 None。"""
+    m = SNAPSHOT_FILE_RE.match(filename or "")
+    return m.group(1) if m else None
+
+
 def generated_dir(root: Path) -> Path:
     return Path(root) / GENERATED_DIR_REL
 
@@ -355,16 +399,22 @@ def read_local_record(dir_path: Path, session_id: str):
     if not f.exists():
         return None
     try:
-        return yaml.safe_load(f.read_text(encoding="utf-8")) or None
+        return load_file(f) or None
     except yaml.YAMLError:
         return None
 
 
 def format_row(row: dict) -> str:
-    """一条记录 → 一行（`- {k: v, ...}`，键序固定，值按需加引号）。"""
+    """一条记录 → 一行（`- {k: v, ...}`，键序固定，值按需加引号）。
+
+    快照行多一个 `week`（周文件名不再承担归周），位置放在运行元信息之后、计数之前。
+    """
     kind = row["kind"]
+    keys = list(row_keys(kind))
+    if "week" in row:
+        keys.insert(keys.index("sessions") if kind in SESSION_KINDS else keys.index("kind"), "week")
     parts = []
-    for k in row_keys(kind):
+    for k in keys:
         if k not in row:
             continue
         v = row[k]
@@ -390,28 +440,43 @@ def parse_row(line: str) -> dict:
     if s.startswith("- "):
         s = s[2:]
     try:
-        doc = yaml.safe_load(s)
+        doc = load_text(s)
     except yaml.YAMLError:
         return None
     return doc if isinstance(doc, dict) else None
 
 
-def read_source(root: Path):
+def read_source(root: Path, notes: list | None = None):
     """读全部源文件 → (rows, problems)。
 
-    每行带上 `_week`（**按文件名归周**，不是按 run——文档 4 节的边界表规定）与 `_file`。
+    两种文件：
+
+    - 快照 `deploy-<部署>.yaml`：行里自带 `week`（缺了或形状不对进 problems）；同一
+      `(deployment, week, kind, id)` 出现两行时只留第一行——逐字节相同是合并重复保留（记一条
+      note），内容不同多半是 union 把两份快照拼在了一起（进 problems，处置是重跑快照覆盖）。
+    - 历史周文件 `<YYYY-Www>.yaml`：按文件名归周；**只收 `kind: baseline` 行**，旧增量机制的
+      `case` / `ref` / `tool` 行已被快照全部重算进去，跳过并给一条迁移提示（`notes`）。
+
+    每行带上 `_week`、`_file`、`_line`；快照行另带 `_snapshot: True`。
     解析失败、缺键、键集不合法都进 problems，由校验脚本决定红不红；读取本身不抛。
+    `notes` 给了就往里追加人读提示（迁移提示、重复保留），不给也照常读。
     """
     rows, problems = [], []
     d = source_dir(root)
     if not d.is_dir():
         return rows, problems
     for f in sorted(d.glob("*.yaml")):
+        week = None
+        snapshot_dep = None
         m = WEEK_FILE_RE.match(f.name)
-        week = m.group(1) if m else None
-        if week is None:
-            problems.append(f"{f.name}: 文件名不是 <YYYY-Www>.yaml 形状——归不了周")
-            continue
+        if m:
+            week = m.group(1)
+        else:
+            snapshot_dep = snapshot_deployment_of(f.name)
+            if snapshot_dep is None:
+                problems.append(f"{f.name}: 文件名既不是 <YYYY-Www>.yaml 也不是 deploy-<部署>.yaml 形状——归不了周也归不了部署")
+                continue
+        seen = {}
         for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip() or line.strip().startswith("#"):
                 continue
@@ -420,15 +485,46 @@ def read_source(root: Path):
                 problems.append(f"{f.name}:{lineno}: 不是合法的单行 flow mapping")
                 continue
             row = dict(row)
-            row["_week"] = week
             row["_file"] = f.name
             row["_line"] = lineno
+            if snapshot_dep is not None:
+                row["_snapshot"] = True
+                if row.get("kind") == "baseline":
+                    problems.append(f"{f.name}:{lineno}: 搬运行（kind: baseline）只住历史周文件，不该出现在快照里")
+                    continue
+                wk = row.get("week")
+                if not WEEK_RE.match(str(wk or "")):
+                    problems.append(f"{f.name}:{lineno}: 快照行缺 week 或不是 YYYY-Www 形状（得到 {wk!r}）")
+                    continue
+                row["_week"] = str(wk)
+                key = (str(row.get("deployment")), row["_week"], row.get("kind"), str(row.get("id")))
+                sig = format_row({k: v for k, v in row.items() if not k.startswith("_")})
+                if key in seen:
+                    if seen[key] == sig:
+                        if notes is not None:
+                            notes.append(f"{f.name}:{lineno}: 与同键的上一行逐字节相同（合并重复保留），只算一次")
+                        continue
+                    problems.append(f"{f.name}:{lineno}: 快照里 ({', '.join(str(x) for x in key)}) 出现两行且内容不同"
+                                    f"——多半是合并把两份快照拼在了一起，重跑 python3 scripts/trace_entry_activity.py --apply 覆盖")
+                    continue
+                seen[key] = sig
+            else:
+                if row.get("kind") != "baseline":
+                    if notes is not None:
+                        notes.append(f"{f.name}:{lineno}: 历史周文件里的 {row.get('kind')} 行不再读取"
+                                     f"（快照 deploy-<部署>.yaml 已从 trace 全量重算；本文件不删，可自行清理）")
+                    continue
+                row["_week"] = week
             rows.append(row)
     return rows, problems
 
 
 def check_row_shape(row: dict):
-    """一条记录的键集与类型 → 问题列表（空 = 合法）。"""
+    """一条记录的键集与类型 → 问题列表（空 = 合法）。
+
+    快照行（`run == snapshot`）另判三条：`week` 必须是 `YYYY-Www`；计数不得为负（快照是全量值，
+    没有 `-1` 冲销）；`checkout` / `kb_rev` 不该出现（快照行不记检出，重跑才能逐字节一致）。
+    """
     bad = []
     kind = row.get("kind")
     if kind not in KINDS:
@@ -436,7 +532,10 @@ def check_row_shape(row: dict):
     for k in ("run", "deployment", "id"):
         if not str(row.get(k) or "").strip():
             bad.append(f"缺 {k}")
-    allowed = set(row_keys(kind)) | {"_week", "_file", "_line"}
+    is_snapshot = row.get("run") == SNAPSHOT_RUN
+    allowed = set(row_keys(kind)) | {"_week", "_file", "_line", "_snapshot"}
+    if is_snapshot:
+        allowed.add("week")
     extra = sorted(set(row) - allowed)
     if extra:
         bad.append(f"{kind} 行不该有键 {extra}")
@@ -453,7 +552,7 @@ def check_row_shape(row: dict):
         elif k.endswith("_ms"):
             if v < 0:
                 bad.append(f"{k} 不应为负（{v}）")
-        elif v < 0 and not (kind == "case" and k in SIGNED_CASE_KEYS):
+        elif v < 0 and not (kind == "case" and k in SIGNED_CASE_KEYS and not is_snapshot):
             bad.append(f"{k} 不应为负（{v}）")
     if kind == "ref":
         pur = row.get("purpose")
@@ -469,8 +568,13 @@ def check_row_shape(row: dict):
         if lh is not None and not re.match(r"^\d{4}-W\d{2}$", str(lh)):
             bad.append(f"last_hit 应为 ISO 周（如 2026-W39），得到 {lh!r}")
     run = str(row.get("run") or "")
-    if not (RUN_RE.match(run) or BASELINE_RUN_RE.match(run)):
-        bad.append(f"run 形状非法（{run!r}；应为 YYYY-MM-DD-HHMM 或 baseline-YYYY-MM-DD）")
+    if is_snapshot:
+        if not WEEK_RE.match(str(row.get("week") or "")):
+            bad.append(f"快照行缺 week 或不是 YYYY-Www 形状（得到 {row.get('week')!r}）")
+        if "checkout" in row or "kb_rev" in row:
+            bad.append("快照行不记 checkout / kb_rev（重跑要逐字节一致；检出版本看 git 历史）")
+    elif not (RUN_RE.match(run) or BASELINE_RUN_RE.match(run)):
+        bad.append(f"run 形状非法（{run!r}；应为 YYYY-MM-DD-HHMM、baseline-YYYY-MM-DD 或 snapshot）")
     return bad
 
 
@@ -489,6 +593,34 @@ def append_rows(root: Path, week: str, rows: list) -> Path:
             existing += "\n"
         body = "\n".join(format_row(r) for r in rows)
         write_text_lf(f, existing + body + "\n", encoding="utf-8")
+    return f
+
+
+def sort_snapshot_rows(rows: list) -> list:
+    """快照行的固定顺序：(week, kind 序, id)。同一份输入永远得到同一份文件。"""
+    order = {k: i for i, k in enumerate(KINDS)}
+    return sorted(rows, key=lambda r: (str(r.get("week") or ""), order.get(r.get("kind"), 99),
+                                       str(r.get("id") or "")))
+
+
+def render_snapshot(rows: list) -> str:
+    """快照行 → 文件文本（头注 + 排好序的行）。纯函数：`--check` 与逐字节一致测试比它。"""
+    body = "\n".join(format_row(r) for r in sort_snapshot_rows(rows))
+    return SNAPSHOT_HEADER + (body + "\n" if body else "")
+
+
+def write_snapshot(root: Path, dep: str, rows: list) -> Path:
+    """整体覆盖本部署的快照文件（持锁、LF）。行先按固定顺序排好，再逐行写出。
+
+    覆盖是唯一的写动作：不追加、不读旧文件。所以同一份 trace 跑两次得到逐字节相同的文件，
+    也不会因为重跑而翻倍。持锁是为了同一克隆里两个 worktree 同时跑时不交错写半份。
+    """
+    if not DEPLOYMENT_ID_RE.match(dep or ""):
+        raise ValueError(f"部署名非法（{dep!r}）：只允许字母、数字、点、下划线与连字符，且以字母或数字开头")
+    f = snapshot_file(root, dep)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with log_lock(f):
+        write_text_lf(f, render_snapshot(rows), encoding="utf-8")
     return f
 
 
@@ -524,9 +656,9 @@ def aggregate(rows: list, dep: str, library_cases: int, library_refs: list):
     for r in mine:
         run, kind, rid = str(r.get("run")), r.get("kind"), str(r.get("id"))
         runs.append(run)
-        # 归周以**文件名**为准（`read_source` 填的 `_week`）；直接传进来的行（测试、
-        # 以后可能的其它读端）没有它，就按 `run` 自己的时间戳归——两条路都能走，
-        # 而「按文件名归周」这条口径的判定与报出在校验脚本里（`run` 与文件名不一致要报红）。
+        # 归周以 `read_source` 填的 `_week` 为准（快照行取行内 `week`，历史周文件取文件名）；
+        # 直接传进来的行（测试、以后可能的其它读端）没有它，就按 `run` 自己的时间戳归——
+        # 「按文件名归周」这条口径的判定与报出在校验脚本里（`run` 与文件名不一致要报红）。
         week = r.get("_week") or week_of_run(run)
         if week:
             weeks.add(week)
@@ -712,7 +844,7 @@ def library_inventory(root: Path):
             if f.name.startswith("_") or "_archive" in f.parts:
                 continue
             try:
-                d = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                d = load_file(f) or {}
             except yaml.YAMLError:
                 continue
             for c in (d.get("cases") or []):
@@ -725,7 +857,7 @@ def library_inventory(root: Path):
             if f.name.startswith("_"):
                 continue
             try:
-                d = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                d = load_file(f) or {}
             except yaml.YAMLError:
                 continue
             # 只收 `status: active`：诊断只读 active 词条，「从没被查过」这个读数说的也是

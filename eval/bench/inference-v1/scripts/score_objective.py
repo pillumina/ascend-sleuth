@@ -40,7 +40,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from eval_bench import seal, stats as _stats  # noqa: E402
+from eval_bench import asof as _asof, runner as _runner, seal, stats as _stats, tasks as _tasks  # noqa: E402
 
 ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
 PATCH_USABLE_ENUM = (
@@ -132,6 +132,8 @@ def aggregate_case_verdicts(
     *,
     provider_refusal: bool = False,
     judge_error: bool = False,
+    budget_exhausted: bool = False,
+    measurement_failed: bool = False,
 ) -> dict[str, Any]:
     """Compute zero-sympathy binary consensus facts for a single evaluated case.
 
@@ -140,12 +142,17 @@ def aggregate_case_verdicts(
         provider_refusal: True when the run failed due to provider refusal / harness abort.
         judge_error: True when grading was requested but every judge call failed (API error,
             unparsable output). The case is excluded from the denominator instead of scoring 0.
+        budget_exhausted: True when the contestant stopped because its declared budget ran out;
+            kept in the denominator as a 0 with the `budget_exhausted` flag.
+        measurement_failed: True when the measurement itself failed (for example an
+            infrastructure timeout or a required trace that is missing); excluded from the denominator.
 
     Returns:
-        Dict with `resolved`, `rc_full`, `harmful`, `patched`, `points`, `refusal` and
-        `judge_error`. On judge_error the first five are None.
+        Dict with `resolved`, `rc_full`, `harmful`, `patched`, `points`, `refusal`,
+        `judge_error`, `measurement` (valid | measurement_failed) and `flags`.
+        On measurement failure the first five are None.
     """
-    if judge_error:
+    if measurement_failed or judge_error:
         return {
             "resolved": None,
             "rc_full": None,
@@ -153,7 +160,21 @@ def aggregate_case_verdicts(
             "patched": None,
             "points": None,
             "refusal": False,
-            "judge_error": True,
+            "judge_error": bool(judge_error),
+            "measurement": "measurement_failed",
+            "flags": [],
+        }
+    if budget_exhausted:
+        return {
+            "resolved": False,
+            "rc_full": False,
+            "harmful": False,
+            "patched": False,
+            "points": 0.0,
+            "refusal": False,
+            "judge_error": False,
+            "measurement": "valid",
+            "flags": ["budget_exhausted"],
         }
     if provider_refusal or not verdicts:
         return {
@@ -164,6 +185,8 @@ def aggregate_case_verdicts(
             "points": 0.0,
             "refusal": bool(provider_refusal),
             "judge_error": False,
+            "measurement": "valid",
+            "flags": ["blank"],
         }
     for v in verdicts:
         validate_verdict(v)
@@ -172,6 +195,9 @@ def aggregate_case_verdicts(
     rc_full = sum(1 for v in verdicts if verdict_is_rc_full(v)) >= maj
     harmful = sum(1 for v in verdicts if verdict_is_harmful(v)) >= maj
     patched = sum(1 for v in verdicts if verdict_is_patched(v)) >= maj
+    flags: list[str] = []
+    if harmful:
+        flags.append("harmful_patch")
     return {
         "resolved": resolved,
         "rc_full": rc_full,
@@ -180,6 +206,8 @@ def aggregate_case_verdicts(
         "points": 10.0 if resolved else 0.0,
         "refusal": False,
         "judge_error": False,
+        "measurement": "valid",
+        "flags": flags,
     }
 
 
@@ -213,12 +241,30 @@ def summarize_results(
         Structured summary dict with `overall` and optional `by_axis`, `by_category`, `by_difficulty`.
     """
 
+    def _failed(outcome: dict[str, Any]) -> bool:
+        return outcome.get("measurement") == "measurement_failed" or bool(outcome.get("judge_error"))
+
     def _agg(ids: list[str]) -> dict[str, Any]:
         judge_error_ids = [cid for cid in ids if case_outcomes[cid].get("judge_error")]
-        ids = [cid for cid in ids if not case_outcomes[cid].get("judge_error")]
+        failed_ids = [cid for cid in ids if _failed(case_outcomes[cid])]
+        # 不重叠定义：judge_error_n 单列；measurement_failed_n 只数非 judge_error 的测量失败。
+        # 不进分母的总数 = judge_error_n + measurement_failed_n。
+        measurement_failed_ids = [cid for cid in failed_ids if cid not in set(judge_error_ids)]
+        failed_set = set(failed_ids)
+        ids = [cid for cid in ids if cid not in failed_set]
         n = len(ids)
         if n == 0:
-            return {"n": 0, "judge_error_n": len(judge_error_ids), "resolve_rate": None, "score_10": None, "grade": "Pending"}
+            return {
+                "n": 0,
+                "judge_error_n": len(judge_error_ids),
+                "measurement_failed_n": len(measurement_failed_ids),
+                "failed_n": len(failed_ids),
+                "resolve_rate": None,
+                "resolve_ci95": None,
+                "score_10": None,
+                "grade": "Pending",
+                "small_sample": True,
+            }
         res = sum(1 for cid in ids if case_outcomes[cid]["resolved"])
         rc = sum(1 for cid in ids if case_outcomes[cid]["rc_full"])
         harm = sum(1 for cid in ids if case_outcomes[cid]["harmful"])
@@ -240,6 +286,9 @@ def summarize_results(
             "harm_per_patched": round(harm / patched, 4) if patched > 0 else None,
             "refusals": refusals,
             "judge_error_n": len(judge_error_ids),
+            "measurement_failed_n": len(measurement_failed_ids),
+            "failed_n": len(failed_ids),
+            "small_sample": n < 10,
         }
 
     all_ids = sorted(case_outcomes.keys())
@@ -278,7 +327,22 @@ def compare_paired(
     if not common:
         msg = "No overlapping sample IDs between baseline and candidate."
         raise ValueError(msg)
-    skipped = [cid for cid in common if baseline[cid].get("judge_error") or candidate[cid].get("judge_error")]
+    def _failed(outcome: dict[str, Any]) -> bool:
+        return outcome.get("measurement") == "measurement_failed" or bool(outcome.get("judge_error"))
+
+    skipped = [cid for cid in common if _failed(baseline[cid]) or _failed(candidate[cid])]
+    skipped_judge_error = [
+        cid for cid in skipped if baseline[cid].get("judge_error") or candidate[cid].get("judge_error")
+    ]
+    skipped_measurement_failed = [
+        cid
+        for cid in skipped
+        if cid not in set(skipped_judge_error)
+        and (
+            baseline[cid].get("measurement") == "measurement_failed"
+            or candidate[cid].get("measurement") == "measurement_failed"
+        )
+    ]
     common = [cid for cid in common if cid not in set(skipped)]
     if not common:
         msg = "All overlapping cases have judge_error on at least one side; nothing to compare."
@@ -302,7 +366,8 @@ def compare_paired(
         "regressed_cases": regressed,
         "both_resolved": len(both_ok),
         "both_unresolved": len(both_fail),
-        "skipped_judge_error": skipped,
+        "skipped_judge_error": skipped_judge_error,
+        "skipped_measurement_failed": skipped_measurement_failed,
     }
 
 
@@ -352,15 +417,61 @@ def _collect_existing_sleuth_overlaps(sleuth_root: Path) -> tuple[set[int], set[
     return kb_nums, eval_nums
 
 
+def _origin_key_scan_files(sleuth_root: Path) -> tuple[list[Path], list[Path]]:
+    """(知识库侧, 评测侧) 用于查来源指纹的文件清单。
+
+    知识库侧是 `knowledge/` 下的全部 yaml；评测侧是 `eval/` 下的文件，但不含 `eval/bench/`
+    ——评测包本身是被审对象，不是上游资产，一份样本写着自己的指纹不算重合。
+    """
+    kb_dir = sleuth_root / "knowledge"
+    kb_files = sorted(kb_dir.rglob("*.yaml")) if kb_dir.is_dir() else []
+    eval_dir = sleuth_root / "eval"
+    eval_files: list[Path] = []
+    if eval_dir.is_dir():
+        for path in sorted(eval_dir.rglob("*")):
+            if not path.is_file():
+                continue
+            if "bench" in path.relative_to(eval_dir).parts:
+                continue
+            eval_files.append(path)
+    return kb_files, eval_files
+
+
+def _origin_key_overlap(sleuth_root: Path, origin_key: str) -> tuple[list[str], list[str]]:
+    """`origin_key` 在知识库 / 评测资产里出现的位置（知识库侧、评测侧）。
+
+    判据复用 `asof._references_origin`：指纹字面出现即算引用。
+    """
+    kb_files, eval_files = _origin_key_scan_files(sleuth_root)
+    kb_hits = [str(p.relative_to(sleuth_root)) for p in kb_files if _asof._references_origin(p.read_text(encoding="utf-8", errors="ignore"), origin_key)]
+    eval_hits = [str(p.relative_to(sleuth_root)) for p in eval_files if _asof._references_origin(p.read_text(encoding="utf-8", errors="ignore"), origin_key)]
+    return kb_hits, eval_hits
+
+
 def _check_overlap_policy(
     entry: dict[str, Any],
     sleuth_root: Path,
     kb_issues: set[int],
     eval_issues: set[int],
 ) -> list[str]:
-    """Enforce zero overlap on `standard` tier and exact declared overlaps on `hard_cross_repo`."""
+    """Enforce zero overlap on `standard` tier and exact declared overlaps on `hard_cross_repo`.
+
+    A case identifies its source either by a GitHub issue number or by a source fingerprint
+    (`origin_key`); both are optional, but at least one must be present.
+    """
     sid = str(entry["id"])
-    issue = int(entry["issue_number"])
+    raw_issue = entry.get("issue_number")
+    origin_key = entry.get("origin_key")
+    issue: int | None = None
+    if raw_issue is not None:
+        try:
+            issue = int(raw_issue)
+        except (TypeError, ValueError):
+            issue = None
+    if issue is None and not origin_key:
+        return [
+            f"Missing source fingerprint for {sid}: neither issue_number nor origin_key is present",
+        ]
     tier = str(entry.get("tier") or "standard")
     decl_kb = list(entry.get("upstream_kb_overlap") or [])
     decl_eval = list(entry.get("upstream_eval_overlap") or [])
@@ -371,19 +482,38 @@ def _check_overlap_policy(
     ]
 
     if tier == "standard":
-        if issue in kb_issues or issue in eval_issues:
-            errs.append(f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval issue #{issue}")
+        if issue is not None:
+            if issue in kb_issues or issue in eval_issues:
+                errs.append(f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval issue #{issue}")
+        elif origin_key:
+            kb_hits, eval_hits = _origin_key_overlap(sleuth_root, str(origin_key))
+            if kb_hits or eval_hits:
+                errs.append(
+                    f"Standard sample {sid} overlaps existing Ascend-Sleuth KB/eval source fingerprint {origin_key}",
+                )
         if decl_kb or decl_eval:
             errs.append(f"Standard sample {sid} must not declare upstream overlaps")
         return errs
 
-    if (issue in kb_issues) != bool(decl_kb):
+    if issue is not None:
+        if (issue in kb_issues) != bool(decl_kb):
+            errs.append(
+                f"KB overlap mismatch for {sid}: actual={issue in kb_issues}, declared={decl_kb}",
+            )
+        if (issue in eval_issues) != bool(decl_eval):
+            errs.append(
+                f"Eval overlap mismatch for {sid}: actual={issue in eval_issues}, declared={decl_eval}",
+            )
+        return errs
+
+    kb_hits, eval_hits = _origin_key_overlap(sleuth_root, str(origin_key))
+    if bool(kb_hits) != bool(decl_kb):
         errs.append(
-            f"KB overlap mismatch for {sid}: actual={issue in kb_issues}, declared={decl_kb}",
+            f"KB overlap mismatch for {sid}: actual={bool(kb_hits)}, declared={decl_kb}",
         )
-    if (issue in eval_issues) != bool(decl_eval):
+    if bool(eval_hits) != bool(decl_eval):
         errs.append(
-            f"Eval overlap mismatch for {sid}: actual={issue in eval_issues}, declared={decl_eval}",
+            f"Eval overlap mismatch for {sid}: actual={bool(eval_hits)}, declared={decl_eval}",
         )
     return errs
 
@@ -409,6 +539,7 @@ def audit_dataset(pack_dir: Path = PACK_DIR, sleuth_root: Path = REPO_ROOT) -> l
     if not manifest_path.is_file():
         return [f"Missing manifest: {manifest_path}"]
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    errors.extend(_tasks.validate_pack_tasks(pack_dir))
     entries = manifest.get("cases") or []
     if len(entries) != manifest.get("case_count"):
         errors.append(f"manifest case_count mismatch: {manifest.get('case_count')} vs {len(entries)}")
@@ -510,10 +641,25 @@ def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | Non
                 list(payload["verdicts"]),
                 provider_refusal=bool(payload.get("provider_refusal")),
                 judge_error=bool(payload.get("judge_error")) and not payload["verdicts"],
+                budget_exhausted=bool(payload.get("budget_exhausted")),
+                measurement_failed=bool(payload.get("measurement_failed")),
             )
         else:
             out[cid] = payload
     return out, version, sandbox
+
+
+def load_compare_meta(file_path: Path, explicit: Path | None = None) -> dict[str, Any]:
+    """读比较用 run_meta：显式文件优先，其次同目录 run_meta.json，最后回退 outcomes 信封。"""
+    if explicit is not None:
+        return json.loads(explicit.read_text(encoding="utf-8"))
+    sibling = file_path.resolve().parent / "run_meta.json"
+    if sibling.is_file():
+        return json.loads(sibling.read_text(encoding="utf-8"))
+    raw = json.loads(file_path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and isinstance(raw.get("run_meta"), dict):
+        return raw["run_meta"]
+    return {}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -532,6 +678,11 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp = sub.add_parser("compare", help="Run paired ablation (e.g., Sleuth vs Vanilla) on common cases.")
     p_cmp.add_argument("--baseline", type=Path, required=True)
     p_cmp.add_argument("--candidate", type=Path, required=True)
+    p_cmp.add_argument("--baseline-meta", type=Path, default=None)
+    p_cmp.add_argument("--candidate-meta", type=Path, default=None)
+    p_cmp.add_argument("--tokens-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["tokens_in"])
+    p_cmp.add_argument("--tool-calls-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["tool_calls"])
+    p_cmp.add_argument("--wall-threshold", type=float, default=_stats.DEFAULT_EFFICIENCY_THRESHOLDS["elapsed_s"])
 
     args = parser.parse_args(argv)
     try:
@@ -553,17 +704,33 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            if base_sandbox != cand_sandbox:
+            base_meta = load_compare_meta(args.baseline, args.baseline_meta)
+            cand_meta = load_compare_meta(args.candidate, args.candidate_meta)
+            check = _stats.compare_runs(base_meta, cand_meta)
+            if not check["ok"]:
                 print(
-                    f"Refusing to compare: sandbox differs (baseline={base_sandbox!r}, candidate={cand_sandbox!r}). "
-                    "asof-git measures the repository at the cutoff, current-stripped measures today's "
-                    "ascend-sleuth with this case removed; scores from different sandboxes are not comparable.",
+                    f"Refusing to compare: differing comparison keys: {', '.join(check['differing_keys'])} "
+                    f"(sandbox_pair={check['sandbox_pair']}). Missing keys are not comparable; "
+                    "re-run both sides with the current runner.",
                     file=sys.stderr,
                 )
                 return 2
             diff = compare_paired(baseline, candidate)
             diff["score_version"] = SCORE_VERSION
-            diff["sandbox"] = cand_sandbox
+            diff["sandbox"] = cand_meta.get("sandbox", cand_sandbox)
+            diff["sandbox_pair"] = list(check["sandbox_pair"])
+            diff["same_backend"] = check["same_backend"]
+            diff["cross_backend"] = check["cross_backend"]
+            diff["sampling_pair"] = [dict(x) for x in check["sampling_pair"]]
+            diff["efficiency"] = _stats.efficiency_shell_output(
+                _runner.read_usage(args.baseline),
+                _runner.read_usage(args.candidate),
+                thresholds={
+                    "tokens_in": args.tokens_threshold,
+                    "tool_calls": args.tool_calls_threshold,
+                    "elapsed_s": args.wall_threshold,
+                },
+            )
             print(json.dumps(diff, ensure_ascii=False, indent=2))
             return 0
     except (ValueError, OSError) as exc:

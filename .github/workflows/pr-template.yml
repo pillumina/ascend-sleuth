@@ -18,8 +18,12 @@ jobs:
       # body 传递用带引号 heredoc（<<'EOF'）而非 echo '${{...}}'——后者会被 body 中的
       # 反引号/单引号破坏 shell 命令（2026-08-31 #71 实测：反引号变命令替换导致
       # "command not found"、python3 未执行）；引号 heredoc 禁止一切 shell 展开，多行 body 安全。
+      # 标题经 env 传入再用 "$PR_TITLE" 引用，不把标题表达式直接插进 run: 串里——
+      # 标题含反引号、引号或 $() 时不破坏命令，也不构成注入。
       - name: Verify PR template structure
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          python3 scripts/verify_pr_body.py <<'PR_BODY_EOF_7f3a9'
+          python3 scripts/verify_pr_body.py --title "$PR_TITLE" <<'PR_BODY_EOF_7f3a9'
           ${{ github.event.pull_request.body }}
           PR_BODY_EOF_7f3a9

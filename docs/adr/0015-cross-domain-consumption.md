@@ -44,7 +44,7 @@
 
 **四、设备面证据到位就改判。**
 
-步骤 3、4、5 拿到设备面决定性证据时改判为硬件域，`domain_source: corrected`，读硬件流程按命中条目给动作，并补写 `triage` 事件。被设备面证据否决的软件候选记 `run_check` 的 `prior_constraint: contradicted`，不写进 `excluded_cases`，那个字段只装 case id。
+步骤 3、4、5 拿到设备面决定性证据时改判为硬件域，`domain_source: corrected`，读硬件流程按命中条目给动作，并补写 `triage` 事件。被设备面证据否决的软件候选记 `run_check`，`check: prior_constraint`、`verdict: contradicted`，不写进 `excluded_cases`，那个字段只装 case id。
 
 **五、未命中单给一条设备面采集出口。**
 

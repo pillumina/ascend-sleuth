@@ -20,6 +20,7 @@ import yaml
 from metrics import field as fr  # noqa: E402
 from _cli import main_entry  # noqa: E402
 from _stdio import write_text_lf  # noqa: E402
+from _yaml import load_file  # noqa: E402  （解析后端单一事实源，快路径见 _yaml.py）
 
 
 def main():
@@ -39,7 +40,7 @@ def main():
         return 1
 
     try:
-        gates = yaml.safe_load((Path(root) / "metrics" / "gates.yaml").read_text(encoding="utf-8")) or {}
+        gates = load_file(Path(root) / "metrics" / "gates.yaml") or {}
     except (OSError, yaml.YAMLError):
         gates = {}
     field_gates = gates.get("field") or {}

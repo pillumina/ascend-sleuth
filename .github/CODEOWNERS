@@ -1,0 +1,28 @@
+# 生效的 CODEOWNERS：命中路径的 PR 需要对应 owner 批准（配合分支保护 required review 生效）。
+# 首批规则统一落到当前维护者 @pillumina；未经本人确认的协作者不写成强制审核人。
+# 各子树后续可按真实维护职责替换为共同维护者：改对应行的 owner 即可，路径结构保持不变。
+# 占位样例见根目录 CODEOWNERS.example；机制见 docs/guide/git-workflow.md。
+
+# ---- 共享资产：高风险双签（机制上要求两组各至少一人批；目前先落到唯一确认的维护者）----
+/triage-tree.yaml      @pillumina
+/triage-tree.d/        @pillumina
+/knowledge/common/     @pillumina
+
+# ---- 方法论框架：体系维护人 ----
+/skills/               @pillumina
+/scripts/              @pillumina
+/docs/                 @pillumina
+/eval/                 @pillumina
+/knowledge/platforms/  @pillumina
+/knowledge/hardware/   @pillumina
+/.github/              @pillumina
+/dsh-plugins/          @pillumina
+
+# ---- 封存对照集：只有维护者能改（改动者同时能改被测对象与判准，「无回归」就不再是独立信号）----
+/eval/holdout.yaml     @pillumina
+
+# ---- 训练 namespace：训练 owner ----
+/knowledge/training/   @pillumina
+
+# ---- 推理 namespace：推理 owner ----
+/knowledge/inference/  @pillumina
