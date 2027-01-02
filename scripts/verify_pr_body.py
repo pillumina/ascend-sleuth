@@ -30,7 +30,9 @@
 #   - 标题轻校验：--title <str> 去掉 type(scope): 前缀后，超过 35 字、含 + 号拼接、含内部
 #     代号、含 2 个及以上顿号时警告。阈值目标 30 字，留出英文标识符的余量。
 #   - 正文防膨胀：剔除代码围栏、<details>…</details>、表格行（以及不渲染的 HTML 注释）后
-#     散文非空白字符超过 2,000 字、或全篇 —— 超过 3 处时警告。
+#     散文非空白字符超过 2,000 字、单个普通散文段超过 220 字、或全篇 —— 超过 3 处时警告。
+#     段长检查先剔除代码围栏、HTML 注释、<details>…</details>、标题行、表格行、引用行与
+#     列表项，只对连续普通散文段按剔除行内代码后的非空白字符数检查。
 #
 # 用法：
 #   CI / 管道：PR body 经 stdin 传入
@@ -156,7 +158,9 @@ INTERNAL_CODENAME_PATTERNS = (
 TITLE_PREFIX_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*(?:\([^)]*\))?:\s*")
 TITLE_MAX_CHARS = 35
 PROSE_MAX_CHARS = 2000
+PARAGRAPH_MAX_CHARS = 220
 EM_DASH_MAX = 3
+LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 
 DETAILS_RE = re.compile(r"<details\b[^>]*>.*?</details>", re.IGNORECASE | re.DOTALL)
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -189,8 +193,8 @@ def strip_code_spans(text: str) -> str:
 def extract_prose(body: str) -> str:
     """正文散文：剔除 HTML 注释、<details> 折叠块、代码围栏与表格行。"""
     text = HTML_COMMENT_RE.sub("", body)
-    text = DETAILS_RE.sub("", text)
     text = strip_code_spans(text)
+    text = DETAILS_RE.sub("", text)
     lines = [
         line for line in text.splitlines()
         if not (line.lstrip().startswith("|") or line.count("|") >= 2)
@@ -206,6 +210,87 @@ def count_prose_chars(body: str) -> int:
 def count_em_dashes(body: str) -> int:
     """全篇长破折号 —— 的出现次数。"""
     return body.count("——")
+
+
+def _mask_block_lines(body: str) -> list[str]:
+    """按行屏蔽非散文块（围栏、HTML 注释、<details>），保留行号。"""
+    lines: list[str] = []
+    in_fence = False
+    in_comment = False
+    in_details = False
+    for raw in body.splitlines():
+        line = raw
+        if in_comment:
+            if "-->" in line:
+                line = line.split("-->", 1)[1]
+                in_comment = False
+            else:
+                lines.append("")
+                continue
+        if in_details:
+            if "</details>" in line.lower():
+                in_details = False
+            lines.append("")
+            continue
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            lines.append("")
+            continue
+        if in_fence:
+            lines.append("")
+            continue
+        line = re.sub(r"`[^`]*`", lambda m: " " * len(m.group(0)), line)
+        while "<!--" in line:
+            before, rest = line.split("<!--", 1)
+            if "-->" in rest:
+                line = before + rest.split("-->", 1)[1]
+            else:
+                line = before
+                in_comment = True
+                break
+        if re.search(r"<details\b", line, flags=re.IGNORECASE):
+            line = DETAILS_RE.sub("", line)
+            if re.search(r"<details\b", line, flags=re.IGNORECASE):
+                line = re.split(r"<details\b", line, maxsplit=1, flags=re.IGNORECASE)[0]
+                in_details = True
+        lines.append(line)
+    return lines
+
+
+def find_long_paragraphs(body: str) -> list[tuple[int, int]]:
+    """普通散文段超过 PARAGRAPH_MAX_CHARS 的段（起始行号、字数）。"""
+    hits: list[tuple[int, int]] = []
+    buf: list[str] = []
+    start = 0
+
+    def flush() -> None:
+        nonlocal buf, start
+        if buf:
+            text = re.sub(r"`[^`]*`", "", "".join(buf))
+            size = len(re.sub(r"\s", "", text))
+            if size > PARAGRAPH_MAX_CHARS:
+                hits.append((start, size))
+        buf = []
+        start = 0
+
+    for lineno, line in enumerate(_mask_block_lines(body), 1):
+        stripped = line.strip()
+        special = (
+            not stripped
+            or stripped.startswith("#")
+            or stripped.startswith("|")
+            or line.count("|") >= 2
+            or stripped.startswith(">")
+            or LIST_ITEM_RE.match(line) is not None
+        )
+        if special:
+            flush()
+            continue
+        if not buf:
+            start = lineno
+        buf.append(line)
+    flush()
+    return hits
 
 
 def strip_title_prefix(title: str) -> str:
@@ -341,6 +426,14 @@ def verify_body(body: str, strict_style: bool = False,
         out.append(f"[WARN] 正文散文 {prose_chars} 字，超过 {PROSE_MAX_CHARS:,} 字"
                    "（已剔除代码围栏、<details> 折叠块、表格行与 HTML 注释）")
 
+    long_paragraphs = find_long_paragraphs(body)
+    if long_paragraphs:
+        warning_lines += len(long_paragraphs)
+        out.append(f"[WARN] 普通散文段超过 {PARAGRAPH_MAX_CHARS} 字"
+                   f"（共 {len(long_paragraphs)} 段）:")
+        for lineno, size in long_paragraphs:
+            out.append(f"  第 {lineno} 行起: {size} 字")
+
     dash_count = count_em_dashes(body)
     if dash_count > EM_DASH_MAX:
         warning_lines += 1
@@ -363,6 +456,8 @@ def verify_body(body: str, strict_style: bool = False,
         summary += f"；标题 [WARN] {len(title_issues)} 项" + ("（未通过）" if strict_style else "（不拦截）")
     if prose_chars > PROSE_MAX_CHARS:
         summary += f"；散文超长 [WARN]（{prose_chars} 字）" + ("（未通过）" if strict_style else "（不拦截）")
+    if long_paragraphs:
+        summary += f"；段落超长 [WARN] {len(long_paragraphs)} 段" + ("（未通过）" if strict_style else "（不拦截）")
     if dash_count > EM_DASH_MAX:
         summary += f"；破折号 [WARN]（{dash_count} 处）" + ("（未通过）" if strict_style else "（不拦截）")
     summary += f"；Agent 预核意见 {hint}"
@@ -492,6 +587,23 @@ def run_self_check() -> int:
     _, code_folded = verify_body(folded, strict_style=True)
     record("details 与表格行不计入散文字数（strict 模式 exit 0）", code_folded == 0)
 
+    para_220 = SELF_CHECK_BODY + "\n" + "甲" * 220 + "\n"
+    record("普通散文段 220 字放行（strict 模式 exit 0）",
+           verify_body(para_220, strict_style=True)[1] == 0)
+    para_221 = SELF_CHECK_BODY + "\n" + "甲" * 221 + "\n"
+    lines_p, code_p = verify_body(para_221, strict_style=False)
+    _, code_p_strict = verify_body(para_221, strict_style=True)
+    record("普通散文段超 220 字默认 [WARN] 不拦截（exit 0）",
+           code_p == 0 and "普通散文段" in "\n".join(lines_p))
+    record("--strict-style 时普通散文段超 220 字按未通过（exit 1）", code_p_strict == 1)
+    list_para = SELF_CHECK_BODY + "\n- " + "甲" * 260 + "\n"
+    record("长列表项不计入普通散文段（strict 模式 exit 0）",
+           verify_body(list_para, strict_style=True)[1] == 0)
+    details_para = (SELF_CHECK_BODY + "\n<details>\n<summary>长段</summary>\n\n"
+                    + "乙" * 300 + "\n</details>\n")
+    record("details 里的长段不计入普通散文段（strict 模式 exit 0）",
+           verify_body(details_para, strict_style=True)[1] == 0)
+
     dash_body = SELF_CHECK_BODY + "\n- 甲——乙——丙——丁——戊\n"
     _, code_d = verify_body(dash_body, strict_style=True)
     record("破折号超 3 处在 strict 模式下失败（exit 1）", code_d == 1)
@@ -506,7 +618,7 @@ def run_self_check() -> int:
 def main():
     parser = argparse.ArgumentParser(description="校验 PR body：模板结构完整性 + 低耗神护栏")
     parser.add_argument("--strict-style", action="store_true",
-                        help="风格警告（禁用词、内部代号、标题、字数、破折号）也按未通过处理（退出码非零）")
+                        help="风格警告（禁用词、内部代号、标题、字数、段长、破折号）也按未通过处理（退出码非零）")
     parser.add_argument("--title", help="PR 标题：去掉 type(scope): 前缀后检查长度、+、顿号与内部代号")
     parser.add_argument("--self-check", action="store_true",
                         help="对 5 份模板与正反例跑内置自检样例（stdin 是终端时默认走这条）")

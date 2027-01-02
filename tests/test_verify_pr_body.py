@@ -1,4 +1,4 @@
-"""verify_pr_body 的门与护栏：模板结构、本机路径拦截、禁用词、内部代号、标题与长度/破折号 WARN、--strict-style。
+"""verify_pr_body 的门与护栏：模板结构、本机路径拦截、禁用词、内部代号、标题、长度、段长与破折号 WARN、--strict-style。
 
 为什么值得单测：这是 pr-template CI 每个 PR 都跑的门，三类回归都会静默失效——
 模板锚点改坏则所有 PR 一起变红；路径形态写宽会把规则讨论误拦（外部贡献者受挫）、
@@ -343,6 +343,68 @@ class ProseLengthAndDashGuardTest(unittest.TestCase):
 
     def test_three_em_dashes_pass_even_under_strict(self):
         body = MINIMAL_BODY + "\n- 甲——乙——丙——丁，这里还能通过。\n"
+        out, code = run(body, strict=True)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("[WARN]", out)
+
+
+class ParagraphLengthGuardTest(unittest.TestCase):
+    def test_220_char_paragraph_passes_and_221_warns(self):
+        body_220 = MINIMAL_BODY + "\n" + "甲" * 220 + "\n"
+        out, code = run(body_220, strict=True)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("[WARN]", out)
+        body_221 = MINIMAL_BODY + "\n" + "甲" * 221 + "\n"
+        out, code = run(body_221)
+        self.assertEqual(code, 0, out)
+        self.assertIn("[WARN]", out)
+        self.assertIn("普通散文段", out)
+        self.assertIn("221 字", out)
+        out_strict, code_strict = run(body_221, strict=True)
+        self.assertEqual(code_strict, 1, out_strict)
+
+    def test_consecutive_plain_lines_join_into_one_paragraph(self):
+        body_220 = MINIMAL_BODY + "\n" + "甲" * 110 + "\n" + "乙" * 110 + "\n"
+        out, code = run(body_220, strict=True)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("[WARN]", out)
+        body_221 = MINIMAL_BODY + "\n" + "甲" * 111 + "\n" + "乙" * 110 + "\n"
+        out, code = run(body_221, strict=True)
+        self.assertEqual(code, 1, out)
+        self.assertIn("普通散文段", out)
+
+    def test_long_list_item_quote_heading_and_table_are_exempt(self):
+        long = "甲" * 260
+        blocks = {
+            "列表项": "- " + long,
+            "有序列表项": "1. " + long,
+            "引用行": "> " + long,
+            "标题行": "### " + long,
+            "表格行": "| " + long + " |",
+        }
+        for label, block in blocks.items():
+            with self.subTest(kind=label):
+                body = MINIMAL_BODY + "\n" + block + "\n"
+                out, code = run(body, strict=True)
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("[WARN]", out)
+
+    def test_long_paragraph_inside_details_comment_or_fence_is_exempt(self):
+        long = "甲" * 260
+        blocks = {
+            "折叠块": "<details>\n<summary>长段</summary>\n\n" + long + "\n</details>",
+            "HTML 注释": "<!--\n" + long + "\n-->",
+            "代码围栏": "```\n" + long + "\n```",
+        }
+        for label, block in blocks.items():
+            with self.subTest(kind=label):
+                body = MINIMAL_BODY + "\n" + block + "\n"
+                out, code = run(body, strict=True)
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("[WARN]", out)
+
+    def test_inline_code_is_not_counted_in_paragraph_length(self):
+        body = MINIMAL_BODY + "\n" + "甲" * 215 + "`" + "x" * 80 + "`" + "\n"
         out, code = run(body, strict=True)
         self.assertEqual(code, 0, out)
         self.assertNotIn("[WARN]", out)
