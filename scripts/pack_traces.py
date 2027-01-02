@@ -12,6 +12,7 @@ import tempfile
 import uuid
 import zipfile
 from contextlib import nullcontext
+from datetime import date, datetime
 from pathlib import Path
 
 import _trace_state as state
@@ -141,7 +142,11 @@ def _time_window(value):
     if ms is None:
         return None
     width = 1
-    if isinstance(value, str):
+    if isinstance(value, datetime):
+        width = 1000 if value.microsecond == 0 else 1
+    elif isinstance(value, date):
+        width = 24 * 60 * 60 * 1000
+    elif isinstance(value, str):
         text = value.strip()
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             width = 24 * 60 * 60 * 1000
@@ -162,6 +167,21 @@ def _could_follow(item, report):
     return bool(report is None or item[1] >= report[0])
 
 
+def _untimed_history(event, index, report_event, report_index, report_basis):
+    """无 ts 的 trace 事件只有在能证明位于报告之前时才按历史放行。"""
+    if report_index is None or index >= report_index:
+        return False
+    source_seq = _as_int(event.get("source_seq"))
+    if source_seq is not None and report_basis is not None:
+        return source_seq <= report_basis
+    report_step = _as_int(report_event.get("step")) if report_event else None
+    step = _as_int(event.get("step"))
+    if step is not None and report_step is not None and report_step > 0:
+        return step <= report_step
+    # 没有可核对的序号/步骤依据时不猜先后，按不使用失效报告优先。
+    return step is not None
+
+
 def _draft_report_usable(doc):
     """同名报告在场时，自动沉淀只在报告之后只有正向确认时放行。
 
@@ -180,18 +200,29 @@ def _draft_report_usable(doc):
         return False
 
     trace = [e for e in (doc.get("trace") or []) if isinstance(e, dict)]
-    report_windows = [_time_window(e.get("ts")) for e in trace if e.get("action") == "report"]
-    report_windows = [w for w in report_windows if w is not None]
-    report = max(report_windows, key=lambda w: (w[1], w[0])) if report_windows else None
+    report_events = []
+    for index, event in enumerate(trace):
+        if event.get("action") == "report":
+            report_events.append((index, event, _time_window(event.get("ts"))))
+    timed_reports = [item for item in report_events if item[2] is not None]
+    if timed_reports:
+        index, report_event, report = max(timed_reports, key=lambda item: (item[2][1], item[2][0]))
+    else:
+        report = None
+        report_event = report_events[-1][1] if report_events else None
+        index = report_events[-1][0] if report_events else None
+    report_index = index
+    report_basis = _as_int(report_event.get("basis_seq")) if report_event else None
 
     fb = doc.get("feedback") if isinstance(doc.get("feedback"), dict) else {}
     confirmed = _time_window(fb.get("confirmed_at"))
     report_entries = [r for r in (doc.get("reports") or []) if isinstance(r, dict)]
     report_entry_windows = [_time_window(r.get("at")) for r in report_entries]
     feedback_windows = [w for w in [confirmed] + report_entry_windows if w is not None]
-    if report is None:
-        # 旧单没有可比的 report 事件时间：沿用原保守判据，有回报时间就暂缓。
-        return not feedback_windows
+    if report is None and feedback_windows:
+        # 旧单的 report 事件没有可解析时间时，有回报时间仍按原保守判据暂缓；
+        # 但不在这里提前返回，后面的明确更正/新增事实仍要继续检查。
+        return False
 
     # 报告之后的事实更正（revisions）。后台报告自身写的修订不算新事实。
     for revision in doc.get("revisions") or []:
@@ -201,41 +232,54 @@ def _draft_report_usable(doc):
                 or str(revision.get("kind") or "") == "report_revision"):
             continue
         at = _time_window(revision.get("at"))
-        if at is None or _could_follow(at, report):
+        if report is None or at is None or _could_follow(at, report):
             return False
 
     # 报告之后的 trace 事件：只允许正向确认的 feedback，其余按实质变化处理。
-    for event in trace:
+    for index, event in enumerate(trace):
         action = str(event.get("action") or "")
         if action == "report":
             continue
+        if action == "feedback" and str(event.get("outcome") or "") == "resolved":
+            continue
         at = _time_window(event.get("ts") if event.get("ts") is not None else event.get("at"))
+        if report is None:
+            if _untimed_history(event, index, report_event, report_index, report_basis):
+                continue
+            return False
         if at is None:
+            if _untimed_history(event, index, report_event, report_index, report_basis):
+                continue
             return False
         if not _could_follow(at, report):
-            continue
-        if action == "feedback" and str(event.get("outcome") or "") == "resolved":
             continue
         return False
 
     # 报告之后的回报：正向现场确认不挡，其余回报或非现场回报暂缓。
-    if confirmed is not None and _could_follow(confirmed, report):
-        if str(fb.get("outcome") or "") != "resolved":
-            return False
-    for entry, at in zip(report_entries, report_entry_windows):
-        if not _could_follow(at, report):
-            continue
-        if str(entry.get("source") or "") != "field" or str(entry.get("result") or "") != "from_report":
-            return False
+    if report is not None:
+        if confirmed is not None and _could_follow(confirmed, report):
+            if str(fb.get("outcome") or "") != "resolved":
+                return False
+        for entry, at in zip(report_entries, report_entry_windows):
+            if not _could_follow(at, report):
+                continue
+            if str(entry.get("source") or "") != "field" or str(entry.get("result") or "") != "from_report":
+                return False
 
     # 报告之后的转移：允许正向收尾到 resolved，重开或反向等变化暂缓。
     for transition in doc.get("transitions") or []:
         if not isinstance(transition, dict):
             continue
+        action = str(transition.get("action") or "")
+        to = str(transition.get("to") or "")
+        if report is None:
+            if action == "reopen" or to not in ("", "resolved"):
+                return False
+            continue
         at = _time_window(transition.get("at"))
         if not _could_follow(at, report):
             continue
-        if str(transition.get("action") or "") != "reopen" and str(transition.get("to") or "") == "resolved":
+        if action != "reopen" and to == "resolved":
             continue
         return False
     return True
