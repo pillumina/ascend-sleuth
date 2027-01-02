@@ -37,6 +37,9 @@ RUNNERS = {
 CONCURRENCY_PACKS = ("inference-v1", "pr-lookup-v1", "expert-qa-v1")
 # 接受 --reasoning-effort / --max-tokens 透传的包；其余包的 runner 不接预算参数（run_meta 里两个键恒 null）。
 BUDGET_PACKS = ("inference-v1",)
+# 接受 --sleuth-root 的包：runner 用它取 kb_digest 与 kb_source_commit。expert-qa-v1 只跑 bare 单组、不做 compare，
+# runner 没有该参数，不传；它记录的 kb_digest 与 sleuth_commit 取自运行器所在仓库。
+SLEUTH_ROOT_PACKS = ("inference-v1", "pr-lookup-v1", "field-scene-v1")
 EFFICIENCY_MEDIAN_PLACEHOLDER = None
 EXPERT_QA_RESOLVE_THRESHOLD = 8.0  # P1 联合表骨架的二进制解读；完整口径待后续 PR 明确
 
@@ -123,6 +126,14 @@ def _default_out_dir(task_id: str) -> Path:
     return REPO_ROOT / "eval-reports" / "bench" / date / f"{task_id}-{stamp}"
 
 
+def _sleuth_root_arg(args: argparse.Namespace, dataset: str) -> list[str]:
+    """`--sleuth-root` 只给接受它的包；没给或包不接受时返回空列表。"""
+    root = getattr(args, "sleuth_root", None)
+    if root is None or dataset not in SLEUTH_ROOT_PACKS:
+        return []
+    return ["--sleuth-root", str(root)]
+
+
 def _build_dispatch_argv(
     args: argparse.Namespace,
     pack_dir: Path,
@@ -175,6 +186,7 @@ def _build_dispatch_argv(
             argv += ["--reasoning-effort", str(args.reasoning_effort)]
         if getattr(args, "max_tokens", None) is not None:
             argv += ["--max-tokens", str(args.max_tokens)]
+        argv += _sleuth_root_arg(args, dataset)
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
@@ -205,6 +217,7 @@ def _build_dispatch_argv(
             argv += ["--timeout-s", str(args.timeout_s)]
         if getattr(args, "concurrency", None) is not None:
             argv += ["--concurrency", str(args.concurrency)]
+        argv += _sleuth_root_arg(args, dataset)
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
@@ -256,6 +269,7 @@ def _build_dispatch_argv(
             argv += ["--out-dir", str(args.out_dir)]
         if args.timeout_s is not None:
             argv += ["--timeout-s", str(args.timeout_s)]
+        argv += _sleuth_root_arg(args, dataset)
         kb_mode = env_arm.get("kb_mode")
         if kb_mode in ("current-stripped", "asof-git"):
             argv += ["--truncate-sleuth", "--kb-mode", kb_mode]
@@ -505,7 +519,9 @@ def _postprocess_run(
     case_ids = _case_ids_for_run(dataset, run_dir)
     if case_ids:
         meta["case_ids_sha256"] = tasks.case_ids_sha256(case_ids)
-    meta.setdefault("kb_digest", tasks.kb_digest(REPO_ROOT))
+    # 知识库身份跟随 --sleuth-root（不给就是运行器所在仓库）；包内 runner 已写的值优先，这里只补缺。
+    source_root = Path(args.sleuth_root) if getattr(args, "sleuth_root", None) is not None else REPO_ROOT
+    meta.setdefault("kb_digest", tasks.kb_digest(source_root))
     meta.setdefault("strip_set_sha256", tasks.strip_set_sha256())
     meta.setdefault("judge_models", [])
     meta.setdefault("temperature", None)
@@ -523,7 +539,10 @@ def _postprocess_run(
     meta.setdefault("reasoning_effort", getattr(args, "reasoning_effort", "") or None)
     meta.setdefault("max_tokens", getattr(args, "max_tokens", None))
     if not meta.get("sleuth_commit"):
-        meta["sleuth_commit"] = runner.git_head(REPO_ROOT)
+        meta["sleuth_commit"] = runner.git_head(source_root)
+    # kb_source_commit 是 sleuth_commit 的同值别名（包内 runner 写了就以它为准）；runner_commit 取运行器所在仓库。
+    meta.setdefault("kb_source_commit", meta["sleuth_commit"])
+    meta.setdefault("runner_commit", runner.git_head(REPO_ROOT))
     meta_sha = runner.write_run_meta(run_dir, meta)
 
     effective_meta = dict(meta)
@@ -1324,23 +1343,60 @@ def _attach_usage(records: dict[str, dict[str, Any]], usage_map: dict[str, dict[
             rec["efficiency"] = usage_map[cid]
 
 
+def _refusal_message(check: stats.CompareCheck, *, base_has_meta: bool, cand_has_meta: bool) -> str:
+    """对照键不匹配时的拒绝原因；运行器提交不同单独说明两侧提交与放行开关。"""
+    base_runner, cand_runner = check["runner_commit_pair"]
+    if check["cross_runner"] and "runner_commit" in check["differing_keys"]:
+        others = [key for key in check["differing_keys"] if key != "runner_commit"]
+        message = (
+            f"Refusing to compare: runner_commit differs: baseline={base_runner} candidate={cand_runner} "
+            f"(kb_source_commit baseline={check['kb_source_commit_pair'][0]} "
+            f"candidate={check['kb_source_commit_pair'][1]}). Pass --allow-different-runner only when the case "
+            "prompts, judge prompts and strip rules are unchanged; the result is then marked cross_runner."
+        )
+        if others:
+            message += f" Other differing comparison keys: {', '.join(others)} (sandbox_pair={check['sandbox_pair']})."
+        return message
+    message = (
+        f"Refusing to compare: differing comparison keys: {', '.join(check['differing_keys'])} "
+        f"(sandbox_pair={check['sandbox_pair']})."
+    )
+    if "runner_commit" in check["differing_keys"]:
+        message += (
+            f" runner_commit unknown on at least one side: baseline={base_runner} candidate={cand_runner}; "
+            "old runs fall back to sleuth_commit, runs with neither are not comparable."
+        )
+    if not base_has_meta or not cand_has_meta:
+        message += (
+            " run_meta.json missing or incomplete: old runs lack the new keys (unknown) and are not "
+            "comparable; field-scene compare needs a persistent --out-dir."
+        )
+    return message
+
+
+def _cross_runner_notice(check: stats.CompareCheck) -> str:
+    base_runner, cand_runner = check["runner_commit_pair"]
+    base_kb, cand_kb = check["kb_source_commit_pair"]
+    return (
+        "注意：两侧运行器提交不同，本结果跨运行器版本（cross_runner=true），只能确认题面、评委提示词与剥离规则未变时使用。\n"
+        f"  baseline  runner_commit={base_runner} kb_source_commit={base_kb}\n"
+        f"  candidate runner_commit={cand_runner} kb_source_commit={cand_kb}"
+    )
+
+
 def _compare_command(args: argparse.Namespace) -> int:
     try:
         base_meta, base_has_meta = _load_meta(args.baseline, args.baseline_meta)
         cand_meta, cand_has_meta = _load_meta(args.candidate, args.candidate_meta)
         task_decl = _resolve_compare_task_decl(args, base_meta, cand_meta)
-        check = stats.compare_runs(base_meta, cand_meta, task_decl=task_decl)
+        check = stats.compare_runs(
+            base_meta, cand_meta, task_decl=task_decl, allow_different_runner=args.allow_different_runner
+        )
         if not check["ok"]:
-            message = (
-                f"Refusing to compare: differing comparison keys: {', '.join(check['differing_keys'])} "
-                f"(sandbox_pair={check['sandbox_pair']})."
+            print(
+                _refusal_message(check, base_has_meta=base_has_meta, cand_has_meta=cand_has_meta),
+                file=sys.stderr,
             )
-            if not base_has_meta or not cand_has_meta:
-                message += (
-                    " run_meta.json missing or incomplete: old runs lack the new keys (unknown) and are not "
-                    "comparable; field-scene compare needs a persistent --out-dir."
-                )
-            print(message, file=sys.stderr)
             return 2
         # 守卫 2 / 守卫 3：网络隔离矩阵与预算参数规则，原因逐条打印。
         policy_reasons = tasks.compare_network_policy(base_meta, cand_meta)
@@ -1400,6 +1456,11 @@ def _compare_command(args: argparse.Namespace) -> int:
         "sandbox_pair": list(check["sandbox_pair"]),
         "same_backend": check["same_backend"],
         "cross_backend": check["cross_backend"],
+        "cross_runner": check["cross_runner"],
+        "runner_commit_pair": list(check["runner_commit_pair"]),
+        "kb_source_commit_pair": list(check["kb_source_commit_pair"]),
+        "strip_set_pair": list(check["strip_set_pair"]),
+        "strip_set_enforced": check["strip_set_enforced"],
         "sampling_pair": [dict(x) for x in check["sampling_pair"]],
         "network_policy_pair": [base_meta.get("network_policy"), cand_meta.get("network_policy")],
         "budget_pair": {
@@ -1421,6 +1482,8 @@ def _compare_command(args: argparse.Namespace) -> int:
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if payload["summary"].get("no_correctness_data"):
         print("注意：无评委，无正确性数据（分母为 0，不是 0%）。")
+    if check["cross_runner"]:
+        print(_cross_runner_notice(check))
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
@@ -1465,6 +1528,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_run.add_argument("--preflight-only", action="store_true")
     p_run.add_argument("--tests-root", type=Path, default=None, help="Override tests/bench directory for preflight.")
+    p_run.add_argument(
+        "--sleuth-root",
+        type=Path,
+        default=None,
+        help=(
+            "Pre-strip source checkout for kb_digest / kb_source_commit. Passed only to packages whose runner "
+            "accepts it (inference-v1 / pr-lookup-v1 / field-scene-v1); defaults to this repository."
+        ),
+    )
     p_run.add_argument("--append", action="store_true", help="Accepted for parity with package runners.")
 
     p_cmp = sub.add_parser("compare", help="Check comparison keys and emit the union-table skeleton.")
@@ -1480,6 +1552,15 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Relative increase in tool calls that flags efficiency degradation (default 0.25).")
     p_cmp.add_argument("--wall-threshold", type=float, default=stats.DEFAULT_EFFICIENCY_THRESHOLDS["elapsed_s"],
                        help="Relative increase in wall clock seconds that flags efficiency degradation (default 0.50).")
+    p_cmp.add_argument(
+        "--allow-different-runner",
+        action="store_true",
+        help=(
+            "Allow comparing runs whose runner_commit differs (default: exit 2). kb_digest and strip_set_sha256 are "
+            "still enforced; the result is marked cross_runner=true. Use only when case prompts, judge prompts and "
+            "strip rules are unchanged."
+        ),
+    )
     return parser
 
 

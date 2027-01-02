@@ -95,8 +95,10 @@ python3 eval/bench/field-scene-v1/scripts/run_field_scene.py --mini-dev --backen
 
 三组被测配置是 `bare`（只给题面的裸模型）、`kb-only`（拿到剥离本题的知识库但不跑流程）、`full`（跑完整 `/diagnose` 的 ascend-sleuth）。`inference-v1`、`pr-lookup-v1`、`field-scene-v1` 都声明三组，可以做同题对照；`expert-qa-v1` 只声明 `bare`。
 
-`compare` 的对照键有七样：数据集名、题目 id 集合、评分器名与版本、`model_id`、评委模型、`sleuth_commit`、`kb_digest`。缺失或为 `unknown` 一律以退出码 2 退出，其余规则如下：
+`compare` 的对照键有七样：数据集名、题目 id 集合、评分器名与版本、`model_id`、评委模型、`kb_digest`、`strip_set_sha256`。缺失或为 `unknown` 一律以退出码 2 退出，其余规则如下：
 
+- 知识库一致性看两个内容摘要，不看提交号。`kb_digest` 是源检出里 `knowledge/` 与 `references/` 的内容摘要（`bare` 组也记，`kb_mode: none` 不影响它），两侧必须相等。`strip_set_sha256` 是本轮剥离清单的摘要，两侧都必须有，但只在两侧都 stage 了剥离后的知识库（`kb_mode` 为 `current-stripped` 或 `asof-git`，即 `kb-only` 对 `full`）时要求相等。`bare` 组不剥离，清单是结构性空集，与 `full` 组的清单必然不同，所以 `bare` 对 `kb-only` / `full` 只把两侧摘要并排写进 `strip_set_pair`。`kb_digest` 只覆盖 `knowledge/` 与 `references/`，不覆盖 `skills/`、题面与评委提示词、剥离规则、桥接脚本，改这些不会改变它。
+- `run_meta` 里的三个提交号只作溯源，不进对照键。`kb_source_commit` 是知识库所在检出的 HEAD（`run --sleuth-root <路径>` 指定，不给就是运行器所在仓库），`runner_commit` 是运行器代码所在仓库的 HEAD，`sleuth_commit` 与 `kb_source_commit` 同值、只给旧读端用。两侧 `runner_commit` 不同时 `compare` 默认以退出码 2 退出，并在 stderr 打印两侧提交；加 `--allow-different-runner` 才放行。放行不免除任何其他键的校验；结果里标 `cross_runner: true`，并排给出 `runner_commit_pair` 与 `kb_source_commit_pair`，stdout 在 JSON 前多一行提示。该开关只用于确认未改题面、评委提示词与剥离规则的场景（例如只修了运行器的一处统计逻辑）；改了这些仍须升评分器版本或重跑基线。旧运行只有 `sleuth_commit` 时，`compare` 用它回退当 `runner_commit` 与 `kb_source_commit`：两侧提交相同直接可比，不同加 `--allow-different-runner` 可比；三个提交号都取不到的一侧始终拒绝。
 - `model_id` 是唯一的模型比较键；`contestant_backend_model` 只存后端原始模型名，不进比较键。
 - 环境比结构：字段名与取值范围（`kb_mode`、`repos`、`trace`、`budget`）合法且两侧字段集合相同即可，不要求各组的值相同；`run_meta.env_arm` 还须与任务声明里该组的 `env` 逐值相等，否则以退出码 2 退出。逐题记录的 `arm` / `env` 与任务声明不符也以退出码 2 退出。
 - 任务定义指纹两侧一致且与任务声明匹配；`arm` 相同以退出码 2 退出；任一侧后端是 `mock` 时拒绝比较。
@@ -135,6 +137,7 @@ python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm
 
 # 跑一组（cmd 后端必须显式给 --model-id；不传 --out-dir 时落到 eval-reports/bench/<日期>/<任务>-<时间>/）
 # --concurrency 原样传给包内 runner；经 examples/adapter_bridge.sh 跑 full 组时必须用 --concurrency 1，原因是桥按会话目录差集识别会话号、并发会混淆
+# --sleuth-root <路径> 只传给 inference-v1 / pr-lookup-v1 / field-scene-v1：kb_digest 与 kb_source_commit 取自该检出；expert-qa-v1 不传
 python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm full --backend cmd --cmd /path/to/agent --model-id <model>
 
 # 完整诊断组经隔离启动器跑 dsh：命令串是桥，桥要起的 agent 命令是 dsh_isolated.sh；模型密钥放在被测环境变量里
@@ -148,6 +151,9 @@ python3 scripts/eval_bench/run_task.py run --task inference-sleuth-vs-bare --arm
 
 # 对照两组并输出联合表；键不一致、同组比较、network_policy 或预算参数不合矩阵时以退出码 2 退出
 python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> --candidate <候选运行目录>
+
+# 两侧 runner_commit 不同时默认以退出码 2 退出；确认只改了运行器、题面、评委与剥离规则未变再加 --allow-different-runner，结果标 cross_runner
+python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> --candidate <候选运行目录> --allow-different-runner
 ```
 
 三个新参数与被测对象时间预算：

@@ -65,13 +65,19 @@ def paired_compare(baseline: Mapping[str, bool | None], candidate: Mapping[str, 
     )
 
 # 对照键：缺失一律记 unknown；结构性不适用（judge_models: []、seed: null 等）不是 unknown。
-# 环境声明只比结构与值域（bare 的 budget:null 合法），不要求各臂的值相同；逐条记录的 arm/env
-# 由 validate_record_envs 对照任务声明核对。arm 相同拒绝，沙箱不同不拒绝但原样写入 sandbox_pair。
+# 环境声明只比结构与值域（bare 的 budget:null 合法），不要求各组的值相同；逐条记录的 arm/env
+# 由 validate_record_envs 对照任务声明核对。组别相同拒绝，沙箱不同不拒绝但原样写入 sandbox_pair。
 # 采样参数只在两侧后端类型相同且非 mock 时要求相等；跨后端不拒，并排写进 sampling_pair。
+# 运行器提交（runner_commit）不是对照键：知识库一致性由 kb_digest（内容摘要）与 strip_set_sha256（剥离清单摘要）
+# 把关；两侧 runner_commit 不同默认拒绝，allow_different_runner=True 才放行并标 cross_runner。
+# 旧运行只有 sleuth_commit 时，它同时回退当 runner_commit 与 kb_source_commit。
+# strip_set_sha256 两侧都必须有，但只在两侧都 stage 了剥离后的知识库（kb_mode 为 current-stripped / asof-git）
+# 时要求相等：bare 组不剥离，清单是结构性空集，与 full 组的清单必然不同，并排写进 strip_set_pair 即可。
 UNKNOWN = "unknown"
 RunMeta = Mapping[str, object]
 ENV_FIELD_KEYS = ("kb_mode", "repos", "trace", "budget")
 ENV_KB_MODES = ("none", "current-stripped", "asof-git")
+STRIPPED_KB_MODES = ("current-stripped", "asof-git")
 ENV_REPOS_MODES = ("none", "required")
 ENV_TRACE_MODES = ("not_applicable", "optional", "required")
 BACKEND_KINDS = ("openai-api", "cmd", "mock")
@@ -85,6 +91,11 @@ class CompareCheck(TypedDict):
     same_backend: bool
     cross_backend: bool
     sampling_pair: tuple[dict[str, object], dict[str, object]]
+    cross_runner: bool
+    runner_commit_pair: tuple[object, object]
+    kb_source_commit_pair: tuple[object, object]
+    strip_set_pair: tuple[object, object]
+    strip_set_enforced: bool
 
 
 class RecordEnvCheck(TypedDict):
@@ -268,6 +279,31 @@ def _add_differing(differing: list[str], key: str) -> None:
         differing.append(key)
 
 
+def _commit_from_meta(meta: RunMeta, key: str, fallback: str) -> object:
+    """取提交号：先看 `key`，为 unknown 再看 `fallback`（旧运行只有 `sleuth_commit`）；都没有记 unknown。"""
+    for name in (key, fallback):
+        value = _norm_digest(_meta_raw(meta, name))
+        if not _is_unknown(value):
+            return value
+    return UNKNOWN
+
+
+def runner_commit_from_meta(meta: RunMeta) -> object:
+    """运行器提交：`runner_commit`，旧运行回退取 `sleuth_commit`。"""
+    return _commit_from_meta(meta, "runner_commit", "sleuth_commit")
+
+
+def kb_source_commit_from_meta(meta: RunMeta) -> object:
+    """知识库来源提交：`kb_source_commit`，旧运行回退取 `sleuth_commit`（它的同值别名）。"""
+    return _commit_from_meta(meta, "kb_source_commit", "sleuth_commit")
+
+
+def _strip_set_enforced(meta: RunMeta) -> bool:
+    """该侧是否 stage 了剥离后的知识库；bare（kb_mode: none）的清单是结构性空集，不参与相等校验。"""
+    env = meta.get("env_arm") if isinstance(meta, Mapping) else None
+    return isinstance(env, Mapping) and env.get("kb_mode") in STRIPPED_KB_MODES
+
+
 def _sampling_entry(backend: object, temperature: object, seed: object) -> dict[str, object]:
     return {
         "contestant_backend": UNKNOWN if _is_unknown(backend) else backend,
@@ -276,8 +312,19 @@ def _sampling_entry(backend: object, temperature: object, seed: object) -> dict[
     }
 
 
-def compare_runs(baseline: RunMeta, candidate: RunMeta, *, task_decl: dict | None = None) -> CompareCheck:
-    """核对两份运行记录的对照键；任一键不同或为 unknown 则 ok=False。"""
+def compare_runs(
+    baseline: RunMeta,
+    candidate: RunMeta,
+    *,
+    task_decl: dict | None = None,
+    allow_different_runner: bool = False,
+) -> CompareCheck:
+    """核对两份运行记录的对照键；任一键不同或为 unknown 则 ok=False。
+
+    `allow_different_runner=True` 只放行两侧 `runner_commit` 不同这一种情形，并标 `cross_runner`；
+    `kb_digest`、`strip_set_sha256` 与其余对照键照常校验。runner_commit 任一侧为 unknown 始终拒绝。
+    `strip_set_sha256` 两侧都要有；只在两侧都 stage 了剥离后的知识库时要求相等（见模块头注）。
+    """
     differing: list[str] = []
     fields = (
         ("dataset", _norm_dataset),
@@ -285,7 +332,6 @@ def compare_runs(baseline: RunMeta, candidate: RunMeta, *, task_decl: dict | Non
         ("scorers", _norm_scorers),
         ("model_id", _norm_model),
         ("judge_models", _norm_judge_models),
-        ("sleuth_commit", _norm_digest),
         ("kb_digest", _norm_digest),
     )
     for key, normalizer in fields:
@@ -293,6 +339,19 @@ def compare_runs(baseline: RunMeta, candidate: RunMeta, *, task_decl: dict | Non
         cand_value = normalizer(_meta_raw(candidate, key))
         if _is_unknown(base_value) or _is_unknown(cand_value) or base_value != cand_value:
             _add_differing(differing, key)
+
+    base_strip = _norm_digest(_meta_raw(baseline, "strip_set_sha256"))
+    cand_strip = _norm_digest(_meta_raw(candidate, "strip_set_sha256"))
+    strip_set_enforced = _strip_set_enforced(baseline) and _strip_set_enforced(candidate)
+    if _is_unknown(base_strip) or _is_unknown(cand_strip) or (strip_set_enforced and base_strip != cand_strip):
+        _add_differing(differing, "strip_set_sha256")
+
+    base_runner = runner_commit_from_meta(baseline)
+    cand_runner = runner_commit_from_meta(candidate)
+    runner_known = not _is_unknown(base_runner) and not _is_unknown(cand_runner)
+    cross_runner = bool(runner_known and base_runner != cand_runner)
+    if not runner_known or (cross_runner and not allow_different_runner):
+        _add_differing(differing, "runner_commit")
 
     base_arm = _norm_arm(_meta_raw(baseline, "arm"))
     cand_arm = _norm_arm(_meta_raw(candidate, "arm"))
@@ -362,6 +421,11 @@ def compare_runs(baseline: RunMeta, candidate: RunMeta, *, task_decl: dict | Non
             _sampling_entry(base_backend, base_temp, base_seed),
             _sampling_entry(cand_backend, cand_temp, cand_seed),
         ),
+        "cross_runner": cross_runner,
+        "runner_commit_pair": (base_runner, cand_runner),
+        "kb_source_commit_pair": (kb_source_commit_from_meta(baseline), kb_source_commit_from_meta(candidate)),
+        "strip_set_pair": (base_strip, cand_strip),
+        "strip_set_enforced": strip_set_enforced,
     }
 
 

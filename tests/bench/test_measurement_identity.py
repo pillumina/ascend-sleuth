@@ -289,6 +289,56 @@ class IdentityFieldsTest(unittest.TestCase):
             self.assertNotEqual(stripped, asof.strip_set_sha256())
             self.assertEqual(inference_runner._strip_set_hash(entry, cases, False), asof.strip_set_sha256())
 
+    def test_source_checkout_identity_three_commits_alias_and_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "source"
+            head = _init_source_checkout(src)
+            ident = runner.source_checkout_identity(src)
+            self.assertEqual(
+                set(ident), {"sleuth_commit", "kb_source_commit", "runner_commit", "kb_digest"}
+            )
+            self.assertEqual(ident["kb_source_commit"], head)
+            self.assertEqual(ident["sleuth_commit"], ident["kb_source_commit"])  # 同值别名
+            self.assertEqual(ident["runner_commit"], runner.git_head(ROOT))
+            self.assertNotEqual(ident["runner_commit"], head)  # 运行器提交与知识库来源提交分开
+            self.assertEqual(ident["kb_digest"], asof.kb_digest(src))
+            # 不给 sleuth_root：来源就是运行器所在仓库，两个提交号相同
+            default = runner.source_checkout_identity(None)
+            self.assertEqual(default["kb_source_commit"], default["runner_commit"])
+            self.assertEqual(default["kb_digest"], asof.kb_digest(ROOT))
+            # stats 的回退读法：新键优先，缺了取 sleuth_commit
+            self.assertEqual(stats.runner_commit_from_meta(ident), ident["runner_commit"])
+            self.assertEqual(stats.kb_source_commit_from_meta(ident), ident["kb_source_commit"])
+            old = {"sleuth_commit": head, "kb_digest": ident["kb_digest"]}
+            self.assertEqual(stats.runner_commit_from_meta(old), head)
+            self.assertEqual(stats.kb_source_commit_from_meta(old), head)
+            self.assertEqual(stats.runner_commit_from_meta({}), stats.UNKNOWN)
+            self.assertEqual(stats.runner_commit_from_meta({"runner_commit": None, "sleuth_commit": head}), head)
+
+    def test_run_task_postprocess_fills_new_keys_for_packs_that_do_not_write_them(self) -> None:
+        """expert-qa-v1 的 run_qa_eval.py 不改（不写两个新键、不接 --sleuth-root）；run_task 后处理按别名补齐。"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            src = tmp / "other-source"
+            _init_source_checkout(src)
+            out_dir = tmp / "run"
+            proc = _run(
+                [
+                    str(ROOT / "scripts" / "eval_bench" / "run_task.py"), "run", "--task", "expert-qa-bare",
+                    "--backend", "mock", "--ids", "DEV-D1-01", "--out-dir", str(out_dir),
+                    "--sleuth-root", str(src),  # expert-qa-v1 不接该参数：不传给包内 runner，身份仍取运行器所在仓库
+                ]
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            meta = json.loads((out_dir / "run_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["dataset"], "expert-qa-v1")
+            self.assertEqual(meta["kb_source_commit"], meta["sleuth_commit"])
+            self.assertEqual(meta["kb_source_commit"], runner.git_head(ROOT))
+            self.assertEqual(meta["runner_commit"], runner.git_head(ROOT))
+            self.assertEqual(meta["kb_digest"], asof.kb_digest(ROOT))
+            rec = json.loads((out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(rec["run_meta_sha256"], runner.meta_sha256(meta))
+
     def test_inference_identity_fields_and_source_checkout_not_sandbox(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -321,6 +371,10 @@ class IdentityFieldsTest(unittest.TestCase):
             self.assertEqual(meta["env_arm"], task["env"]["bare"])
             self.assertEqual(meta["task_fingerprint"], tasks.task_fingerprint(task))
             self.assertEqual(meta["sleuth_commit"], head)
+            self.assertEqual(meta["kb_source_commit"], head)
+            self.assertEqual(meta["sleuth_commit"], meta["kb_source_commit"])  # 别名同值，旧读端照旧
+            self.assertEqual(meta["runner_commit"], runner.git_head(ROOT))  # 运行器所在仓库，与知识库来源分开
+            self.assertNotEqual(meta["runner_commit"], head)
             self.assertEqual(meta["kb_digest"], asof.kb_digest(src))
             self.assertNotEqual(meta["kb_digest"], asof.kb_digest(sandbox))
             self.assertEqual(meta["strip_set_sha256"], asof.strip_set_sha256())
@@ -376,6 +430,8 @@ class IdentityFieldsTest(unittest.TestCase):
             for key in (
                 "task_fingerprint",
                 "sleuth_commit",
+                "kb_source_commit",
+                "runner_commit",
                 "kb_digest",
                 "strip_set_sha256",
                 "case_ids_sha256",
@@ -460,6 +516,9 @@ class IdentityFieldsTest(unittest.TestCase):
             self.assertEqual(meta["env_arm"], task["env"]["bare"])
             self.assertEqual(meta["task_fingerprint"], tasks.task_fingerprint(task))
             self.assertEqual(meta["sleuth_commit"], head)
+            self.assertEqual(meta["kb_source_commit"], head)
+            self.assertEqual(meta["runner_commit"], runner.git_head(ROOT))
+            self.assertNotEqual(meta["runner_commit"], head)
             self.assertEqual(meta["kb_digest"], asof.kb_digest(src))
             self.assertNotEqual(meta["kb_digest"], asof.kb_digest(sandbox))
             self.assertEqual(len(meta["strip_set_sha256"]), 64)

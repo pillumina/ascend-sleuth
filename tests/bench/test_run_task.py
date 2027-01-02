@@ -6,6 +6,7 @@ import copy
 import hashlib
 import importlib
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ SCRIPTS = str(ROOT / "scripts")
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
-from eval_bench import pack, run_task, scorers, stats, tasks  # noqa: E402
+from eval_bench import asof, pack, runner, run_task, scorers, stats, tasks  # noqa: E402
 
 RUN_TASK = ROOT / "scripts" / "eval_bench" / "run_task.py"
 SCORER_BY_DATASET = {
@@ -89,8 +90,12 @@ def _meta(
         "temperature": 0.0,
         "seed": None,
         "judge_models": [],
+        # 当前 runner 写的身份字段：kb_digest / strip_set_sha256 是强制键，三个提交号只作溯源（sleuth_commit 是别名）。
         "sleuth_commit": "c" * 40,
+        "kb_source_commit": "c" * 40,
+        "runner_commit": "c" * 40,
         "kb_digest": "d" * 64,
+        "strip_set_sha256": "s" * 64,
         "arm": arm,
         "sandbox": sandbox,
         "task_fingerprint": tasks.task_fingerprint(sch),
@@ -936,6 +941,86 @@ class CompareCliTest(unittest.TestCase):
             )
             self.assertEqual(rejected_tokens.returncode, 2, task_id)
             self.assertIn("--max-tokens", rejected_tokens.stderr)
+
+    def test_run_task_sleuth_root_passed_only_to_supported_packs(self) -> None:
+        """`--sleuth-root` 只传给 runner 接受它的三套包；expert-qa-v1 不传，没给时谁都不传。"""
+        supported = ("inference-v1", "pr-lookup-v1", "field-scene-v1")
+        for kind, task_id, pack_dir in PACKS:
+            task = _task_for(kind)
+            arm = "bare" if kind == "expert-qa-v1" else "full"
+            argv = ["run", "--task", task_id, "--arm", arm, "--backend", "cmd", "--sleuth-root", "/tmp/kb-source"]
+            args_with = run_task.build_parser().parse_args(argv)
+            dispatch = run_task._build_dispatch_argv(args_with, pack_dir, task, arm)
+            if kind in supported:
+                start = dispatch.index("--sleuth-root")
+                self.assertEqual(dispatch[start : start + 2], ["--sleuth-root", "/tmp/kb-source"], kind)
+            else:
+                self.assertNotIn("--sleuth-root", dispatch, kind)
+            args_no = run_task.build_parser().parse_args(argv[:-2])
+            dispatch_no = run_task._build_dispatch_argv(args_no, pack_dir, task, arm)
+            self.assertNotIn("--sleuth-root", dispatch_no, kind)
+        self.assertEqual(run_task.SLEUTH_ROOT_PACKS, supported)
+
+    def test_run_task_sleuth_root_follows_into_run_meta(self) -> None:
+        """run_meta 的 kb_digest / kb_source_commit 跟随 --sleuth-root，runner_commit 取运行器所在仓库。"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            src = tmp / "kb-source"
+            (src / "knowledge" / "inference").mkdir(parents=True)
+            (src / "knowledge" / "inference" / "a.yaml").write_text("id: A\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(src), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(src), "add", "."], check=True)
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+            }
+            subprocess.run(["git", "-C", str(src), "commit", "-q", "-m", "init"], env=env, check=True)
+            head = subprocess.run(
+                ["git", "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8",
+                errors="replace", check=True,
+            ).stdout.strip()
+            out_dir = tmp / "run"
+            proc = _run(
+                [str(RUN_TASK), "run", "--task", "inference-sleuth-vs-bare", "--arm", "bare", "--backend", "mock",
+                 "--ids", "vllm-ascend-8427", "--sleuth-root", str(src), "--out-dir", str(out_dir)]
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            meta = json.loads((out_dir / "run_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["kb_source_commit"], head)
+            self.assertEqual(meta["sleuth_commit"], head)  # 别名同值
+            self.assertEqual(meta["runner_commit"], runner.git_head(ROOT))
+            self.assertNotEqual(meta["runner_commit"], head)
+            self.assertEqual(meta["kb_digest"], asof.kb_digest(src))
+            self.assertNotEqual(meta["kb_digest"], asof.kb_digest(ROOT))
+            rec = json.loads((out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(rec["run_meta_sha256"], runner.meta_sha256(meta))  # 后处理写回的 meta 就是记录引用的那份
+
+    def test_compare_allow_different_runner_flag(self) -> None:
+        """compare 默认拒绝两侧 runner_commit 不同；--allow-different-runner 放行并标 cross_runner。"""
+        flag_names = {a.option_strings[0] for a in run_task.build_parser()._subparsers._group_actions[0].choices["compare"]._actions}  # noqa: SLF001
+        self.assertIn("--allow-different-runner", flag_names)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            base, cand = tmp / "base", tmp / "cand"
+            _write_run(base, "inference-v1", _meta("inference-v1", arm="bare", runner_commit="1" * 40), variant="base")
+            _write_run(cand, "inference-v1", _meta("inference-v1", arm="full", runner_commit="2" * 40), variant="candidate")
+            argv = [str(RUN_TASK), "compare", "--baseline", str(base), "--candidate", str(cand)]
+            rejected = _run(argv)
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertIn("runner_commit differs", rejected.stderr)
+            self.assertIn("baseline=" + "1" * 40, rejected.stderr)
+            self.assertIn("candidate=" + "2" * 40, rejected.stderr)
+            self.assertFalse((cand / "compare-base-cand.json").exists())
+            allowed = _run([*argv, "--allow-different-runner"])
+            self.assertEqual(allowed.returncode, 0, msg=allowed.stderr)
+            lines = allowed.stdout.splitlines()
+            self.assertIn("cross_runner=true", lines[0])
+            payload = json.loads("\n".join(lines[3:]))
+            self.assertTrue(payload["cross_runner"])
+            self.assertEqual(payload["runner_commit_pair"], ["1" * 40, "2" * 40])
+            self.assertEqual(payload["kb_source_commit_pair"], ["c" * 40, "c" * 40])
+            self.assertTrue((cand / "compare-base-cand.json").is_file())
 
     def test_aggregate_dimensions_separates_applicable_recorded_and_failed(self) -> None:
         def _score(dim: str, *, applicable: bool, recorded: bool, measurement: str, value: object, flags: list[str] | None = None) -> dict:

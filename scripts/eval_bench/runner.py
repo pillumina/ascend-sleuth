@@ -7,6 +7,11 @@
 - `run_meta.runner_version` 取自 `eval_bench.__version__`，两次运行的 run_meta 相同才可比；
 - 目录里已有结果时默认拒绝再跑（避免追加出重复行），显式 `append=True` 才续跑。
 
+`run_meta` 里三个提交号的关系（`source_checkout_identity` 写）：`kb_source_commit` 是被测知识库所在检出的 HEAD（`--sleuth-root`，不给就是本仓库）；
+`runner_commit` 是运行器代码所在仓库的 HEAD（本文件所在的仓库）；`sleuth_commit` 与 `kb_source_commit` 同值，只给旧读端用。
+比较时知识库一致性看 `kb_digest`（内容摘要），这两个提交号只作溯源：两侧 `runner_commit` 不同默认拒绝比较，
+显式放行后结果标 `cross_runner`（规则在 `stats.compare_runs`）。
+
 网络隔离（`cmd` 后端）由 `eval/bench/examples/adapter_bridge.sh` 落地，本模块只放几段纯逻辑：
 `sandbox_profile` 生成 macOS Seatbelt 规则文本（含对反代日志目录的整体禁读禁写）；`audit_session_events` 跑后
 按文本规则扫会话日志里的联网动作——kernel-isolated 下只记遥测 `network_attempts`，不改测量状态；
@@ -602,11 +607,22 @@ def source_root(explicit: Path | None = None) -> Path:
 
 
 def source_checkout_identity(sleuth_root: Path | None = None) -> dict[str, Any]:
-    """剥离前源检出的版本身份：HEAD 与知识库读侧摘要。"""
+    """剥离前源检出的版本身份：知识库来源提交、运行器提交与知识库读侧摘要。
+
+    `kb_source_commit` 取 `sleuth_root` 的 HEAD，`runner_commit` 取本文件所在仓库的 HEAD；
+    `sleuth_commit` 是 `kb_source_commit` 的同值别名（兼容旧读端）。`kb_digest` 对 `sleuth_root`
+    的 `knowledge/` 与 `references/` 取内容摘要，不随提交号变化。
+    """
     from eval_bench import asof
 
     root = source_root(sleuth_root)
-    return {"sleuth_commit": git_head(root), "kb_digest": asof.kb_digest(root)}
+    kb_source_commit = git_head(root)
+    return {
+        "sleuth_commit": kb_source_commit,
+        "kb_source_commit": kb_source_commit,
+        "runner_commit": git_head(REPO_ROOT),
+        "kb_digest": asof.kb_digest(root),
+    }
 
 
 def trace_requirement(env_arm: Mapping[str, Any] | None, arm: str | None = None) -> str:
