@@ -207,7 +207,7 @@ python3 scripts/verify_pr_body.py --strict-style --title '<PR 标题>' < 正文.
 CI 只证明内部自洽，不证明改动值得合入（避免 [records.md](../mechanism/records.md) §3.1 描述的「橡皮图章」）。评审时可用两项独立把手：
 
 1. **EV 卡效果复验**：运行 `python3 scripts/ev_measure.py <card-id> --run` 执行预测判据（退出码 `0` 符合、`1` 证伪、`2` 无法判定），`--audit` 盘点全库覆盖度（`verify_proposals.py` 的 `MEASURE_CUTOVER` 之前旧卡豁免）。该命令验证效果是否出现，不代替人判断价值。
-2. **提交前独立预核**：运行 `python3 scripts/precheck.py policy --base origin/main` 获取模式、档位与上限。`selfcheck` 模式只跑自动检查；需要独立判断时由另一会话先读 diff 与代码、再读 PR 正文，按档位输出报告（开头一句中文结论 + `MERGE_READY: yes/no`，按阻断级、重要级、建议级列出带 `文件:行` 与可复跑命令的证据，元信息放文末）：
+2. **提交前独立预核**：运行 `python3 scripts/precheck.py policy --base origin/main` 获取模式、档位与上限。哪些改动面会进哪一档，以该命令的输出为准；指南这里只列主要触发面：脚本/机制面的 `scripts/**`、`dsh-plugins/**`、`.github/workflows/**`、`eval/**`、`tests/**`、`proposals/**`、`docs/spec/**`、`docs/mechanism/**`、`metrics/gates.yaml`、`triage-tree*` 与 `docs/guide/git-workflow.md`，文档面的 `AGENTS.md` 等根人读文档，以及配置类的 `sleuth.config.yaml`、`.gitignore`。`selfcheck` 模式只跑自动检查；需要独立判断时由另一会话先读 diff 与代码、再读 PR 正文，按档位输出报告（开头一句中文结论 + `MERGE_READY: yes/no`，按阻断级、重要级、建议级列出带 `文件:行` 与可复跑命令的证据，元信息放文末）：
 
 | 档位 | 模式 | 轮次与上限 | 核心核查点 |
 |---|---|---|---|
