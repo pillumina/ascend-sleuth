@@ -415,7 +415,8 @@ class ObjectiveScoringTest(unittest.TestCase):
         self.assertEqual(overall["primary_metric"], "rc_full")
         self.assertTrue(overall["diagnosis_mode"])
         self.assertEqual(overall["resolve_rate"], "not_applicable_no_repo")
-        self.assertEqual(overall["resolve_rate_note"], "仅补丁模式适用")
+        self.assertIn("patch mode only", overall["resolve_rate_note"])
+        self.assertTrue(score_objective.RESOLVE_RATE_NOTE_NO_REPO.isascii())
         self.assertEqual(overall["rc_full"], 1)
         self.assertEqual(overall["rc_full_rate"], 0.25)
         self.assertEqual(overall["at_least_partial"], 2)
@@ -554,11 +555,13 @@ class ObjectiveScoringTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "outcomes.json"
             score_objective.write_outcomes_file(path, outcomes, no_repo_meta)
+            cp1252_env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
             proc = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "score", str(path)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                env=cp1252_env,
                 check=False,
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
@@ -566,6 +569,7 @@ class ObjectiveScoringTest(unittest.TestCase):
             self.assertEqual(payload["primary_metric"], "rc_full")
             self.assertTrue(payload["diagnosis_mode"])
             self.assertEqual(payload["overall"]["resolve_rate"], "not_applicable_no_repo")
+            self.assertIn("patch mode only", payload["overall"]["resolve_rate_note"])
             self.assertEqual(payload["overall"]["rc_full_rate"], 1.0)
 
             # Old artifacts without env_arm/primary_metric stay on the resolve_rate path.
@@ -840,10 +844,13 @@ class CleanupRulesTest(unittest.TestCase):
             proc_ok = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare",
                  "--baseline", str(new_file), "--candidate", str(new_bare)],
-                capture_output=True, text=True, encoding="utf-8", check=False,
+                capture_output=True, text=True, encoding="utf-8",
+                env={**os.environ, "PYTHONIOENCODING": "cp1252"}, check=False,
             )
             self.assertEqual(proc_ok.returncode, 0, msg=proc_ok.stderr)
-            self.assertEqual(json.loads(proc_ok.stdout)["score_version"], score_objective.SCORE_VERSION)
+            payload = json.loads(proc_ok.stdout)
+            self.assertEqual(payload["score_version"], score_objective.SCORE_VERSION)
+            self.assertIn("patch mode only", payload["baseline"]["resolve_rate_note"])
 
     def test_even_judge_panel_warns_and_runner_records_run_meta_and_refuses_append(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -856,10 +863,11 @@ class CleanupRulesTest(unittest.TestCase):
                 sys.executable, str(SCRIPTS_DIR / "run_inference_eval.py"),
                 "--ids", "vllm-ascend-8427", "--backend", "cmd", "--cmd", cmd_str, "--out-dir", str(out_dir),
             ]
+            cp1252_env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
             warn = subprocess.run(
                 base_argv + ["--judge", "--judge-model", "a", "--judge-model", "b",
                              "--judge-base", "http://127.0.0.1:9", "--judge-key", "k"],
-                capture_output=True, text=True, encoding="utf-8", check=False,
+                capture_output=True, text=True, encoding="utf-8", env=cp1252_env, check=False,
             )
             self.assertEqual(warn.returncode, 0, msg=warn.stderr)
             self.assertIn("even panel", warn.stderr)
@@ -873,10 +881,19 @@ class CleanupRulesTest(unittest.TestCase):
             self.assertEqual(rec["alias"], asof_sandbox.opaque_alias("vllm-ascend-8427"))
             self.assertTrue(rec["outcome"]["judge_error"])
 
-            again = subprocess.run(base_argv, capture_output=True, text=True, encoding="utf-8", check=False)
+            again = subprocess.run(
+                base_argv, capture_output=True, text=True, encoding="utf-8", env=cp1252_env, check=False
+            )
             self.assertEqual(again.returncode, 2)
             self.assertIn("--append", again.stderr)
-            appended = subprocess.run(base_argv + ["--append"], capture_output=True, text=True, encoding="utf-8", check=False)
+            appended = subprocess.run(
+                base_argv + ["--append"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=cp1252_env,
+                check=False,
+            )
             self.assertEqual(appended.returncode, 0, msg=appended.stderr)
             self.assertEqual(len((out_dir / "results.jsonl").read_text(encoding="utf-8").splitlines()), 2)
 
@@ -933,7 +950,8 @@ class CleanupRulesTest(unittest.TestCase):
             )
             mixed = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "score_objective.py"), "compare", "--baseline", str(a), "--candidate", str(b)],
-                capture_output=True, text=True, encoding="utf-8", check=False,
+                capture_output=True, text=True, encoding="utf-8",
+                env={**os.environ, "PYTHONIOENCODING": "cp1252"}, check=False,
             )
             self.assertEqual(mixed.returncode, 0, msg=mixed.stderr)
             out = json.loads(mixed.stdout)

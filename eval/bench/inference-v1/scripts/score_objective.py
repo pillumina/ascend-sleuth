@@ -72,7 +72,7 @@ GRADE_SCALE: tuple[tuple[str, float], ...] = (
 PRIMARY_METRIC_RESOLVE_RATE = "resolve_rate"
 PRIMARY_METRIC_RC_FULL = "rc_full"
 NOT_APPLICABLE_NO_REPO = "not_applicable_no_repo"
-RESOLVE_RATE_NOTE_NO_REPO = "仅补丁模式适用"
+RESOLVE_RATE_NOTE_NO_REPO = "applies to patch mode only"
 
 
 def validate_verdict(verdict: dict[str, Any]) -> None:
