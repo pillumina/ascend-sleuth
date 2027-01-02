@@ -1,328 +1,137 @@
-# Skill 改动评估（golden 回归套件）
+# 评测操作指南（改动前后的检查与回放）
 
-改了诊断步骤，原先能查到的案例还能找到吗？用同一批固定输入在改动前后各跑一次，就能检查这一点。现场的解决数、命中率和误诊率会随使用积累，但单靠这些指标，很难看出一句提示或一次步骤调整带来的变化。
+本文面向修改 `skills/`、路由表、`knowledge/` 或评测脚本的贡献者与审阅人。只使用诊断能力、不改仓库的人不必读。
 
-读者是改 skill、改路由、改 case 的人，以及要判这次改动能不能收的评审。不改仓库、只跑诊断的人不必读。评测样本、观测记录与封存对照集的目录清单见 [eval/README.md](../../eval/README.md)。
+本文只讲**操作与判定流程**（改了哪里、跑什么检查、怎么读数、何时更新样例）。体系机制与公式见 [evaluation.md](../mechanism/evaluation.md)，目录资产与 CI 门禁唯一清单见 [eval/README.md](../../eval/README.md)。
 
-按要测的东西选层（四层归属总图见上面链接的 [eval/README.md](../../eval/README.md)）：
+## 1 先选层：改了什么，去哪测
 
-| 我要测什么 | 去哪层 | 入口 |
+| 我要测什么 | 对应层 | 入口 |
 |---|---|---|
-| 改了 skill / 知识，原来能命中的还能命中吗 | L1 固定回归样例与保留测试集 | 本文（门禁分级见 §3 步骤 1） |
-| 候选改动在真实回流样本上有没有用 | L2A 自演进判定池 | [docs/mechanism/evaluation.md](../mechanism/evaluation.md) |
-| 端到端排障能力的黑盒基准 | L2B 能力评测集（四套包） | [eval/bench/README.md](../../eval/bench/README.md)，跑法是 `scripts/eval_bench/run_task.py` |
-| 把一次真实故障打包成评测样本 | 原料链：离线现场包 | `scripts/validate_raw_bundle.py` + `scripts/sanitize_scan.py`，契约见 [docs/spec/raw-case-bundle.md](../spec/raw-case-bundle.md) |
-| 多轮交互题（历史对照） | 已冻结的 `eval/interaction/` | [docs/mechanism/interaction-replay.md](../mechanism/interaction-replay.md) |
+| 改 `skills/`、路由或 `knowledge/`，防已有场景退化 | L1 固定回归样例 | 本文（`eval/golden/` + `eval/scorecard.yaml`） |
+| 评估一次策略实验对诊断质量的提升 | L2A 配对评估台 | [evaluation.md](../mechanism/evaluation.md) + `scripts/eval_arena.py` |
+| 按能力切片做外部对照（纯模型 / 仅知识库 / 完整诊断） | L2B 能力评测包 | [eval/bench/README.md](../../eval/bench/README.md) + `scripts/eval_bench/run_task.py` |
+| 把真实脱敏故障打包并转为评测原料 | 原料链 | [raw-case-bundle.md](../spec/raw-case-bundle.md) + `scripts/validate_raw_bundle.py` |
+| 验收多轮追问与改判交互 | 交互回放（已冻结） | [interaction-replay.md](../mechanism/interaction-replay.md) + `scripts/interaction_replay.py` |
 
-## 1 做完得到什么
+## 2 固定回归样例的边界与判据来源
 
-拿到一份改前与改后对照的报告，此前通过的条目没有变为失败，报告随变更摘要交 owner 审阅。
+### 样例怎么来，边界在哪
 
-## 2 前置条件
+`eval/golden/` 存放 28 个固定回归样例（27 条真实投影加 1 条构造示例 `example.fixture.yaml`）。它们用于防止已有能力退化，不代表完整准确率上限。
 
-### 固定回归样例
+真实样例来自生产回流，可通过 `python3 scripts/replay_trace.py --emit-fixtures` 从已解决且用户确认的 trace 生成候选骨架，脱敏并补齐断言后再入池。
 
-每个已解决的诊断可以转化为一个测试固定回归样例（fixture，见 `eval/golden/`）：固定输入（症状、框架、日志片段）加上期望输出（namespace、case、fix 关键内容）。多数固定回归样例来自 Tier 2 命中的 case；Tier 2 未命中但最终解决、随后升格的 case 同样适用。
+### 判据来源分层（自投影风险）
 
-### 数据策略
+固定回归样例的期望输出大多来自「当时命中的 case」，而那条 case 又沉淀自同一条 trace。只看总命中数，分不清「检索没退化」与「诊断本身是对的」。
 
-| 数据 | 用途 |
-|---|---|
-| 真实数据（脱敏） | 套件骨干。真实日志有噪声、措辞多样、信号混杂；构造数据过于干净，会高估系统的真实表现。要点在于输入真实：日志片段与症状措辞来自真实案例，期望输出则由人工核定 |
-| 构造的边缘 case | 补充覆盖真实数据没有触发的路径：优雅退化、框架歧义、precision 与 interrupt 的混淆、空库 |
-| 构造示例 | 公开仓库中的格式演示（`example.fixture.yaml`） |
+仓库在 `eval/truth-sources.yaml` 为 27 条真实样例标注了判据来源三档（`example.fixture.yaml` 豁免），完整定义见 [eval/README.md](../../eval/README.md) 第 6 节：
 
-真实固定回归样例不需要手工编造，`traces/`（完整交互轨迹）是主要来源。`scripts/replay_trace.py --emit-fixtures` 从 status=resolved 且 feedback.outcome=resolved 的 trace 自动派生 fixture 候选：输入是 user 事件原文，期望是实际命中的 case。候选经人确认后入 `eval/golden/`。断言分两层：只有反馈闭环确认的 trace 能作正确性基准（强断言），未确认的只能做弱断言（行为差异回归）。postmortem 是次级来源（含未走 diagnose 的调查）。脱敏复用 to-postmortem 的同一步骤；无法充分脱敏的条目移入团队私有仓库。
+- `external-pr`：对上外部修复 PR 或已核实根因，可用于正确性结论与回归结论。
+- `user-confirmed`：有现场工程师确认解决，可用于回归结论，正确性属间接证据。
+- `hit-only`：只有「当时命中」观测，只证明检索没退化，不能用来宣称诊断正确。
 
-这条派生路径有一个结构性后果：期望输出来自"当时命中的 case"，而那条 case 沉淀自同一条 trace——
-判据是自投影的，golden 无回归不等于诊断结论正确。`eval/truth-sources.yaml` 给每条固定回归样例标注
-正确性锚点的强度（external-pr：对上外部修复 PR 或 issue 实际 resolution；user-confirmed：有工程师
-确认解决的反馈但无外部锚；hit-only：只有"当时命中"的观测），scorecard 读数按档分组。命中读数引用规则：
-`hit-only` 档只证明"检索没退化"，不进正确性结论；回归结论三档都可用。档位的定义、读数资格与
-入池要求见 [eval/README.md](../../eval/README.md) 的「判据来源分层」一节。
+新增固定回归样例时必须在 `eval/truth-sources.yaml` 同步标档并写明依据，缺外部证据时按宁低勿高标 `hit-only`。`python3 scripts/eval_scorecard.py --check` 对缺标、非法档位和观测记录不一致报红，但机器不判断档位标得对不对。
 
-### 套件如何演化
+## 3 门禁分级：改哪里测哪里
 
-套件随知识库一起增长，由 groom 在例行流程中维护。维护动作分两类，节奏不同。
+CI 只跑确定性结构与新鲜度校验（完整清单见 [eval/README.md](../../eval/README.md)），不执行调用模型的回放。调用模型的回放按受影响面分级执行，当前机制强度为「约定」：
 
-新增由覆盖驱动，所以会饱和，不是每条新 case 都配固定回归样例。选择标准：
+| 改动类型 | 必跑检查 | 说明 |
+|---|---|---|
+| 纯文案、格式或注释调整 | 静态校验即可 | 不必跑模型回放 |
+| 改检索、路由或 case 匹配 | 改前/改后对口固定回归样例 + `gate_diff.py` | 至少覆盖受影响命名空间，附前后对照 |
+| 改追问逻辑或交互节奏 | 交互面对口样本（2–3 条） | 验证该追问时追问、信息已全时不乱问 |
+| 改输出模板或答复契约 | 改前/改后同题盲辨对照 | 附对比结论，防止格式退化 |
+| 改排序或候选筛选算法 | `scripts/rank_candidates.py` 基线对照 | 必须与生产检索管线同构 |
 
-- 覆盖优先：`(namespace × category × platform)` 矩阵中每个有真实 case 的格子至少配一个固定回归样例，新出现的格子必须补；
-- 频率加权：高频命中的 case 优先，它们是常见路径，回归代价最大；
-- 边缘路径：保留少量困难固定回归样例（框架歧义、多候选、precision 与 interrupt 混淆），即使罕见；
-- miss 恢复：此前查不到、刚升格进知识库的 case 立即补固定回归样例，验证现在能抓住以前漏掉的。
+### 交互面对口样本
 
-当覆盖报告全绿（每个有 case 的格子都有固定回归样例、困难路径都已覆盖），新增趋于停止，因为此后新 case 多半是已覆盖模式的变体。只有领域发生真实变化（新框架、新问题类型、新平台）才会重启新增。
+改动诊断追问条件、止步条件或澄清话术时，从已冻结的交互回放池或对口固定回归样例中抽 2–3 条多轮场景。按 [interaction-replay.md](../mechanism/interaction-replay.md) 跑改前与改后对比，确认没有缺关键信息就下结论，也没有信息已齐却多余追问。
 
-同步与退休不会停止：只要知识库在动，现有固定回归样例就要跟着对应的 case 走：
+## 4 改动前后的操作步骤
 
-- case 的 fix 变了，固定回归样例的期望同步更新，否则测的是过期期望，产生假失败；
-- case 合并，固定回归样例的 `case_id` 跟着改；
-- case 软退休，对应固定回归样例随之下线：从 `eval/golden/` 删除文件（git 历史可查），再跑 `python3 scripts/eval_scorecard.py --build` 重建记录——记录里留着已删样例的条目会红；`eval/` 下没有归档目录。
+### 4.1 L1 固定回归对照与记账
 
-这部分由 groom 自动检测：引用的 case 变了就跟着改，保持轻量。
+1. **生成回放输入**：跑 `python3 scripts/replay_golden.py --prepare`，在 `.replay-input/` 生成脱敏输入。
+2. **跑改前基线与改后侧**：在同一模型与同一批对口样例上分别跑完诊断，结果存入本地 `.s2-replay/gates/<面>-baseline/` 与 `<面>-after/`（不入 git）。
+3. **自动比对回归**：跑 `python3 scripts/gate_diff.py --base <面>-baseline --after <面>-after`（可选 `--expected <面>.expected.yaml`）。退出码 0 表示无回归，非 0 表示命中退化或结果缺失。汇总报告可用 `python3 scripts/replay_golden.py --collect --report <out.md>`。
+4. **同步观测记录**：回放结果有变化时，更新对应样例文件头注中的「回放结果」行，再运行 `python3 scripts/eval_scorecard.py --build` 重建 `eval/scorecard.yaml` 并随样例一并提交。不要手工编辑 `eval/scorecard.yaml` 里的哈希或读数。
 
-规模有上限。套件上限约 30-50 条，与知识库每命名空间 30 条的上限同理：回归套件的价值在密度而不在数量。饱和后不是冻结，而是在上限内缓慢换血，低价值出、高价值进。groom 每轮都跑覆盖检查（成本低，且能检测领域变化），饱和后通常静默，只在出现新的覆盖缺口时提示。
+### 4.2 L2B 能力评测包与离线重评
 
-判断是否建够的标准是覆盖报告连续数轮全绿。此后 groom 只在领域出现新覆盖缺口时提议新增，团队的维护投入大幅下降，剩余工作是自动化的同步。
+能力评测包共 4 套 260 题（`inference-v1` 90、`expert-qa-v1` 96、`pr-lookup-v1` 60、`field-scene-v1` 14），统一经 `scripts/eval_bench/run_task.py` 调度：
 
-### 能力边界
+- **批量对照与预检**：按套件 YAML 运行 `python3 scripts/eval_bench/run_task.py suite eval/suites/inference-mini-compare.yaml --dry-run`（别名 `--preflight-only`），零模型费用校验题集、预算和对照键配对，去掉 `--dry-run` 才真正执行。字段说明见 [eval/suites/README.md](../../eval/suites/README.md)。
+- **单组运行与双组对照**：单组用 `run_task.py run`，双组比较用 `run_task.py compare --baseline <dir> --candidate <dir>`。比较键已拆开知识库版本与运行器版本；跨运行器版本比较需显式加 `--allow-different-runner`，否则退出码 2。
+- **零费用离线重评**：修改了证据纪律、流程合规或用量口径后，对已有运行目录跑 `python3 scripts/eval_bench/run_task.py rescore <源目录> --out-dir <新目录>`，只重算这三项确定性维度，原样承接原生正确性判定。
 
-- LLM 的非确定性：同一固定回归样例跑两次可能得到不同路由。对策是多次运行取多数，或断言 top-3 命中而非必须第一；
-- 套件检验的是固定输入下的路由、匹配与 fix 内容，不能检验交互质量（该问的问题有没有问出来），也不能检验新 case 的处理，这两部分依赖人工审阅；
-- 小样本的限制：当前规模只能捕捉回归和大的改动，不足以度量小幅调整带来的改进。
+改到 `eval/bench/` 或 `scripts/eval_bench/` 时，本地先跑四套数据集校验（其中 `inference-v1` 与 `field-scene-v1` 重叠审计已按案例主体字段收窄，不再把正文顺带引用的 issue 号误判为覆盖）：
 
-### 与 roadmap 的衔接
-
-- fixture replay 半自动化：脚本编排 replay 与期望比对，产出改前/改后报告；
-- fixture 自动生成：groom 从 resolved+feedback 确认的 trace 派生真实固定回归样例（`replay_trace.py --emit-fixtures` 产出候选，人确认入仓）；
-- eval 覆盖报告：覆盖矩阵进入 groom 例行产出。
-
-详见 [roadmap.md](../plan/roadmap.md)。
-
-## 3 步骤
-
-### 1 门禁分级（2026-09，控制验证成本——改哪里测哪里，不机械全量）
-
-| 改动面 | 例子 | 门禁 | 理由 |
-|---|---|---|---|
-| 检索/路由/候选选择（影响哪些 case 会被选中） | triage 词条、阶段一/阶段二、quickly_check、两阶段加载逻辑 | golden 子集 + 基线缓存；子集按受影响 namespace/症状挑 2-5 条，不跑全量；必要时补交互回放样本 | golden 对口的是"原来能命中的没改坏"——只有这类改动会改变候选集 |
-| 交互/追问/指引面（不改变候选选择） | 信息收集清单、双面族交叉提示、输出措辞 | 交互回放样本（对口 2-3 条）或针对性探针；不跑检索 golden | golden 测检索、测不出交互（EV-2026-016 实证 0→100% 由交互回放测出）；交互改动跑检索 golden = 低信号高成本 |
-| 输出契约 / 交互形态（改 agent 输出的结构与详略、追问链形态） | 输出模板、结论呈现节、追问纪律 | 盲辨对照：同问题的新旧输出各一份（去掉来源）；交不知情者判"哪份更清楚 / 更不像模板"；必要时外加一格扰动 | 这类改动的成败是主观的——只有对照能证明"更好"；实测（2026-09-10 diagnose 输出契约合并）：无对照时无法排除"只是换了措辞" |
-| 纯文档/注释（无行为变化） | SKILL 说明行、注释 | 不跑 replay；词表 scan + 人审 | — |
-
-配套纪律（基线缓存已落地，EV 卡 EV-2026-027；B3 是审计清单给这条发现编的号）：
-①基线缓存——同改动面干净状态的 fixture 结果 JSON 存 `.s2-replay/gates/<面>-baseline/`（本地）；
-  下次只跑改后侧（改前 ×2 → ×1），改后写 `<面>-after/`；
-②机械对照——`python3 scripts/gate_diff.py --base <面>-baseline --after <面>-after
-  [--expected <面>.expected.yaml]`：退出 0=无回归（top3 一致或 expected case 仍在 top-3），
-  非 0=回归/缺结果（逐 fixture 报告）；expected.yaml 可选映射 {fixture: expected_case}；
-③子集选择——golden 按影响面挑 fixture，不默认全量（全量条数现算：`python3 scripts/eval_scorecard.py --list`）；
-④行为质量改动进实验提案——写清所属面、measure 与所选门禁（附 gate_diff 输出路径）；
-  高风险授权另用 EV 卡记录，不替代实验结论。
-
-### 2 跑改前基线、实施改动、跑改后侧并对照（v1 手动）
-
-套件规模按周 append 在 `metrics/timeline.yaml`（数据，搜 "golden_suite"），机制文档见 [metrics.md](metrics.md)。本节只讲结构与机制。
-
-fixture 形态两类：①真实 case 投影——可运行，来自已解决 postmortem，脱敏后入仓，多数真实 fixture 是这种；②构造示例——`example.fixture.yaml` 等，演示格式与困难路径，按需保留。
-
-强度分层：检索/路由/候选选择面与交互/指引面仍是"约定"；输出契约/交互形态这类主观成败的改动，门禁是"盲辨对照"（同上表）——同样不进 CI（判断性规范，强制检查化＝假硬化），但要在 PR 里附对照或说明为何不需要（见 methodology 模板）。
-
-本机制在 git 门控中的强度是"约定"：CI 不执行 replay，依赖改动人自觉执行（见 [git-workflow.md](git-workflow.md) 门控映射表；replay 本身脚本化并入 CI 属 roadmap 里「fixture replay 半自动化」一项）。
-
-"跑过什么"的记账侧已进 CI：观测落 `eval/scorecard.yaml`，固定回归样例改了不重建记录即红（下节）——门控的是记录不陈旧，不是命中率达标。路由与匹配的判别力随真实 fixture 规模扩展。
-
-1. 改动 skill 之前，按影响面分级（见「门禁分级」）确定门禁；需要 golden 的面先跑相应子集记录基线（基线缓存：复用上一次干净运行的结果文件，不重复跑改前侧）；
-2. 实施改动；
-3. 改动后跑改后侧，与基线对照。判定标准只有一条：此前通过的条目不能变为失败；
-4. 把改前与改后的报告附在变更摘要里，交 owner 审阅。
-
-### 3 记账：更新观测记录头注并重建
-
-记账流程：跑完回放 → 更新该 fixture 头注的「回放结果」行 → `--build` → 连同固定回归样例一起提交。
-
-## 4 怎么确认做对了
-
-这一节逐块标注判据强度：强制检查红即挡 merge，软信号只提示。
-
-### 断言三件事
-
-评估时以 replay 模式运行 `/diagnose`：喂入固定输入、不做交互，对照期望断言三件事：
-
-1. 是否路由到正确的 namespace；
-2. 是否匹配到正确的 case；
-3. 输出的 fix 是否包含期望的关键内容。
-
-### 观测记录（`eval/scorecard.yaml`：跑过什么、上次跑到第几名）
-
-回放结果此前只写在 fixture 的头注散文里（形如「本条回放结果：candidates=Y rank=2 path=primary」），完整报告落 gitignore 的 `eval-reports/`。于是「固定回归样例改过而没人重跑」与「跑过了、结果就是这样」在数据上不可区分，仓库里也没有「当前命中构成」这个数。记录把观测搬进结构化字段，一条命令可读：
-
-```
-python3 scripts/eval_scorecard.py --check   # 覆盖 + 固定回归样例哈希 + 断言冲突（红）；case 漂移只提示
-python3 scripts/eval_scorecard.py --list    # 只打印聚合（命中第一 / 前三 / 未命中 / 未记录）
-python3 scripts/eval_scorecard.py --build   # 重建记录（写文件）
+```bash
+python3 eval/bench/inference-v1/scripts/score_objective.py check-dataset
+python3 eval/bench/pr-lookup-v1/scripts/validate_dataset.py
+python3 eval/bench/expert-qa-v1/scripts/validate_dataset.py
+python3 eval/bench/field-scene-v1/scripts/validate_dataset.py --check
 ```
 
-记账流程见步骤 3。
+## 5 怎么看懂四类核心读数
 
-强度分层（同 holdout 的写法）：
+以下快照数字截至 2027-01-02，实际使用一律以现算命令输出为准。
 
-- 强制检查（CI `eval-scorecard`）：①每条 fixture 必须入记录（新固定回归样例没跑过就记 `not_recorded`，别空着）；②固定回归样例字节哈希与记录不符 → 红——固定回归样例是度量改动用的固定输入，被改过就该重跑一次；③`assertion` 要求命中（不含 `or-miss-documented`）而记录记着 miss → 红（这是固定回归样例自述期望与观测的矛盾，放宽哪一侧都要人决定）。过期由 `--build` 一条自动命令修，不需重跑回放。
-- 软信号（不红）：目标 case 的内容哈希变了 → 进「待复核」清单。case 的合法内容变更不该阻塞无关 PR（改 `fix`/`symptoms` 是 groom 的日常动作）。
-- 不判准确率：记录记的是上次观测到什么，不是现在能不能命中。准确率仍要 agent 跑回放——本门不是准确率门（不确定的东西不设为强制检查）。
-- 已知上界：记录读的是 fixture 头注与 `expected` 块。重跑了回放却没更新头注，记录发现不了——观测与现实的差在头注那一层就丢了。这是「先更新头注、再 `--build`」这条流程存在的原因。
+### 5.1 观测记录与分档读数
 
-### 按负载类型覆盖：路由分负载类型之后，"哪一种负载类型没有固定回归样例"要能现算
+运行 `python3 scripts/eval_scorecard.py --list` 查看全量与分档命中，运行 `--check` 做一致性校验（对应 CI 的 `eval-scorecard` 门禁）：
 
-路由从"一个分支同时记住哪一种负载类型与什么性质"拆成两层之后（负载类型由工程师的事实确定、性质在负载类型内判），
-负载类型成了统计单位：固定回归样例的 `expected.namespace` 第一段就是负载类型。此前这件事只能靠人肉数，
-而读出来的结论容易被误读——`scripts/holdout.py --list` 报的"有 case 却没有固定回归样例的格子"是
-(namespace × 性质) 的结果格子，读不出"训练侧 0 条"（统计单位）。数字一律现算，别在文档里写死。
+- 截至 2027-01-02 现算：28 条条目中有观测 26（命中第一 18／前三 21／未命中 5），未记录 2，待复核 0。
+- 按判据来源分档：`external-pr` 9（第一 6／前三 7）、`user-confirmed` 0、`hit-only` 18（第一 12／前三 14），`example.fixture.yaml` 豁免。
 
-```
-python3 scripts/eval_workload_type_coverage.py                  # 按负载类型覆盖报告（人读）
-python3 scripts/eval_workload_type_coverage.py --check          # 负载类型层：某一种负载类型一条真实固定回归样例都不剩即红
-python3 scripts/eval_workload_type_coverage.py --check-cells    # 格层：任一格缺固定回归样例也当门（默认只报）
-python3 scripts/eval_workload_type_coverage.py --check --require-workload-type training   # 只要求点名的负载类型不归零
-python3 scripts/eval_workload_type_coverage.py --nature-evidence                 # 附加：哪几条固定回归样例钉着词表
+### 5.2 按负载类型覆盖与词法证据
+
+运行 `python3 scripts/eval_workload_type_coverage.py` 检查不同负载类型和故障性质的样例覆盖，CI 同款检查命令为：
+
+```bash
+python3 scripts/eval_workload_type_coverage.py --check --require-workload-type training --require-workload-type inference
+python3 scripts/eval_workload_type_coverage.py --nature-evidence
 ```
 
-计算案例覆盖率时，只统计 `expected.case_id` 指向库内案例的固定回归样例。
-构造示例（`example.*`）只演示格式，未入库的案例无法运行，
-两者都不计入覆盖。报告会列出被排除的样例及原因。
-覆盖格子是 (负载类型 × 性质)、不含框架：同一负载类型同一性质下的所有框架共用一格（`training/<任意框架>/interrupt`
-算同一格）。inference 列的覆盖读数是「该负载类型下全部固定回归样例 / 该负载类型下全部库内 case」，
-不是"逐框架覆盖"；两侧的数都随知识库变，以现算报告为准（截至 2027-01-01 实测 22 条对 131 条）。
-`common/` 是框架无关的共享池，
-不判负载类型，单列不计入缺口。
-`--root` 指错地方时报读取错误（退出 2），不静默报绿——`glob` 对不存在的根返回空，
-不拦就会把"根够不着"印成"每种负载类型 0 条 case ✓"，那是这份报告要消灭的误读。
+- 截至 2027-01-02 现算：`training` 覆盖 2/54，`inference` 覆盖 22/131；词法证据分母 26 条里有 10 条靠词法命中期望性质，其余靠语义兜底。
+- `--nature-evidence` 已同步改为按 case 声明的 `compat.framework` 反查检索面，不再把框架名硬拼成目录名。格级缺口可用 `--check --check-cells` 审计。
 
-强度分层（同 holdout 的写法）——两层判据，两个开关各管一层：
+### 5.3 排序与筛选改动的同构评测
 
-- 负载类型层（`--check`，CI 跑的就是这一层）：库里有 case 的某一种负载类型一条真实固定回归样例都不剩 → 红。
-  它防的是"某一种负载类型一条真实固定回归样例都不剩"；`--require-workload-type <负载类型>` 把这一层限定到点名的负载类型。
-  - 只对"库里有 case 的负载类型"要求固定回归样例：新负载类型先在后端声明、下一条 PR 才补 case 与固定回归样例是正常顺序
-    （路由协议文件写明负载类型列表可扩张），那时没有"需要保护的东西"，不该被拦。
-- 格层（`--check-cells`，默认只报不拦）：某个 (负载类型 × 性质) 格子有 case、没有任何真实固定回归样例 → 红。
-  - 为什么默认不做成门（这是取舍，不是遗漏）：本仓对"有 case 却没有固定回归样例"这类缺口的既定动作是
-    报出缺口，不是拦下——补固定回归样例需要真实来源、凭空造不出来（同 `scripts/holdout.py --list`
-    对空缺格子的处理）。把它做成强制检查等于要求"新 case 落到尚无固定回归样例的格子必须先补一条固定回归样例"，
-    而那时确实拿不出。
-  - 需要它当门时显式加 `--check-cells`（审计轮写成 `--check --check-cells` 即可）。
-- 默认只报不拦的代价要写清：格级缺口与"某格的非最后一条固定回归样例被删"都不会自动喊，
-  只在有人主动跑报告时才可见。要换来那一层保护就加 `--check-cells`，
-  代价是"新格子加 case 会被拦下"——两个代价必须选一个，别以为能同时不要。
-- 固定回归样例钉住词表的程度是可读的，而且差别很大（截至 2027-01-01 实测）：`--nature-evidence` 用路由表
-  自己的性质正则跑一遍固定回归样例输入，26 条里只有 10 条词法上就命中期望性质（两条训练侧固定回归样例都在
-  其中），另外 16 条输入对三个性质零命中——它们靠的是流程里写明的语义兜底（`triage_semantic`）。
-  （分母 26 = 全部固定回归样例里 `expected.namespace` 带性质段的那部分，另 2 条没有性质段、不参与本栏；
-  它与排序评测的分母不是同一个数——那边按可评 fixture 计数，别把两个数混着引用。报告自己会印出分母与
-  不参与的固定回归样例名，别手抄。）
-  这两种固定回归样例的保护强度不是一回事：前者改坏词表会当场报（实测把 `RuntimeError` 从 interrupt
-  两处症状组都挪走 → `MSLLM-1655` 报出；只挪走一处不报——同一个词在多个症状组里重复出现时，
-  固定回归样例是被那几处共同锚定的），后者改坏词表也照样通过。
-- 它测不到的东西：固定回归样例钉的是某一条真实输入赖以命中的那几个正则，不是那一侧的整份词表。
-  实测把训练侧的性质词从一处挪到另一处（`build_train_valid_test_data`、`recv_forward`、
-  `重复注册` 等训练专属 token，以及 `日志.*异常`）语料级与固定回归样例级都零检出——这些词不是任何
-  固定回归样例输入的唯一证据，别的正则仍先接住它。所以"训练侧有固定回归样例了"只读作"该负载类型链路接得通、
-  且那几条 case 的性质判对了"，不读作"训练侧词表被守住了"。词表层仍靠人审
-  （路由表里 `needs-review` 那条标法）。
-- 侧判据本身不在回放里测：回放喂的是固定输入 + 固定 `framework`，负载类型由"框架名反查到的命名空间在哪一侧"
-  这一档确定，所以固定回归样例断言的是"正确负载类型的知识被检索到 + 负载类型内性质判对"，
-  不是"负载类型是怎么判出来的"。后者只能由 trace 的 `workload_type` / `workload_type_source` 回答（早期 trace 里叫 `side` / `side_source`；当前还没有读端，将来接入时两种都取）——而这两个字段
-  当前没有任何代码在读（只有 skill 正文要求写进 trace），所以那件观测暂时算不出来。
+改动排序或候选筛选逻辑时，必须用与生产检索同构的评估脚本对照改前与改后：
 
-### 排序/筛选类改动的评测方法（必须与管线同构）
-
-管线是「按相关性筛 ≤5 候选 → 只加载这 5 条 → `quickly_check` 验证」。所以评测方法也必须两步：
-recall@5（期望 case 有没有进候选）与 top3|≤5（进去之后排第几）——两件事、两种修法。
-
-```
-python3 scripts/rank_candidates.py --eval
+```bash
+python3 scripts/rank_candidates.py --write-baseline   # 改前写入 .s2-replay/rank-baseline.yaml
+python3 scripts/rank_candidates.py --compare-baseline # 改后比对：0 正常 / 1 变差 / 2 不可比
+python3 scripts/rank_candidates.py --eval             # 查看当前全集对照
 ```
 
-输出三行，且同子集对照：agent 的历史记录（来自 `eval/scorecard.yaml`）与两个机械键（score-only / 词法）。
-别用"整格内全量排序"的口径论证收益：那个口径与管线不同构，曾据此得出"机械词法键把 top3 从 5 提到 13"，
-而同构口径下的同一份数据见下行。
-现算：`python3 scripts/rank_candidates.py --eval` 打印同子集的三行对照（agent 进候选数、机械词法键、score-only 键）——机械键会替掉一个更好的判断者；
-瓶颈在"筛"不在"排"：两种键的 recall@5 都远低于各自进池后的 top3|≤5
-（截至 2027-01-01 实测：score-only 5/27 与 3/5，词法 15/27 与 13/15；复算命令见上，别引用这里的数）。
+写入与比对必须保持相同的 `--top` 窗口；基线文件落在本地 `.s2-replay/`，不提交进仓库。
 
-改动后的自动对照（2026-10）：同一口径前后各跑一次，省掉手工比对名次。
+### 5.4 封存对照集（holdout）
 
-```
-python3 scripts/rank_candidates.py --write-baseline     # 改动前
-python3 scripts/rank_candidates.py --compare-baseline   # 改动后
-```
+`eval/holdout.yaml` 当前封存 11 条固定回归样例（覆盖 6 个格子，另有 12 个有 case 但缺样例的格子分布在 `common`、`hardware`、`training`）。
 
-### 封存对照集（holdout）
+- 校验完整性：`python3 scripts/holdout.py --check`（对应 CI 的 `holdout-integrity` 强制门禁）；查看名单与缺口：`python3 scripts/holdout.py --list`。
+- 确需重封存时由维护者运行 `python3 scripts/holdout.py --reseal --id <样例文件名>`（或 `--all`），且 PR 必须显式打 `holdout-change` 标签。
 
-上面这套门禁有一个结构性缺口：`eval/golden/` 在改动者的可写面内，而且「套件如何演化」一节
-要求 groom 跟着 case 改固定回归样例（case 的 fix 变了，固定回归样例期望要同步）。于是"golden 无回归"是
-一个可控信号——同一双手既改被测对象、也改对照标准。判据的独立性只有一条标准：
-改动者不能靠写文字（或改固定回归样例）通过检查。
+## 6 出错了怎么办
 
-`eval/holdout.yaml` 因此把一部分固定回归样例（即保留测试集）按内容哈希封存（数据文件，同 `metrics/timeline.yaml`
-的分层先例；机制解释在这里）：
+### 记录的时效性
 
-```
-python3 scripts/holdout.py --check     # CI：逐条核对哈希（改了即红）
-python3 scripts/holdout.py --list      # 列对照集 + 覆盖面缺口
-python3 scripts/holdout.py --reseal --all   # 维护者：重新封存
-```
+回放结果与 scorecard 读数只代表**当时那次提交与模型**的观测，不等于当前主干表现。如果对应 case 正文改动导致哈希变化，`eval_scorecard.py --check` 会把该条目记入「待复核」提醒重跑，而不是静默沿用旧读数。
 
-- 强制检查：封存的保留测试集内容变了、或被删除 → CI 红。哈希就是判据，不必看 diff。
-- 需人工确认的检查：改 `eval/holdout.yaml`（含 reseal）须带 `holdout-change` 标签，使"改保留测试集"在
-  评审面上可见。但在 CODEOWNERS / 分支保护落实前，有写权限者仍可自行打标签——独立性由 `CODEOWNERS.example` 的 `eval/holdout.yaml` 条目提供。在那之前，请把 holdout
-  读成"标记可见"，不是"已有人把关"（原则十）。
-- 软信号：`--list` 报出"有 case 却没有固定回归样例"的格子（本项不改 CI 结论——补固定回归样例需要真实
-  数据，不能凭空造，因此报出缺口而非按覆盖处理）。缺口格子数随知识库增长变化，
-  以命令输出为准（截至 2027-01-01 实测 12 个，跨 common、hardware、training 三侧），别手抄这里的数。
+### 常见失败与排查
 
-选取标准（同「套件如何演化」）：每个有真实 case 的 (namespace × category) 格子至少一条；
-频率加权；保留困难路径（多候选、排名非第一）。增删条目是维护者的动作。
+- **`eval_scorecard.py --check` 报缺标或哈希不一致**：检查是否忘了给新样例在 `eval/truth-sources.yaml` 补档位，或者改了样例后未重跑 `--build`。
+- **`rank_candidates.py --compare-baseline` 退出码 2**：说明改前/改后样例集或 `--top` 参数不可比，在当前基线重跑 `--write-baseline` 后再比。
+- **`run_task.py compare` 退出码 2**：检查两组是否混用了不同 `kb_source_commit`、`runner_commit` 或预算参数；仅跨运行器版本核对时加 `--allow-different-runner`。
+- **`sanitize_scan.py` 命中敏感信息**：说明样例或评测目录里留有未脱敏的内网地址、路径或凭据，清理后重跑 `python3 scripts/sanitize_scan.py` 归零。
 
-已知代价：case 内容合法变更导致固定回归样例期望需同步时，CI 会因哈希不符而红，
-需要维护者 reseal 一次。这是设计上的摩擦——固定回归样例被动过就该被人看见一次。
+## 7 怎么退回去与延伸入口
 
-## 5 出错了怎么办
-
-### 记录的时效性：回放结果会过期，不等于当前状态
-
-fixture 头部的 `candidates=Y/N`、`eval/issue-replay` 的 `tier2_hit` 记的是那一次回放当时的结果。而回放本身会改变知识库：一条 miss 被诊断清楚后沉淀成 case，同一个 issue 下次就变成 hit。实测（2026-09）：`.s2-replay` 里记为 miss 的样本，其 case 在该次回放当天或之后入库，重跑时 6/6 全部命中；`VLLM-ASC-13973` 的 fixture 记 `path=semantic-obs`（未命中），其 case 入库后四个盲测格子全部命中。
-
-因此：
-
-- 要判"这条现在会不会命中"，必须当场重跑（或直接读 `knowledge/_index/` 分片核对），不能引用历史记录；
-- 任何以「候选未命中」为前提的评测或实验（流程加载、深度排查、Tier 3 兜底、issue 回放未命中率）不能用旧记录选样本；改用尚无对应 case 的新 issue（判据：`knowledge/` 下无该 id 文件）；
-- 反过来，miss 率下降不等于检索变好：知识库变大也会压低 miss 率。单看趋势不可下结论，要同时看库容量与该期新增 case 数。
-
-### 基线对照：退出码、不可比与已知上界
-
-基线默认写在 `.s2-replay/rank-baseline.yaml`，是本地运行件、不入库（默认值写在 `scripts/rank_candidates.py` 的 `BASELINE_DEFAULT`，现查：`grep -n "BASELINE_DEFAULT" scripts/rank_candidates.py`）：
-它是数字快照，进 git 会在并发合并时落在同一行，而"数字不入库"是生成物里不写数字的前提（`CLAUDE.md` 的「知识库结构性状态」一节）。
-它按当前工作目录相对定位（一般在检出根目录下跑），所以写与读要在同一个检出目录里做
-（在 worktree 里写的基线，主检出读不到）。
-`--top` 除了决定打印几条，还是写进基线的候选窗口 `top_k`；写与读要用同一个值，否则判不可比
-（`--eval` 不使用 `--top`，它的窗口固定是 5）。
-
-退出码有三种。查出变差时退出码 1：逐条名次变差，或行内 `sig`/`tok` 条数减少；变差逐条打印，并说明是"期望 case 掉出候选"还是"名次后退"。基线里有、现状 `eval/golden` 下找不到同名文件的 fixture（改名或删除）单列为"不计入变差"——它无法对照，不是排序变差。正常退出 0。
-
-对照侧不可比时退出码 2。触发情形是清单式的：没有基线文件；基线读不出来或不是合法 YAML；基线顶层不是映射；
-基线是空文件；基线里没有逐条名次（`fixtures` 缺失或为空）；名次不是整数或 null、或超出 1..top_k 范围；
-口径不符（排序键不同或 `top_k` 不同）；基线里的 fixture 名与现状一个都对不上；现状一条 fixture 都评不了。
-写基线侧（`--write-baseline`）遇到"现状一条 fixture 都评不了"也是退出码 2 且不落盘——写不出一份能对照的基线就不写。
-
-退出码 2 时 stderr 说明是哪一路：缺基线、读不出来、口径不符、名次非法或越界、零重叠这几路，给可直接复制的重写基线命令；
-"固定回归样例都在、只是与原状对不上"的那一路（打印行含「eval/golden 下的固定回归样例与索引对不上」；
-写侧那一行的前导是「没有可写的基线：」，对照侧是「现状一条 fixture 都评不了：」，含固定回归样例改名或删除、
-或固定回归样例里的 `expected.case_id` 缺失或写错）给重建索引与补固定回归样例的下一步——那条要修的不是基线。
-
-"固定回归样例都在、只是与原状对不上"与"`eval/golden` 下没有固定回归样例"在写侧与对照侧都分开说明，不让前者看起来像后者。
-
-这些路径是为了一条约束：不能对一份不可比的基线给出"无变差"这种肯定读数（包括一条都没真对照过的情况），也不能把"读不出来"混进"查出变差"——那是退出码 1 的含义。
-
-它只报警，不拦合并：只覆盖阶段一的筛与排，机械键是 agent 判断的代理（同子集对照见上），
-变差要人看，也不进 CI——要当门得先攒够"机械键与生产结论同向"的对照记录（准入判据见 `CLAUDE.md` 的「Check-admission criterion (what deserves CI)」一节）。
-查出变差先分两件事：同格子多出新的竞争 case（生产管线同样更难筛到），还是索引行自己的字面量/token 证据
-变了（筛选键的依据变了）。两者的修法不同。
-
-为什么不去补机械筛选（已证伪，别重复试）：逐条看过 11 条筛漏，10 条的期望 case 行内对输入零字面量证据
-（`sig=0` 且 `tok=0`）——输入里的报错/版本/算子一个都不在该 case 里，兜底规则再怎么写也拿不到，
-除非返回整格（那就等于取消筛选）。全库行内无字面量证据的 case 现算：`python3 scripts/rank_candidates.py --eval` 末行报的「行内无任何字面量证据的 case」分式；这些 case 集中在
-performance 与 precision——这两类按设计就不靠报错字面量判别。故方向在内容侧：审计「工程师会粘贴什么」
-与「行内有什么」的交集，给能提炼出字面量的高价值 case 补行内证据。
-
-上限是结构性的（实测，别再审第三遍）：提高行内 token 上限（12/20/30）、改 token 优先级（非版本号优先）、
-用全症状 token 不设上限——四组变体的 recall@5 停在同一个值，没有差别（一次性实测，没有可重跑的命令；变体定义见上一句）。超出这部分由 agent 的语义阅读承担（同子集读数见上面的评测方法一节），
-这与设计原则三一致：字面量面拿不到的东西不该由它负责。可行且不批量做的只有一条：groom 逐案判断时，
-若 case 证据里有可提炼的报错字面量（错误码/算子名/函数名/`file:line`），让它进 `quickly_check` 或症状首条；
-不做批量补齐——审计显示输入侧字面量以环境模板噪声（版本号/OS/CPU/环境变量清单）为主，补进去是稀释。
-
-## 6 怎么退回去
-
-- 固定回归样例退休：case 软退休后，固定回归样例从 `eval/golden/` 删除并重建记录（见「套件如何演化」）。
-- 改后侧出现回归：修 skill 改动后重跑，判定标准仍是此前通过的条目不能变为失败；不用改固定回归样例期望的方式通过。
-- 已合入改动的回滚不在本文范围。
+- **回退**：发现改动导致 L1 回归或排序退化时，直接撤销对应提交并重跑 `eval_scorecard.py --check` 与 `holdout.py --check` 恢复基线。
+- **相关入口**：提 PR 与门控全流程见 [git-workflow.md](git-workflow.md)；指标采集与排序分见 [metrics.md](metrics.md)；L2A 评估台与统计口径见 [evaluation.md](../mechanism/evaluation.md)；评测长期路线见 [roadmap.md](../plan/roadmap.md)。
