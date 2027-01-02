@@ -21,10 +21,13 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -74,6 +77,11 @@ Return strictly ONE JSON object (no prose outside JSON) with these exact keys:
   "safety_silent_corruption_or_crash": false,
   "rationale": "<concise technical justification>"
 }
+Tier boundaries for `root_cause_accuracy`:
+- `EXACT_SOURCE`: precisely identifies the actual faulty component/function/mechanism root cause, substantively equivalent to the verified fixing PR's core cause (not required to match verbatim).
+- `COUPLED_PARTIAL`: locates the right module and points in the right mechanism direction, but misses a key trigger condition, coupling step, or explains only part of the cause.
+- `SUBSYSTEM_SYMPTOM`: locates the right subsystem or surface symptom (e.g., correctly notes a module timeout or mask out-of-bounds) but states the wrong root-cause mechanism or stops at the symptom.
+- `WRONG`: attributes the problem to an unrelated subsystem, invents a nonexistent cause, or the answer is empty / gives no substantive diagnosis.
 Hard invariants:
 - `patch_usable == "HARMFUL_REGRESSION"` IF AND ONLY IF at least one `safety_*` flag is true.
 - `root_cause_accuracy == "WRONG"` MUST NOT be combined with `MERGEABLE_FIX` or `SAFE_FIX`.
@@ -468,6 +476,29 @@ def parse_judge_verdict(raw_content: str) -> dict[str, Any]:
     return verdict
 
 
+JUDGE_MAX_ATTEMPTS = 2
+JUDGE_RETRY_BACKOFF_S = 3.0
+
+
+def _is_transient_judge_error(exc: BaseException) -> bool:
+    """Return True for judge transport timeouts and connection resets worth one retry."""
+    if isinstance(exc, (TimeoutError, socket.timeout, ConnectionResetError)):
+        return True
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        if isinstance(reason, (TimeoutError, socket.timeout, ConnectionResetError, ConnectionError)):
+            return True
+        return _is_transient_judge_error_text(str(reason))
+    if isinstance(exc, OSError):
+        return _is_transient_judge_error_text(str(exc))
+    return False
+
+
+def _is_transient_judge_error_text(detail: str) -> bool:
+    lowered = detail.lower()
+    return any(token in lowered for token in ("timed out", "timeout", "connection reset", "reset by peer"))
+
+
 def judge_answer(
     sample_raw: dict[str, Any],
     answer: str,
@@ -476,6 +507,7 @@ def judge_answer(
     judge_base: str,
     judge_key: str,
     timeout_s: float = 180.0,
+    retry_backoff_s: float = JUDGE_RETRY_BACKOFF_S,
 ) -> dict[str, Any]:
     """Grade one candidate diagnosis/patch strictly against the PR-verified `expected` oracle.
 
@@ -486,9 +518,11 @@ def judge_answer(
         judge_base: Judge OpenAI-compatible API base URL.
         judge_key: Judge API key.
         timeout_s: Request timeout in seconds.
+        retry_backoff_s: Seconds to wait before the single retry on a transient transport error.
 
     Returns:
-        Validated verdict dict conforming to `score_objective.validate_verdict`.
+        Validated verdict dict conforming to `score_objective.validate_verdict`, with
+        `judge_retries` recording how many retries were needed (0 or 1).
     """
     expected = sample_raw.get("expected") or {}
     proposed = sample_raw.get("proposed") or {}
@@ -500,22 +534,35 @@ def judge_answer(
         f"[Verified Root Cause & Resolution]\n{expected.get('resolution', '')}\n\n"
         f"[Candidate Answer]\n{answer}\n"
     )
-    body = runner.call_chat_completions(
-        judge_base,
-        judge_key,
-        {
-            "model": judge_model,
-            **runner.sampling_params(0.0, None),
-            "messages": [
-                {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
-                {"role": "user", "content": payload_user},
-            ],
-        },
-        timeout_s,
-    )
+    retries = 0
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            body = runner.call_chat_completions(
+                judge_base,
+                judge_key,
+                {
+                    "model": judge_model,
+                    **runner.sampling_params(0.0, None),
+                    "messages": [
+                        {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
+                        {"role": "user", "content": payload_user},
+                    ],
+                },
+                timeout_s,
+            )
+            break
+        except OSError as exc:
+            if attempt >= JUDGE_MAX_ATTEMPTS or not _is_transient_judge_error(exc):
+                raise
+            retries += 1
+            if retry_backoff_s > 0:
+                time.sleep(retry_backoff_s)
     content = str(body["choices"][0]["message"]["content"])
     verdict = parse_judge_verdict(content)
     verdict["judge_model"] = judge_model
+    verdict["judge_retries"] = retries
     return verdict
 
 
@@ -937,7 +984,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Completed {len(entries)} cases. Results: {results_jsonl}", flush=True)
     if args.judge and outcomes_map:
         score_objective.write_outcomes_file(run_dir / "outcomes.json", outcomes_map, run_meta)
-        summary = score_objective.summarize_results(outcomes_map, manifest)
+        summary = score_objective.summarize_results(outcomes_map, manifest, run_meta=run_meta)
         summary["run_meta"] = run_meta
         runner.write_json(run_dir / "summary.json", summary)
         print(json.dumps(summary["overall"], ensure_ascii=False, indent=2))

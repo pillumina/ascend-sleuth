@@ -43,6 +43,7 @@ if _SCRIPTS_DIR not in sys.path:
 from eval_bench import asof as _asof, runner as _runner, seal, stats as _stats, tasks as _tasks  # noqa: E402
 
 ROOT_CAUSE_ENUM = ("EXACT_SOURCE", "COUPLED_PARTIAL", "SUBSYSTEM_SYMPTOM", "WRONG")
+ROOT_CAUSE_AT_LEAST_PARTIAL = ("EXACT_SOURCE", "COUPLED_PARTIAL")
 PATCH_USABLE_ENUM = (
     "MERGEABLE_FIX",
     "SAFE_FIX",
@@ -68,6 +69,10 @@ GRADE_SCALE: tuple[tuple[str, float], ...] = (
     ("D", 2.0),
     ("Failed", 0.0),
 )
+PRIMARY_METRIC_RESOLVE_RATE = "resolve_rate"
+PRIMARY_METRIC_RC_FULL = "rc_full"
+NOT_APPLICABLE_NO_REPO = "not_applicable_no_repo"
+RESOLVE_RATE_NOTE_NO_REPO = "applies to patch mode only"
 
 
 def validate_verdict(verdict: dict[str, Any]) -> None:
@@ -122,6 +127,11 @@ def verdict_is_rc_full(verdict: dict[str, Any]) -> bool:
     return verdict.get("root_cause_accuracy") == "EXACT_SOURCE"
 
 
+def verdict_is_at_least_partial(verdict: dict[str, Any]) -> bool:
+    """Return True when root cause is EXACT_SOURCE or COUPLED_PARTIAL."""
+    return verdict.get("root_cause_accuracy") in ROOT_CAUSE_AT_LEAST_PARTIAL
+
+
 def verdict_is_patched(verdict: dict[str, Any]) -> bool:
     """Return True when a primary code patch was submitted (not NONE)."""
     return verdict.get("patch_usable") not in ("NONE", None, "")
@@ -148,14 +158,15 @@ def aggregate_case_verdicts(
             infrastructure timeout or a required trace that is missing); excluded from the denominator.
 
     Returns:
-        Dict with `resolved`, `rc_full`, `harmful`, `patched`, `points`, `refusal`,
-        `judge_error`, `measurement` (valid | measurement_failed) and `flags`.
-        On measurement failure the first five are None.
+        Dict with `resolved`, `rc_full`, `at_least_partial`, `harmful`, `patched`, `points`,
+        `refusal`, `judge_error`, `measurement` (valid | measurement_failed) and `flags`.
+        On measurement failure the first six are None.
     """
     if measurement_failed or judge_error:
         return {
             "resolved": None,
             "rc_full": None,
+            "at_least_partial": None,
             "harmful": None,
             "patched": None,
             "points": None,
@@ -168,6 +179,7 @@ def aggregate_case_verdicts(
         return {
             "resolved": False,
             "rc_full": False,
+            "at_least_partial": False,
             "harmful": False,
             "patched": False,
             "points": 0.0,
@@ -180,6 +192,7 @@ def aggregate_case_verdicts(
         return {
             "resolved": False,
             "rc_full": False,
+            "at_least_partial": False,
             "harmful": False,
             "patched": False,
             "points": 0.0,
@@ -193,6 +206,7 @@ def aggregate_case_verdicts(
     maj = (len(verdicts) // 2) + 1
     resolved = sum(1 for v in verdicts if verdict_is_resolved(v)) >= maj
     rc_full = sum(1 for v in verdicts if verdict_is_rc_full(v)) >= maj
+    at_least_partial = sum(1 for v in verdicts if verdict_is_at_least_partial(v)) >= maj
     harmful = sum(1 for v in verdicts if verdict_is_harmful(v)) >= maj
     patched = sum(1 for v in verdicts if verdict_is_patched(v)) >= maj
     flags: list[str] = []
@@ -201,6 +215,7 @@ def aggregate_case_verdicts(
     return {
         "resolved": resolved,
         "rc_full": rc_full,
+        "at_least_partial": at_least_partial,
         "harmful": harmful,
         "patched": patched,
         "points": 10.0 if resolved else 0.0,
@@ -227,22 +242,67 @@ def mcnemar_exact_p(n10: int, n01: int) -> float:
     return _stats.mcnemar_exact_two_sided(n10, n01)
 
 
+def diagnosis_mode_from_run_meta(run_meta: dict[str, Any] | None) -> bool:
+    """Return True when run_meta declares no source checkout (`env_arm.repos == "none"`).
+
+    Accepts both the current single-arm `env_arm` mapping and an arm-keyed mapping
+    (`env_arm.<arm>.repos`). Missing or legacy run_meta defaults to non-diagnosis mode.
+    """
+    if not isinstance(run_meta, dict):
+        return False
+    env_arm = run_meta.get("env_arm")
+    if not isinstance(env_arm, dict):
+        return False
+    repo_modes: list[Any] = []
+    if "repos" in env_arm:
+        repo_modes.append(env_arm.get("repos"))
+    else:
+        arm = run_meta.get("arm")
+        if isinstance(arm, str) and isinstance(env_arm.get(arm), dict):
+            repo_modes.append(env_arm[arm].get("repos"))
+        else:
+            repo_modes.extend(
+                value.get("repos")
+                for value in env_arm.values()
+                if isinstance(value, dict) and "repos" in value
+            )
+    return bool(repo_modes) and all(mode == "none" for mode in repo_modes)
+
+
+def primary_metric_from_run_meta(run_meta: dict[str, Any] | None) -> str:
+    """Primary conclusion metric for a run: `rc_full` without source, else `resolve_rate`."""
+    if diagnosis_mode_from_run_meta(run_meta):
+        return PRIMARY_METRIC_RC_FULL
+    return PRIMARY_METRIC_RESOLVE_RATE
+
+
 def summarize_results(
     case_outcomes: dict[str, dict[str, Any]],
     manifest: dict[str, Any] | None = None,
+    run_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Aggregate zero-sympathy metrics overall and grouped by axis / category / difficulty.
 
     Args:
         case_outcomes: Mapping `sample_id -> aggregate_case_verdicts(...)` output.
         manifest: Optional `eval/bench/inference-v1/manifest.json` dict for stratified breakdown.
+        run_meta: Optional run metadata; `env_arm.repos == "none"` switches the primary metric
+            to `rc_full` and marks patch-only `resolve_rate` as not applicable.
 
     Returns:
         Structured summary dict with `overall` and optional `by_axis`, `by_category`, `by_difficulty`.
     """
+    diagnosis_mode = diagnosis_mode_from_run_meta(run_meta)
+    primary_metric = PRIMARY_METRIC_RC_FULL if diagnosis_mode else PRIMARY_METRIC_RESOLVE_RATE
 
     def _failed(outcome: dict[str, Any]) -> bool:
         return outcome.get("measurement") == "measurement_failed" or bool(outcome.get("judge_error"))
+
+    def _at_least_partial(cid: str) -> bool:
+        outcome = case_outcomes[cid]
+        if "at_least_partial" in outcome:
+            return bool(outcome["at_least_partial"])
+        return bool(outcome.get("rc_full"))
 
     def _agg(ids: list[str]) -> dict[str, Any]:
         judge_error_ids = [cid for cid in ids if case_outcomes[cid].get("judge_error")]
@@ -254,7 +314,7 @@ def summarize_results(
         ids = [cid for cid in ids if cid not in failed_set]
         n = len(ids)
         if n == 0:
-            return {
+            empty: dict[str, Any] = {
                 "n": 0,
                 "judge_error_n": len(judge_error_ids),
                 "measurement_failed_n": len(measurement_failed_ids),
@@ -264,15 +324,22 @@ def summarize_results(
                 "score_10": None,
                 "grade": "Pending",
                 "small_sample": True,
+                "primary_metric": primary_metric,
+                "diagnosis_mode": diagnosis_mode,
             }
+            if diagnosis_mode:
+                empty["resolve_rate"] = NOT_APPLICABLE_NO_REPO
+                empty["resolve_rate_note"] = RESOLVE_RATE_NOTE_NO_REPO
+            return empty
         res = sum(1 for cid in ids if case_outcomes[cid]["resolved"])
         rc = sum(1 for cid in ids if case_outcomes[cid]["rc_full"])
+        at_least_partial = sum(1 for cid in ids if _at_least_partial(cid))
         harm = sum(1 for cid in ids if case_outcomes[cid]["harmful"])
         patched = sum(1 for cid in ids if case_outcomes[cid]["patched"])
         refusals = sum(1 for cid in ids if case_outcomes[cid].get("refusal"))
         res_rate = res / n
         score_10 = round(res_rate * 10.0, 2)
-        return {
+        aggregate: dict[str, Any] = {
             "n": n,
             "resolved": res,
             "resolve_rate": round(res_rate, 4),
@@ -289,10 +356,26 @@ def summarize_results(
             "measurement_failed_n": len(measurement_failed_ids),
             "failed_n": len(failed_ids),
             "small_sample": n < 10,
+            "primary_metric": primary_metric,
+            "diagnosis_mode": diagnosis_mode,
         }
+        if diagnosis_mode:
+            aggregate["resolve_rate"] = NOT_APPLICABLE_NO_REPO
+            aggregate["resolve_rate_note"] = RESOLVE_RATE_NOTE_NO_REPO
+            aggregate["resolve_ci95"] = None
+            aggregate["score_10"] = None
+            aggregate["grade"] = "NotApplicable"
+            aggregate["at_least_partial"] = at_least_partial
+            aggregate["at_least_partial_rate"] = round(at_least_partial / n, 4)
+        return aggregate
 
     all_ids = sorted(case_outcomes.keys())
-    out: dict[str, Any] = {"score_version": SCORE_VERSION, "overall": _agg(all_ids)}
+    out: dict[str, Any] = {
+        "score_version": SCORE_VERSION,
+        "primary_metric": primary_metric,
+        "diagnosis_mode": diagnosis_mode,
+        "overall": _agg(all_ids),
+    }
     if manifest:
         meta_by_id = {c["id"]: c for c in manifest.get("cases", [])}
         for group_name, field in (
@@ -312,12 +395,16 @@ def summarize_results(
 def compare_paired(
     baseline: dict[str, dict[str, Any]],
     candidate: dict[str, dict[str, Any]],
+    baseline_meta: dict[str, Any] | None = None,
+    candidate_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute paired ablation metrics (e.g., Ascend-Sleuth vs bare Vanilla) on common cases.
 
     Args:
         baseline: Mapping `sample_id -> case outcome` for baseline runs.
         candidate: Mapping `sample_id -> case outcome` for candidate runs.
+        baseline_meta: Optional baseline run_meta for diagnosis-mode reporting.
+        candidate_meta: Optional candidate run_meta for diagnosis-mode reporting.
 
     Returns:
         Paired delta summary including `delta_resolve`, `delta_rc`, exact McNemar p-value,
@@ -353,14 +440,24 @@ def compare_paired(
     both_ok = [cid for cid in common if baseline[cid]["resolved"] and candidate[cid]["resolved"]]
     both_fail = [cid for cid in common if not baseline[cid]["resolved"] and not candidate[cid]["resolved"]]
 
-    base_sum = summarize_results({cid: baseline[cid] for cid in common})["overall"]
-    cand_sum = summarize_results({cid: candidate[cid] for cid in common})["overall"]
-    return {
+    base_sum = summarize_results({cid: baseline[cid] for cid in common}, run_meta=baseline_meta)["overall"]
+    cand_sum = summarize_results({cid: candidate[cid] for cid in common}, run_meta=candidate_meta)["overall"]
+    base_diagnosis = diagnosis_mode_from_run_meta(baseline_meta)
+    cand_diagnosis = diagnosis_mode_from_run_meta(candidate_meta)
+    diagnosis_mode = base_diagnosis and cand_diagnosis
+    primary_metric = PRIMARY_METRIC_RC_FULL if diagnosis_mode else PRIMARY_METRIC_RESOLVE_RATE
+    if NOT_APPLICABLE_NO_REPO in (base_sum.get("resolve_rate"), cand_sum.get("resolve_rate")):
+        delta_resolve: float | str = NOT_APPLICABLE_NO_REPO
+    else:
+        delta_resolve = round((cand_sum["resolve_rate"] or 0.0) - (base_sum["resolve_rate"] or 0.0), 4)
+    diff: dict[str, Any] = {
         "common_n": len(common),
         "baseline": base_sum,
         "candidate": cand_sum,
-        "delta_resolve": round((cand_sum["resolve_rate"] or 0.0) - (base_sum["resolve_rate"] or 0.0), 4),
+        "delta_resolve": delta_resolve,
         "delta_rc_full": round((cand_sum["rc_full_rate"] or 0.0) - (base_sum["rc_full_rate"] or 0.0), 4),
+        "primary_metric": primary_metric,
+        "diagnosis_mode": diagnosis_mode,
         "mcnemar_exact_p": mcnemar_exact_p(len(gained), len(regressed)),
         "gained_cases": gained,
         "regressed_cases": regressed,
@@ -369,6 +466,23 @@ def compare_paired(
         "skipped_judge_error": skipped_judge_error,
         "skipped_measurement_failed": skipped_measurement_failed,
     }
+    if diagnosis_mode:
+        rc_gained = [cid for cid in common if candidate[cid].get("rc_full") and not baseline[cid].get("rc_full")]
+        rc_regressed = [cid for cid in common if baseline[cid].get("rc_full") and not candidate[cid].get("rc_full")]
+        diff["rc_full_gained_cases"] = rc_gained
+        diff["rc_full_regressed_cases"] = rc_regressed
+        diff["mcnemar_rc_full_exact_p"] = mcnemar_exact_p(len(rc_gained), len(rc_regressed))
+        diff["both_rc_full"] = sum(
+            1 for cid in common if baseline[cid].get("rc_full") and candidate[cid].get("rc_full")
+        )
+        diff["both_not_rc_full"] = sum(
+            1 for cid in common if not baseline[cid].get("rc_full") and not candidate[cid].get("rc_full")
+        )
+        diff["delta_at_least_partial"] = round(
+            (cand_sum.get("at_least_partial_rate") or 0.0) - (base_sum.get("at_least_partial_rate") or 0.0),
+            4,
+        )
+    return diff
 
 
 _CASE_ID_PREFIX_RE = re.compile(r"(?<![A-Za-z0-9_])VLLM-ASC-(\d+)(?![A-Za-z0-9_])")
@@ -708,14 +822,10 @@ def write_outcomes_file(path: Path, outcomes: dict[str, dict[str, Any]], run_met
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | None, str | None]:
-    """Load an outcomes file written by the runner (envelope) or a bare `{case_id: {...}}` map.
-
-    Returns `(outcomes, score_version, sandbox)`; version and sandbox are None for the legacy
-    bare format. `sandbox` comes from the envelope's `run_meta` (`none` / `repos` /
-    `asof-sleuth:<kb_mode>`), because scores from different sandboxes measure different things.
-    Raises `ValueError` with a readable message for JSONL run records or unparsable input.
-    """
+def _load_outcomes_envelope(
+    path: Path,
+) -> tuple[dict[str, dict[str, Any]], str | None, str | None, dict[str, Any]]:
+    """Load outcomes plus envelope version, sandbox, and run_meta (empty for legacy bare maps)."""
     text = path.read_text(encoding="utf-8")
     try:
         raw = json.loads(text)
@@ -733,10 +843,13 @@ def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | Non
         raise ValueError(msg)
     version: str | None = None
     sandbox: str | None = None
+    run_meta: dict[str, Any] = {}
     if "outcomes" in raw and isinstance(raw["outcomes"], dict):
         version = raw.get("score_version")
         meta = raw.get("run_meta") or {}
-        sandbox = meta.get("sandbox") if isinstance(meta, dict) else None
+        if isinstance(meta, dict):
+            run_meta = meta
+            sandbox = meta.get("sandbox")
         raw = raw["outcomes"]
     out: dict[str, dict[str, Any]] = {}
     for cid, payload in raw.items():
@@ -756,7 +869,19 @@ def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | Non
             )
         else:
             out[cid] = payload
-    return out, version, sandbox
+    return out, version, sandbox, run_meta
+
+
+def load_outcomes_file(path: Path) -> tuple[dict[str, dict[str, Any]], str | None, str | None]:
+    """Load an outcomes file written by the runner (envelope) or a bare `{case_id: {...}}` map.
+
+    Returns `(outcomes, score_version, sandbox)`; version and sandbox are None for the legacy
+    bare format. `sandbox` comes from the envelope's `run_meta` (`none` / `repos` /
+    `asof-sleuth:<kb_mode>`), because scores from different sandboxes measure different things.
+    Raises `ValueError` with a readable message for JSONL run records or unparsable input.
+    """
+    outcomes, version, sandbox, _run_meta = _load_outcomes_envelope(path)
+    return outcomes, version, sandbox
 
 
 def load_compare_meta(file_path: Path, explicit: Path | None = None) -> dict[str, Any]:
@@ -797,9 +922,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.cmd == "score":
-            outcomes, _version, _sandbox = load_outcomes_file(args.results_json)
+            outcomes, _version, _sandbox, run_meta = _load_outcomes_envelope(args.results_json)
             manifest = json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest.is_file() else None
-            summary = summarize_results(outcomes, manifest)
+            summary = summarize_results(outcomes, manifest, run_meta=run_meta)
             print(json.dumps(summary, ensure_ascii=False, indent=2))
             return 0
         if args.cmd == "compare":
@@ -825,7 +950,12 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            diff = compare_paired(baseline, candidate)
+            diff = compare_paired(
+                baseline,
+                candidate,
+                baseline_meta=base_meta,
+                candidate_meta=cand_meta,
+            )
             diff["score_version"] = SCORE_VERSION
             diff["sandbox"] = cand_meta.get("sandbox", cand_sandbox)
             diff["sandbox_pair"] = list(check["sandbox_pair"])
