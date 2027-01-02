@@ -5,6 +5,8 @@
   `eval_bench.scorers.call_scorer`，把逐题 `scores` 写入 `dimension_scores.jsonl` 与包内记录，
   把维度聚合写入 summary 的 `dimensions`。
 - `compare`：核对对照键与逐题 arm/env，输出联合表骨架并消费 `dimension_scores.jsonl`。
+- `rescore`：不调模型，对已有运行目录重算 evidence / compliance / usage 三个维度并写到全新目录
+  （逻辑与用法说明在 `eval_bench.rescore` 的模块 docstring）。
 """
 
 from __future__ import annotations
@@ -1489,7 +1491,7 @@ def _compare_command(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="eval/bench unified task entry: run and compare.")
+    parser = argparse.ArgumentParser(description="eval/bench unified task entry: run, compare and rescore.")
     sub = parser.add_subparsers(dest="subcommand", required=True)
 
     p_run = sub.add_parser("run", help="Preflight a task declaration, run its package runner, and execute declared scorers.")
@@ -1561,6 +1563,26 @@ def build_parser() -> argparse.ArgumentParser:
             "strip rules are unchanged."
         ),
     )
+    p_rescore = sub.add_parser(
+        "rescore",
+        help="Recompute the model-free dimensions (evidence / compliance / usage) of an existing run into a new directory.",
+        description=(
+            "确定性离线重评：读回已有运行目录的逐题原生结果，只重新执行不调模型的 evidence / compliance / usage "
+            "三个评分器（usage 评分器的维度名是 efficiency），正确性判定从源目录原样承接，结果写到全新的 --out-dir。"
+            "源目录一个字节不动；--out-dir 与源目录相同、在源目录内部、或已存在且非空时以退出码 2 拒绝。"
+            "某题沙箱原件目录缺失时照常重评，但在 stderr 与汇总文件的 rescore.warnings 里告警。"
+            "完整契约见 scripts/eval_bench/rescore.py 的模块 docstring。"
+        ),
+    )
+    p_rescore.add_argument("source", type=Path, help="Existing run directory to rescore (read-only).")
+    p_rescore.add_argument(
+        "--out-dir",
+        type=Path,
+        required=True,
+        help="New directory for the rescored run; must not be the source, inside it, or an existing non-empty directory.",
+    )
+    p_rescore.add_argument("--task", default=None, help="Optional task id, when run_meta lacks task_id or it is stale.")
+    p_rescore.add_argument("--pack-dir", type=Path, default=None, help="Pack directory containing manifest.json (needs --task).")
     return parser
 
 
@@ -1571,6 +1593,10 @@ def main(argv: list[str] | None = None) -> int:
         return _run_command(args)
     if args.subcommand == "compare":
         return _compare_command(args)
+    if args.subcommand == "rescore":
+        from eval_bench import rescore  # 局部导入：rescore 复用本模块的评分函数，顶层互导会成环
+
+        return rescore.rescore_command(args)
     return 2
 
 
