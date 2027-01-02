@@ -811,6 +811,7 @@ def main(argv: list[str] | None = None) -> int:
         harness_session = None if bridge_failed else (str(partial.get("harness_session") or "") or None)
         model_id = None if bridge_failed else (str(partial.get("model_id") or "") or None)
         network_policy = runner.network_policy_from_partial(None if bridge_failed else partial, args.backend)
+        answer_source = runner.answer_source_from_partial(None if bridge_failed else partial)
         usage = runner.collect_backend_usage(
             args.backend, res, trace_path=trace_candidate, harness_session=harness_session
         ).as_dict()
@@ -886,6 +887,7 @@ def main(argv: list[str] | None = None) -> int:
             "harness_session": harness_session,
             "model_id": model_id,
             "network_policy": network_policy,
+            "answer_source": answer_source,
             "usage": usage,
             "measurement": measurement,
             "flags": flags,

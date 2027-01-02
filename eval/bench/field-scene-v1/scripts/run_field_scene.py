@@ -513,6 +513,7 @@ def main(argv: list[str] | None = None) -> int:
                     harness_session = raw_session.strip()
 
             trace_path = runner.existing_trace_path(trace_candidate)
+            answer_source = runner.answer_source_from_partial(None if bridge_failed else partial)
             trace_text = (
                 trace_candidate.read_text(encoding="utf-8", errors="ignore")
                 if trace_path and trace_candidate
@@ -586,6 +587,7 @@ def main(argv: list[str] | None = None) -> int:
                 "judge_models": run_meta["judge_models"],
                 "trace_path": trace_path,
                 "harness_session": harness_session,
+                "answer_source": answer_source,
                 "usage": usage,
                 "measurement": measurement,
                 "flags": flags,

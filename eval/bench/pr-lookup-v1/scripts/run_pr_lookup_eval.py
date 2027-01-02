@@ -862,6 +862,7 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.rmtree(sleuth_dir, ignore_errors=True)
         pred, parse_ok = extract_prediction(cid, res.answer)
         trace_path = runner.existing_trace_path(trace_candidate)
+        answer_source: str | None = None
         if sandbox_error is not None:
             bridge_failed = False
             harness_session = None
@@ -872,6 +873,7 @@ def main(argv: list[str] | None = None) -> int:
             bridge_failed = bool(partial.get("bridge_failed")) or (args.backend == "cmd" and res.exit_code == 125)
             harness_session = None if bridge_failed else (str(partial.get("harness_session") or "") or None)
             model_id = None if bridge_failed else (str(partial.get("model_id") or "") or None)
+            answer_source = runner.answer_source_from_partial(None if bridge_failed else partial)
         usage = runner.collect_backend_usage(
             args.backend, res, trace_path=trace_candidate, harness_session=harness_session
         ).as_dict()
@@ -903,6 +905,7 @@ def main(argv: list[str] | None = None) -> int:
             "trace_path": trace_path,
             "harness_session": harness_session,
             "model_id": model_id,
+            "answer_source": answer_source,
             "usage": usage,
             "measurement": measurement,
             "flags": flags,

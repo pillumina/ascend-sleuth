@@ -689,6 +689,28 @@ def network_policy_from_partial(partial: Mapping[str, Any] | None, backend: str 
     return NETWORK_POLICY_OPEN
 
 
+# 答卷来源：桥回传的值，说明这一题的答卷是从哪来的。
+#   stdout          被测对象自己的 stdout；
+#   diagnose_report stdout 空（被测对象超时或只写了 trace）时，桥从 trace 头登记的位置回收的诊断报告；
+#   none            两者都没有（没有答卷）。
+# 这是信息字段：不进比较键、不改 measurement 判定。
+ANSWER_SOURCE_STDOUT = "stdout"
+ANSWER_SOURCE_DIAGNOSE_REPORT = "diagnose_report"
+ANSWER_SOURCE_NONE = "none"
+ANSWER_SOURCES = (ANSWER_SOURCE_STDOUT, ANSWER_SOURCE_DIAGNOSE_REPORT, ANSWER_SOURCE_NONE)
+
+
+def answer_source_from_partial(partial: Mapping[str, Any] | None) -> str | None:
+    """逐题记录里的 `answer_source`：桥回传的值；没回传或取值不认识就是 None。
+
+    只作信息记录：比较键与 measurement 判定都不看这个字段。
+    """
+    value = partial.get("answer_source") if isinstance(partial, Mapping) else None
+    if isinstance(value, str) and value in ANSWER_SOURCES:
+        return value
+    return None
+
+
 def _mentions_isolated_launcher(text: str | None) -> bool:
     """命令串或 JSON 列表里是否出现 dsh_isolated.sh：JSON 列表按文件名精确比，普通字符串按子串比。"""
     if not text:

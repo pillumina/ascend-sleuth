@@ -160,6 +160,7 @@ python3 scripts/eval_bench/run_task.py compare --baseline <基线运行目录> -
 
 - `--reasoning-effort <档位>`、`--max-tokens <上限>`：只传给 inference-v1，不设默认值。`openai-api` 后端给了才在请求体里加 `thinking: {type: enabled, clear_thinking: false}` + `reasoning_effort` 与 `max_tokens`；`cmd` 后端导出为 `EVAL_REASONING_EFFORT` / `EVAL_MAX_TOKENS`，隔离启动器把它们写进 dsh 覆盖文件（`agent-default-model` 的 `reasoningEffort`、模型条目的 `maxTokens`）。两个值都记进 `run_meta.reasoning_effort` / `run_meta.max_tokens`，不给记 `null`。
 - `--timeout-s`：运行器等待桥的硬超时。桥内的被测对象超时（`EVAL_TIMEOUT_S`）比它早一段（最多 30 秒、不少于 10%，如 600 秒时为 570 秒），这段时间留给桥回写 trace 与会话号。被测对象超时的题记 `valid` + `budget_exhausted`（计入分母，保留会话用量）；运行器硬超时才是 `measurement_failed`。
+- 答卷来源：被测对象的 stdout 为空或只有空白时，桥回收 trace 头登记的诊断报告当答卷并拷回本题目录 `diagnose_report.md`，stdout 非空时照旧用 stdout；partial 与逐题记录的 `answer_source` 记 `stdout` / `diagnose_report` / `none`，只作记录，不进比较键、不改测量判定。
 
 ### 5.5 扩展指引
 
