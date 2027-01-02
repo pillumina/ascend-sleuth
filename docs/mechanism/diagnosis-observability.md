@@ -31,7 +31,7 @@
 | 层 | 内容 | 键 | 谁写 | 进 git |
 |---|---|---|---|---|
 | 一次诊断 | 这次诊断的路由、行为、成本、结局、碰到的知识条目（下文叫触达），以及逐次工具调用与账单 | `session_id` | 收尾时由脚本从轨迹与会话日志汇总 | 否，含客户现场信息 |
-| 条目使用记录 | 某个案例或先验在一期内的使用增量 | 条目 id 与运行号 | 知识整理时由脚本追加 | 是 |
+| 条目使用记录 | 某个案例或先验在每一周的使用计数（按部署全量重算的快照） | 条目 id 与周 | 知识整理时由脚本从本地全部 trace 重算并整体覆盖 | 是 |
 | 期 | 一个部署在一期内的全部读数 | 期号，一期一个文件 | 组装脚本产出，维护者复核分母 | 是 |
 | 现场读数 | 一台部署截至某刻的诊断侧聚合（比率与分母，不带 id） | 部署标识与时间戳 | 知识整理收尾时由 `scripts/metrics_field.py` 产出 | 是 |
 
@@ -39,7 +39,7 @@
 flowchart LR
     TR["轨迹<br/>traces/&lt;session_id&gt;.yaml"] -->|"收尾时汇总"| EP["一次诊断的记录<br/>metrics/entry-activity.local/"]
     LG["harness 会话日志<br/>token 与工具耗时"] -->|"按会话关联"| EP
-    EP -->|"知识整理时汇总"| PF["metrics/entry-activity.d/&lt;周&gt;.yaml<br/>源，进 git"]
+    EP -->|"知识整理时从全部 trace 重算"| PF["metrics/entry-activity.d/deploy-&lt;部署&gt;.yaml<br/>快照，进 git"]
     PF -->|"聚合"| EA["metrics/entry-activity/&lt;部署&gt;.yaml<br/>生成物"]
     EP -->|"需要留档的本次整理"| TD["metrics/timeline.d/&lt;期号&gt;.yaml<br/>源，进 git"]
     TD -->|"合并"| TI["metrics/timeline.yaml<br/>生成物"]
@@ -52,7 +52,7 @@ flowchart LR
 
 图例：每个节点标了它的数据与归属；「知识整理时汇总」是一个动作，不是第四层记录。
 
-图里有三条边界：一次诊断的记录是派生出来的，不落轨迹；条目使用记录与本期读数分两种粒度写，前者每次运行增长，后者按周看趋势；现场读数只带聚合值，session 明细留在本机。
+图里有三条边界：一次诊断的记录是派生出来的，不落轨迹；条目使用记录与本期读数分两种粒度写，前者每次运行整体覆盖、后者按周看趋势；现场读数只带聚合值，session 明细留在本机。
 
 ## 3 完整机制
 
@@ -74,7 +74,7 @@ flowchart LR
 
 关联上也不等于「这条账单就是这一单的」：会话日志记的是整条会话。同一段对话里先后做两单诊断时，两单会拿到同一份会话累计，读起来像「两次诊断一样贵」。所以单次成本另切一个窗口（`cost.window`）：`created_at` → `ended_at`；没写 `ended_at` 就退到 `updated_at`，并标 `bound_to: updated_at`。窗口外的调用单独计数。窗口边界来自轨迹里手写的两个时间，因此它是**下限**；`cost.tokens` 保留本会话累计，只作对照。
 
-明细是旧格式（没有 `cost.window`）时，面板在展开那一单时调 `trace_entry_activity.py --local-only` 重建一次：只写 `metrics/entry-activity.local/`，不写条目使用记录行、不动游标。条目使用记录行仍只由知识整理例行维护的 `--apply` 写。
+明细是旧格式（没有 `cost.window`）时，面板在展开那一单时调 `trace_entry_activity.py --local-only` 重建一次：只写 `metrics/entry-activity.local/`，不写快照。快照仍只由知识整理例行维护的 `--apply` 写。
 
 字段如下。明细留本机，上仓只放聚合值。
 
@@ -131,12 +131,12 @@ flowchart LR
 
 ### 3.2 什么时候汇总、谁触发
 
-三个动作、两个 PR 流，顺序固定。诊断只在本机留记录，不进仓库；知识面的动作都在同一次知识整理里，一次运行追加一次记录，不重写已经写下的内容；本期读数在需要留档的本次整理组装，期号按 ISO 周编号（同周多次自动加后缀）。知识整理不是“周批”：一次运行是触发单位，节律由维护者决定。
+三个动作、两个 PR 流，顺序固定。诊断只在本机留记录，不进仓库；知识面的动作都在同一次知识整理里：条目快照每次运行从本地全部 trace 重算并整体覆盖，期文件与现场报告只追加、不重写已经写下的内容；本期读数在需要留档的本次整理组装，期号按 ISO 周编号（同周多次自动加后缀）。知识整理不是「周批」：一次运行是触发单位，节律由维护者决定。
 
 |  | 知识整理（groom） | 收尾评估（evolve-check） | 深度轮（self-evolve） |
 |---|---|---|---|
 | 触发 | 维护者按需跑，一天多次或数周一次都行 | 知识整理收尾自动跑 | 人显式要求 |
-| 做什么 | 按规则处理：升格、结算、汇总、算分、复审与退休、索引与本期读数（判据是规则与记录，不需要假设） | 读本轮数据对照触发条件表，判断有没有机制面信号 | 跨轮聚合观察，提出并执行机制改动（判据是假设加前后对照） |
+| 做什么 | 按规则处理：升格、结算、汇总、算分、复审与退休、索引与本期读数。判据是规则与记录，不需要假设 | 读本轮数据对照触发条件表，判断有没有机制面信号 | 跨轮聚合观察，提出并执行机制改动（判据是假设加前后对照） |
 | 产出 | 案例变更、条目使用记录与本期读数 | 只写信号记录，不直接改机制 | 分诊候选；实验只有显式选择后才执行 |
 | 进哪个 PR | PR 1：知识变更 | 不直接进 PR | PR 2：确定性修复 / 实验判定 / 高风险改动 |
 | 并行度 | 一个主 agent 顺序跑完，改的是同一批文件 | 轻量，同会话或另起都行 | 卡之间可并行，撞同一批文件的串行 |
@@ -151,7 +151,8 @@ flowchart LR
 
 | 文件 | 角色 | 谁写 | 进 git | 谁读 |
 |---|---|---|---|---|
-| `metrics/entry-activity.d/<周>.yaml` | 源：条目使用记录，一周一个文件，每次运行追加若干行 | 汇总与结算脚本 | 是 | 聚合脚本 |
+| `metrics/entry-activity.d/deploy-<部署>.yaml` | 快照源：本部署的条目使用记录，每次运行从本地全部 trace 重算后整体覆盖，一行一条、行里带 `week` | `scripts/trace_entry_activity.py --apply`（`settle_trace_feedback.py --apply` 写同一份） | 是 | 聚合脚本 |
+| `metrics/entry-activity.d/<周>.yaml` | 历史源，只读兼容：只收早期搬运的 `kind: baseline` 行（现存 `2026-W42.yaml`，头注释仅作历史留存） | 搬运脚本 | 是 | 聚合脚本 |
 | `metrics/timeline.d/<期号>.yaml` | 源：本期读数，一周一期 | 组装脚本产出，维护者复核分母 | 是 | 聚合脚本 |
 | `metrics/entry-activity/<deployment>.yaml` | 生成物：本部署按 id 汇总 | `scripts/build_entry_activity.py` | 是 | 面板、知识整理 |
 | `metrics/timeline.yaml` | 生成物：全部期文件合成一条时间线 | `scripts/build_timeline.py` | 是 | 面板、体检器、演进看板 |
@@ -159,27 +160,27 @@ flowchart LR
 | `metrics/field.yaml` | 生成物：各部署最新快照按周累计 | `scripts/build_field.py` | 是 | 面板、体检器 |
 | `metrics/gates.yaml` | 判据数值，不是指标 | 人 | 是 | 体检器（`scripts/metrics_health.py`） |
 
-记录必须一行一条。`merge=union` 是行级合并：嵌套结构里两人在同一处各插一段，会拼出非法 YAML。所以源文件压成一行一条自包含的记录，每行带 `run`、`kind` 与 `id`：
+记录必须一行一条。历史周文件配了 `merge=union`，而 union 是行级合并：嵌套结构里两人在同一处各插一段，会拼出非法 YAML。所以源文件压成一行一条自包含的记录，每行带 `run`、`kind` 与 `id`；快照沿用同一行格式，读端不必分两套解析：
 
 ```yaml
-- {run: 2026-10-16-0920, deployment: local-a2, kind: case, id: VLLM-ASC-12430, selected: 3, loaded: 2, resolved: 0, misdiagnosed: 0, self_resolved: 0, excluded: 0}
-- {run: 2026-10-16-0920, deployment: local-a2, kind: ref,  id: cann-runtime-error-codes, lookups: 6, hit: 5, miss: 1, skipped: 0, purpose: {signature: 3, background: 2, fix: 1}}
-- {run: 2026-10-16-0920, deployment: local-a2, kind: tool, id: grep, calls: 41, p50_ms: 900, p90_ms: 9200, errors: 2, timeouts: 1}
+- {run: snapshot, deployment: local-a2, week: 2026-W42, sessions: 1, kind: case, id: VLLM-ASC-12430, selected: 3, loaded: 2, resolved: 0, misdiagnosed: 0, self_resolved: 0, excluded: 0}
+- {run: snapshot, deployment: local-a2, week: 2026-W42, sessions: 1, kind: ref,  id: cann-runtime-error-codes, lookups: 6, hit: 5, miss: 1, skipped: 0, purpose: {signature: 3, background: 2, fix: 1}}
+- {run: snapshot, deployment: local-a2, week: 2026-W42, kind: tool, id: grep, calls: 41, p50_ms: 900, p90_ms: 9200, errors: 2, timeouts: 1}
 ```
 
 误诊归因不写进行：它从 trace 现算（`scripts/trace_metrics.py` 的 `session_attribution`），误诊对象取 `feedback` 的 case（不是 hit），按 session 取最后一条非 `fix_basis` 结论；报告的 `unattributed` 由 `misdiagnosed - case_error - execution_error` 派生。晚到的归因在下一次上报时生效，不需要回写行。
 
-`run` 指一次脚本运行，不是一次知识整理：汇总与结算各印自己的时间戳，所以同一个 case 在同一轮整理里可能有两行、字段互补。聚合按 id 求和，不按行取最后一条；行的唯一键 `(deployment, run, week, kind, id)` 由校验脚本判重。`run` 与期号无关：记录在每次运行写，期文件在需要留档的本次整理第 7 步才写。例外是搬运行，它的 `run` 写 `baseline-<日期>`。
+快照行没有"这一次运行"的时间戳：`run` 固定写 `snapshot`，`week` 写在行里，也不记 `checkout` / `kb_rev`——同一份 trace 跑两次要逐字节一致，检出版本看 git 历史。触达与现场回报合在同一行：同一个 case 在同一周只有一行、六个计数写全。聚合按 id 求和，不按行取最后一条；快照行的唯一键 `(deployment, week, kind, id)` 由校验脚本判重。历史周文件里的搬运行例外：它的 `run` 写 `baseline-<日期>`，周由文件名给出。
 
 **计数键全部写出（含 0）**：行是自包含的，缺键与 0 两种写法要求读端各判一次，而判错的那一次是静默的。例外是 `purpose`：它是五键的小映射，只写非零项。
 
-读端读的是生成物，一个部署一份，文件内按 id 汇总，并保留每个 id 最近几次运行的结果，供面板显示本期增量与「连续未解决」。每条行都带 `week`：结算行取 feedback 事件自身时间（`at` / `confirmed_at`），选中 / 加载 / 工具行取 trace 的 `created_at` 所在 ISO 周，时间缺失时才退回运行周；`run` 与它所在的周文件可以不同，所以周必须写出来，不能由读端按 `run` 推。结论翻转或撤销时按 `(session, case)` 以最后一条有效事件为准，冲销行写回原结论的事件周、新结论写当前事件周，保证 12 周衰减不残差。
+读端读的是生成物，一个部署一份，文件内按 id 汇总，并保留每个 id 最近几次运行的结果，供面板显示本期增量与「连续未解决」。`week` 的取法：现场回报行取最后一条有效 feedback 事件自身的时间（`at` / `confirmed_at`），选中 / 加载 / 工具行取 trace 的 `created_at` 所在 ISO 周，时间缺失时才退回当前周。结论翻转或撤销时按 `(session, case)` 以最后一条有效事件为准，重算后旧周自然归零、新周生效——没有冲销行，12 周衰减也就没有残差可留。
 
 两份生成物进 git、也进 PR，但由脚本重建，人不手改。理由有三条：读端只有一个入口，不必知道源分了几个文件；源可以换形状而不改读端；合并时重跑一次重建命令就够。
 
 读数的部署边界：记录里带 `deployment`，汇总按它分组，一个部署出一份生成物，两个部署各自重建、互不覆盖；面板只读本部署那一份。`deployment` 优先取环境变量 `ASCEND_SLEUTH_DEPLOYMENT`，其次取用户配置 `~/.config/ascend-sleuth/deployment-id`（首次写入时生成；旧 `.local/deployment-id` 只读并迁移），再次取 `sleuth.config.yaml` 的 `deployment.name`，再退回旧 `.local/deployment-id`，最后是主检出目录名；同一克隆的所有 worktree 得到同一个值，不取当前 worktree 的目录名。
 
-条目聚合行（`kind: case` / `ref` / `tool`）随知识整理 PR 提交，供中心算分：它们是按 `(deployment, run, week, kind, id)` 聚合的计数，不含 session id 与客户原文。逐会话明细 `metrics/entry-activity.local/` 与会话日志继续只留本机；跨部署的比率走 3.3.1 的现场读数。
+条目快照（`kind: case` / `ref` / `tool` 行）随知识整理 PR 提交，供中心算分：它们是按 `(deployment, week, kind, id)` 聚合的计数，不含 session id 与客户原文。逐会话明细 `metrics/entry-activity.local/` 与会话日志继续只留本机；跨部署的比率走 3.3.1 的现场读数。
 
 ### 3.3.1 现场读数（跨部署）
 
@@ -203,8 +204,8 @@ flowchart LR
 
 | 数据 | 写在哪 | 写入方 | 何时写 |
 |---|---|---|---|
-| 被选中、被加载、检索三态、被排除 | `metrics/entry-activity.d/<周>.yaml` 的追加行 | 汇总 | 每次运行 |
-| 现场确认解决、自证解决 | 同一份记录 | 结算 | 每次运行，按游标只结算新事件 |
+| 被选中、被加载、检索三态、被排除 | `metrics/entry-activity.d/deploy-<部署>.yaml` 的快照行 | 汇总 | 每次运行，从本地全部 trace 重算后整体覆盖 |
+| 现场确认解决、自证解决 | 同一份快照 | 结算 | 每次运行，按最后一条有效 feedback 事件重算 |
 | 外部验证记录 | 案例的 `validation_record` | 外部对照结算 | 每次运行 |
 | 排序分数 | `knowledge/_index.yaml` 与 `knowledge/_index/*.list` 生成物 | 索引重建 | 随知识变更 |
 | 基线条目的 `last_hit` | 生成物里该条目的字段 | 汇总（从搬运行透传） | 搬运时 |
@@ -226,11 +227,11 @@ flowchart LR
 回报只改一处，不存在两处读数对不上的问题。
 
 1. 工程师回报时，轨迹记一条 `feedback{case, outcome, confirmed_at}`。渠道是续接时的追问，不改诊断流程。
-2. 知识整理收尾跑 `settle_trace_feedback.py --apply`。它按 `.settle-state.json` 的游标，把事件折进当期记录里对应 id 的行，累加 `resolved`、`misdiagnosed`、`self_resolved` 三个计数。
+2. 知识整理收尾跑 `trace_entry_activity.py --apply`（或兼容入口 `settle_trace_feedback.py --apply`，写同一份）。它从本地全部 trace 重算，把每个 `(session, case)` 与 `(session, 条目)` 的最后一条有效 feedback 事件折进快照里对应 id、对应周的行，累加 `resolved`、`misdiagnosed`、`self_resolved` 三个计数。
 3. 同一次整理里算分；索引生成物由主干 job 在合入后重建，案例文件不动。
 4. 记录与索引都在 git 里，反馈照样入库；改变下次排序的是第 3 步。
 
-准确性靠三点：事件按哈希结算一次，重跑不重复计数；回报迟到的跟着它实际写入的那一周走，不回填历史期；跨机器时记录按部署分组，另一台的回报由那一台的游标处理，两边不合并、各自算分。
+准确性靠三点：没有游标，重跑不会重复计数——快照是"本地全部 trace 此刻的事实"的函数；回报迟到的跟着它实际写入的那一周走，不回填历史期；跨机器时快照按部署分文件，另一台的回报在那一台的快照里，两边不合并、各自算分。
 
 案例 id 查不到时报错并计入清理清单，不改写历史。一次诊断命中 9005、最终沉淀成 12430 时，记录按事件里的 id 各记一行：9005 记被选中，12430 记被选中与解决。
 
@@ -305,9 +306,9 @@ flowchart LR
 |---|---|
 | 反馈捕获为 0 | 误诊率、归因比标不可解读，不写 0；面板写明是没数据，不是零问题 |
 | 某个指标本期没有数据 | 不写该键，面板显示本期未采集 |
-| 某一周没有记录文件 | 该周不参与累计，聚合脚本报出缺哪几周，不按 0 计 |
+| 某一周没有计数 | 快照里没有那一周的行；生成物 `covered.weeks` 只列有计数的周，不按 0 计 |
 | 某个 id 在知识库里查不到 | 报出该 id 与所在的运行，不计入排行，列入清理清单 |
-| 记录文件被手改、或某行的 `run` 落在文件名之外的周 | 手改：删掉被改的行，用同一批本机记录重跑该 `run` 的汇总；`run` 越界：`--check` 报出并按文件名归周 |
+| 快照被手改、或被合并拼出同键两行 | 手改：重跑 `trace_entry_activity.py --apply` 整体覆盖（没有游标，重跑就是修复）；同键两行：读端只留第一行，`verify_entry_activity.py` 报红并指向重跑 |
 | 跨时区部署、面板读不到生成物 | 按写入机器的本地 ISO 周归周、按 `deployment` 分组；读不到时显示缺哪个生成物与重建命令，不回退自行求和 |
 | 在 worktree 里跑整理、没有 git 环境 | 共享件锚回主检出；没有 git 时路径退回检出内并标出，不产出空指标 |
 | 本机清理了 `traces/` | 现场读数按 `.local/field-state.json` 的 session 历史累计，不缩水 |
@@ -320,9 +321,9 @@ flowchart LR
 ### 5.1 已落地
 
 - 轨迹、报告、证据的写入与词表校验：`skills/diagnose/references/diagnosis-trace.md`。
-- 一次诊断的汇总与本机明细、条目使用记录的源与生成物：`scripts/trace_entry_activity.py`、`metrics/entry-activity.local/<session_id>.yaml`、`metrics/entry-activity.d/<周>.yaml`、`scripts/build_entry_activity.py`、`metrics/entry-activity/<部署>.yaml`。
+- 一次诊断的汇总与本机明细、条目使用记录的快照与生成物：`scripts/trace_entry_activity.py`、`metrics/entry-activity.local/<session_id>.yaml`、`metrics/entry-activity.d/deploy-<部署>.yaml`、`scripts/build_entry_activity.py`、`metrics/entry-activity/<部署>.yaml`。
 - 记录的门：`scripts/verify_entry_activity.py`，接在 CI 的 `metrics-validation` job 上；`.gitattributes` 对源文件配 `merge=union`。
-- 现场回报结算（只写记录，不写案例）与幂等游标：`scripts/settle_trace_feedback.py`、`.settle-state.json`。
+- 现场回报结算（只写记录，不写案例）：`scripts/settle_trace_feedback.py`（兼容入口）与 `scripts/metrics/trace.py`，无游标、按最后一条有效事件全量重算。
 - 历史累计值的搬运：`scripts/migrate_confidence_baseline.py`，`confidence` 块已从全库案例删除。
 - 算分与索引：`scripts/score_entries.py`；分数只落在 `knowledge/_index.yaml` 与 `knowledge/_index/*.list`。
 - 期文件组装、体检、字段白名单与生成物重建：`scripts/metrics_snapshot.py`、`scripts/metrics_health.py`、`scripts/build_timeline.py`、`scripts/verify_metrics.py`。
@@ -355,7 +356,7 @@ flowchart LR
 |---|---|
 | 轨迹字段与事件词表 | `skills/diagnose/references/diagnosis-trace.md`、`diagnosis_state.yaml.example`、`trace-status.yaml` 的 `status` 段 |
 | 诊断记录的汇总与本机明细 | `scripts/trace_entry_activity.py`、`metrics/entry-activity.local/<session_id>.yaml` |
-| 记录与生成物 | `metrics/entry-activity.d/<周>.yaml`、`scripts/build_entry_activity.py`、`metrics/entry-activity/<deployment>.yaml`、`scripts/verify_entry_activity.py` |
+| 记录与生成物 | `metrics/entry-activity.d/deploy-<部署>.yaml`（快照）、`metrics/entry-activity.d/2026-W42.yaml`（历史搬运行）、`scripts/build_entry_activity.py`、`metrics/entry-activity/<deployment>.yaml`、`scripts/verify_entry_activity.py` |
 | 期文件组装、体检、重建与判据 | `scripts/metrics_snapshot.py`、`scripts/metrics_health.py`、`scripts/verify_metrics.py`、`scripts/build_timeline.py`、`metrics/gates.yaml` |
 | 一次诊断读入账 | `scripts/index_read_cost.py`（四个分项） |
 | 算分与索引 | `scripts/score_entries.py`、`scripts/build_index.py` |

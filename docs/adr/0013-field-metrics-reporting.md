@@ -75,3 +75,34 @@
 - 诊断侧使用指标统一只读 `metrics/field.yaml`；`timeline.d` 的 live 期只保留结构侧与内容流程侧。
 - 新鲜度类天数只作提醒，不参与 `metrics_health.py --check` 的失败退出码；知识整理的节律由维护者决定，不按周。
 - 报告字段白名单新增 `sessions_in_progress`、`sessions_duplicate`、`unreported_hits`、`pending_hit_sessions`、`oldest_pending_days`、`hit_rate`、`resolution_rate`；反馈事件按 `(session, case)` 取最后一条有效结论，未结单与重复单不进比率分母。
+
+## 2027-01 修订：条目计数改为无游标按部署全量快照
+
+后续共识再次修订本篇与 `0011` 共同定下的条目计数机制：本机不再靠游标推进往周文件追加增量，改为每次运行从本地全部 trace 重算、整体覆盖「每个部署一份」的快照。现场读数通道（`field.d/`）不变。
+
+### 为什么改
+
+旧机制是三件套：本地 `.settle-state.json` 游标记「结算到哪」、周文件按 `(deployment, run, week, kind, id)` 追加增量行、结论翻转时往原周写 `-1` 冲销行。它在「几台部署、几百条案例、离线 git PR 同步」的规模下没有带来与复杂度匹配的收益，反而有两类静默失效：
+
+- 游标丢失、被清理或换机重跑时，`load_cursors` 返回空，所有历史事件再写一遍 `+1`——带新的 `run` 时间戳，绕过相邻去重，**永久重复计分**。`--audit` 只能查「有没有漏」，查不出「有没有重」。
+- 机器部署名漂移时，跨部署按 id 求和直接双计。
+
+同一仓库的现场读数（`metrics/field.py`）走的是「每部署全量累计快照、中心取最新」：天然幂等、晚到结论自动覆盖、没有单点状态文件。条目计数改成同构，依据是 #843 架构评审的判断；实现在 `scripts/metrics/trace.py`（读取与结算）与 `scripts/metrics/activity.py`（快照总装）。
+
+### 新机制
+
+- **文件布局**：每台部署一份 `metrics/entry-activity.d/deploy-<部署>.yaml`，由 `scripts/trace_entry_activity.py --apply`（兼容入口 `scripts/settle_trace_feedback.py --apply` 写同一份）从本地全部 trace 重算后**整体覆盖**。行格式不变（一行一条、`kind: case` / `ref` / `tool`），`week` 写在行里；`run` 固定写 `snapshot`、不记 `checkout` / `kb_rev`——同一份 trace 跑两次逐字节一致，检出版本看 git 历史。
+- **归周**：触达与先验按 trace 的 `created_at` 落周（缺失退当前周）；现场回报按 `(session, case)` 与 `(session, 条目)` 取**最后一条有效** feedback 事件，落在事件自身所在的周（`at` / `confirmed_at`，缺失退 `created_at`，再退当前周）。
+- **幂等**：没有「上一次算到哪」。删掉任何本地临时状态再跑，计数零翻倍。
+- **跨周冲销删除**：结论改判或撤销直接体现在重算结果里——旧周归零、新周计数生效，不再写 `-1` 冲销行。
+- **历史兼容**：`metrics/entry-activity.d/2026-W42.yaml` 的 3 条 `kind: baseline` 搬运行原样保留、只读；历史周文件里的旧增量 `case` / `ref` / `tool` 行不再读取（快照已把它们全部重算进去，叠加就是双计），读端跳过并给一行迁移提示，不删用户本地文件。
+- **门不变**：`verify_entry_activity.py` 继续执行唯一键（快照行 `(deployment, week, kind, id)`）、行键白名单、id 存在、部署名一致；快照里同键两行多半是 `merge=union` 把两份快照拼在一起，读端只留第一行并报红，处置是重跑覆盖。
+
+### 代价
+
+- 快照反映 `traces/` **当前**持有的事实。清理 `traces/` 后下一次快照会变小，不像追加型账本那样保留历史；变化出现在 PR diff 里，不静默。历史累计值只有搬运的 baseline 行与已提交的快照版本（git 历史）。
+- 快照为空时 `--apply` 拒绝写入并明确报错（已有快照保持原样），不写空文件。
+
+### 什么时候再谈分片缓存
+
+单部署历史 `traces/` 增长到万级、且全量确定性重算实测超过 5 秒时，再考虑按周分片缓存——且依然应采用**内容哈希幂等覆盖**，不回到本地增量游标。在那之前，全量重算的耗时随 trace 数线性增长，当前规模下可忽略。
