@@ -21,18 +21,18 @@
 禁词的语境判断（terminology §3.2 一译一义、§3.3 多义词）同样判不了。
 命中不判真伪——原值例外（writing-norms §2）由预核裁决，本工具只报候选。
 准入状态：无 CI（§5：复发 ≥2 次才挂），当前供预核与动笔自查用。
-批次 3 会把增量模式（--base）接进 kb-checks；本 PR 不改 CI 配置。
+增量模式（--base）按**行**收窄：只报相对基线新增或改动过的行，存量违规不因改到同文件而变红。
 
 两条预警（第 40 条与 W1）为什么只报告：存量文档里「闭环」等词有几十处，
-而 CI 的增量门按**文件**收窄——把第 40 条变成阻断项，改到含存量违规的文件的 PR 会立刻变红，
-那是用门禁逼人改历史。存量清完后加 `--strict-warnings` 即可让它们参与退出码，
+把第 40 条变成阻断项会让改动行含这些词的 PR 被拦，那是用门禁逼人改历史。
+存量清完后加 `--strict-warnings` 即可让它们参与退出码，
 不用再改脚本。`对齐` 不进这两条：它在「字节对齐」「目录名对齐」这类技术语境里是精确表达（见术语表 §3.3）。
 
 用法：
   python3 scripts/check_writing_norms.py                 # 扫默认范围
   python3 scripts/check_writing_norms.py --strict        # 有命中退出码 1
   python3 scripts/check_writing_norms.py --strict-warnings  # 预警也算命中
-  python3 scripts/check_writing_norms.py --base origin/main   # 只扫相对基线改动的文件
+  python3 scripts/check_writing_norms.py --base origin/main   # 只扫相对基线新增或改动的行
   python3 scripts/check_writing_norms.py path1 path2     # 只扫指定文件
 """
 
@@ -64,8 +64,7 @@ JARGON_BANNED = "赋能|抓手|拉通|闭环"
 
 # 只报告、不影响 --strict 退出码的条目（预警桶）。
 # 第 40 条与 W1 都在这里：存量文档里「闭环」等词与超长段落各有一批，
-# 而增量门按**文件**收窄——把它们变成阻断项，会让改动到相关文件的 PR 因存量违规变红，
-# 那是用门禁逼人改历史。存量清完后加 --strict-warnings 即可让它们参与退出码。
+# 把它们变成阻断项会逼人在改动里顺手改历史。存量清完后加 --strict-warnings 即可让它们参与退出码。
 WARNING_RULES = {"40", "W1"}
 
 RULES: list[tuple[str, str, re.Pattern[str]]] = [
@@ -94,6 +93,10 @@ RULE_SELF_FILES = {
 SENTENCE_MAX = 100  # #25 机检阈值
 PARAGRAPH_MAX = 600  # 防腐条款：正文段落超过这个字数要拆（writing-norms §8）
 SENT_SPLIT = re.compile(r"[。！？；]")
+INLINE_CODE_RE = re.compile(r"`[^`]*`")
+MD_LINK_RE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+TABLE_SEP_CELL_RE = re.compile(r"^:?-+:?$")
+HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 SKIP_CTX = ("`", "<!--")
 
 # 扫描面：目录、根文件、可选根文件（存在才算）、PR 模板、评测入口文档。
@@ -199,7 +202,62 @@ def changed_files(base: str) -> set[str]:
     return {line.strip().replace("\\", "/") for line in out.stdout.splitlines() if line.strip()}
 
 
-def check_file(path: Path) -> list[tuple[str, int, str, str]]:
+def changed_lines(base: str) -> dict[str, set[int]]:
+    """相对 base 新增或改动过的行号（工作树 vs base 的两点式，含未提交改动）。
+
+    纯删除的 hunk（新侧 count == 0）不产生行号；只删不改的文件不出现在返回值里。
+    hunk 内容按旧/新侧行数消耗，避免把以 `+++ ` 开头的正文行误当文件头。
+    """
+    verify = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
+                            capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", check=False)
+    if verify.returncode != 0:
+        raise ValueError(f"基线 ref 不存在：{base}")
+    out = subprocess.run(
+        ["git", "-c", "core.quotepath=false", "diff", "--no-ext-diff", "-U0", "--no-color",
+         base, "--"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    if out.returncode != 0:
+        raise ValueError(f"取相对 {base} 的改动失败：{out.stderr.strip()}")
+    result: dict[str, set[int]] = {}
+    current: str | None = None
+    old_left = 0
+    new_left = 0
+    for line in out.stdout.splitlines():
+        if old_left > 0 or new_left > 0:
+            if line.startswith(" "):
+                old_left -= 1
+                new_left -= 1
+            elif line.startswith("-"):
+                old_left -= 1
+            elif line.startswith("+"):
+                new_left -= 1
+            continue
+        if line.startswith("+++ "):
+            target = line[4:].strip()
+            if target == "/dev/null" or not target.startswith("b/"):
+                current = None
+            else:
+                current = target[2:].replace("\\", "/")
+            continue
+        m = HUNK_HEADER_RE.match(line)
+        if m is None or current is None:
+            continue
+        new_start = int(m.group(2))
+        old_left = 1 if m.group(1) is None else int(m.group(1))
+        new_left = 1 if m.group(3) is None else int(m.group(3))
+        if new_left > 0:
+            result.setdefault(current, set()).update(range(new_start, new_start + new_left))
+    return result
+
+
+def _visible_prose(line: str) -> str:
+    """读者可见的散文：去掉行内代码，Markdown 链接与图片只保留链接文字。"""
+    prose = INLINE_CODE_RE.sub("", line)
+    return MD_LINK_RE.sub(r"\1", prose)
+
+
+def check_file(path: Path, allowed_lines: set[int] | None = None) -> list[tuple[str, int, str, str]]:
     hits: list[tuple[str, int, str, str]] = []
     text = path.read_text(encoding="utf-8")
     clean, mapping = strip_code(text)
@@ -227,16 +285,30 @@ def check_file(path: Path) -> list[tuple[str, int, str, str]]:
                 if rid == "33" and (m.group(0).endswith("°C") or "%" in m.group(0)):
                     continue  # % 与 ° 紧贴数字是合规写法
                 hits.append((rid, mapping[idx], desc, m.group(0)[:40]))
-    # 25 句长（剔除行内代码内容后计数，量的是散文）
+    # 25 句长（只量读者可见文字：去掉行内代码与链接路径，表格按列分开算）
     for idx, line in enumerate(lines):
-        if re.search(r"<\w+ |href=", line) or sum(c.isascii() and c.isalpha() for c in line) > len(line) * 0.5:
-            continue  # HTML 行与英文为主的句子不量中文句长
+        if re.search(r"<\w+ |href=", line):
+            continue  # HTML 行不量中文句长
+        if "norms-allow" in line or (idx > 0 and "norms-allow" in lines[idx - 1]):
+            continue  # 行内豁免标记（含前一行声明）：原值例外，见 writing-norms §2
         if path == Path("docs/spec/writing-norms.md") and line.lstrip().startswith("|"):
             continue  # 本文件的表格行是规则与反例，不是散文
-        prose = re.sub(r"`[^`]*`", "", line)
-        for sent in SENT_SPLIT.split(prose):
-            if len(sent) > SENTENCE_MAX:
-                hits.append(("25", mapping[idx], f"句长 {len(sent)} 字 > {SENTENCE_MAX}", sent[:40]))
+        prose = _visible_prose(line)
+        if sum(c.isascii() and c.isalpha() for c in prose) > len(prose) * 0.5:
+            continue  # 英文为主的句子不量中文句长
+        if line.lstrip().startswith("|"):
+            cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", prose)]
+            segments = [cell for cell in cells
+                        if cell and not TABLE_SEP_CELL_RE.match(cell)]
+        else:
+            segments = [prose]
+        for segment in segments:
+            for sent in SENT_SPLIT.split(segment):
+                if len(sent) > SENTENCE_MAX:
+                    hits.append(("25", mapping[idx], f"句长 {len(sent)} 字 > {SENTENCE_MAX}",
+                                 sent[:40]))
+    if allowed_lines is not None:
+        hits = [hit for hit in hits if hit[1] in allowed_lines]
     return hits
 
 
@@ -244,7 +316,7 @@ def check_file(path: Path) -> list[tuple[str, int, str, str]]:
 LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)]|\d+(?:\.\d+)+)\.?\s")
 
 
-def check_paragraphs(path: Path) -> list[tuple[str, int, str, str]]:
+def check_paragraphs(path: Path, allowed_lines: set[int] | None = None) -> list[tuple[str, int, str, str]]:
     """正文段落超长（防腐条款：段落超过 600 字要拆）。
 
     只量正文散文段：表格行、列表项、标题、引用行、围栏代码块各自成块，不并进段落。
@@ -256,17 +328,21 @@ def check_paragraphs(path: Path) -> list[tuple[str, int, str, str]]:
         return []  # ADR 是只追加档案，不做段落回溯
     hits: list[tuple[str, int, str, str]] = []
     buf: list[str] = []
+    para_lines: list[int] = []
     start = 0
 
     def flush() -> None:
-        nonlocal buf, start
+        nonlocal buf, para_lines, start
         if buf:
             body = "".join(buf)
-            size = len(re.sub(r"\s", "", body))
-            if size > PARAGRAPH_MAX:
+            size = len(re.sub(r"\s", "", _visible_prose(body)))
+            if size > PARAGRAPH_MAX and (
+                allowed_lines is None or allowed_lines.intersection(para_lines)
+            ):
                 hits.append(("W1", mapping[start - 1] if start else 0,
                              f"段落 {size} 字 > {PARAGRAPH_MAX}", body[:40]))
         buf = []
+        para_lines = []
 
     for idx, line in enumerate(clean.splitlines(), 1):
         stripped = line.strip()
@@ -277,6 +353,7 @@ def check_paragraphs(path: Path) -> list[tuple[str, int, str, str]]:
         if not buf:
             start = idx
         buf.append(stripped)
+        para_lines.append(idx)
     flush()
     return hits
 
@@ -303,7 +380,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--strict", action="store_true", help="有命中时退出码 1")
     parser.add_argument("--strict-warnings", action="store_true",
                         help="预警（第 40 条、超长段落）也算命中，退出码 1")
-    parser.add_argument("--base", help="增量模式：只扫相对该 ref 有改动的文件")
+    parser.add_argument("--base", help="增量模式：只扫相对该 ref 新增或改动的行")
     args = parser.parse_args(argv)
     missing = [p for p in args.paths if not Path(p).exists()]
     if missing:
@@ -311,20 +388,23 @@ def main(argv: list[str]) -> int:
             print(f"文件不存在：{p}", file=sys.stderr)
         return 2
     changed: set[str] | None = None
+    changed_map: dict[str, set[int]] | None = None
     if args.base:
         try:
             changed = changed_files(args.base)
+            changed_map = changed_lines(args.base)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 2
     targets = iter_targets(args.paths)
-    if changed is not None:
-        targets = [p for p in targets if p.as_posix() in changed]
+    if changed_map is not None:
+        targets = [p for p in targets if changed_map.get(p.as_posix())]
     all_hits: list[tuple[str, str, int, str, str]] = []
     for p in targets:
-        for rid, lineno, desc, frag in check_file(p):
+        allowed = changed_map.get(p.as_posix()) if changed_map is not None else None
+        for rid, lineno, desc, frag in check_file(p, allowed_lines=allowed):
             all_hits.append((str(p), rid, lineno, desc, frag))
-        for rid, lineno, desc, frag in check_paragraphs(p):
+        for rid, lineno, desc, frag in check_paragraphs(p, allowed_lines=allowed):
             all_hits.append((str(p), rid, lineno, desc, frag))
     for rid, _, lineno, desc, frag in check_filenames(changed):
         all_hits.append(("<filenames>", rid, lineno, desc, frag))
