@@ -144,11 +144,211 @@ Unicode 模式下 `\b` 把汉字当 `\w`，会漏掉 `含PR 11459的修复`；�
 YAML 折行的 `fix PR\n      11459` 也能命中。
 """
 
+_PR_QUALIFIED_CITE_RE = re.compile(
+    r"(?:(?P<owner>[A-Za-z0-9_.-]+)/)?(?P<repo>[A-Za-z0-9_.-]+)/pull/(?P<num_pull>\d{3,6})(?![A-Za-z0-9_])"
+    r"|(?:(?P<owner2>[A-Za-z0-9_.-]+)/)?(?P<repo2>[A-Za-z0-9_.-]+)#(?P<num_hash>\d{3,6})(?![A-Za-z0-9_])",
+)
+"""带显式仓库前缀的 PR 引用：`owner/repo#N`、`repo#N`、`owner/repo/pull/N`、`repo/pull/N`。
 
-def _references_pr(text: str, pr_numbers: Iterable[int]) -> bool:
-    """`text` 是否把 `pr_numbers` 中任一编号当作 PR 引用（形态见 `_PR_CITE_RE`）。"""
-    wanted = {int(n) for n in pr_numbers}
-    return bool(wanted) and not wanted.isdisjoint(int(m) for m in _PR_CITE_RE.findall(text))
+与 `_PR_CITE_RE` 分开，因为需要同时取到仓库名与编号；裸引用（`#N`、`pull/N`、`PR #N`）仍由
+`_PR_CITE_RE` 匹配。`PR#N` 里的 `PR` 是关键字不是仓库名，交给裸引用分支。
+"""
+
+
+class _PrRef(int):
+    """带仓库来源的 PR 号；按 int 比较与哈希，兼容既有返回 `tuple[int, ...]` 的调用方。"""
+
+    repo: str | None
+
+    def __new__(cls, value: int, repo: str | None = None) -> "_PrRef":
+        obj = super().__new__(cls, int(value))
+        obj.repo = repo
+        return obj
+
+
+def _normalize_repo(repo: Any) -> tuple[str | None, str] | None:
+    """把 `owner/repo`、短名或仓库 URL 归一成 `(owner, repo)`（小写）；无效输入返回 None。"""
+    raw = str(repo or "").strip()
+    if not raw:
+        return None
+    raw = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]+/", "", raw)
+    raw = raw.split("#", 1)[0].split("?", 1)[0].strip("/")
+    parts = [part for part in raw.split("/") if part]
+    if not parts:
+        return None
+    name = parts[-1].removesuffix(".git").casefold()
+    if not name:
+        return None
+    owner = parts[-2].casefold() if len(parts) >= 2 else None
+    return owner, name
+
+
+def _repo_key(repo: Any) -> str:
+    """仓库的规范字符串（小写 `owner/repo` 或短名），用于摘要与去重。"""
+    parsed = _normalize_repo(repo)
+    if parsed is None:
+        return ""
+    owner, name = parsed
+    return f"{owner}/{name}" if owner else name
+
+
+def _repo_matches(left: Any, right: Any) -> bool:
+    """两个仓库是否视为同一仓库：短名与 `owner/repo` 互相匹配；双方都给 owner 时必须一致。"""
+    left_parsed = _normalize_repo(left)
+    right_parsed = _normalize_repo(right)
+    if left_parsed is None or right_parsed is None:
+        return False
+    left_owner, left_name = left_parsed
+    right_owner, right_name = right_parsed
+    if left_name != right_name:
+        return False
+    if left_owner and right_owner and left_owner != right_owner:
+        return False
+    return True
+
+
+def _parse_pr_ref(ref: Any) -> tuple[str | None, int] | None:
+    """解析 PR 来源：`owner/repo#N`、`repo#N`、`owner/repo/pull/N`、URL 或裸号。"""
+    if isinstance(ref, _PrRef):
+        return getattr(ref, "repo", None), int(ref)
+    if isinstance(ref, int) and not isinstance(ref, bool):
+        return None, ref
+    if isinstance(ref, (tuple, list)) and len(ref) == 2:
+        repo, num = ref
+        try:
+            return (str(repo) if repo else None), int(num)
+        except (TypeError, ValueError):
+            return None
+    text = str(ref or "").strip()
+    if not text:
+        return None
+    url = re.match(
+        r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]+/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:pull|issues)/(\d+)/?$",
+        text,
+    )
+    if url:
+        return f"{url.group(1)}/{url.group(2)}", int(url.group(3))
+    match = re.match(
+        r"^(?:(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)|(?P<short>[A-Za-z0-9_.-]+))?"
+        r"(?:#|/pull/|pull/)(?P<num>\d+)$",
+        text,
+    )
+    if not match:
+        return None
+    num = int(match.group("num"))
+    if match.group("owner"):
+        return f"{match.group('owner')}/{match.group('repo')}", num
+    if match.group("short"):
+        return match.group("short"), num
+    return None, num
+
+
+def _coerce_pr_targets(prs: Iterable[Any]) -> list[tuple[str | None, int]]:
+    """把 PR 剥离目标统一成 `(repo, number)`，去重后按编号排序。"""
+    seen: dict[tuple[str, int], tuple[str | None, int]] = {}
+    for item in prs or ():
+        parsed = _parse_pr_ref(item)
+        if parsed is None:
+            continue
+        repo, num = parsed
+        key = (_repo_key(repo), num)
+        seen.setdefault(key, (repo, num))
+    return sorted(seen.values(), key=lambda item: (item[1], _repo_key(item[0])))
+
+
+def _iter_pr_citations(text: str) -> Iterable[tuple[str | None, int]]:
+    """扫描文本里的 PR 引用，产出 `(显式仓库或 None, 编号)`。"""
+    body = str(text or "")
+    qualified_spans: list[tuple[int, int]] = []
+    for match in _PR_QUALIFIED_CITE_RE.finditer(body):
+        if match.group("num_hash") is not None:
+            owner = match.group("owner2")
+            repo = match.group("repo2")
+            if owner is None and repo.casefold() == "pr":
+                continue
+            qualified_spans.append(match.span())
+            yield (f"{owner}/{repo}" if owner else repo), int(match.group("num_hash"))
+        else:
+            owner = match.group("owner")
+            repo = match.group("repo")
+            qualified_spans.append(match.span())
+            yield (f"{owner}/{repo}" if owner else repo), int(match.group("num_pull"))
+    for match in _PR_CITE_RE.finditer(body):
+        if any(start <= match.start() < end for start, end in qualified_spans):
+            continue
+        yield None, int(match.group(1))
+
+
+def _repos_from_path(path: Path, workspace: Path) -> set[str]:
+    """按知识库目录归属仓库：`knowledge/<inference|training>/<repo>/...`。"""
+    try:
+        rel = path.relative_to(workspace).parts
+    except ValueError:
+        rel = path.parts
+    if len(rel) >= 4 and rel[0] == "knowledge" and rel[1] in ("inference", "training"):
+        return {rel[2]}
+    return set()
+
+
+def _upstream_repos_from_text(text: str) -> set[str]:
+    """从知识库 YAML 的 `cases[].upstream[].repo`（或单案例顶层 `upstream[].repo`）取仓库归属。"""
+    try:
+        data = yaml.safe_load(text)
+    except Exception:  # noqa: BLE001 - 非 YAML 或解析失败时按无法归属处理
+        return set()
+    if not isinstance(data, dict):
+        return set()
+    cases = data.get("cases")
+    if not isinstance(cases, list):
+        cases = [data]
+    repos: set[str] = set()
+    for case in cases:
+        if not isinstance(case, dict):
+            continue
+        for upstream in case.get("upstream") or []:
+            if isinstance(upstream, dict) and upstream.get("repo"):
+                repos.add(str(upstream["repo"]))
+    return repos
+
+
+def _file_repos(path: Path, workspace: Path, text: str, *, parse_upstream: bool = True) -> set[str]:
+    repos = _repos_from_path(path, workspace)
+    if parse_upstream:
+        repos |= _upstream_repos_from_text(text)
+    return repos
+
+
+def _references_pr(
+    text: str,
+    pr_numbers: Iterable[Any],
+    *,
+    file_repos: Iterable[str] = (),
+) -> bool:
+    """`text` 是否引用了目标 PR 中的任一条。
+
+    带显式仓库前缀的引用只在仓库与目标一致时命中；裸引用（`#N`、`pull/N`、`PR #N`）只在
+    文件归属仓库与目标一致时命中，文件无法归属（无目录归属、无 `upstream[].repo`）或目标
+    本身没有仓库信息时保守命中。
+    """
+    targets = _coerce_pr_targets(pr_numbers)
+    if not targets:
+        return False
+    repos = [repo for repo in file_repos if repo]
+    targets_by_num: dict[int, list[str | None]] = {}
+    for repo, num in targets:
+        targets_by_num.setdefault(num, []).append(repo)
+    for cited_repo, num in _iter_pr_citations(text):
+        target_repos = targets_by_num.get(num)
+        if not target_repos:
+            continue
+        if cited_repo is not None:
+            if any(repo is None or _repo_matches(cited_repo, repo) for repo in target_repos):
+                return True
+            continue
+        for repo in target_repos:
+            if repo is None or not repos or any(_repo_matches(candidate, repo) for candidate in repos):
+                return True
+    return False
 
 
 def opaque_alias(sample_id: str) -> str:
@@ -198,6 +398,8 @@ def _cites_any(
     issues: tuple[int, ...],
     prs: tuple[int, ...] = (),
     origin_keys: tuple[str, ...] = (),
+    *,
+    file_repos: Iterable[str] = (),
 ) -> bool:
     """题面是否引用了剥离清单里的任一编号或来源指纹。
 
@@ -206,7 +408,7 @@ def _cites_any(
     """
     if any(_references_issue(text, n) or str(n) in stem for n in issues):
         return True
-    if _references_pr(text, prs):
+    if _references_pr(text, prs, file_repos=file_repos):
         return True
     if any(_references_origin(text, k) or k in stem for k in origin_keys):
         return True
@@ -257,6 +459,10 @@ def truncate_sleuth_kb_asof(
         strip_prs: PR numbers whose citing entries must be removed (a case that names the fix PR
             of an evaluation case gives away its root cause even if it never cites the issue).
             Consumed by `knowledge/` and `postmortems/` only, not by `references/`.
+            Each entry can be a bare int, `owner/repo#N`, or a `_PrRef` from `_pr_numbers`:
+            repo-qualified citations only match the same repo, and bare citations only match
+            entries whose directory / `upstream[].repo` belongs to the same repo (unknown
+            file affiliation matches conservatively).
         strip_paths: Repo-relative file paths to remove unconditionally.
         strip_origin_keys: 来源指纹（`origin_key`）。题面字面引用了任一指纹的条目一并移除，
             用于没有公开 GitHub 号的内部故障（训练域 / 硬件域）。
@@ -279,15 +485,19 @@ def truncate_sleuth_kb_asof(
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
             rel = path.relative_to(workspace).as_posix()
+            file_repos = _repos_from_path(path, workspace)
             if (
                 (exclude_issue is not None and _references_issue(text, exclude_issue))
-                or _references_pr(text, exclude_prs)
+                or _references_pr(text, exclude_prs, file_repos=file_repos)
                 or rel in strip_paths
             ):
                 path.unlink()
                 removed_post_cutoff += 1
             else:
                 kept_refs += 1
+
+    pr_targets = _coerce_pr_targets(exclude_prs) + _coerce_pr_targets(strip_prs)
+    target_repos = [repo for repo, _num in pr_targets if repo]
 
     kb_dir = workspace / "knowledge"
     if kb_dir.is_dir():
@@ -297,8 +507,14 @@ def truncate_sleuth_kb_asof(
             text = path.read_text(encoding="utf-8", errors="ignore")
             entry_day = _extract_entry_date(text)
             issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
+            file_repos = _repos_from_path(path, workspace)
+            if not file_repos or any(
+                not any(_repo_matches(candidate, repo) for candidate in file_repos)
+                for repo in target_repos
+            ):
+                file_repos |= _upstream_repos_from_text(text)
             is_excluded = bool(issues or strip_prs or origin_keys) and _cites_any(
-                text, path.stem, issues, strip_prs, origin_keys,
+                text, path.stem, issues, strip_prs, origin_keys, file_repos=file_repos,
             )
             rel = path.relative_to(workspace).as_posix()
             if is_excluded or rel in strip_paths or (by_date and entry_day is not None and entry_day > cutoff_day):
@@ -316,8 +532,9 @@ def truncate_sleuth_kb_asof(
                 text = child.read_text(encoding="utf-8", errors="ignore")
                 entry_day = _extract_entry_date(text)
                 issues = ((exclude_issue,) if exclude_issue is not None else ()) + tuple(strip_issues)
+                file_repos = _repos_from_path(child, workspace)
                 is_excluded = bool(issues or strip_prs or origin_keys) and _cites_any(
-                    text, child.stem, issues, strip_prs, origin_keys,
+                    text, child.stem, issues, strip_prs, origin_keys, file_repos=file_repos,
                 )
                 if is_excluded or (by_date and entry_day is not None and entry_day > cutoff_day):
                     child.unlink()
@@ -400,14 +617,24 @@ def kb_digest(root: Path | None = None) -> str:
 
 def strip_set_entries(
     issues: tuple[int, ...] | list[int] | set[int] = (),
-    prs: tuple[int, ...] | list[int] | set[int] = (),
+    prs: tuple[int, ...] | list[int] | set[int] | tuple[Any, ...] = (),
     paths: tuple[str, ...] | list[str] | set[str] = (),
     *,
     origin_keys: tuple[str, ...] | list[str] | set[str] = (),
 ) -> list[str]:
-    """把剥离清单（issue 号、修复 PR 号、重叠文件路径、来源指纹）展开成排序后的条目。"""
+    """把剥离清单（issue 号、修复 PR 号、重叠文件路径、来源指纹）展开成排序后的条目。
+
+    带仓库来源的 PR 写成 `pr:<repo>#<num>`，让同一编号在不同仓库下得到不同摘要。
+    """
     entries = [f"issue:{int(n)}" for n in issues]
-    entries += [f"pr:{int(n)}" for n in prs]
+    for item in prs:
+        parsed = _parse_pr_ref(item)
+        if parsed is not None and parsed[0]:
+            entries.append(f"pr:{_repo_key(parsed[0])}#{parsed[1]}")
+        elif parsed is not None:
+            entries.append(f"pr:{parsed[1]}")
+        else:
+            entries.append(f"pr:{int(item)}")
     entries += [f"path:{p}" for p in paths]
     entries += [f"origin:{k}" for k in origin_keys]
     return sorted(set(entries))
@@ -441,20 +668,28 @@ def values_sha256(values: Any = ()) -> str:
 def overlap_strip_set_sha256(manifest_cases: list[dict[str, Any]], current_id: str) -> str:
     """某道题在 `current-stripped` 模式下实际剥离清单的摘要。
 
-    题库里有 `origin_key` 时，指纹进清单，摘要随之改变；没有 `origin_key` 时与改动前一致。
+    题库里有 `origin_key` 时，指纹进清单，摘要随之改变；修复 PR 带 `owner/repo#N` 来源时
+    以 `pr:<repo>#N` 进清单，与只写裸号的历史摘要不同。
     """
     issues, prs, paths = overlap_strip_set(manifest_cases, current_id)
     origin_keys = overlap_origin_keys(manifest_cases, current_id)
     return strip_set_sha256(issues, prs, paths, origin_keys=origin_keys)
 
 
-def _pr_numbers(case: dict[str, Any]) -> set[int]:
-    out: set[int] = set()
+def _pr_numbers(case: dict[str, Any]) -> list[int]:
+    out: list[int] = []
+    seen: set[tuple[str, int]] = set()
     for ref in case.get("fixing_pr_refs") or []:
-        m = re.search(r"#(\d+)$", str(ref))
-        if m:
-            out.add(int(m.group(1)))
-    return out
+        parsed = _parse_pr_ref(ref)
+        if parsed is None:
+            continue
+        repo, num = parsed
+        key = (_repo_key(repo), num)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(_PrRef(num, repo))
+    return sorted(out, key=lambda n: (int(n), _repo_key(getattr(n, "repo", None))))
 
 
 def overlap_strip_set(
@@ -474,11 +709,17 @@ def overlap_strip_set(
     field is skipped, not raised.
     """
     issues: set[int] = set()
-    prs: set[int] = set()
+    pr_by_key: dict[tuple[str, int], int] = {}
     paths: set[str] = set()
+
+    def _add_prs(case: dict[str, Any]) -> None:
+        for number in _pr_numbers(case):
+            key = (_repo_key(getattr(number, "repo", None)), int(number))
+            pr_by_key.setdefault(key, number)
+
     for case in manifest_cases:
         if str(case.get("id")) == str(current_id):
-            prs.update(_pr_numbers(case))
+            _add_prs(case)
             continue
         raw_issue = case.get("issue_number")
         if raw_issue is not None:
@@ -486,9 +727,10 @@ def overlap_strip_set(
                 issues.add(int(raw_issue))
             except (TypeError, ValueError):
                 pass  # 缺号或非整数的题（内部故障用 origin_key 标识）跳过
-        prs.update(_pr_numbers(case))
+        _add_prs(case)
         paths.update(str(p) for p in case.get("upstream_kb_overlap") or [])
-    return tuple(sorted(issues)), tuple(sorted(prs)), tuple(sorted(paths))
+    prs = tuple(sorted(pr_by_key.values(), key=lambda n: (int(n), _repo_key(getattr(n, "repo", None)))))
+    return tuple(sorted(issues)), prs, tuple(sorted(paths))
 
 
 def overlap_origin_keys(manifest_cases: list[dict[str, Any]], current_id: str) -> tuple[str, ...]:
