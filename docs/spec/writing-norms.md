@@ -128,7 +128,7 @@
 | 对话回复 | 会话里 | 没读过本仓文档，也不在诊断现场 | 按 `CLAUDE.md` 的「回复口吻」条回答。首次用内部代号（案例或条目编号、卡号、事项号、机制名、分组名）和内部术语时，说明它在当前问题里指什么。原值保留要求见 §2 | 无 |
 | issue body | GitHub issue（仓库里还没有 issue 模板） | 维护者，没读过会话 | 第一段说清现象或需求、影响和已经查到哪一步；复现步骤、证据与建议分开写；第一次出现的内部对象名（case、trace 等）先用一句人话说明是什么；只在本仓内部流程里用的词（判据、口径、预核、读数等，见 [terminology.md](terminology.md) §3.4）不写进正文 | 无 |
 | 设计 / 方案文档 | `proposals/*.md`（顶层方案文档，进 git） | 评审要与接手人，多数没参与讨论 | 方案要让没参加讨论的人能决定**做不做**，写四件事：要解决什么问题；选哪条路、这条路放弃什么、可能坏在哪；做到什么算完成；不做会怎样。讨论过程与逐条论证留在会话，不搬进文档 | 无 |
-| PR body / 评审摘要 | `.github/PULL_REQUEST_TEMPLATE/`（五类模板）、`scripts/render_review_summary.py` | 评审人 | 结构按模板的 `##` 区块；首节写背景与动机（触发 / 不做的代价 / 做完的变化），不写实现；第一屏与改前/改后的写法见本节「PR 正文：防耗神与改前/改后对照」；Agent 预核意见只写模板列的三项（结论、按严重程度排的问题、详细意见指针），检查过什么、命令输出与逐条证据留详细意见；正文用工程师口吻（完整句子，给具体数字，不写过程叙述与自我评价），证据节只列要核的 3 到 5 条（见 [git-workflow.md](../guide/git-workflow.md) 的「独立预核」一节）；代号写中文含义（`docs/glossary.yaml` 的 `scope` 规则） | `pr-template`、`render_review_summary.py --scan` |
+| PR body / 评审摘要 | `.github/PULL_REQUEST_TEMPLATE/`（五类模板）、`scripts/render_review_summary.py` | 评审人 | 结构按模板的 `##` 区块；首节用自然段写清为什么改、改完有什么变化（`methodology` 写「背景与改动」，其余四类写「背景与动机」），不写实现；第一屏、标题与改前/改后的写法见本节「PR 正文：防耗神与改前/改后对照」与「PR 标题写法与防公文味」；Agent 预核意见只写模板列的三项（结论、按严重程度排的问题、详细意见指针），检查过什么、命令输出与逐条证据留详细意见；正文用工程师口吻（完整句子，给具体数字，不写过程叙述与自我评价），证据节只列要核的 3 到 5 条（见 [git-workflow.md](../guide/git-workflow.md) 的「独立预核」一节）；代号写中文含义（`docs/glossary.yaml` 的 `scope` 规则） | `pr-template`、`render_review_summary.py --scan` |
 | 指标注记 | `metrics/timeline.d/*.yaml`、exec-log | 看面板趋势 | 统计数字要带分母；趋势不可读时明说不可读，不画等高柱充数 | `verify_metrics.py`、`build_timeline.py --check` |
 | skill 与 docs 正文 | `skills/**`、`docs/**`、`README.md`、`CLAUDE.md`、`CONTEXT.md` | agent 载入 + 人读 | skill 正文的行为规则要内联（自包含）；不能出现 ADR 号、日期、卡号这类外部锚点；仓库根的人读文档与 `docs/` 正文同样适用 §1 的共用条目与 §2 的原值例外；动笔前读 §1、提交前对照 §1 自查，这两步与五类高频项写在 `CLAUDE.md` 的「人读文本的行文规范」条 | `skill-self-contained`、`docs-index`、`render_review_summary.py --scan`（代号未登记与越界）；§1 的其余条目由**独立预核**对照（触发条件与三档上限见 [git-workflow.md](../guide/git-workflow.md) 的「独立预核」一节） |
 
@@ -149,7 +149,7 @@
 | reference 词条 | `skills/to-reference/SKILL.md` 的「产出词条」一节 |
 | EV 卡 | `docs/mechanism/records.md` §3.1「改进项卡」 |
 | 面板文案 | `dsh-plugins/README.md` 的「面板文案的定制条款」一节 |
-| PR body | `.github/PULL_REQUEST_TEMPLATE/methodology.md`（五类模板的首节都是「背景与动机」，各节自带填写要求） |
+| PR body | `.github/PULL_REQUEST_TEMPLATE/methodology.md`（`methodology` 首节「背景与改动」、其余四类首节「背景与动机」，各节自带填写要求） |
 | 指标注记 | **暂无写点**：注记直接写在 `metrics/timeline.d/*.yaml` 里，没有模板可挂。接入需先给它一个模板或 schema 约束，或把定制条款写进该目录的注释头 |
 | docs 与 skill 正文（含 README / CLAUDE.md / CONTEXT.md） | 无需在每个文件里指路：`CLAUDE.md` 的「Key constraints」一节（每个 agent 会话都会读到）+ `docs/_manifest.yaml` 的维护规则第 4 条（新增文档时读到），两处都指向本文件；动笔前与提交前的自查动作见 `CLAUDE.md` 的「人读文本的行文规范」条 |
 | 内部术语与禁用词 | `docs/spec/terminology.md`（扫描命令与保留原值的边界都在那篇） |
@@ -170,10 +170,30 @@
 
 其余约束：
 
-- 验证输出超过 15 行放 `<details>` 折叠，正文只留一行结论。
+- 单个普通自然段不超过 220 字（列表项、引用行、表格行、标题与折叠块不计）；超过时按内容拆段或改成列表。
+- `## 审阅提示` 用 3 条加粗短要点：`- **先看**：…`、`- **未改**：…`、`- **取舍与回退**：…`，每条 1–2 句。
+- 验证每条命令一行并写具体数字（如「N 条通过」「0 条命中」），不写一句「全部通过」；超过几行的真实输出放 `<details>` 折叠。
+- 改诊断主流程或检索时补 golden 通过数对比；改评测或指标口径时补历史兼容说明；需要人工配合时单列一行醒目提醒。这些高风险项只在有变化时追加一行，没有变化时不填「无 / 不涉及」。
 - 不逐文件复述 diff。逐文件的改动清单由评审摘要脚本生成，PR 正文不重复。
 - 不写仓库外的本机路径；路径只写仓库内的相对路径。
 - 段落与句子的写法仍按 §1。本节只管第一屏与对照表，管不到的部分交给 §1。
+
+#### PR 标题写法与防公文味
+
+PR 标题和正文的公文味、AI 味会把评审的注意力从改动本身挪走。标题去掉 `type(scope): ` 前缀后按四条写：
+
+- 中文 30 字内，只说一件事；校验脚本把阈值放宽到 35 字，给英文标识符留余量。
+- 不用 `+` 拼接多件事，不用括号补充，不用单字简称，不用顿号串多件事，不写内部编号。
+- 用直白的动宾句说清改了什么，不写「优化」「完善」一类空泛动词。
+- 全篇长破折号 `——` 不超过 3 处；正文散文目标 800–1,800 字，超过 2,000 字触发预警。
+
+真实正反例：
+
+- `feat(eval-bench): 桥在 stdout 为空或超时后用诊断报告当答卷` → `fix(eval): 诊断超时没输出时改用生成的报告文件`
+- `refactor(metrics): 条目计数改为无游标按部署全量快照，统一 trace 读取入口` → `refactor(metrics): 去掉条目统计本地游标，改为每次全量重算`
+- `docs(guide): 修正 CODEOWNERS 生效状态陈述并拆解超长段落与长句` → `docs(guide): 更新 CODEOWNERS 实际状态并拆分长段`
+
+提交前用 `python3 scripts/verify_pr_body.py --strict-style --title '<标题>' < 正文.md` 自检；脚本默认只对这些风格问题打 `[WARN]`，加 `--strict-style` 才按未通过处理。
 
 ## 4 新面接入时怎么判：共用还是定制
 
