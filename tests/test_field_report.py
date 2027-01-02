@@ -303,5 +303,45 @@ class OldReportCompatTest(unittest.TestCase):
         self.assertEqual(view["deployments"][0]["pending_hit_sessions"], 0)
 
 
+class RetrospectiveCountTest(unittest.TestCase):
+    """事后整理会话数：不进任何比率分母，但要显式计数。
+
+    打上 `origin: retrospective` 就能退出统计——不显式计数的话，现场报告里少了会话
+    却看不出少了什么，这个标记就成了静默的退出按钮。
+    """
+
+    def test_counter_is_summed_across_deployments(self):
+        a = metrics(sessions=2, tier2=1)
+        a["retrospective_sessions"] = 3
+        b = metrics(sessions=1)
+        b["retrospective_sessions"] = 2
+        got = fr.sum_metrics([a, b])
+        self.assertEqual(got["retrospective_sessions"], 5)
+        # 计数不进比率分母：命中占比的分母只数诊断会话。
+        self.assertEqual(got["sessions_total"], 3)
+        self.assertIsNone(got["hit_rate"])
+
+    def test_old_report_without_the_counter_is_zero_filled(self):
+        doc = source("dep-old", "2026-11-01T10:00:00+08:00", metrics(sessions=2))
+        doc["metrics"].pop("retrospective_sessions", None)
+        self.assertEqual(fr.validate_source(doc), [])
+        got = fr.normalize_metrics(doc["metrics"])
+        self.assertEqual(got["retrospective_sessions"], 0)
+
+    def test_deployment_and_week_rows_carry_the_counter(self):
+        doc = source("dep-a", "2026-12-01T10:00:00+08:00", metrics(sessions=1))
+        doc["metrics"]["retrospective_sessions"] = 2
+        view, errors = fr.build_view([doc])
+        self.assertEqual(errors, [])
+        self.assertEqual(view["deployments"][0]["retrospective_sessions"], 2)
+        self.assertEqual(view["weeks"][0]["retrospective_sessions"], 2)
+
+    def test_negative_counter_is_rejected(self):
+        doc = source("dep-a", "2026-12-01T10:00:00+08:00", metrics())
+        doc["metrics"]["retrospective_sessions"] = -1
+        errors = fr.validate_source(doc)
+        self.assertTrue(any("retrospective_sessions" in e for e in errors))
+
+
 if __name__ == "__main__":
     unittest.main()

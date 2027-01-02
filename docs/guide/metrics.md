@@ -77,7 +77,7 @@ python3 scripts/build_entry_activity.py             # 重建生成物 metrics/en
 
 | 来源 | 谁产出 | 指标 |
 |---|---|---|
-| 诊断侧 | `trace_metrics.py`（读 `traces/*.yaml`） | 命中率、误诊率、路由准确率、归因比、按类命中、置信度分布、trace 完整性、Tier 3、反馈捕获、reference 引用/消费点、流程加载与跟随；`origin: retrospective` 的事后整理 trace 不进这些诊断过程指标，被排除的条数单独报为 `retrospective_excluded`（现场读数的逐 session 计算同样跳过它们，条目侧反馈结算照旧计入） |
+| 诊断侧 | `trace_metrics.py`（读 `traces/*.yaml`） | 命中率、误诊率、路由准确率、归因比、按类命中、置信度分布、trace 完整性、Tier 3、反馈捕获、reference 引用/消费点、流程加载与跟随；`origin: retrospective` 的事后整理 trace 不进这些诊断过程指标，被排除的条数单独报为 `retrospective_excluded`（现场报告里同一个数叫 `retrospective_sessions`：事后整理会话不进任何比率分母，但要显式计数，免得靠打标记静默退出统计；条目侧反馈结算照旧计入） |
 | 结构侧 | `index_counts.py`（条数，现算）+ `index_read_cost.py`（读入成本，现算）+ `verify_references.py` | `case_total`、`reference_total`、`capacity_by_ns`（每格 `count` + `tok`；成本才是被治理的量）。一次诊断的读入账另有三个分项由 `index_read_cost.py` 现算（兜底视图 / 先验层 / 阶段二候选全文），体检的 `capacity_fallbacks` 取自它 |
 | 内容流程侧 | `log_skill_exec.py` → `tail_exec_log.py --summary` | `content_flow_runs`、`evolve_check_runs`、`evolve_check_no_signal` |
 | 现场读数 | `metrics_field.py`（读本机 `traces/`，按 session 汇成一台部署的全量累计快照）→ `build_field.py` 聚合 | 跨部署的命中率、误诊率、路由准确率（按部署分组、按周累计） |
@@ -127,6 +127,12 @@ traces 是各检出各一份的运行时件：在 worktree 里跑知识整理收
 
 `score_override` 的合法性由 `python3 scripts/score_entries.py --check-overrides` 判：不带 `reason` 的覆盖报错（CI 的 `case-structure` job）。
 
+排序分还有一道小样本保护。一条案例的有效反馈（`resolved` + `misdiagnosed` + `self_resolved`，
+按**未衰减的原始计数**算）不足 3 条时，排序分停在冷启动先验：一次失败不把被反复命中的案例
+压到排序末尾，一次成功也不把只被选中过一次的案例抬到前列。同一批数据算出的原始后验分照常给
+人工看（`score_entries.py --json` 的 `raw_posterior`），是否达到门槛看 `feedback_sufficient`，
+反馈条数看 `feedback_count`。人工覆盖 `score_override` 优先于这条门槛。
+
 已知限制与边界：算分不感知 `kb_rev`（旧知识版本下的误诊靠 12 周衰减自然退去，等出现“修完仍被旧误诊压分”的真实案例再做版本感知加权）；条目退化保持人工决定（系统只出坏结局与低置信候选清单，不做自动降级）；先验词条不做数值置信度或排序分数，退化由坏结局清单、使用计数与 90 天过期检查驱动。
 
 案例文件里因此不再有 `confidence` 块：计数搬进记录（历史累计值由 `scripts/migrate_confidence_baseline.py` 搬成 `kind: baseline` 行），分数搬进索引。
@@ -145,7 +151,8 @@ python3 scripts/build_field.py              # 重建 metrics/field.yaml（主干
 口径：
 
 - 每份报告是**全量累计**，不是增量。现场回报常在诊断收尾之后才到，增量会让这些结论永远进不了聚合。
-- 报告只带白名单字段（`sessions_total`、`sessions_in_progress`、`sessions_duplicate`、`tier2_hit`、`unreported_hits`、`pending_hit_sessions`、`oldest_pending_days`、`routed_accuracy`、`misdiagnosis_rate`、`hit_rate`、`resolution_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`），另带 `skipped_traces`（解析失败、没进累计的 trace 数）；带 id 的 `reference_detail` 与 `triage_miss_sessions` 留在本机。
+- 报告只带白名单字段（`sessions_total`、`sessions_in_progress`、`sessions_duplicate`、`retrospective_sessions`、`tier2_hit`、`unreported_hits`、`pending_hit_sessions`、`oldest_pending_days`、`routed_accuracy`、`misdiagnosis_rate`、`hit_rate`、`resolution_rate`、`by_category_hit`、`feedback_capture`、`trace_completeness`、`triage_miss_classes`、`stop_reasons`），另带 `skipped_traces`（解析失败、没进累计的 trace 数）；带 id 的 `reference_detail` 与 `triage_miss_sessions` 留在本机。
+- 事后整理会话（`origin: retrospective`）不进任何比率分母，但报告里带 `retrospective_sessions` 计数：打上这个标记就能退出诊断统计，不显式计数的话，报告里少了会话却看不出少了什么。诊断侧读数里的同一个数叫 `retrospective_excluded`（live 快照契约里的字段名）。
 - 本机状态按 session 保存结论；`traces/` 被清理不丢历史，晚到的回报改同一 session。
 - 聚合时每台部署只取最新一份，再按周把各部署的计数相加。趋势点是累计口径，不是当周增量。
 - 报告另有可选的 `entries` / `references`：只收有坏结局的条目（case `misdiagnosed > 0`、reference `fix_basis > 0`），带分母与归因拆分；归因从 trace 现算（对象取 `feedback` 的 case），晚到的结论下一次上报生效；中心按 id 跨部署求和，只出合计，不出按部署明细。复审列表按 `metrics/gates.yaml` 的 `review_window_days` 取近期，`case_error` 才算待复审 case，`execution_error` 是执行错线索，reference 的 `fix_basis` 只给次数不算率。
