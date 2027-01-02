@@ -31,8 +31,9 @@ from groom_candidates import (
     detail_ref, result_header, verify_agent_input,
 )
 from groom_causality import (
-    EFFECTS, PROMOTING, REVIEW_SCHEMA, expand_review_refs, promotion_issue, review_issues, source_hashes,
-    case_sources, evidence_questions, resolve_evidence, source_limits, source_questions, source_texts,
+    CAUSAL_LEVELS, EFFECTS, PROMOTING, REVIEW_SCHEMA, expand_review_refs, promotion_issue, review_issues,
+    case_sources, evidence_feedback, feedback_lines, link_reasons, resolve_evidence, source_hashes, source_limits,
+    source_questions, source_texts,
 )
 from groom_common import (
     SCHEMA_WORK_ORDER, aggregation_review_reason, json_case, stable_sha,
@@ -417,6 +418,9 @@ def validate_review(review):
         return ["复核 false_merge_risk 必须是布尔值"]
     if not isinstance(issues, list) or not all(_text(i) for i in issues):
         return ["复核 issues 必须是非空说明组成的列表"]
+    suggestions = review.get("suggestions", [])
+    if not isinstance(suggestions, list) or not all(_text(s) for s in suggestions):
+        return ["复核 suggestions 必须是非空建议组成的列表"]
     if verdict != "confirm" or review.get("false_merge_risk"):
         if not issues and not _text(review.get("rationale")):
             return ["复核有异议但缺少依据"]
@@ -657,8 +661,8 @@ def aggregate(order, doc, review_docs, meta):
         "confidence": confidence,
         "ambiguous": bool(gaps),
         "uncertainties": gaps,
-        "review_required": bool(proposed != "new_pattern" or confidence != "high"
-                                or review_docs or reasons),
+        # 复核仅确认原建议或提出文字建议时，不额外要求人工判重。分歧已在上方列入 reasons。
+        "review_required": bool(proposed != "new_pattern" or confidence != "high" or reasons),
         "rationale": reason[:MAX_RATIONALE],
         "review_reasons": reasons,
         "alternatives": [
@@ -824,18 +828,21 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
         }
 
     # 因果判断针对草稿本身，独立于去重建议。缺证据仍能决定归档、暂缓或拒绝。
-    review = doc.get("causal_review") if binding_ok and not errors else None
+    valid_result = binding_ok and not errors
+    review = doc.get("causal_review") if valid_result else None
     texts = binding.get("source_texts") or {}
     quote_issues = []
     case = binding.get("draft_case") or {}
     sources = case_sources(case, texts, [])
     if order.get("evidence_format") == LINE_REFS:
         review = resolve_evidence(review, sources)
-    issues = review_issues(review, case, texts, quote_issues=quote_issues)
-    for second in review_docs:
+    issues = review_issues(review, case, texts, quote_issues=quote_issues) if valid_result else []
+    suggestions = link_reasons(review, "advisory")
+    for second in review_docs if valid_result else ():
+        suggestions.extend(f"复核：{s.strip()}" for s in second.get("suggestions", []))
         question = second.get("source_question", "")
         if not isinstance(question, str):
-            issues.append("复核的 source_question 须用短句说明根因疑点，无疑点填空字符串")
+            issues.append("复核的 source_question 须用短句说明待确认事项，无疑点填空字符串")
         elif question.strip():
             assessment.setdefault("reviewer_questions", []).append(question.strip())
         gaps = second.get("causal_issues")
@@ -853,10 +860,19 @@ def build_assessment(order, doc, review_docs, meta, existing, errors, binding):
     assessment["source_hashes"] = source_hashes(texts)
     assessment["causal_issues"] = issues
     assessment["quote_issues"] = quote_issues
-    # 从本地材料重算，模型遗漏、否认疑点或只摘了一小段都不取消人工核对。
-    if review and (checks := evidence_questions(case, sources)):
-        assessment["evidence_questions"] = checks
+    # 工作单同时提供两类线索。需要确认的疑点由本地重算，不接受模型自行删除。
+    if review:
+        checks, hints = evidence_feedback(case, sources)
+        if checks:
+            assessment["evidence_questions"] = checks
+        suggestions.extend(hints)
     questions = source_questions(assessment)
+    assessment["causal_questions"] = questions
+    assessment["causal_suggestions"] = list(dict.fromkeys(suggestions))
+    # 引文定位、判重、评估有效性独立处理。没有因果意见时不填档位。
+    assessment["causal_level"] = (
+        "block" if issues else "review" if questions else "advisory" if suggestions else None
+    )
     if issues or quote_issues or questions:
         assessment["review_required"] = True
         assessment["review_reasons"] = issues + quote_issues + questions + assessment["review_reasons"]
@@ -1007,14 +1023,16 @@ def print_report(doc, path):
           + f" · 置信度 {a.get('confidence')}"
           + (" · 需要人工复核" if a.get("review_required") else ""))
     print(f"  理由: {a.get('rationale')}")
+    if a.get("causal_level"):
+        print(f"  因果审核：{CAUSAL_LEVELS[a['causal_level']]}")
     for limit in source_limits(a.get("causal_review")):
         print(f"  材料局限（提示）: {limit}")
     if not a.get("causal_issues") and not a.get("quote_issues") and a.get("causal_review"):
         review = a["causal_review"]
         print(f"  来源核对: {review['coverage']['checked']}")
         print(f"  处置: {EFFECTS[review['fix_effect']['status']]}（{review['fix_effect']['reason']}）")
-    if a.get("review_reasons"):
-        print(f"  待核: {'；'.join(a['review_reasons'])}")
+    for line in feedback_lines(a):
+        print(f"  {line}")
     print(f"  审核决定: {human.get('decision') or '未决定'}"
           + (f"（{human.get('by')}）" if human.get("by") else ""))
     if gate.get("blocked_reason"):
@@ -1022,7 +1040,9 @@ def print_report(doc, path):
     else:
         print("  可以继续检查入库条件，仍需人工审核。")
     print(f"  状态文件: {path}")
-    if a.get("causal_issues"):
+    if gate.get("blocked_reason") in ("invalid-result", "binding-mismatch"):
+        print("  请核对工作单和审核结果，修正后重新记录。")
+    elif a.get("causal_issues"):
         print("  补全证据后重跑 groom。当前只能暂缓、拒绝或只归档复盘。")
     elif a.get("quote_issues"):
         print("  请修正审核结果中的条目编号或引文后重新记录。")
@@ -1237,6 +1257,7 @@ def main():
             print(f"  - {s['draft']}: {a.get('proposed_novelty')}"
                   + (f"/{a.get('confidence')} {gate or 'allow'}"
                      f" 因果 {len(a['causal_issues'])} 引文 {len(a['quote_issues'])}" if inline else "")
+                  + (f" · 因果审核：{CAUSAL_LEVELS[a['causal_level']]}" if a.get("causal_level") else "")
                   + (f" → {a.get('candidate_case')}" if a.get("candidate_case") and not reason else "")
                   + (f"（{reason or '需复核'}）" if a.get("review_required") else "")
                   + ("" if s["state"] == "written" else "（未变）"))

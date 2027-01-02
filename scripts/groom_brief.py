@@ -67,6 +67,9 @@ def render_brief(cases, docs):
             choice = _choice(a["proposed_novelty"], a.get("candidate_case"))
             reason = _inline(a["rationale"]).rstrip("。")
             items.append(f"- {label} · 比对建议{choice}。{reason}。最终选择{final}。")
+        # 本地疑点可能含原文、路径或型号，不把模型的原句写进公开简报。
+        if a.get("causal_questions"):
+            questions.append(f"- {label} · 已经人工确认。请评审复查证据是否支持当前的归因和处置范围。")
         for gap in a.get("uncertainties", []):
             reason = _inline(gap["reason"]).rstrip("。")
             impact = _inline(gap["impact"]).rstrip("。")

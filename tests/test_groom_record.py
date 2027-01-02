@@ -464,6 +464,10 @@ class RecommendationTest(unittest.TestCase):
         self.assertNotIn("OTHER", body)
         self.assertNotIn("无关内容", body)
         self.assertTrue(body.endswith("### 待评审的疑点\n\n无"))
+        docs["NET"]["assessment"]["causal_questions"] = ["本地疑点和未脱敏的原句"]
+        body = render_brief(cases, docs)
+        self.assertIn("NET · 已经人工确认", body)
+        self.assertNotIn("本地疑点", body)
         with self.assertRaises(ValueError):
             render_brief(cases, {"MEM": docs["MEM"]})
         docs["NET"]["human_decision_valid"] = False
@@ -1056,6 +1060,7 @@ class RecordTest(_RecordBase):
         self.assertNotIn("补全证据后重跑", p.stdout)
         doc = self.load_sidecar()
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "quote-mismatch")
+        self.assertIsNone(doc["assessment"]["causal_level"])
         self.assertEqual(doc["assessment"]["causal_issues"], [])
         self.assertEqual(len(doc["assessment"]["quote_issues"]), 1)
         self.assertIn("causal_review: unverified", pr_marker(doc))
@@ -1107,6 +1112,67 @@ class RecordTest(_RecordBase):
         self.assertIn("causal_review: supported", p.stdout)
         self.assertNotIn(limit, p.stdout)
 
+    def test_three_levels_keep_lower_priority_feedback_and_enforce_approval(self):
+        order = self.prepare("--inline")
+        result = inline_result(order)
+        review = result["causal_review"]
+        note = "保留了报错和发生时间，可补充日志检索词"
+        review["links"][0].update(verdict="advisory", reason=note)
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_level"], "advisory")
+        self.assertEqual(doc["assessment"]["causal_suggestions"], ["现象：" + note])
+        self.assertEqual(doc["assessment"]["review_reasons"], [])
+        self.assertFalse(doc["assessment"]["review_required"])
+        self.assertTrue(doc["promotion_gate"]["allowed"])
+
+        question = "故障时段一致，请确认两条告警是否属于同一端口"
+        review["links"][1].update(verdict="needs_review", reason=question)
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_level"], "review")
+        self.assertEqual(doc["assessment"]["causal_questions"], ["根因：" + question])
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
+        self.assertEqual(run_py(self.repo, *self.gate).returncode, 1)
+        prompt = run_py(self.repo, "scripts/groom_status.py", "--snapshot", str(self.meta), "--decision-prompt")
+        self.assertIn("[人工确认] 根因：" + question, prompt.stdout)
+        self.assertIn("[仅提示] 现象：" + note, prompt.stdout)
+        self.assertEqual(prompt.stdout.count(question), 1)
+        self.assertIn("同意建议：new_pattern", prompt.stdout)
+        self.assertEqual(run_py(self.repo, *self.approve).returncode, 0)
+        self.assertEqual(run_py(self.repo, *self.gate).returncode, 0)
+        self.assertTrue(self.record(result)["promotion_gate"]["allowed"])
+
+        review["links"][2].update(verdict="contradicted", reason="恢复步骤顺序与原文相反")
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_level"], "block")
+        self.assertFalse(doc["human_decision_valid"])
+        self.assertFalse(doc["promotion_gate"]["allowed"])
+        self.assertEqual(run_py(self.repo, *self.approve).returncode, 3)
+        self.assertEqual(run_py(self.repo, *self.gate).returncode, 1)
+        report = self.run_record("--report")
+        for text in ("[强制拦截]", "[人工确认] 根因：" + question, "[仅提示] 现象：" + note):
+            self.assertIn(text, report.stdout)
+
+    def test_metric_summary_is_advisory_but_missing_action_branch_is_not(self):
+        source = self.draft.with_name("draft-a.md")
+        source.write_text("检查 SMART 计数：Reallocated_Sectors_Count、Offline_Uncorrectable。"
+                          "有计数换盘，否则换背板", encoding="utf-8")
+        for fix, level in (("有计数换盘，否则换背板", "advisory"), ("换背板", "review")):
+            self.draft = write_draft(self.repo, key=self.key, cid="DRAFT-A", title="磁盘错误",
+                                     root_cause="背板故障", fix=fix, symptoms=("SMART 无异常",))
+            order = self.prepare("--inline")
+            result = inline_result(order, source.name, "有计数换盘，否则换背板")
+            doc = self.record(result)
+            self.assertIn("Offline_Uncorrectable", str(order["evidence_questions"]))
+            self.assertEqual(doc["assessment"]["causal_level"], level)
+            self.assertIn("Offline_Uncorrectable", str(doc["assessment"]["causal_suggestions"]))
+            self.assertEqual(doc["promotion_gate"]["allowed"], level == "advisory")
+        self.assertIn("分支", str(doc["assessment"]["causal_questions"]))
+        result["causal_review"]["coverage"]["omissions"] = ["遗漏有计数时换盘，会误换背板"]
+        doc = self.record(result)
+        self.assertEqual(doc["assessment"]["causal_level"], "block")
+        self.assertEqual(doc["promotion_gate"]["blocked_reason"], "causal-review-required")
+        self.assertEqual(run_py(self.repo, *self.approve).returncode, 3)
+
     def test_source_check_moves_supported_result_to_human_and_never_clears_a_gap(self):
         self.draft = write_draft(self.repo, key=self.key, cid="DRAFT-A", title="HCCL timeout",
                                  root_cause="不是硬件故障", fix="恢复链路", symptoms=("通信超时",))
@@ -1120,6 +1186,7 @@ class RecordTest(_RecordBase):
         result = inline_result(order, source.name, "恢复链路后通信正常")
         review = result["causal_review"]
         review["evidence_questions"] = []  # 模型不能取消脚本从本地原文找出的疑点。
+        review["links"][1]["verdict"] = "advisory"
         doc = self.record(result)
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
         self.assertEqual(doc["assessment"]["causal_issues"], [])
@@ -1230,9 +1297,18 @@ class RecordTest(_RecordBase):
         self.assertEqual(run_py(self.repo, *self.approve).returncode, 3)
         self.assertEqual(self.run_record().returncode, 2)
 
+    def test_reviewer_suggestion_alone_does_not_require_human_review(self):
+        doc = self.review(verdict="confirm", issues=[], causal_issues=[], suggestions=["补充时间单位"])
+        self.assertEqual(doc["assessment"]["causal_level"], "advisory")
+        self.assertFalse(doc["assessment"]["review_required"])
+        self.assertTrue(doc["promotion_gate"]["allowed"])
+
     def test_reviewer_can_raise_uncertainty_even_if_primary_supports_all_links(self):
         question = "链路中断是否影响了同一通信组仍属推测"
-        doc = self.review(verdict="confirm", issues=[], causal_issues=[], source_question=question)
+        doc = self.review(verdict="confirm", issues=[], causal_issues=[], source_question=question,
+                          suggestions=["可以合并重复的日志说明"])
+        self.assertEqual(doc["assessment"]["causal_level"], "review")
+        self.assertEqual(doc["assessment"]["causal_suggestions"], ["复核：可以合并重复的日志说明"])
         self.assertEqual(doc["promotion_gate"]["blocked_reason"], "pending-human-review")
         self.assertIn(question, doc["assessment"]["review_reasons"][0])
         self.assertIn("causal_review: unverified", pr_marker(doc))
@@ -1406,9 +1482,13 @@ class RecordTest(_RecordBase):
         doc = self.result()
         doc["comparisons"] = doc["comparisons"][:1]     # 漏掉其余候选
         self.write_result(doc)
-        p = self.run_record()
+        p = self.run_record("--report")
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         a = self.load_sidecar()["assessment"]
+        self.assertIsNone(a["causal_level"])
+        self.assertEqual(a["causal_issues"], [])
+        self.assertNotIn("强制拦截", p.stdout)
+        self.assertIn("请核对工作单和审核结果", p.stdout)
         self.assertEqual(a["proposed_novelty"], "ambiguous")
         self.assertIn("未覆盖", a["rationale"])
         self.assertIsNone(self.load_sidecar()["assessment_id"])

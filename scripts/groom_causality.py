@@ -16,6 +16,7 @@ PROMOTING = ("new_pattern", "variant")
 EVIDENCE_CHANGED = "原文核对项已变化，请用原工作单和返回结果重新记录并确认"
 REVIEW_SCHEMA = "groom-causal/v2"
 REQUIRED_FIELDS = {"symptoms": "现象", "root_cause": "根因", "fix": "处置"}
+CAUSAL_LEVELS = {"block": "强制拦截", "review": "人工确认", "advisory": "仅提示"}
 EFFECTS = {"verified": "效果已验证", "unverified": "效果未验证", "not_applicable": "仅保护或待调查"}
 # 批量生成和面板刷新时只解析一次同一仓库的共享目录，证据文件仍逐次重读。
 _trace_root = lru_cache(maxsize=16)(resolve_traces)
@@ -477,7 +478,7 @@ def _listed_metrics(original):
         listed = set(_METRIC.findall(line)) if re.search(r"计数|指标|判据|检查项|SMART", line) else None
 
 
-def _procedure_questions(case, original):
+def _procedure_feedback(case, original, questions, suggestions):
     """只针对原文明确列举的判据、分支和分析段独有的操作提示核对。"""
     diagnosis = [v for k, v in case_evidence(case) if k.startswith("diagnosis.")]
     fix = "\n".join(_strings(case.get("fix")))
@@ -485,7 +486,7 @@ def _procedure_questions(case, original):
     if re.search(r"否则|反之", original):
         branches = re.search(r"否则|反之|有.{1,32}无|无.{1,32}有", steps, re.S)
         if not branches and len(re.findall(r"若|如果|时则", steps)) < 2:
-            yield "原文有条件分支，诊断与处置中未找到对应分支，请核对判据和两种操作"
+            questions.append("原文有条件分支，诊断与处置中未找到对应分支，请核对判据和两种操作")
 
     names = set(_listed_metrics(original))
     if names:
@@ -496,7 +497,8 @@ def _procedure_questions(case, original):
         fields = [case.get("title"), case.get("symptoms"), case.get("root_cause"), steps, expected]
         missing = names - set(_METRIC.findall("\n".join(_strings(fields))))
         if missing:
-            yield "原文列举的判据在草稿中未找到同名项，请核对：" + "、".join(sorted(missing)[:6])
+            # 缺少同名项不代表操作有变。漏掉决定处置的分支仍要单独核对。
+            suggestions.append("草稿未列出原文中的判据名称，可补充 " + "、".join(sorted(missing)[:6]))
 
     # 按小标题和空行分段，避免把后续备注或日志算进解决措施。
     sections = re.split(r"\n(?:[ \t]*\n|(?=[ \t>*#-]*[\u4e00-\u9fff]{2,12}[ \t]*[:：]))", original)
@@ -507,14 +509,14 @@ def _procedure_questions(case, original):
         only_analysis = set(actions.findall(" ".join(analysis))) - set(actions.findall(" ".join(solution)))
         extra = set(actions.findall(fix)) & only_analysis
         if extra:
-            yield "处置中的操作仅见于原因分析，未见于解决措施，请核对适用范围：" + "、".join(sorted(extra))
+            questions.append("处置中的操作仅见于原因分析，未见于解决措施，请核对适用范围：" + "、".join(sorted(extra)))
 
 
-def evidence_questions(case, sources):
-    """只比较本稿与可引用原文。疑点交人核实，不能拿候选、命令或出处元数据补证。"""
+def evidence_feedback(case, sources):
+    """分开返回需要人确认的疑点和仅供参考的文字差异。"""
     original = "\n".join(_strings(sources))
     if not original.strip():
-        return []
+        return [], []
     cause = "\n".join(_strings(case.get("root_cause")))
     questions = []
     versions = {}
@@ -534,26 +536,51 @@ def evidence_questions(case, sources):
     if question := _causal_question(cause, original):
         questions.append(question)
 
+    suggestions = []
     for excerpts in sources.values():
-        questions.extend(_procedure_questions(case, "\n".join(_strings(excerpts))))
-    return list(dict.fromkeys(questions))
+        _procedure_feedback(case, "\n".join(_strings(excerpts)), questions, suggestions)
+    return list(dict.fromkeys(questions)), list(dict.fromkeys(suggestions))
+
+
+def evidence_questions(case, sources):
+    """工作单仍给出两类线索，请比较者判断遗漏是否改变实际操作。"""
+    questions, suggestions = evidence_feedback(case, sources)
+    return questions + suggestions
+
+
+def link_reasons(review, verdict):
+    links = review.get("links") if isinstance(review, dict) else None
+    return [f"{REQUIRED_FIELDS.get(_text(link.get('field')), '主张')}：{_text(link.get('reason'))}"
+            for link in (links if isinstance(links, list) else [])
+            if isinstance(link, dict) and link.get("verdict") == verdict and _text(link.get("reason"))]
 
 
 def source_questions(assessment):
     """汇总原文推测和脚本查出的证据疑点，交人判断能否采信。"""
     review = assessment.get("causal_review")
-    links = review.get("links") if isinstance(review, dict) else None
-    reasons = [_text(link.get("reason")) for link in (links if isinstance(links, list) else [])
-               if isinstance(link, dict) and link.get("verdict") == "source_uncertain"]
-    reasons.extend(assessment.get("reviewer_questions") or [])
-    questions = [f"请判断原文的根因推测能否采信：{reason}" for reason in dict.fromkeys(reasons)]
+    questions = link_reasons(review, "source_uncertain")
+    questions.extend(link_reasons(review, "needs_review"))
+    questions.extend(assessment.get("reviewer_questions") or [])
     checks = assessment.get("evidence_questions")
-    return questions + (checks if isinstance(checks, list) else [])
+    return list(dict.fromkeys(questions + (checks if isinstance(checks, list) else [])))
+
+
+def feedback_lines(row):
+    """记录报告和人工决定页共用分项说明。判重理由另列，避免重复展示。"""
+    seen = set()
+    for key, label in (("causal_issues", "强制拦截"), ("quote_issues", "修正引文"),
+                       ("causal_questions", "人工确认"), ("causal_suggestions", "仅提示"),
+                       ("review_reasons", "待核")):
+        for item in row.get(key) or []:
+            if key != "review_reasons" or item not in seen:
+                yield f"[{label}] {item}"
+                seen.add(item)
 
 
 def evidence_changed(assessment, case, texts):
     """记录前不接受模型自报的疑点。重放旧结果后，新疑点需要重新确认。"""
-    return assessment.get("evidence_questions", []) != evidence_questions(case, case_sources(case, texts, []))
+    questions, _ = evidence_feedback(case, case_sources(case, texts, []))
+    return assessment.get("evidence_questions", []) != questions
 
 
 def claim_issues(review, claims, sources, required, mismatches, *, observations, cause):
@@ -569,17 +596,18 @@ def claim_issues(review, claims, sources, required, mismatches, *, observations,
             continue
         field = _text(link.get("field"))
         claim = _draft_claim(link, claims.get(field))
-        label = f"第 {i} 项（{required.get(field, field)}）"
+        label = f"审核第 {i} 项（{required.get(field, field)}）"
         if field not in required:
             issues.append(f"第 {i} 项的审核字段不在本稿要求中")
             continue
         if not claim:
-            mismatches.append(f"quote-mismatch：{label}的结论无法定位，请检查字段内的条目编号或原句")
+            mismatches.append(f"quote-mismatch：{label}的结论无法定位，请检查 {field} 内的编号或原句")
         seen.add(field)
         reason = _text(link.get("reason"))
-        # 只有原文中的根因推测可交人裁定。无引文、草稿自行推断、反证仍须改稿或补证。
+        # 有争议或仅需润色的主张同样检查引文和理由。旧式缺证、反证和未知值不能降级。
         verdict = link.get("verdict")
-        if verdict != "supported" and not (field == cause and verdict == "source_uncertain"):
+        if verdict not in ("supported", "needs_review", "advisory") and not (
+                field == cause and verdict == "source_uncertain"):
             issues.append(f"{label}：{reason or '缺证据或有矛盾'}")
             continue
         _check_quote(link, sources, label, mismatches)

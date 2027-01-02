@@ -32,7 +32,8 @@ import sys
 from pathlib import Path
 
 from groom_causality import (
-    EFFECTS, EVIDENCE_CHANGED, PROMOTING, REVIEW_SCHEMA, evidence_changed, source_hashes, source_limits, source_texts,
+    CAUSAL_LEVELS, EFFECTS, EVIDENCE_CHANGED, PROMOTING, REVIEW_SCHEMA, evidence_changed,
+    feedback_lines, source_hashes, source_limits, source_texts,
 )
 from groom_common import (
     aggregation_review_reason, case_fingerprint, draft_cases, draft_source_sha, dump_json, find_drafts, is_ancestor, knowledge_changes,
@@ -81,6 +82,8 @@ def _action(a, human, stale, human_valid=True, target_state=None):
                     + (f"，{human.get('candidate_case')}" if human.get("candidate_case") else "")
                     + "）")
         return f"按人决定处理：{decision}"
+    if a.get("causal_questions"):
+        return "人工确认：核对证据疑点和处理建议后运行 groom_decide"
     if a.get("review_required"):
         return "人工复核：读候选 case 后 groom_decide"
     if a.get("proposed_novelty") == "new_pattern":
@@ -272,7 +275,8 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
         review = a.get("causal_review")
         current_review = isinstance(review, dict) and review.get("schema") == REVIEW_SCHEMA
         causal_issues = a.get("causal_issues") or []
-        if a and not current_review and not causal_issues:
+        invalid = (doc.get("promotion_gate") or {}).get("blocked_reason") in ("invalid-result", "binding-mismatch")
+        if a and not current_review and not causal_issues and not invalid:
             causal_issues = ["缺少逐段证据，请重跑 groom"]
         if source_changed:
             causal_issues = [*causal_issues, "审核时的来源已变化或不可读，请重跑 groom"]
@@ -333,6 +337,9 @@ def status_rows(root: Path, target_commit: str, inbox: Path, *,
             "gate": gate,
             "fix_effect": ("效果待核对" if problems or stale and not needs_reapproval else _effect_label(effect)),
             "causal_issues": causal_issues,
+            "causal_level": a.get("causal_level"),
+            "causal_questions": a.get("causal_questions") or [],
+            "causal_suggestions": a.get("causal_suggestions") or [],
             "quote_issues": quote_issues,
             "source_limits": source_limits(review),
             "next_action": next_action,
@@ -412,8 +419,10 @@ def print_decision_prompts(rows):
             print(f"处置：{r['fix_effect']}")
         for limit in r.get("source_limits") or []:
             print(f"材料局限（提示）：{limit}")
-        for reason in r.get("review_reasons") or []:
-            print(f"待核：{reason}")
+        if r.get("causal_level") in CAUSAL_LEVELS:
+            print(f"因果审核：{CAUSAL_LEVELS[r['causal_level']]}")
+        for line in feedback_lines(r):
+            print(line)
         # agent 判 duplicate（精确重复）时，人决定层的等价动作是 covered：human_decision 枚举里
         # 没有 duplicate（groom_common.VALID_HUMAN_DECISIONS），两者对 Case 的授权相同（都不许
         # 新增或修改）。不在这里换一个词，人会被提示"先重跑/补证据"，被迫多做一次改判。

@@ -705,6 +705,12 @@ window.__ModuleLoader__.load({
       'sediment.detail.assessed': '评估版本',
       'sediment.detail.review': '复核项',
       'sediment.detail.sourceLimits': '材料局限（仅提示）',
+      'sediment.detail.causalLevel': '因果审核',
+      'sediment.detail.causal.block': '强制拦截',
+      'sediment.detail.causal.review': '人工确认',
+      'sediment.detail.causal.advisory': '仅提示',
+      'sediment.detail.quoteIssues': '修正引文',
+      'sediment.detail.causalSuggestions': '改进建议（仅提示）',
       'sediment.detail.candidate': '候选',
       'sediment.detail.noDecision': '还没有人决定',
       'sediment.detail.noPr': '未记录',
@@ -1380,6 +1386,12 @@ window.__ModuleLoader__.load({
       'sediment.detail.assessed': 'Assessed at',
       'sediment.detail.review': 'Review flags',
       'sediment.detail.sourceLimits': 'Source limitations (advisory)',
+      'sediment.detail.causalLevel': 'Causal review',
+      'sediment.detail.causal.block': 'Blocked',
+      'sediment.detail.causal.review': 'Human confirmation',
+      'sediment.detail.causal.advisory': 'Advisory only',
+      'sediment.detail.quoteIssues': 'Citation corrections',
+      'sediment.detail.causalSuggestions': 'Suggestions (advisory)',
       'sediment.detail.candidate': 'Candidate',
       'sediment.detail.noDecision': 'No decision yet',
       'sediment.detail.noPr': 'Not recorded',
@@ -8467,13 +8479,25 @@ body[data-ds-dark-theme] .scp-actions,body[data-ds-dark-theme] .scp-sed-actions,
             assessmentRows.push(h('div', { key: 'rationale', className: 'scp-sed-kv-row' },
               h('dt', {}, tr('sediment.detail.rationale')), h('dd', {}, sedPick.rationale)))
           }
-          if (sedPick.sourceLimits && sedPick.sourceLimits.length) {
-            assessmentRows.push(h('div', { key: 'sourceLimits', className: 'scp-sed-kv-row' },
-              h('dt', {}, tr('sediment.detail.sourceLimits')), h('dd', {}, sedPick.sourceLimits.join('；'))))
+          if (['block', 'review', 'advisory'].includes(sedPick.causalLevel)) {
+            assessmentRows.push(h('div', { key: 'causalLevel', className: 'scp-sed-kv-row' },
+              h('dt', {}, tr('sediment.detail.causalLevel')), h('dd', {}, tr('sediment.detail.causal.' + sedPick.causalLevel))))
           }
-          if (sedPick.reviewReasons && sedPick.reviewReasons.length) {
-            assessmentRows.push(h('div', { key: 'review', className: 'scp-sed-kv-row' },
-              h('dt', {}, tr('sediment.detail.review')), h('dd', {}, sedPick.reviewReasons.join('；'))))
+          // 旧记录的复核项可能包含所有意见。已分项列出的内容不在末尾重复。
+          const listed = new Set()
+          for (const [field, label] of [
+            ['causalIssues', 'sediment.detail.causal.block'],
+            ['quoteIssues', 'sediment.detail.quoteIssues'],
+            ['causalQuestions', 'sediment.detail.causal.review'],
+            ['causalSuggestions', 'sediment.detail.causalSuggestions'],
+            ['sourceLimits', 'sediment.detail.sourceLimits'],
+            ['reviewReasons', 'sediment.detail.review'],
+          ]) {
+            const items = (sedPick[field] || []).filter(item => field !== 'reviewReasons' || !listed.has(item))
+            if (!items.length) continue
+            items.forEach(item => listed.add(item))
+            assessmentRows.push(h('div', { key: field, className: 'scp-sed-kv-row' },
+              h('dt', {}, tr(label)), h('dd', {}, items.join('；'))))
           }
           assessmentRows.push(h('div', { key: 'assessed', className: 'scp-sed-kv-row' },
             h('dt', {}, tr('sediment.detail.assessed')),

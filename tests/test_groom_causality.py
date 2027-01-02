@@ -402,6 +402,18 @@ class CausalReviewTest(unittest.TestCase):
             self.review["links"][1]["verdict"] = verdict
             self.assertTrue(review_issues(self.review, self.case, self.texts))
 
+    def test_nonblocking_verdicts_still_require_valid_evidence_and_explanation(self):
+        cause = self.review["links"][1]
+        for verdict in ("needs_review", "advisory"):
+            cause["verdict"] = verdict
+            self.assertFalse(review_issues(self.review, self.case, self.texts))
+            questions = source_questions({"causal_review": self.review})
+            self.assertEqual(bool(questions), verdict == "needs_review")
+            for changes in ({"reason": ""}, {"quote": "原文没有"}, {"claim": "草稿没有"},
+                            {"verdict": "unknown"}):
+                links = [self.review["links"][0], {**cause, **changes}, self.review["links"][2]]
+                self.assertTrue(review_issues({**self.review, "links": links}, self.case, self.texts), changes)
+
     def test_uncertainty_requires_a_grounded_root_cause_and_reason(self):
         cause = self.review["links"][1]
         cause.update(verdict="source_uncertain", reason="端口掉线与超时的关系只属推测")

@@ -416,11 +416,28 @@ class StateTest(SedimentCase):
         path = write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo))
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         doc["assessment"]["causal_review"]["coverage"] = {"source_limits": ["未附原始日志"]}
+        doc["assessment"].update(causal_level="advisory", causal_suggestions=["可补充报错时间"])
         path.write_text(yaml.safe_dump(doc), encoding="utf-8")
         row = self.draft(self.collect())
         self.assertTrue(row["decisionValid"])
         self.assertEqual(row["sourceLimits"], ["未附原始日志"])
+        self.assertEqual(row["causalLevel"], "advisory")
+        self.assertEqual(row["causalSuggestions"], ["可补充报错时间"])
+        self.assertNotIn("可补充报错时间", row["reviewReasons"])
         self.assertNotIn("未附原始日志", row["reviewReasons"])
+
+    def test_causal_and_quote_feedback_stay_distinct_on_panel(self):
+        write_draft(self.repo)
+        path = write_assessment(self.repo, "2026-10-20-draft-a", fresh_commit(self.repo))
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        doc["assessment"].update(causal_level="block", causal_issues=["漏掉处置分支"],
+                                 causal_questions=["核对范围"], quote_issues=["引文越界"])
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        row = self.draft(self.collect())
+        self.assertEqual(row["causalIssues"], ["漏掉处置分支"])
+        self.assertEqual(row["causalQuestions"], ["核对范围"])
+        self.assertEqual(row["quoteIssues"], ["引文越界"])
+        self.assertFalse(row["decisionValid"])
 
     def test_legacy_approval_requires_new_review(self):
         write_draft(self.repo)

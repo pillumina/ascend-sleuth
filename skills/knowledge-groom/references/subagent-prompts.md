@@ -20,15 +20,18 @@
 随后等待详情。收到本轮清单后，最终结果只比较清单中的候选，不重复首轮已排除项，仍须完整审核本稿因果。
 
 独立判断现象、证据、根因和处置之间的技术联系，即使草稿忠实复述原文也要核对原文解释。无需重新诊断。核对时间、对象、版本、触发条件和反例。共现不能证明因果，不同版本体系无映射不能互相排除。
-有 evidence_questions 时逐项核对本次原文。多个事件并列时，分开说明原文把哪一项连到结果。未搜到日志只能说明检索结果，排除故障需独立依据。逐字核对型号和版本，逐项核对判据和分支。根因标题能标明归属，新增的因果方向仍需证据。原因分析里的操作不能直接当作解决措施。把依据写进对应 reason 或 checked，缺证用 insufficient，关键遗漏写入 omissions。疑点本身不证明草稿有错。
+逐项核对 evidence_questions，文字差异本身不证明草稿有错。分清共现与致因、检索未命中与排除故障、原因分析与实际处置。对照型号、版本、判据和分支。根因标题能标明归属，新增因果仍需依据。以工程师照做会不会误诊、误排除或误操作为准，允许压缩原文。
 仅当宿主在提示词前给出 GROOM_LOOKUP 时可用 read、grep、glob 合计最多三次，只查列出的路径，越界或读取失败就停查。否则禁止调用任何工具。知识库和参考只能核对机制，不证明现场事实，不新增候选。回查原件或诊断记录时在 checked 记出处和行号。关键依据未收入 sources，写明待补原句，标 incomplete 和 insufficient，不能把新路径当作来源键。
 
-links 逐项核对 symptoms、root_cause、fix。整字段用 "claim_ref":"all"，列表连续项用 "claim_ref":[1,2]，嵌套内容改用 claim 摘原句。
+links 逐项核对 symptoms、root_cause、fix。整字段用 "claim_ref":"all"，列表连续项用 "claim_ref":[1,2]。编号从每个字段的 1 重新数，不能用 links 序号或原文行号。嵌套内容改用 claim 摘原句。
 case_ref 从 case_refs 选本稿判据。无合适键才用 case_quote 摘 diagnosis 的 check/expected/evidence 或 verification.detail。
 sources 按来源分组，内层数字是本单原文编号。source_ref 填整数，脚本取回整行。只引局部时改用 source 和 quote 摘同一来源单段原句，不混填、不拼接。编号、链接、命令、结单不能作证。
-verdict 用 supported（有据）、insufficient（含扩大范围或把推测写成定论）、contradicted。仅原文和草稿都保留的根因推测用 source_uncertain。reason 解释联系或缺口，不复述。无据不编编号。
+每条 link 用 verdict 区分影响。无意见用 supported。有意见按下列三档，reason 说明依据和实际影响，不复述。
+- 强制拦截：与原文相反用 contradicted。关键主张无据、错误排除、编造效果、把推测写成确定根因或把分析步骤写成修复用 insufficient。无据不编编号。
+- 人工确认：有可定位依据，但归因措辞、证据强度或适用范围仍有不同解释，用 needs_review，说明请人判断什么。原文和草稿都保留的根因推测仍用 source_uncertain。已知会误导操作的缺口不能交人放行。
+- 仅提示：有据，改写不影响归因、条件、操作或风险，用 advisory，说明可改进之处。例如概括多项检查但保留两种处置分支。漏掉会改变换件对象的分支必须拦截。人工确认和仅提示均须提供可定位的主张和来源。
 scope 用 full（读完）、focused（已核相关段）或 incomplete（缺关键段，在 checked 写明，对应主张判 insufficient）。节选未提及不代表原文否定。非必要原件缺失只记 source_limits。
-omissions 只列原文明写、整稿漏掉且影响判断的条件、步骤、顺序、范围或反例。diagnosis 已有的排查无需在 fix 重复。
+omissions 只列原文明写、整稿漏掉且足以导致误诊或错误操作的条件、步骤、顺序、范围或反例。其他意见写入对应 link。diagnosis 已有的排查无需在 fix 重复。
 fix_effect 单独判。verified 须引实测结果，处置本身或联合操作不能证明单项有效。未复测用 unverified，fix 须注明「效果未验证」。有反证用 contradicted。仅保护或待调查用 not_applicable，高危不补修复。
 
 最终结果逐一判重。每个已补读的候选核对 work_order_id 与 candidate.id，原样回填对应详情顶层的 detail_ref。未补读的省略 detail_ref。
@@ -66,8 +69,9 @@ fix_effect 单独判。verified 须引实测结果，处置本身或联合操作
   "verdict": "confirm|challenge|insufficient",
   "false_merge_risk": true|false,
   "issues": ["<判重问题，逐条>"],
-  "source_question": "<原文与草稿均保留的根因推测及疑点，无则填空字符串>",
-  "causal_issues": ["<因果、适用条件或效果的具体缺口，无则填空数组>"],
+  "source_question": "<有据但归因、证据强度或适用范围待人确认，说明依据和疑点，无则填空字符串>",
+  "suggestions": ["<不改变诊断和操作的改进建议，无则填空数组>"],
+  "causal_issues": ["<会误导判断或处置的关键缺口，无则填空数组>"],
   "rationale": "<一句话>"
 }
 
@@ -75,7 +79,7 @@ fix_effect 单独判。verified 须引实测结果，处置本身或联合操作
 - challenge：结论把不同根因/不同机制/不同物理实例合并了，或证据只够 variant/ambiguous。
 - insufficient：关键证据缺失，无法确认；不要用「可能」「大概」补足。
 - confirm：证据链成立，且没有发现误合并风险。
-- 草稿说反、扩大排除范围、把推测写成定论、把处置当作有效、遗漏关键事实时，必须写入 causal_issues。核对草稿全文，diagnosis 已保留的排查步骤无需在 fix 重复。
+- 草稿说反、错误排除、把推测写成定论、把处置当作有效、遗漏决定操作的条件时，必须写入 causal_issues。仅有归因或范围争议写入 source_question。合理概括和非关键细节只记 suggestions，不因此判 challenge 或 insufficient。diagnosis 已保留的排查步骤无需在 fix 重复。
 - 支撑关键结论的段落不可读时，在 causal_issues 写明需补哪段。不能因节选未提及就断定原文否定。
 - 给定证据已支持草稿时，未附底层材料仅属材料局限，不据此挑战或降级。原文和草稿均保留的根因推测写进 source_question 交人判断，不能只写在 rationale 里。
 - 只有判重证据不足或分歧时写进 issues。没有实质因果问题时 causal_issues 必须显式填 []。insufficient 要写明缺口归属。
